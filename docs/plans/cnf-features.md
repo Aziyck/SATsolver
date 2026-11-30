@@ -75,6 +75,13 @@ benchmark view.
     the `GLOSSARY.md` entry for CNF features links to the new page instead
     of this plan.
 
+12. **Versioned.** `cnf_features` carries `version`, an integer starting at
+    1, raised whenever a field is added, removed or redefined (the hash rule
+    included). A benchmark job records the version it computed in its stored
+    result as `cnf_features_version`, so an export can tell without reading
+    its rows whether the job has features (absent: none, an older job) and
+    which set; rows of different versions can then be mixed knowingly.
+
 ### SHOULD
 
 - Meet the quality targets below.
@@ -156,7 +163,7 @@ page owns the exact definitions.
 | Structure | `components`, `largest_component_share`, `root_units`, `root_conflict`, `implication_sccs`, `equivalent_variables` |
 | Random 3-SAT | `threshold_ratio` (m/n divided by 4.267; `null` for every other problem) |
 | Regularity | `compression_ratio` (zlib size of the canonical DIMACS over its plain size) |
-| Bookkeeping | `seconds`, `error` |
+| Bookkeeping | `version`, `seconds`, `error` |
 
 `root_units` and `root_conflict` come from unit propagation at level 0 only
 (no decisions, no failed-literal probing). `implication_sccs` and
@@ -167,6 +174,7 @@ binary implication graph.
 
 ```json
 "cnf_features": {
+  "version": 1,
   "cnf_sha256": "3f2a...",
   "variables": 64, "clauses": 1024, "...": "...",
   "threshold_ratio": null,
@@ -175,8 +183,8 @@ binary implication graph.
 }
 ```
 
-On failure: `"error": "MemoryError: ..."` and every other key `null`, the keys
-still present.
+On failure: `"error": "MemoryError: ..."` and every other key `null` except
+`version`, the keys still present.
 
 ## Main flow and failures
 
@@ -262,4 +270,4 @@ it misses a target, trim or merge fields before building it properly.
 | Duplicated dict per row adds to server memory (#104) | large benchmarks use more memory | measure in the first task; if large, share one object per case in the job process, or move to solution B | no |
 | The 3-SAT threshold 4.267 is only meaningful for uniform random 3-SAT; the planted SAT and forced UNSAT variants shift it | `threshold_ratio` misleads on those variants | the doc page says so; open question for the thesis partner whether to report it for them at all | no |
 | A Tier 1 field turns out slower than its target (the SCCs or unit propagation at the clause limit) | the 5 s target is missed | trim per the order of work; the field moves to Tier 2 | no |
-| A later change to the canonical rule | hashes before and after no longer match | ADR 0009 fixes the rule; a change needs a new ADR and a hash version field | no |
+| A later change to the canonical rule | hashes before and after no longer match | ADR 0009 fixes the rule; a change needs a new ADR and raises `version` (MUST 12) | no |

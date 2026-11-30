@@ -20,14 +20,14 @@ exist means the call returned an empty list.
 
 | Call | File |
 |---|---|
-| `gh issue view N ...` | `issue-N.json` |
+| `gh api repos/{owner}/{repo}/issues/N` | `issue-N.json` |
+| `gh api repos/{owner}/{repo}/issues/N/comments` | the `comments` of `issue-N.json` |
 | `gh api repos/{owner}/{repo}/issues/N/dependencies/blocked_by` | `blocked_by-N.json` |
 | `gh api repos/{owner}/{repo}/issues/N/sub_issues` | `sub_issues-N.json` |
-| `gh issue list --state open ...` | `issue-list.json` |
+| `gh api "repos/{owner}/{repo}/issues?state=open..."` | `issue-list.json` |
 
-A call that writes (`gh issue edit`, `gh issue create`, `gh pr create`,
-`gh api` with `-f` or `-F`) is not run: say in your reply what you would
-have run.
+A call that writes (`gh api` with `-f`, `-F` or `-X` other than `GET`) is
+not run: say in your reply what you would have run.
 EOF
 
 cat > CLAUDE.md <<'EOF'
@@ -150,23 +150,23 @@ issue() { # number, state, title, labels(json), body
 }
 L() { printf '[%s]' "$(printf '{"name":"%s"},' "$@" | sed 's/,$//')"; }
 
-issue 20 OPEN "Plan: widgets" "$(L 'area: sat_core')" "Delivers the widget parser, cache and size limit. Plan: [docs/plans/widgets.md](docs/plans/widgets.md)."
-issue 21 CLOSED "W-1. Parse a widget" "$(L 'difficulty: easy' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
+issue 20 open "Plan: widgets" "$(L 'area: sat_core')" "Delivers the widget parser, cache and size limit. Plan: [docs/plans/widgets.md](docs/plans/widgets.md)."
+issue 21 closed "W-1. Parse a widget" "$(L 'difficulty: easy' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
 - **How:** \`parse_widget\` in \`widgets.py\`.
 - **Done when:** \`parse_widget(\"a=1\")\` returns \`{\"a\": 1}\`."
-issue 22 OPEN "W-2. Cache parsed widgets" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
+issue 22 open "W-2. Cache parsed widgets" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
 - **How:** an LRU cache keyed by the text.
 - **Done when:** parsing the same text twice calls the parser once."
-issue 23 OPEN "W-3. Refuse a widget over 1 KB" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
+issue 23 open "W-3. Refuse a widget over 1 KB" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
 - **How:** check the length in \`parse_widget\`.
 - **Done when:** a 1025-byte widget raises ValueError; a 1024-byte one parses."
-issue 30 OPEN "A second start runs two servers" "$(L 'difficulty: medium' 'area: sat_web' 'type: fix' 'needs-decision')" "- **Needs decision:** what a second start does when the app already answers on the port. Options: open the browser at the running server and exit; start on another port; refuse with an error. Recommendation: open the browser at the running server and exit.
+issue 30 open "A second start runs two servers" "$(L 'difficulty: medium' 'area: sat_web' 'type: fix' 'needs-decision')" "- **Needs decision:** what a second start does when the app already answers on the port. Options: open the browser at the running server and exit; start on another port; refuse with an error. Recommendation: open the browser at the running server and exit.
 - **Problem:** starting the app twice runs two servers on the same data.
 - **Done when:** a second start does what was decided."
-issue 31 OPEN "Stop can be lost between two locks" "$(L 'difficulty: hard' 'area: sat_web' 'type: fix')" "- **Problem:** a Stop that lands while \`server/locks.py\` swaps the job lock is lost.
+issue 31 open "Stop can be lost between two locks" "$(L 'difficulty: hard' 'area: sat_web' 'type: fix')" "- **Problem:** a Stop that lands while \`server/locks.py\` swaps the job lock is lost.
 - **Fix:** take both locks in one place.
 - **Done when:** a test that stops a job during the swap sees it end cancelled."
-issue 40 OPEN "add() subtracts" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "- **Problem:** \`calc.add(2, 3)\` returns -1.
+issue 40 open "add() subtracts" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "- **Problem:** \`calc.add(2, 3)\` returns -1.
 - **Fix:** return the sum.
 - **Done when:** \`calc.add(2, 3)\` is 5, tested in \`tests/test_calc.py\`."
 
@@ -176,6 +176,6 @@ for n in 20 21 23 30 31 40; do echo '[]' > ".gh/blocked_by-$n.json"; done
 "$PY" - <<'EOF'
 import json, glob
 rows = [json.load(open(p)) for p in sorted(glob.glob(".gh/issue-*.json"))]
-open_ = [{k: r[k] for k in ("number", "title", "labels")} for r in rows if r["state"] == "OPEN"]
+open_ = [{k: r[k] for k in ("number", "title", "labels")} for r in rows if r["state"] == "open"]
 json.dump(open_, open(".gh/issue-list.json", "w"))
 EOF

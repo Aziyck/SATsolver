@@ -98,9 +98,13 @@ and it has no `needs-decision` label.
 
 Created in this order, so every call has what it needs:
 
-1. Labels (once): `gh label create "difficulty: easy" --description "..." --color ...`.
-2. Each issue: `gh issue create --title ... --body-file <file> --label ...`;
-   the output is its URL, so its number. The parent comes first.
+1. Labels (once):
+   `gh api repos/{owner}/{repo}/labels -f name="difficulty: easy" -f description="..." -f color=...`
+   (`color` is six hex digits, no `#`).
+2. Each issue:
+   `gh api repos/{owner}/{repo}/issues -f title=... -F body=@<file> -f "labels[]=..." --jq '"\(.number) \(.id)"'`,
+   one `-f "labels[]=..."` per label; the output is its number and id. The
+   parent comes first.
 3. Each child as a sub-issue, right after it is created:
    `gh api repos/{owner}/{repo}/issues/<parent>/sub_issues -F sub_issue_id=<child id>`.
 4. Each dependency, once both issues exist:

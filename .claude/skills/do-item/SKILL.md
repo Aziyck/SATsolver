@@ -18,16 +18,14 @@ runs the same steps on Opus.
 
 ## 1. Pick the item
 
-- **An issue (`#12` or `12`):** `gh issue view 12 --json number,title,body,labels,state,comments`,
-  then what blocks it:
+- **An issue (`#12` or `12`):** `gh api repos/{owner}/{repo}/issues/12` and
+  its comments `gh api --paginate repos/{owner}/{repo}/issues/12/comments`, then what
+  blocks it:
   `gh api --paginate repos/{owner}/{repo}/issues/12/dependencies/blocked_by --jq '.[] | "#\(.number) \(.state)"'`.
   The labels give the difficulty, the type and `needs-decision`. Read the
-  plan section the body links. In a cloud session the `gh issue` commands
-  here are refused (GitHub's GraphQL is closed there): run their REST
-  forms from "GitHub issues from a cloud session" in `CLAUDE.md`. When
-  `gh` cannot read the issue that way either (not installed, not logged
-  in, no network, no such issue), stop and tell the owner that; do not
-  fall back to the files.
+  plan section the body links. When `gh` cannot read the issue (not
+  installed, not logged in, no network, no such issue), stop and tell the
+  owner that; do not fall back to the files.
 - **A file ID (`A4`, `MEM-4`)**, until MIG-5 moves the open items:
   `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`, then read the whole item
   and the header of its file. A line that says `Moved to #N` is issue `#N`.
@@ -40,7 +38,7 @@ runs the same steps on Opus.
 - **Nothing:** follow "Order of work" in `docs/plans/README.md` to the first
   item that can start. A plan gives its tasks as in "A plan name". The rest
   are the open `type: fix` issues, lowest number first
-  (`gh issue list --state open --label "type: fix" --limit 1000 --json number,title,labels`),
+  (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title)"'`),
   and, until MIG-5, the open `- [ ]` items of the audit and `findings.md`.
   Name any accepted plan (`Issues: none yet`) met on the way: its issues are
   still to be made.
@@ -66,8 +64,10 @@ Then **re-rate** it. List the files the fix or task will touch and compare
 them with the hard triggers in `docs/plans/README.md` ("Difficulty"). When a
 trigger matches and the item is not hard and has no `Not hard:` line, change
 its difficulty line to `hard (re-rated <date>: <trigger>)`; for an issue,
-swap its `difficulty:` label (`gh issue edit N --add-label "difficulty: hard"
---remove-label "difficulty: <old>"`) and add a comment
+swap its `difficulty:` label
+(`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
+then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
+and add a comment
 `Re-rated <date>: <trigger>`. A small change in a hard area is hard.
 
 **The model gate.** In `/do-item` (Sonnet), stop at a hard item: tell the

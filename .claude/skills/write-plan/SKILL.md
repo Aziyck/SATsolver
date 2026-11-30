@@ -83,8 +83,9 @@ whether they block the decision.
 ## 4. Open the pull request
 
 Commit with the subject `Plan <name>: design doc`, push the branch, and open
-a pull request titled `Plan: <name>` with `gh pr create`. Its body: one
-sentence on what the plan delivers, the open questions that block the
+a pull request titled `Plan: <name>`
+(`gh api repos/{owner}/{repo}/pulls -f title="Plan: <name>" -f head=plan/<name> -f base=main -F body=@<file>`).
+Its body: one sentence on what the plan delivers, the open questions that block the
 decision (the owner closes them before the merge), and the line `Review
 with line comments, then /write-plan review with this pull request's
 number. After the merge: /write-plan issues <name>.` Stop: the merge is the
@@ -98,8 +99,8 @@ Report the plan's path, the pull request, and what is still open.
 
 1. Check out `main` and bring it up to date (`git pull --ff-only`), then
    check the acceptance: the pull request of `plan/<name>` is merged
-   (`gh pr list --head plan/<name> --state merged`) and the doc on `main`
-   says `Issues: none yet`. Otherwise stop and say which of the two fails.
+   (`gh api "repos/{owner}/{repo}/pulls?state=closed&head={owner}:plan/<name>" --jq '.[] | select(.merged_at) | "#\(.number)"'`
+   prints its number) and the doc on `main` says `Issues: none yet`. Otherwise stop and say which of the two fails.
 2. Call the Skill tool for `to-issues` with `draft <name>`, and show the
    owner its report.
 3. When the owner says to go ahead, call `to-issues` with `<name>`. It

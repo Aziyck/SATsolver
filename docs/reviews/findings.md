@@ -909,3 +909,31 @@ gets a dated file of its own in this folder instead, like
     `evals/` left out, finds nothing; and in a cloud session `/do-item #N`
     reads an issue and its dependencies, and `/write-plan review <PR#>`
     lists a test pull request's review threads, without a GraphQL refusal.
+  - **Built as:** every command the grep names is now its `gh api` REST
+    form, each run in a cloud session on 2026-11-30 before it was written
+    down: issues read, listed (pull requests and labels filtered in `jq`,
+    `direction=asc` for lowest number first), searched by title or body
+    text, created with labels and a body file (`-F body=@<file>`, test
+    issue #93), labelled and unlabelled; a label created and deleted
+    (`f22 test`); a pull request read (state, branch, files, reviews,
+    comments), opened, and found merged by its branch
+    (`head={owner}:<branch>`); review threads listed
+    (`pulls/<n>/ccr/review_threads`, which give comment ids only, so the
+    text comes from `pulls/<n>/comments`), answered
+    (`pulls/<n>/comments/<id>/replies`, one test reply on #89) and
+    unresolved and resolved again (`ccr/comments/<id>/resolve`), a thread
+    named by its first comment's id. `gh pr checkout` became
+    `git fetch`, `git checkout <branch>` and `git merge --ff-only`, which
+    refuses, as `gh pr checkout` did, to drop local commits. Every list
+    call has `--paginate` (comments come 30 to a page); "found while" is
+    matched in any case, since migrated findings write it in lower case; a
+    title to look up travels in an environment variable (`env.T`), so its
+    quotes cannot break the `jq` filter. `do-item`'s eval fixture maps the
+    REST calls to its saved files and writes REST's lower-case states,
+    copied into all six cases. Run as the skills now write them,
+    `do-item`'s reads (#93) and `write-plan review`'s (#89) get no GraphQL
+    refusal.
+  - **Waiting:** the owner, in a cloud session, runs `/do-item #N` on an
+    open issue and `/write-plan review <PR#>` on an open test pull request
+    with a review thread; neither skill can be started by a session itself.
+    The item closes when both get past their first `gh` call.

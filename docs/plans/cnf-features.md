@@ -2,7 +2,8 @@
 
 - **Written:** 2026-11-30
 - **Related:** [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md)
-  (the hash rule), [memory-measurement.md](memory-measurement.md)
+  (the hash rule), [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)
+  (one stored entry per formula), [memory-measurement.md](memory-measurement.md)
   (`peak_memory_mb`), issue #104 (A6, rows kept in server memory), issue #127
   (A24, size recounted per case), [Benchmarking](../guide/benchmarking.md),
   [encodings](../algorithms/encodings.md)
@@ -18,9 +19,9 @@ a CNF and a stable identity for it. Today a colleague who analyses the CSV
 cannot tell whether two runs saw the same formula, and has no feature to
 explain why one instance of a given size is harder than another. The result
 needed: every encoded instance, in a benchmark, a Solve job or an encode job,
-carries a fixed set of cheap **CNF features** and a **CNF hash**, computed
-once when it is encoded, defined in one catalogue and documented field by
-field. Two later plans build on it: an export (runs CSV with the feature
+carries a **CNF hash**, and a fixed set of cheap **CNF features** is
+computed when it is encoded and stored once per distinct formula, defined in
+one catalogue and documented field by field. Two later plans build on it: an export (runs CSV with the feature
 columns, one CNF file per distinct hash, a manifest, a data dictionary) and a
 benchmark view.
 
@@ -28,13 +29,14 @@ benchmark view.
 
 ### MUST
 
-1. **Benchmarks.** Every row of a case that encoded has a `cnf_features`
-   object with every key of the catalogue (Architecture). All rows of one case
-   carry equal objects, SKIPPED rows included. Rows of a case whose encoding
-   failed have `cnf_features: null`.
-2. **Solve and encode jobs.** The instance summary (the `instance` event and
-   the job's stored `instance`) has a `cnf_features` object with the same keys,
+1. **Benchmarks.** Every row of a case that encoded carries `cnf_sha256`,
+   SKIPPED rows included; rows of a case whose encoding failed carry
+   `cnf_sha256: null`. The features are computed once per case and sent to
+   the server once per case, not once per run.
+2. **Solve and encode jobs.** The instance summary carries `cnf_sha256`;
+   the live `instance` event also carries the full `cnf_features` object,
    sent before the solve starts.
+
 3. **Identity.** `cnf_sha256` equals the SHA-256 of the formula's canonical
    DIMACS text (ADR 0009): the same clauses with literals and clauses in any
    other order give the same hash; changing one literal changes it. A test
@@ -46,8 +48,8 @@ benchmark view.
    with an equivalence cycle `a -> b -> a`) every field equals the value
    worked out by hand in the test.
 5. **Never changes a run.** If computing the features raises (a bug,
-   `MemoryError`), `cnf_features` holds `error` with the message and every
-   other field `null`; the solver runs exactly as without features, and the
+   `MemoryError`), the features hold `error` with the message and every
+   other field `null` except `version`, and are stored like any entry; the solver runs exactly as without features, and the
    run's status, `elapsed` and stats are unaffected.
 6. **Stopping.** A cancel requested while the features are computed ends the
    job as a cancel during encoding does today; the computation checks
@@ -63,10 +65,11 @@ benchmark view.
    keys the compute function returns equal the catalogue's keys, and that
    `docs/algorithms/cnf-features.md` has an entry for each key.
 10. **Solve page.** The Solve page's instance panel shows a "CNF features"
-    section, collapsed by default; opened, it lists each field with the label,
+    section, collapsed by default, from the live `instance` event or, for a
+    finished job, from `GET /api/cnf-features/{sha256}`; opened, it lists each field with the label,
     value and unit from the catalogue (served by the API, as the solver stat
-    specs are). An `error` shows as one line instead of the table. A component
-    test covers both.
+    specs are). An `error`, or a hash with no stored entry, shows as one line
+    instead of the table. A component test covers the three cases.
 11. **Docs.** `docs/algorithms/cnf-features.md` defines every field: what it
     counts, the formula, unit and range, and why it matters for analysis, with
     a literature reference where one exists; it states the hash rule and lists
@@ -81,6 +84,16 @@ benchmark view.
     result as `cnf_features_version`, so an export can tell without reading
     its rows whether the job has features (absent: none, an older job) and
     which set; rows of different versions can then be mixed knowingly.
+13. **Stored once per formula.** After a job sends the features of a hash,
+    the features table holds exactly one entry for that hash and version,
+    with every key of the catalogue (Architecture); a second case, repeat or
+    job with the same formula adds none. An entry whose `error` is set is
+    replaced when a later computation of the same hash succeeds. Rows and the
+    jobs' stored `instance` hold only the hash.
+14. **Read by hash.** `GET /api/cnf-features/{sha256}` returns the stored
+    entry (the highest version), and 404 when there is none. A job's API
+    response and its benchmark rows return the hash as before, unchanged
+    otherwise.
 
 ### SHOULD
 
@@ -95,8 +108,10 @@ benchmark view.
   literal and clause order steer the solvers' search.
 - Add a runtime dependency.
 - Remove, rename or move an existing row field, CSV column or API field.
-- Change the database schema: rows are JSON in `rows.data`, so a new key
-  needs no migration, and older rows read `cnf_features` as missing.
+- Change the columns of the `jobs` or `rows` tables. Rows are JSON in
+  `rows.data`, so `cnf_sha256` is a new key and older rows read it as
+  missing; the features table is new, created with `CREATE TABLE IF NOT
+  EXISTS` like the others in `sat_web/store.py`.
 
 ## Non-goals
 
@@ -142,11 +157,32 @@ overrun is recorded as skipped, never as an empty value.
 - **Canonical DIMACS.** `sat_core/dimacs.py` gains the canonical writer the
   hash is taken of (ADR 0009), so the export plan writes the same bytes.
 - **Benchmarks.** `run_case` calls it once after encoding, before the first
-  run, and passes the result to every row of the case.
+  run, sends the features to the server in one event for the case, and puts
+  only `cnf_sha256` on each row.
 - **Solve and encode jobs.** `_build_instance` in `sat_core/jobs.py`, shared
-  by both, calls it after encoding; `InstanceSummary` gains `cnf_features`.
-- **API.** The catalogue is served next to the solver stat specs, so the
-  frontend reads labels and units and hard-codes no field.
+  by both, calls it after encoding; `InstanceSummary` gains `cnf_sha256`, and
+  the `instance` event carries the features as well.
+- **Storage.** The job process has no database access, so the features
+  travel in the job's events. The manager hands them to the store, which
+  keeps one entry per hash and version (ADR 0011):
+
+  ```sql
+  CREATE TABLE IF NOT EXISTS cnf_features (
+      sha256 TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      data TEXT NOT NULL,          -- the JSON object below
+      created_at TEXT,
+      PRIMARY KEY (sha256, version)
+  )
+  ```
+
+  An insert of an existing key is ignored, unless the stored entry has
+  `error` set and the new one does not; then it is replaced. Deleting a job
+  leaves the entries (they may be shared with other jobs).
+- **API.** `GET /api/cnf-features/{sha256}` reads one entry. The catalogue is
+  served next to the solver stat specs, so the frontend reads labels and
+  units and hard-codes no field. The export plan joins rows to entries by
+  hash.
 
 ### The fields (Tier 1)
 
@@ -191,11 +227,13 @@ On failure: `"error": "MemoryError: ..."` and every other key `null` except
 **Main flow (benchmark case).** `run_case` encodes the case; calls
 `cnf_features(instance, token)`; the function makes its passes, checking the
 token between them, builds the canonical DIMACS for the hash and the zlib
-size, drops it, and returns the dict. Each run of the case then proceeds as
-today, and `_row` copies the dict onto the row. **Success point:** the first
-row of the case is added with `cnf_features` set. For a Solve or encode job
-the flow is the same inside `_build_instance`, and the success point is the
-`instance` event carrying `cnf_features`.
+size, drops it, and returns the dict. `run_case` sends it in one event; the
+manager's reader thread passes it to the store, which inserts it unless the
+hash is already there. Each run of the case then proceeds as today, and
+`_row` puts the hash on the row. **Success point:** the features table holds
+the entry for the case's hash and the first row of the case carries that
+hash. For a Solve or encode job the flow is the same inside
+`_build_instance`, with the `instance` event carrying the features.
 
 **Failure paths.**
 
@@ -211,29 +249,41 @@ the flow is the same inside `_build_instance`, and the success point is the
 - **The job process is killed** (out of memory at the OS level, the server
   stops): the job ends `failed` or `interrupted` as it would during encoding;
   nothing partial is stored.
-- **Older rows and jobs** have no `cnf_features`; the API returns them
+- **The store fails to write the entry** (disk full, a locked database):
+  the manager logs it and the job goes on; its rows still carry the hash,
+  `GET /api/cnf-features/{sha256}` answers 404, and the Solve page says the
+  features were not stored. A later case or job with the same formula stores
+  it then.
+- **The job dies after sending the features but before its rows:** the
+  entry stays, unreferenced; it is harmless and is reused by the next job
+  with that formula.
+- **Two jobs send the same hash at once:** the store's lock and the primary
+  key keep one entry.
+- **Older rows and jobs** have no `cnf_sha256`; the API returns them
   without it and the Solve page shows no section.
 
 ## Solutions and decision
 
-**A. Compute at encoding time, in the job process, stored on each row and on
-the instance summary (chosen).** One function called from two places; every
-row is self-contained, so the export plan can write the CSV from rows alone.
+**A. Compute at encoding time, stored on each row and on the instance
+summary.** One function called from two places, no schema change; every row
+is self-contained, so the export plan can write the CSV from rows alone.
 Cost: the same dict is stored on each run of a case (4 solver entries, 4
-copies), and a case repeated with the same seed recomputes it.
+copies) in the database and in server memory (issue #104), and Tier 2 would
+later need its own storage anyway.
 
-**B. Compute once per distinct hash, stored in a new table keyed by
-`cnf_sha256`, joined at export time.** No duplication, and Tier 2 features
-would fit it naturally (compute once per formula, however many benchmarks
-use it). Cost: a schema change (a hard trigger in `docs/plans/README.md`), a
-join in every reader, and the hash itself still has to be computed per case
-to find the key, so Tier 1 saves little.
+**B. Compute at encoding time, stored once per distinct hash in a new table
+keyed by `cnf_sha256`; rows and jobs carry only the hash (chosen, ADR 0011).**
+No duplication, grouping runs by formula is built in, and Tier 2 features fit
+the same table (one computation per formula, however many benchmarks use it).
+Cost: a new table (a stored-data hard trigger in `docs/plans/README.md`), a
+new event handled by the manager (a concurrency hard trigger), and a join in
+every reader. The job still computes the features per case, since it needs
+the hash to find the key and cannot read the database.
 
-**Deciding reason:** Tier 1 is cheap (the quality targets bound it), so
-recomputing it per case costs less than a second table and its migration.
-**Downside of A:** more memory per row while a benchmark is in server memory
-(issue #104), roughly a few kilobytes per row; B becomes worth it when Tier 2
-arrives, and the extension should revisit this choice then.
+**Deciding reason** (the owner, in the review of this plan): no copy per
+run, and one home for Tier 2 later. **Downside of B:** the tasks that add the
+table and the event are hard, and readers must join by hash; an entry
+outlives the jobs that used it.
 
 ### Considered and rejected
 
@@ -267,7 +317,8 @@ it misses a target, trim or merge fields before building it properly.
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
 | The canonical copy raises the job's memory peak at the clause limit (about twice the formula's size, roughly 150-250 MB at 2,000,000 3-literal clauses, estimated) | a Solve job's `peak_memory_mb` could show the copy instead of the solver | MUST 8 tests it; if it fails, reset the high-water mark on Linux after the features, or build the hash without a full copy | no |
-| Duplicated dict per row adds to server memory (#104) | large benchmarks use more memory | measure in the first task; if large, share one object per case in the job process, or move to solution B | no |
+| The features table only grows: entries are not deleted with their jobs | the database grows by a few kilobytes per distinct formula | acceptable for Tier 1; a later item can delete entries no row or job refers to | no |
+| Tasks touching `sat_web/store.py` and `sat_web/manager.py` | rated hard (stored data, concurrency) | split so the compute function and the doc page are easy or medium tasks, and only the storage and event task is hard | no |
 | The 3-SAT threshold 4.267 is only meaningful for uniform random 3-SAT; the planted SAT and forced UNSAT variants shift it | `threshold_ratio` misleads on those variants | the doc page says so; open question for the thesis partner whether to report it for them at all | no |
 | A Tier 1 field turns out slower than its target (the SCCs or unit propagation at the clause limit) | the 5 s target is missed | trim per the order of work; the field moves to Tier 2 | no |
 | A later change to the canonical rule | hashes before and after no longer match | ADR 0009 fixes the rule; a change needs a new ADR and raises `version` (MUST 12) | no |

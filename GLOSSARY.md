@@ -81,6 +81,9 @@ documents; this file only pins the meaning.
 | preset | A ready-made benchmark request. |
 | workers | How many cases a benchmark solves at the same time (default 1). Changes the measured times and the order in which rows arrive, never which rows exist, their indices or their answers. |
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
+| extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |
+| export job | The job that builds an extended export. It is listed with the other jobs and keeps the zip. |
+| outdated export | An extended export whose source rows changed after it was made. |
 
 ## Search solvers (DPLL, CDCL)
 

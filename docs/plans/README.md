@@ -35,6 +35,10 @@ label. Statuses live on the issues, not here. Finished plans move to
 1. **Features:** [memory-measurement.md](memory-measurement.md), parent
    [#100](https://github.com/Aziyck/SATsolver/issues/100) (its memory limit,
    MEM-8, last).
+2. **Features:** [benchmark-export.md](benchmark-export.md), after the
+   cnf-features plan (pull request
+   [#157](https://github.com/Aziyck/SATsolver/pull/157)), whose features it
+   exports.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

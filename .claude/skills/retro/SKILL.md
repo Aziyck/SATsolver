@@ -16,9 +16,12 @@ every item.
 Start with what the repository already records, before any transcript:
 
 - the pull requests' review findings and the owner's comments:
-  `gh pr view <n> --comments`, `gh api repos/{owner}/{repo}/pulls/<n>/comments`;
+  `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments` (the
+  conversation), `gh api --paginate repos/{owner}/{repo}/pulls/<n>/reviews`
+  and `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments` (line
+  comments);
 - findings filed "found while" an item: issues
-  (`gh issue list --state all --search "Found while" --limit 1000 --json number,title,state`)
+  (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.body // "") | test("found while"; "i")) | "#\(.number) \(.state) \(.title)"'`)
   and, until MIG-5, `grep -rn "found while" docs/reviews docs/plans`.
 
 Then the sessions. This session is in your context. Earlier sessions of a

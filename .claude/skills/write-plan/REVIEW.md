@@ -6,29 +6,36 @@ The doc stays a draft; the merge is the owner's.
 
 ## 1. Find the threads
 
-1. `gh pr view <PR#> --json state,headRefName,files`. The pull request is
-   open and its branch starts with `plan/`; otherwise stop and say what it
-   is.
-2. A clean working tree, then note the current branch and
-   `gh pr checkout <PR#>`. You return to the noted branch in section 4.
-3. The threads still open:
+1. `gh api repos/{owner}/{repo}/pulls/<PR#> --jq '"\(.state) \(.head.ref)"'`
+   and its files `gh api repos/{owner}/{repo}/pulls/<PR#>/files --jq '.[].filename'`.
+   The pull request is open and its branch starts with `plan/`; otherwise
+   stop and say what it is.
+2. A clean working tree, then note the current branch and check out the
+   pull request's: `git fetch origin <branch>`, `git checkout <branch>`,
+   then `git merge --ff-only origin/<branch>`. When the merge refuses, the
+   local branch has commits the pull request lacks: stop and say so. You
+   return to the noted branch in section 4.
+3. The threads, then the text of their comments:
 
    ```bash
-   gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<PR#> -f query='
-   query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){
-   pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line
-   comments(last:50){nodes{author{login} body}}}}}}}'
+   gh api repos/{owner}/{repo}/pulls/<PR#>/ccr/review_threads
+   gh api --paginate repos/{owner}/{repo}/pulls/<PR#>/comments --jq '.[] | {id, user: .user.login, path, line, in_reply_to_id, body}'
    ```
 
+   Each thread gives `resolved`, `outdated`, `path`, `line` and its
+   `comment_ids` in order; the first id names the thread in section 3.
    A thread is yours to handle when it is not resolved and its last comment
    does not start with `**Claude:** ` (an answered thread waits for the
-   owner). A comment on an outdated line (`isOutdated`): find the passage by
+   owner). A comment on an outdated line (`outdated`): find the passage by
    its words in the current doc.
-4. The owner's other words: general comments on the pull request and the
-   text of submitted reviews (`gh pr view <PR#> --json comments,reviews`).
+4. The owner's other words: general comments on the pull request
+   (`gh api --paginate repos/{owner}/{repo}/issues/<PR#>/comments`) and the
+   text of submitted reviews
+   (`gh api --paginate repos/{owner}/{repo}/pulls/<PR#>/reviews`).
    One is yours to handle when no later comment starts with `**Claude:** `.
-   You answer it with `gh pr comment`, signed as in section 3, item 2; it
-   has no thread to resolve.
+   You answer it with
+   `gh api repos/{owner}/{repo}/issues/<PR#>/comments -f body='**Claude:** ...'`,
+   signed as in section 3, item 2; it has no thread to resolve.
 
 **Done when** you have a list of the threads to handle, each with its file,
 the passage it is about, and the owner's words.
@@ -62,16 +69,13 @@ Then one of three:
    hash.
 
    ```bash
-   gh api graphql -F thread=<thread id> -f body='**Claude:** ...' -f query='
-   mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{
-   pullRequestReviewThreadId:$thread,body:$body}){comment{url}}}'
+   gh api repos/{owner}/{repo}/pulls/<PR#>/comments/<first comment id>/replies -f body='**Claude:** ...'
    ```
 
 3. Resolve each thread you answered or changed (not a **Choice** thread):
 
    ```bash
-   gh api graphql -F thread=<thread id> -f query='
-   mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){thread{isResolved}}}'
+   gh api -X POST repos/{owner}/{repo}/pulls/<PR#>/ccr/comments/<first comment id>/resolve
    ```
 
 **Done when** every handled thread has a reply and is resolved, and the
@@ -79,7 +83,7 @@ edits are on the pull request branch.
 
 ## 4. Report
 
-Run the query of section 1, item 3 again and check what it shows: the handled threads
+Run the first call of section 1, item 3 again and check what it shows: the handled threads
 are resolved, the **Choice** threads are open. Check out the branch you
 noted. Report per thread: question, change or choice, and what you did;
 then the threads still open, which are the owner's to settle. The next step

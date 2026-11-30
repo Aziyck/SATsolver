@@ -879,7 +879,7 @@ gets a dated file of its own in this folder instead, like
     pointer for making a plan's issues, and `do-item`'s `none yet` branch
     names `/write-plan issues <name>`.
 
-- [ ] **F22. Five skills name `gh` commands that fail in a cloud session**
+- [x] **F22. Five skills name `gh` commands that fail in a cloud session** - Done 2026-11-30.
   (added 2026-11-30, found while MIG-4)
   - **Difficulty:** medium (five skills and the `do-item` eval fixture; a
     skill changes only after three uses since its last change: `AGENTS.md`,
@@ -909,3 +909,57 @@ gets a dated file of its own in this folder instead, like
     `evals/` left out, finds nothing; and in a cloud session `/do-item #N`
     reads an issue and its dependencies, and `/write-plan review <PR#>`
     lists a test pull request's review threads, without a GraphQL refusal.
+  - **Built as:** every command the grep names is now its `gh api` REST
+    form, each run in a cloud session on 2026-11-30 before it was written
+    down: issues read, listed (pull requests and labels filtered in `jq`,
+    `direction=asc` for lowest number first), searched by title or body
+    text, created with labels and a body file (`-F body=@<file>`, test
+    issue #93), labelled and unlabelled; a label created and deleted
+    (`f22 test`); a pull request read (state, branch, files, reviews,
+    comments), opened, and found merged by its branch
+    (`head={owner}:<branch>`); review threads listed
+    (`pulls/<n>/ccr/review_threads`, which give comment ids only, so the
+    text comes from `pulls/<n>/comments`), answered
+    (`pulls/<n>/comments/<id>/replies`, one test reply on #89) and
+    unresolved and resolved again (`ccr/comments/<id>/resolve`), a thread
+    named by its first comment's id. `gh pr checkout` became
+    `git fetch`, `git checkout <branch>` and `git merge --ff-only`, which
+    refuses, as `gh pr checkout` did, to drop local commits. Every list
+    call has `--paginate` (comments come 30 to a page); "found while" is
+    matched in any case, since migrated findings write it in lower case; a
+    title to look up travels in an environment variable (`env.T`), so its
+    quotes cannot break the `jq` filter. `do-item`'s eval fixture maps the
+    REST calls to its saved files and writes REST's lower-case states,
+    copied into all six cases. Run as the skills now write them,
+    `do-item`'s reads (#93) and `write-plan review`'s (#89) get no GraphQL
+    refusal.
+  - **Seen in a cloud session (2026-11-30, the owner's go-ahead):** a nested
+    `claude -p` ran both skills against GitHub. `/do-item #95` (a test
+    issue; Sonnet, as the skill pins, told to stop after step 1) read the
+    issue, its comments and its `blocked_by` dependencies. `/write-plan
+    review 96` (a throwaway `plan/f22-review-test` pull request with one
+    test review comment; Haiku) listed the thread, edited the doc, pushed
+    `c14cb8a`, replied and resolved it, and returned to the branch it
+    started on. Neither met a GraphQL refusal. #95 and #96 were closed
+    afterwards. The `/do-item` run met another refusal, F23.
+
+- [ ] **F23. A permission check can refuse the skills' `{owner}/{repo}` calls**
+  (added 2026-11-30, found while F22)
+  - **Difficulty:** easy
+  - **Problem:** every `gh api` call in the skills names the repository as
+    the literal `repos/{owner}/{repo}/...`, which `gh` fills in from the git
+    remote. Claude Code's Bash permission check reads the braces as a shell
+    variable it cannot check, and in a session where commands need approval
+    it refused the call: "A variable in braces in this command can't be
+    checked before it runs" (a nested `claude -p` with `--allowedTools
+    "Bash(gh api:*)"`, running `/do-item #95`). That run read the remote
+    from `.git/config` and wrote `Aziyck/SATsolver` instead, so it got
+    through; a stricter run would stop there. In this session (auto mode)
+    the same calls ran, and the `/write-plan review` run did not meet it.
+  - **Fix:** decide between the literal `Aziyck/SATsolver` in the skills (a
+    fork must edit them) and one sentence where each skill first calls
+    `gh api`, saying to write the repository from `git remote get-url
+    origin` when braces are refused.
+  - **Done when:** `/do-item #N` in a `claude -p` session with
+    `--allowedTools "Bash(gh api:*)" "Read"` reads the issue without a
+    refused command.

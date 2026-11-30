@@ -13,9 +13,10 @@ say what it risks.
 
 ## 1. Gather
 
-- The item. An issue: `gh issue view N`, and for a plan task the plan
-  section its body links (the plan's problem statement or Goal). A file
-  item (until MIG-5): `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`.
+- The item. An issue: `gh api repos/{owner}/{repo}/issues/N`, and for a
+  plan task the plan section its body links (the plan's problem statement
+  or Goal). A file item (until MIG-5):
+  `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`.
 - `git add -N .`, then `git diff main --stat`. Every file in it belongs to
   this item; delete or leave out a stray file (scratch output, a log).
 - From this session: each check run after the last edit with its result
@@ -75,7 +76,9 @@ An **easy** item gets the opening line and `## Evidence`, nothing else.
 ## 4. Hand over
 
 Write the commit message to `commit.txt` and the body to `pr.md` in the
-scratchpad, for `git commit -F` and `gh pr create --body-file` unchanged.
+scratchpad, for `git commit -F` and
+`gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=main -F body=@pr.md`
+unchanged.
 The owner report is short: the pull request link, the door, the choices the
 owner may want to change, review findings left and why, new findings filed
 (`#N`), and which item can start next.

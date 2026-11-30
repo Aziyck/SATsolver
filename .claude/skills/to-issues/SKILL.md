@@ -17,9 +17,8 @@ the `gh` calls. Your output is issues and the header of one plan file.
 
 Two modes. With `draft` first in the arguments you are in **draft mode**: you
 only write files into a folder, and every `gh` call you run is a read:
-`gh label list`, `gh issue list`, `gh issue view`, and `gh api` with no
-`-f`, `-F`, `--field`, `--raw-field`, `--input`, and no `-X` other than
-`GET`. Without it you
+`gh api` with no `-f`, `-F`, `--field`, `--raw-field`, `--input`, and no
+`-X` other than `GET`. Without it you
 create the issues, once the owner has seen the drafts of this source or has
 said to go ahead.
 
@@ -123,11 +122,11 @@ header, not applied in draft mode.
 ## 5. The commands
 
 Write `commands.sh` in the folder: the labels that do not exist yet
-(`gh label list` is a read, run it), then the `gh issue create` calls in
-file order, the sub-issue calls and the dependency calls, in the order of
+(`gh api --paginate "repos/{owner}/{repo}/labels?per_page=100" --jq '.[].name'` is a
+read, run it), then the issue creation calls in file order, the sub-issue calls and the dependency calls, in the order of
 `ISSUE-FORMAT.md`. A number or id that only exists after a call is a shell
-variable set from the previous call's output. `--body-file` gets the draft
-without its front matter (everything after the second `---` line).
+variable set from the previous call's output. `-F body=@<file>` gets the
+draft without its front matter (everything after the second `---` line).
 
 In draft mode, stop here: report the folder, the count of issues by source,
 and any decision you took (an area chosen between two, a re-rating). The
@@ -141,7 +140,8 @@ owner reads the drafts.
    if a call fails, stop and ask the owner (the fallback is a
    `Blocked by: #N` line in the body).
 2. A rerun skips an issue whose title already exists
-   (`gh issue list --state all --search "<title> in:title" --json number,id,title`),
+   (`T='<title>' gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title == env.T) | "\(.number) \(.id)"'`;
+   the title travels in `T`, so its quotes need no escaping in `jq`),
    and sets its number and id variables from that output, so the later
    calls still have them. A sub-issue or dependency call that answers
    "already" is done. A run that stopped half-way is finished, not

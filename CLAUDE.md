@@ -45,8 +45,9 @@
     own access. `gh auth status` calls the token invalid; ignore it.
   - GraphQL is refused (HTTP 403), so `gh issue ...`, `gh pr ...` (also
     `gh pr checkout`), `gh label ...`, `gh search` and `gh api graphql`
-    fail. Where a skill names one, use the REST call; keep `{owner}/{repo}`
-    literal, `gh api` fills it in from the git remote:
+    fail. The skills name the REST forms (F22); for anything else, these
+    are tested. Keep `{owner}/{repo}` literal, `gh api` fills it in from
+    the git remote:
     - list open issues, pull requests left out (the endpoint returns both):
       `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`
     - only those with a label, filtered here (the `labels=` query parameter
@@ -64,8 +65,8 @@
     - dependencies and sub-issues, read: `.../issues/N/dependencies/blocked_by`
       and `.../issues/N/sub_issues`
   - Not tested: writing dependencies or sub-issues (the first thing MIG-5
-    checks). Pull requests and their review threads have REST routes too;
-    the refusal message names them.
+    checks). Pull requests and their review threads: see
+    `.claude/skills/write-plan/REVIEW.md` (tested 2026-11-30, F22).
   - What a session posts shows under the owner's account, so a comment ends
     with the footer the session's instructions give. `do-item` stops and
     names the problem when it cannot read the issue.

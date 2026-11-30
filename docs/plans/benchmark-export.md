@@ -1,10 +1,12 @@
 # Plan: extended export of benchmarks
 
 - **Written:** 2026-12-01
-- **Related:** [cnf-features](https://github.com/Aziyck/SATsolver/pull/157)
-  (the features and the CNF hash this export carries; in that pull request
-  ADR 0009 fixes the hash rule and ADR 0011 stores the features once per
-  formula, in the `cnf_features` table, while rows carry only `cnf_sha256`),
+- **Related:** [cnf-features.md](cnf-features.md)
+  (the features and the CNF hash this export carries),
+  [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md) (the hash
+  rule), [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)
+  (features stored once per formula in the `cnf_features` table; rows carry
+  only `cnf_sha256`),
   [ADR 0010](../adr/0010-an-export-is-a-job.md) (an export is a job),
   [Benchmarking](../guide/benchmarking.md) ("CSV columns"),
   issue #104 (A6, rows kept in server memory)
@@ -309,7 +311,7 @@ the manager.
 
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
-| The cnf-features plan (#157) changes again before it merges | MUST 3, 4, 5, 8 and the snapshot follow its current text: keys `cnf_<key>`, `cnf_features_version` on the benchmark job, features stored once per hash in the `cnf_features` table, rows holding only `cnf_sha256` | re-read #157 when it merges and align this doc in the same round | no |
+| The cnf-features plan changes during its review or its tasks | MUST 3, 4, 5, 8 and the snapshot follow its current text: keys `cnf_<key>`, `cnf_features_version` on the benchmark job, features stored once per hash in the `cnf_features` table, rows holding only `cnf_sha256` | a change to it that touches these points edits this doc in the same pull request | no |
 | A formula shared by benchmarks of two different `cnf_features_version` | its `instances.csv` row would need two sets of features | one row per hash and version; `instances.csv` gets a `cnf_features_version` column too | no |
 | The row snapshot at the 200,000-run limit is about 1 GB on disk | an export of a huge benchmark needs that much free disk for a while | the estimate shows the snapshot size too; measured in the first task | no |
 | A generator changed since the benchmark ran | its cases mismatch, and their CNF files are missing from the zip | that is MUST 7 doing its job; the manifest names the cases | no |

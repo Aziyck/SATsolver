@@ -57,4 +57,6 @@ What becomes easier, what becomes harder, what to watch.
 | [0006](0006-the-solver-child-ends-with-its-stdin.md) | The solver child ends when its stdin reaches its end; the parent keeps it open for the run |
 | [0007](0007-each-job-chooses-its-interpreter.md) | Each solve or benchmark job chooses Python or PyPy; the server finds PyPy, the browser never names a path |
 | [0008](0008-work-items-are-github-issues.md) | Work items are GitHub issues; plans are design docs reviewed in a pull request |
-| [0010](0010-an-export-is-a-job.md) | An extended export is a job of its own kind, working from a snapshot of the rows |
+| [0009](0009-cnf-hash-is-sha256-of-canonical-dimacs.md) | The CNF hash is the SHA-256 of the canonical DIMACS text; nothing else is normalised |
+| [0010](0010-an-export-is-a-job.md) | An extended export is a job of its own kind, working from a snapshot of the rows and their CNF feature entries |
+| [0011](0011-cnf-features-are-stored-once-per-formula.md) | CNF features are stored once per formula in their own table, keyed by the CNF hash; rows carry only the hash |

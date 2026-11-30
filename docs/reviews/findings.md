@@ -879,7 +879,7 @@ gets a dated file of its own in this folder instead, like
     pointer for making a plan's issues, and `do-item`'s `none yet` branch
     names `/write-plan issues <name>`.
 
-- [ ] **F22. Five skills name `gh` commands that fail in a cloud session**
+- [x] **F22. Five skills name `gh` commands that fail in a cloud session** - Done 2026-11-30.
   (added 2026-11-30, found while MIG-4)
   - **Difficulty:** medium (five skills and the `do-item` eval fixture; a
     skill changes only after three uses since its last change: `AGENTS.md`,
@@ -933,7 +933,33 @@ gets a dated file of its own in this folder instead, like
     copied into all six cases. Run as the skills now write them,
     `do-item`'s reads (#93) and `write-plan review`'s (#89) get no GraphQL
     refusal.
-  - **Waiting:** the owner, in a cloud session, runs `/do-item #N` on an
-    open issue and `/write-plan review <PR#>` on an open test pull request
-    with a review thread; neither skill can be started by a session itself.
-    The item closes when both get past their first `gh` call.
+  - **Seen in a cloud session (2026-11-30, the owner's go-ahead):** a nested
+    `claude -p` ran both skills against GitHub. `/do-item #95` (a test
+    issue; Sonnet, as the skill pins, told to stop after step 1) read the
+    issue, its comments and its `blocked_by` dependencies. `/write-plan
+    review 96` (a throwaway `plan/f22-review-test` pull request with one
+    test review comment; Haiku) listed the thread, edited the doc, pushed
+    `c14cb8a`, replied and resolved it, and returned to the branch it
+    started on. Neither met a GraphQL refusal. #95 and #96 were closed
+    afterwards. The `/do-item` run met another refusal, F23.
+
+- [ ] **F23. A permission check can refuse the skills' `{owner}/{repo}` calls**
+  (added 2026-11-30, found while F22)
+  - **Difficulty:** easy
+  - **Problem:** every `gh api` call in the skills names the repository as
+    the literal `repos/{owner}/{repo}/...`, which `gh` fills in from the git
+    remote. Claude Code's Bash permission check reads the braces as a shell
+    variable it cannot check, and in a session where commands need approval
+    it refused the call: "A variable in braces in this command can't be
+    checked before it runs" (a nested `claude -p` with `--allowedTools
+    "Bash(gh api:*)"`, running `/do-item #95`). That run read the remote
+    from `.git/config` and wrote `Aziyck/SATsolver` instead, so it got
+    through; a stricter run would stop there. In this session (auto mode)
+    the same calls ran, and the `/write-plan review` run did not meet it.
+  - **Fix:** decide between the literal `Aziyck/SATsolver` in the skills (a
+    fork must edit them) and one sentence where each skill first calls
+    `gh api`, saying to write the repository from `git remote get-url
+    origin` when braces are refused.
+  - **Done when:** `/do-item #N` in a `claude -p` session with
+    `--allowedTools "Bash(gh api:*)" "Read"` reads the issue without a
+    refused command.

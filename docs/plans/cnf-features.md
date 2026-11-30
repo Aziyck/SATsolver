@@ -56,13 +56,14 @@ benchmark view.
    `stop_requested(token)` between its passes.
 7. **Timing kept apart.** The time spent on features is not in any run's
    `elapsed` and does not count against a run's timeout; it is reported as
-   `cnf_features.seconds`.
+   `cnf_seconds`.
 8. **Memory measure kept honest.** On a large CDCL Solve job in process
    (Random 3-SAT, n chosen so the solve takes a few seconds), `peak_memory_mb`
    with features is within 5% of the value without them.
 9. **One description per field.** A catalogue in `sat_core` lists each field
-   with key, label, unit, group and a one-line meaning. A test checks that the
-   keys the compute function returns equal the catalogue's keys, and that
+   with key, label, unit, group and a one-line meaning; every key starts with
+   `cnf_`. A test checks that the keys the compute function returns, less
+   `version` and `error`, equal the catalogue's keys, and that
    `docs/algorithms/cnf-features.md` has an entry for each key.
 10. **Solve page.** The Solve page's instance panel shows a "CNF features"
     section, collapsed by default, from the live `instance` event or, for a
@@ -82,7 +83,8 @@ benchmark view.
     1, raised whenever a field is added, removed or redefined (the hash rule
     included). A benchmark job records the version it computed in its stored
     result as `cnf_features_version`, so an export can tell without reading
-    its rows whether the job has features (absent: none, an older job) and
+    its rows whether the job has features (absent: none, a benchmark run
+    before this plan; the export plan greys out "Extended..." on it) and
     which set; rows of different versions can then be mixed knowingly.
 13. **Stored once per formula.** After a job sends the features of a hash,
     the features table holds exactly one entry for that hash and version,
@@ -192,18 +194,25 @@ page owns the exact definitions.
 | Group | Keys |
 |---|---|
 | Identity | `cnf_sha256` |
-| Size | `variables`, `max_variable`, `clauses`, `literals`, `clause_variable_ratio` |
-| Clause lengths | `clause_length_min`, `clause_length_mean`, `clause_length_max`, `unit_share`, `binary_share`, `ternary_share`, `horn_share` |
-| Polarity | `positive_share`, `pure_variables`, `pure_fixpoint_variables`, `polarity_balance_mean`, `polarity_balance_std`, `polarity_balance_min`, `polarity_balance_max` |
-| Variable degree | `degree_mean`, `degree_std`, `degree_max`, `degree_gini` |
-| Structure | `components`, `largest_component_share`, `root_units`, `root_conflict`, `implication_sccs`, `equivalent_variables` |
-| Random 3-SAT | `threshold_ratio` (m/n divided by 4.267; `null` for every other problem) |
-| Regularity | `compression_ratio` (zlib size of the canonical DIMACS over its plain size) |
-| Bookkeeping | `version`, `seconds`, `error` |
+| Size | `cnf_variables`, `cnf_max_variable`, `cnf_clauses`, `cnf_literals`, `cnf_clause_variable_ratio` |
+| Clause lengths | `cnf_clause_length_min`, `cnf_clause_length_mean`, `cnf_clause_length_max`, `cnf_unit_share`, `cnf_binary_share`, `cnf_ternary_share`, `cnf_horn_share` |
+| Polarity | `cnf_positive_share`, `cnf_pure_variables`, `cnf_pure_fixpoint_variables`, `cnf_polarity_balance_mean`, `cnf_polarity_balance_std`, `cnf_polarity_balance_min`, `cnf_polarity_balance_max` |
+| Variable degree | `cnf_degree_mean`, `cnf_degree_std`, `cnf_degree_max`, `cnf_degree_gini` |
+| Structure | `cnf_components`, `cnf_largest_component_share`, `cnf_root_units`, `cnf_root_conflict`, `cnf_implication_sccs`, `cnf_equivalent_variables` |
+| Random 3-SAT | `cnf_threshold_ratio` (m/n divided by 4.267; `null` for every other problem) |
+| Regularity | `cnf_compression_ratio` (zlib size of the canonical DIMACS over its plain size) |
+| Bookkeeping | `version`, `cnf_seconds`, `error` |
 
-`root_units` and `root_conflict` come from unit propagation at level 0 only
-(no decisions, no failed-literal probing). `implication_sccs` and
-`equivalent_variables` come from the strongly connected components of the
+Every feature key starts with `cnf_`, so the catalogue's keys are the export
+plan's column names with no renaming. `cnf_variables` and `cnf_clauses`
+equal the row's existing `variables` and `clauses` (the CSV's
+`cnf_variables` and `cnf_clauses` columns), so the export writes each once.
+`version` and `error` are bookkeeping, not features: they are not in the
+catalogue (the export writes `error` as `cnf_features_error`).
+
+`cnf_root_units` and `cnf_root_conflict` come from unit propagation at level
+0 only (no decisions, no failed-literal probing). `cnf_implication_sccs` and
+`cnf_equivalent_variables` come from the strongly connected components of the
 binary implication graph.
 
 ### JSON shape
@@ -212,9 +221,9 @@ binary implication graph.
 "cnf_features": {
   "version": 1,
   "cnf_sha256": "3f2a...",
-  "variables": 64, "clauses": 1024, "...": "...",
-  "threshold_ratio": null,
-  "seconds": 0.004,
+  "cnf_variables": 64, "cnf_clauses": 1024, "...": "...",
+  "cnf_threshold_ratio": null,
+  "cnf_seconds": 0.004,
   "error": null
 }
 ```
@@ -245,7 +254,7 @@ hash. For a Solve or encode job the flow is the same inside
   early, and the job ends cancelled exactly as a cancel during encoding does
   (MUST 6). No row of that case is written, as today.
 - **Skip during the computation:** not checked there; the skip applies to the
-  case's runs as today, which become SKIPPED with the features attached.
+  case's runs as today, which become SKIPPED with the hash on their rows.
 - **The job process is killed** (out of memory at the OS level, the server
   stops): the job ends `failed` or `interrupted` as it would during encoding;
   nothing partial is stored.
@@ -319,6 +328,6 @@ it misses a target, trim or merge fields before building it properly.
 | The canonical copy raises the job's memory peak at the clause limit (about twice the formula's size, roughly 150-250 MB at 2,000,000 3-literal clauses, estimated) | a Solve job's `peak_memory_mb` could show the copy instead of the solver | MUST 8 tests it; if it fails, reset the high-water mark on Linux after the features, or build the hash without a full copy | no |
 | The features table only grows: entries are not deleted with their jobs | the database grows by a few kilobytes per distinct formula | acceptable for Tier 1; a later item can delete entries no row or job refers to | no |
 | Tasks touching `sat_web/store.py` and `sat_web/manager.py` | rated hard (stored data, concurrency) | split so the compute function and the doc page are easy or medium tasks, and only the storage and event task is hard | no |
-| The 3-SAT threshold 4.267 is only meaningful for uniform random 3-SAT; the planted SAT and forced UNSAT variants shift it | `threshold_ratio` misleads on those variants | the doc page says so; open question for the thesis partner whether to report it for them at all | no |
+| The 3-SAT threshold 4.267 is only meaningful for uniform random 3-SAT; the planted SAT and forced UNSAT variants shift it | `cnf_threshold_ratio` misleads on those variants | the doc page says so; open question for the thesis partner whether to report it for them at all | no |
 | A Tier 1 field turns out slower than its target (the SCCs or unit propagation at the clause limit) | the 5 s target is missed | trim per the order of work; the field moves to Tier 2 | no |
 | A later change to the canonical rule | hashes before and after no longer match | ADR 0009 fixes the rule; a change needs a new ADR and raises `version` (MUST 12) | no |

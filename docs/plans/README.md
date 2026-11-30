@@ -37,6 +37,8 @@ label. Statuses live on the issues, not here. Finished plans move to
    MEM-8, last).
 2. **Features:** [cnf-features.md](cnf-features.md) (issues once accepted).
    The export and the benchmark view plans build on it.
+3. **Features:** [benchmark-export.md](benchmark-export.md), after
+   cnf-features, whose features it exports.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

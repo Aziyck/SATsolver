@@ -39,13 +39,13 @@ export**).
    starts an export job; the dialog then shows its progress bar and a Stop
    button, and when the job ends, downloads the zip.
 
-   | File | In the zip |
-   |---|---|
-   | `runs.csv` | always |
-   | `manifest.json` | always |
-   | `instances.csv` | checked by default |
-   | `dictionary.json` and `README.md` | checked by default (one checkbox) |
-   | `cnf/<cnf_sha256>.cnf` | unchecked by default |
+   | File | What it holds | In the zip |
+   |---|---|---|
+   | `runs.csv` | One line per run: today's CSV, with the CNF feature columns and `cnf_match` (does the rebuilt formula still match the run) added at the end. | always |
+   | `manifest.json` | How the data was made: the export time, the app's commit, each benchmark with the full request it was started with (the settings that run it again), which run used which formula, and the mismatched cases. | always |
+   | `instances.csv` | One line per distinct formula: its hash, problem, parameters and features. No solver results. | checked by default |
+   | `dictionary.json` and `README.md` | What every column of the two CSVs means: unit, type and a one-line meaning. The same content twice, generated from one source: the JSON for a program that reads the data, the README for a person. | checked by default (one checkbox) |
+   | `cnf/<cnf_sha256>.cnf` | One DIMACS file per distinct formula, named by its hash; runs of the same formula share one file, and a run's `cnf_sha256` names its file. | unchecked by default |
 
 3. **When "Extended…" is greyed out.** With a tooltip that says why: the
    benchmark has no CNF features (its stored result has no
@@ -332,3 +332,21 @@ after this one and the cnf-features plan:
 
 An export made before a rerun becomes outdated (MUST 14), which is all this
 plan needs from it.
+
+## Later: running a benchmark again from a manifest (its own plan)
+
+Written down here so it is not lost; a plan of its own,
+`benchmark-import-manifest`, after this one:
+
+- on the Benchmarks page, a button that takes a `manifest.json` from an
+  extended export and starts each benchmark it lists again, from the full
+  request the manifest holds, so a colleague can repeat an experiment on
+  their own machine;
+- open for that plan: what happens when the request names a solver option or
+  a problem field that no longer exists (the same question A3 met for
+  ProbSAT's old options), whether the new benchmarks are compared with the
+  original ones automatically, and how a manifest from a newer
+  `format_version` is refused.
+
+This plan only has to put the full request of each benchmark in the manifest
+(MUST 9), which it does.

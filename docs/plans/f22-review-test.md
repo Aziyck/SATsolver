@@ -12,4 +12,6 @@ read and a line to comment on.
 
 ## Decision
 
-Keep the doc short.
+Keep the doc short. Reason: it exists only to exercise the review flow (F22),
+so it carries no design to argue for. A real plan would carry every section
+of `DESIGN-DOC-FORMAT.md`.

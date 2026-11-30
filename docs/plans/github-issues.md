@@ -398,7 +398,7 @@ and findings met along the way are still filed in `docs/reviews/findings.md`.
     request was closed unmerged and its branch deleted. The three GraphQL
     calls in `REVIEW.md` ran as written.
 
-- [ ] **MIG-4. Cloud sessions reach issues**
+- [x] **MIG-4. Cloud sessions reach issues** - Done 2026-11-30.
   - **Difficulty:** medium
   - **How:** in a cloud session, find out how it can read, create and
     comment on an issue with the access it already has (the Claude GitHub
@@ -411,6 +411,23 @@ and findings met along the way are still filed in `docs/reviews/findings.md`.
     session lists the open issues, creates a test issue, comments on it and
     closes it as not planned (seen by the owner, since a local session
     cannot start one).
+  - **Built as:** nothing to add to `.claude/hooks/session-start.sh`: a
+    cloud session has `gh` and its REST calls work with the session's own
+    access, shown as the owner's account (`gh auth status` says the token is
+    invalid, which does not matter). GraphQL is refused (HTTP 403), which
+    fails `gh issue`, `gh pr` (`gh pr checkout` too), `gh label`, `gh search`
+    and `gh api graphql`. The note in `CLAUDE.md` ("Notes for Claude Code")
+    gives the REST calls, each run on 2026-11-30: list (the issues endpoint
+    also returns pull requests, so they are filtered out; a label filter in
+    the query returned nothing, so labels are filtered in `jq`), read,
+    create, comment, close, add and remove a label, and read dependencies
+    and sub-issues. `do-item` step 1 says to use those REST forms in a cloud
+    session, so a GraphQL refusal is not read as "cannot read the issue";
+    its `gh issue` commands stay, because the `do-item` eval fixture maps
+    them to its saved files. Seen by the owner: test issue #91, created,
+    commented on, labelled and unlabelled, and closed as not planned.
+    Not tested: writing dependencies and sub-issues (MIG-5 checks those
+    first). The other skills still name the GraphQL commands: F22.
 
 - [ ] **MIG-5. The switch: migrate the open items and rewrite the workflow docs**
   - **Difficulty:** medium

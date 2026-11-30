@@ -878,3 +878,34 @@ gets a dated file of its own in this folder instead, like
   - **Done when:** `grep -rn "/to-issues <name>" .claude/skills` finds no
     pointer for making a plan's issues, and `do-item`'s `none yet` branch
     names `/write-plan issues <name>`.
+
+- [ ] **F22. Five skills name `gh` commands that fail in a cloud session**
+  (added 2026-11-30, found while MIG-4)
+  - **Difficulty:** medium (five skills and the `do-item` eval fixture; a
+    skill changes only after three uses since its last change: `AGENTS.md`,
+    "Conventions")
+  - **Problem:** a cloud session refuses GitHub's GraphQL (HTTP 403), and
+    `gh issue ...`, `gh pr ...` (`gh pr checkout` too, run 2026-11-30),
+    `gh label ...`, `gh search` and `gh api graphql` use it. The skills name
+    them: `do-item` (`gh issue view`, `gh issue list`, `gh issue edit`),
+    `to-issues` (`gh issue view`, `gh label list`, `gh label create`,
+    `gh issue create`, `gh issue list --search`), `write-pr` (`gh issue
+    view`, `gh pr create`), `retro` (`gh pr view`, `gh issue list`) and
+    `write-plan` (`gh pr view`, `gh pr checkout`, `gh pr comment`,
+    `gh pr create`, `gh pr list`, and in `REVIEW.md` the three `gh api
+    graphql` calls that list, answer and resolve review threads). MIG-4 put
+    the REST forms in `CLAUDE.md` and one sentence in `do-item` pointing
+    there; every other skill still sends a cloud session to a command that
+    fails, and a session reaches the REST form only by reading the note.
+  - **Fix:** each failing command gets its `gh api` REST form in the skill,
+    where the skill first uses it, from the forms tested in `CLAUDE.md`.
+    Review threads use the routes the refusal message names
+    (`pulls/{n}/ccr/review_threads`, `.../ccr/comments/{id}/resolve`);
+    `gh pr checkout` becomes `git fetch origin pull/<n>/head` and a
+    checkout. A route not tried yet is run in a cloud session before it is
+    written down. `do-item`'s eval fixture (`evals/_fixture/world.sh` and
+    its copies) maps the new commands to its saved files.
+  - **Done when:** `grep -rnE "gh (issue|pr|label|search) |gh api graphql" .claude/skills --include=*.md`,
+    `evals/` left out, finds nothing; and in a cloud session `/do-item #N`
+    reads an issue and its dependencies, and `/write-plan review <PR#>`
+    lists a test pull request's review threads, without a GraphQL refusal.

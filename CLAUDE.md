@@ -39,6 +39,36 @@
 - Line endings: git stores LF and converts on checkout (`.gitattributes`), and
   Edit keeps a file's own endings. Edit files with Edit; a CRLF rule from a
   parent folder's `CLAUDE.md` does not apply here.
+- GitHub issues from a cloud session (tested 2026-11-30, MIG-4; the session
+  needs no setup in `.claude/hooks/session-start.sh`):
+  - `gh` is installed and its REST calls (`gh api`) work with the session's
+    own access. `gh auth status` calls the token invalid; ignore it.
+  - GraphQL is refused (HTTP 403), so `gh issue ...`, `gh pr ...` (also
+    `gh pr checkout`), `gh label ...`, `gh search` and `gh api graphql`
+    fail. Where a skill names one, use the REST call; keep `{owner}/{repo}`
+    literal, `gh api` fills it in from the git remote:
+    - list open issues, pull requests left out (the endpoint returns both):
+      `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`
+    - only those with a label, filtered here (the `labels=` query parameter
+      returned nothing for a labelled issue):
+      `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title)"'`
+    - add a label: `gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`;
+      remove one: `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20medium"`
+      (a space in the name is `%20`)
+    - read one issue and its comments: `gh api repos/{owner}/{repo}/issues/N`
+      and `.../issues/N/comments`
+    - create: `gh api repos/{owner}/{repo}/issues -f title=... -f body=...`
+    - comment: `gh api repos/{owner}/{repo}/issues/N/comments -f body=...`
+    - close: `gh api -X PATCH repos/{owner}/{repo}/issues/N -f state=closed -f state_reason=not_planned`
+      (`completed` for done)
+    - dependencies and sub-issues, read: `.../issues/N/dependencies/blocked_by`
+      and `.../issues/N/sub_issues`
+  - Not tested: writing dependencies or sub-issues (the first thing MIG-5
+    checks). Pull requests and their review threads have REST routes too;
+    the refusal message names them.
+  - What a session posts shows under the owner's account, so a comment ends
+    with the footer the session's instructions give. `do-item` stops and
+    names the problem when it cannot read the issue.
 
 ## Difficulty and models
 

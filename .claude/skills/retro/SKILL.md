@@ -21,8 +21,7 @@ Start with what the repository already records, before any transcript:
   and `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments` (line
   comments);
 - findings filed "found while" an item: issues
-  (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.body // "") | test("found while"; "i")) | "#\(.number) \(.state) \(.title)"'`)
-  and, until MIG-5, `grep -rn "found while" docs/reviews docs/plans`.
+  (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.body // "") | test("found while"; "i")) | "#\(.number) \(.state) \(.title)"'`).
 
 Then the sessions. This session is in your context. Earlier sessions of a
 local Claude Code are JSONL files in `~/.claude/projects/<repo path with

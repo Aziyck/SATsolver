@@ -63,9 +63,10 @@
     - close: `gh api -X PATCH repos/{owner}/{repo}/issues/N -f state=closed -f state_reason=not_planned`
       (`completed` for done)
     - dependencies and sub-issues, read: `.../issues/N/dependencies/blocked_by`
-      and `.../issues/N/sub_issues`
-  - Not tested: writing dependencies or sub-issues (the first thing MIG-5
-    checks). Pull requests and their review threads: see
+      and `.../issues/N/sub_issues`; written with an issue's `id`, not its
+      number (`ISSUE-FORMAT.md` in `to-issues`; tested from a local session
+      in MIG-5, not yet from a cloud session)
+  - Pull requests and their review threads: see
     `.claude/skills/write-plan/REVIEW.md` (tested 2026-11-30, F22).
   - What a session posts shows under the owner's account, so a comment ends
     with the footer the session's instructions give. `do-item` stops and

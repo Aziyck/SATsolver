@@ -134,11 +134,16 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 
 | Term | Meaning |
 |---|---|
-| review | A dated list of findings about the existing code (`docs/reviews/`). |
-| plan | The design and task list of a feature that is not built yet (`docs/plans/`). |
-| item | One finding or task with an ID (A3, OPT-1): the unit of work, about one commit. |
+| item | One unit of work as a GitHub issue, about one commit; its type is `fix` or `feature`. An item migrated from the files keeps its old ID (A3, OPT-1) at the start of its title. |
+| finding | A problem noticed in the existing code (a bug, a risk, a clean-up). Its issue has type `fix`. |
+| fix / feature | The two types of item. A `fix` changes existing code that is wrong or worse than it should be and starts from a reproduction or the code; a `feature` is a task of a plan and starts from the design. |
+| plan | The engineering design doc of a feature (`docs/plans/`); its tasks are issues. It is a draft (only on its pull request branch), accepted (on `main`, `Issues: none yet`), in progress (`Issues: #N`) or done (in `docs/plans/done/`). |
+| parent issue | The issue that groups the items of one plan or one audit as sub-issues and links its file. |
+| status of an item | open, waiting (blocked or needs decision), done (closed as completed) or dropped (closed as not planned). Not the same as a run's status. |
+| review | A check of a change before it merges: the `reviewer` agent's on a diff, the owner's on a design doc pull request. |
+| audit | A deliberate pass over the whole repository; it produces issues (`docs/reviews/` keeps the 2026-10-16 one). |
 | done when | The observable behaviour that proves an item is finished. The agent turns it into a test first. |
 | difficulty | easy, medium or hard: how much can go wrong, which decides the model and the review an item gets. |
-| blocked | An item that must wait until the items it names are closed. |
-| needs decision | An open choice only the user can make. Work on the item stops there. |
+| blocked | An issue with an open `blocked by` dependency. |
+| needs decision | An issue with the `needs-decision` label: an open choice only the owner can make. Work on the item stops there. |
 | ADR | Architecture decision record: a short, numbered, never-edited note of one decision and its reasons (`docs/adr/`). |

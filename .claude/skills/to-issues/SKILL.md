@@ -29,13 +29,10 @@ said to go ahead.
     ([`DESIGN-DOC-FORMAT.md`](../write-plan/DESIGN-DOC-FORMAT.md)) whose header
     says `Issues: none yet` has no task list: cut its Requirements into tasks
     (step 2).
-  - An older plan has its tasks in `## Tasks`: take each `- [ ]` item. A
-    `- [x]` item is closed; skip it.
   - A plan whose header already has `Issues: #N` or a link to a parent issue
     has its issues: stop and say so.
 - **An audit file** (`docs/reviews/<date>-audit.md`): each `- [ ]` item.
-- **Findings:** the IDs or titles named, from `docs/reviews/findings.md` or
-  from the conversation. Standalone: no parent.
+- **Findings:** the ones named in the conversation. Standalone: no parent.
 
 The folder for the drafts: the scratchpad when the system prompt names one,
 `mkdir -p` first.
@@ -80,11 +77,10 @@ Rules, in this order:
    `Blocked by` line removed (labels and dependencies carry them), plus the
    "where it came from" line. A note after the title
    (`(added 2026-11-13, found while A2)`) goes into that line:
-   `From docs/reviews/findings.md (A23; added 2026-11-13, found while A2).`
+   `From the 2026-10-16 audit (A4; added 2026-11-13, found while A2).`
    A reference to text elsewhere in the source ("see 'Optional later'
    above", "the shared checks above") becomes a link to that section of
-   the file on `main`. For a plan task, link the plan's section it builds;
-   for an older plan, its `## Tasks` section and the task ID.
+   the file on `main`. For a plan task, link the plan's section it builds.
 2. **Difficulty.** Copy it, then compare the files the fix names with the
    hard triggers in `docs/plans/README.md` ("Difficulty"). A match with no
    `Not hard` line becomes `difficulty: hard`, with one line in the body:
@@ -111,13 +107,8 @@ draft in the folder or an issue that already exists, and no draft has two
 ## 4. Plan header
 
 For a plan, write `header.md` in the folder: the exact change to the plan's
-header, not applied in draft mode.
-
-- A design doc: `- **Issues:** none yet` becomes `- **Issues:** #<parent>`.
-- An older plan: the status word of its `- **Status:**` line becomes
-  `in progress`, keeping any note after it (`in progress (MEM-1 to MEM-3
-  done 2026-11-23)`), and a line `- **Issues:** #<parent>` is added under
-  `Written`.
+header, not applied in draft mode: `- **Issues:** none yet` becomes
+`- **Issues:** #<parent>`.
 
 ## 5. The commands
 
@@ -143,9 +134,10 @@ owner reads the drafts.
    (`T='<title>' gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title == env.T) | "\(.number) \(.id)"'`;
    the title travels in `T`, so its quotes need no escaping in `jq`),
    and sets its number and id variables from that output, so the later
-   calls still have them. A sub-issue or dependency call that answers
-   "already" is done. A run that stopped half-way is finished, not
-   duplicated.
+   calls still have them. Before a sub-issue or dependency call, read the
+   parent's `sub_issues` or the issue's `dependencies/blocked_by` and skip a
+   link that is there: a repeated link gets a 422. A run that stopped
+   half-way is finished, not duplicated.
 3. Apply `header.md` to the plan file and commit it to `main` on its own,
    docs only, with the subject `Plan <name>: issues created (#<parent>)`.
 4. Report the parent's URL and the issues made, as a list of `#N title`.

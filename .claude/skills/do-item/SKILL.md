@@ -1,7 +1,7 @@
 ---
 name: do-item
-description: "Work one item: a GitHub issue (#12), a file item (A3, RUNNER-2), a plan name, a pasted bug report, or the next item in the work queue. Test-first, reviewed, closed."
-argument-hint: "[#N, item ID, plan name or bug report; empty for the next item]"
+description: "Work one item: a GitHub issue (#12, or an old ID such as A4 that its title starts with), a plan name, a pasted bug report, or the next item in the work queue. Test-first, reviewed, closed."
+argument-hint: "[#N, old item ID, plan name or bug report; empty for the next item]"
 disable-model-invocation: true
 model: sonnet
 effort: high
@@ -10,8 +10,8 @@ effort: high
 Work exactly one item: $ARGUMENTS
 
 The rules live elsewhere and are not repeated here: the order of work, the
-item format, the difficulty rules and the closing rule in
-`docs/plans/README.md`; branches and the final checks in `AGENTS.md`
+difficulty rules and the closing rule in `docs/plans/README.md`; the issue
+format in `.claude/skills/to-issues/ISSUE-FORMAT.md`; branches and the final checks in `AGENTS.md`
 ("Working on items", "Before you finish"); the model and review for each
 difficulty in `CLAUDE.md`. This skill is the order to work in. `/do-item-hard`
 runs the same steps on Opus.
@@ -26,21 +26,21 @@ runs the same steps on Opus.
   plan section the body links. When `gh` cannot read the issue (not
   installed, not logged in, no network, no such issue), stop and tell the
   owner that; do not fall back to the files.
-- **A file ID (`A4`, `MEM-4`)**, until MIG-5 moves the open items:
-  `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`, then read the whole item
-  and the header of its file. A line that says `Moved to #N` is issue `#N`.
+- **An old ID (`A4`, `MEM-4`):** the open issue whose title starts with
+  `<ID>. `
+  (`T='<ID>. ' gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | startswith(env.T)) | "#\(.number) \(.title)"'`):
+  work that issue. With no open issue the item is closed; tell the owner,
+  and stop.
 - **A plan name:** read the `Issues:` line of its header.
   - `#N`: the first open sub-issue of that parent that can start, in the
     parent's order (`gh api --paginate repos/{owner}/{repo}/issues/N/sub_issues`).
   - `none yet`: the plan is accepted and its issues are not made. Tell the
     owner to run `/write-plan issues <name>`, and stop.
-  - no `Issues:` line (an older plan): its first open task in `## Tasks`.
 - **Nothing:** follow "Order of work" in `docs/plans/README.md` to the first
   item that can start. A plan gives its tasks as in "A plan name". The rest
   are the open `type: fix` issues, lowest number first
   (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title)"'`),
-  and, until MIG-5, the open `- [ ]` items of the audit and `findings.md`.
-  Name any accepted plan (`Issues: none yet`) met on the way: its issues are
+  the sub-issues of an audit's parent among them. Name any accepted plan (`Issues: none yet`) met on the way: its issues are
   still to be made.
 - **A bug report without an ID** (a console error, a traceback, a wrong
   result): the report is the item, and its "done when" is "the reported
@@ -53,18 +53,15 @@ For a plan task, read the whole plan: Goal, Non-goals, Design and
 built inside that design, and a rejected option stays rejected.
 
 An item **can start** when it is open, everything that blocks it is closed
-(a file item's `Blocked by` line; an issue's `blocked by` dependencies, or a
-`Blocked by: #N` line in its body where the dependency API was not usable),
-and it has no undecided `Needs decision` (a file item's line; an issue's
-`needs-decision` label, whose question sits in the body and whose answer in
-a comment). When it cannot, tell the owner what it waits for and stop; when
+(its `blocked by` dependencies, or a `Blocked by: #N` line in its body where
+the dependency API was not usable), and it has no `needs-decision` label
+(the question sits in the body, the answer in a comment). When it cannot, tell the owner what it waits for and stop; when
 nothing in the queue can start, say what each open item waits for.
 
 Then **re-rate** it. List the files the fix or task will touch and compare
 them with the hard triggers in `docs/plans/README.md` ("Difficulty"). When a
-trigger matches and the item is not hard and has no `Not hard:` line, change
-its difficulty line to `hard (re-rated <date>: <trigger>)`; for an issue,
-swap its `difficulty:` label
+trigger matches and the item is not hard and has no `Not hard:` line, swap
+its `difficulty:` label
 (`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
 then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
 and add a comment
@@ -145,11 +142,9 @@ task skips this step.
   Non-goals exclude; or a design that turns out not to work (say what you
   found).
 - Stay inside the item. Each other problem you meet, file now as a **new
-  finding** and carry on: working an issue, through the `to-issues` skill as
-  a standalone `type: fix` issue whose body says `Found while #N`; working a
-  file item, until MIG-5, at the end of `docs/reviews/findings.md`
-  (`docs/plans/README.md`, "Statuses and closing an item"). It goes into the
-  pull request body and the report to the owner; the fix waits for its own
+  finding** and carry on: through the `to-issues` skill, a standalone
+  `type: fix` issue whose body says `Found while #N`. It goes into the pull
+  request body and the report to the owner; the fix waits for its own
   session.
 
 **Done when** the loop is green: every test from step 2 passes, and for a
@@ -179,9 +174,7 @@ the item open, and report what was tried and where it failed.
 
 ## 6. Close
 
-1. Close the item. A file item is closed in its file; for the last task of
-   a plan, set the plan's status line to done. An issue is closed by the
-   pull request: its body starts with `Fixes #N` (`write-pr`), so nothing is
+1. Close the item. An issue is closed by the pull request: its body starts with `Fixes #N` (`write-pr`), so nothing is
    ticked. When the issue is the last open sub-issue of its plan's parent
    (every other one is closed), the same change moves the plan to
    `docs/plans/done/` (fix its relative links and the links to it), and the

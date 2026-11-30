@@ -49,9 +49,8 @@ anyway, so nothing is flipped by hand:
   since the merge is the acceptance.
 - `/do-item` with no argument names an accepted plan (`Issues: none yet`):
   its issues are still to be made, with `/write-plan issues <name>`.
-- Plans written before this format keep their `Status:` line. `to-issues`
-  sets it to `in progress` and adds the `Issues:` line when it makes their
-  issues.
+- Plans written before this format keep their `Status:` line next to their
+  `Issues:` line; their issues were made in MIG-5.
 
 ## Rules for writing one
 

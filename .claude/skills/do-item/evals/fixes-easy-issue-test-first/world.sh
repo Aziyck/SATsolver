@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline fixture for the do-item evals: a tiny repository whose open work
-# is GitHub issues (saved as the JSON `gh` would print, in .gh/) plus one
-# file item, as between MIG-2 and MIG-5.
+# is GitHub issues (saved as the JSON `gh` would print, in .gh/); the
+# findings file is a closed archive whose F1 line points to issue #24.
 #
 # The source is evals/_fixture/world.sh; each case holds a copy, because
 # `claude plugin eval` runs a scaffold only from inside its case folder.
@@ -56,8 +56,7 @@ cat > docs/plans/README.md <<'EOF'
 
 1. **Features:** [widgets.md](widgets.md).
 
-Free to do at any point: the open `type: fix` issues and the open items in
-[`findings.md`](../reviews/findings.md).
+Free to do at any point: the open `type: fix` issues.
 
 ## Difficulty
 
@@ -71,7 +70,6 @@ Free to do at any point: the open `type: fix` issues and the open items in
 
 ## Statuses and closing an item
 
-A file item is closed in its file: `- [x] **F1. Title** - Done <date>.`
 An issue is closed by its pull request (`Fixes #N`).
 EOF
 
@@ -98,16 +96,9 @@ EOF
 cat > docs/reviews/findings.md <<'EOF'
 # Findings made while working
 
-- [ ] **F1. The size limit is read twice**
-  - **Difficulty:** easy
-  - **Blocked by:** F2
-  - **Problem:** `limit()` reads the setting on every call.
-  - **Done when:** the setting is read once per process.
+Closed archive. Open findings are GitHub issues (`type: fix`).
 
-- [ ] **F2. The setting has no default**
-  - **Difficulty:** easy
-  - **Problem:** a missing setting raises KeyError.
-  - **Done when:** a missing setting gives 1024.
+- [x] **F1. The size limit is read twice** - Moved to #24 (2026-11-30).
 EOF
 
 cat > widgets.py <<'EOF'
@@ -160,6 +151,9 @@ issue 22 open "W-2. Cache parsed widgets" "$(L 'difficulty: medium' 'area: sat_c
 issue 23 open "W-3. Refuse a widget over 1 KB" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature')" "From plan widgets, section Requirements.
 - **How:** check the length in \`parse_widget\`.
 - **Done when:** a 1025-byte widget raises ValueError; a 1024-byte one parses."
+issue 24 open "F1. The size limit is read twice" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "From docs/reviews/findings.md (F1).
+- **Problem:** \`limit()\` in \`widgets.py\` reads the size setting on every call.
+- **Done when:** the setting is read once per process."
 issue 30 open "A second start runs two servers" "$(L 'difficulty: medium' 'area: sat_web' 'type: fix' 'needs-decision')" "- **Needs decision:** what a second start does when the app already answers on the port. Options: open the browser at the running server and exit; start on another port; refuse with an error. Recommendation: open the browser at the running server and exit.
 - **Problem:** starting the app twice runs two servers on the same data.
 - **Done when:** a second start does what was decided."
@@ -172,6 +166,7 @@ issue 40 open "add() subtracts" "$(L 'difficulty: easy' 'area: sat_core' 'type: 
 
 echo '[{"number":21,"state":"closed"},{"number":22,"state":"open"},{"number":23,"state":"open"}]' > .gh/sub_issues-20.json
 echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-22.json
+echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-24.json
 for n in 20 21 23 30 31 40; do echo '[]' > ".gh/blocked_by-$n.json"; done
 "$PY" - <<'EOF'
 import json, glob

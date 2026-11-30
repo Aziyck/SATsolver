@@ -3,7 +3,7 @@
 What an issue of this repository looks like, and what each label means.
 [ADR 0008](../../../docs/adr/0008-work-items-are-github-issues.md) records
 the decision; the plan is
-[github-issues.md](../../../docs/plans/github-issues.md).
+[github-issues.md](../../../docs/plans/done/github-issues.md).
 
 ## Title and commit subject
 
@@ -60,8 +60,8 @@ the behaviour change. The difficulty is copied from the item and re-rated
 against the hard triggers: a task whose fix matches a trigger and has no
 `Not hard` line gets `difficulty: hard`, and the body says why.
 
-GitHub's nine default labels (`bug`, `enhancement`, ...) are deleted once,
-in MIG-5; an agent offered `bug` next to `type: fix` would have to guess.
+GitHub's nine default labels (`bug`, `enhancement`, ...) were deleted in
+MIG-5; an agent offered `bug` next to `type: fix` would have to guess.
 Each label has a GitHub description, the one-line "Means" above. Colours:
 one per group (`difficulty:` green to red by level, `area:` one shared
 colour, `type:` one shared colour, `needs-decision` yellow).
@@ -92,7 +92,6 @@ and it has no `needs-decision` label.
 - A finding met while working is a standalone `type: fix` issue with
   `Found while #N`. It becomes a sub-issue of a plan only when the plan
   cannot finish without it, and then it also blocks the task it holds up.
-- The open items of `docs/reviews/findings.md` stay standalone.
 
 ## The `gh` calls
 
@@ -113,11 +112,10 @@ Created in this order, so every call has what it needs:
 The two `gh api` calls take an issue's **id**
 (`gh api repos/{owner}/{repo}/issues/<n> --jq .id`), not its number, as an
 integer: `-F`, since `-f` sends a string and gets a 422. A link that already
-exists also gets a 422 ("already a sub-issue"); on a rerun that error means
-done.
+exists also gets a 422 ("may not contain duplicate sub-issues" in MIG-5);
+on a rerun, read the parent's `sub_issues` or the issue's
+`dependencies/blocked_by` first and skip a link that is there.
 
-The repository had no issues when this was written, so the two endpoints
-are checked on the first real issues (MIG-5): the parent, its first child
-and one dependency, before any other issue is created. If one is not
-reachable, stop and ask the owner. The fallback is a `Blocked by: #N` line
-in the body.
+Both endpoints worked through `gh api` in MIG-5 (2026-11-30, a local
+session). If one is not reachable, stop and ask the owner. The fallback is a
+`Blocked by: #N` line in the body.

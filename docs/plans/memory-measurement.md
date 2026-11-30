@@ -2,6 +2,7 @@
 
 - **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
+- **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
   RUNNER-1 to RUNNER-5) and the run metadata ([run-metadata.md](done/run-metadata.md)).
   MEM-1, MEM-2 and MEM-5 can start before the runner exists.
@@ -9,7 +10,7 @@
   [audit A2](../reviews/2026-10-16-audit.md) (one huge variable number can
   exhaust memory), `docs/report/table-templates.md` (Table 8 lists "benchmarks
   do not measure memory" as a limitation)
-- Item format, difficulty and closing rule: [README.md](README.md)
+- Difficulty and the rules for an item: [README.md](README.md)
 
 ## Goal
 
@@ -143,6 +144,10 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
+The open tasks, MEM-4 to MEM-8, are the sub-issues of
+[#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
+here as a record.
+
 - [x] **MEM-1. Read a process's peak memory on every platform** - Done 2026-11-23.
   - **Difficulty:** medium (three operating systems, units differ)
   - **How:** a new module `sat_core/memory.py` with `peak_memory_mb()`,
@@ -212,61 +217,6 @@ With every run in its own child, a per-run limit becomes possible:
     Since INTERP-2 a job uses the child when its request names `pypy`;
     `solve_job` still decides from `WIZSAT_SOLVER_PYTHON`, which
     `choose_solver_python` sets or clears before the job runs.
-
-- [ ] **MEM-4. Benchmark option "Measure memory"**
-  - **Difficulty:** medium
-  - **Blocked by:** MEM-3, RUNNER-5
-  - **How:** a request field (off by default) validated in `parse_request`; a
-    switch under Run settings in the builder with a help text that states the
-    cost (about 0.05 s per run); a line in the Setup tab. When on, every run
-    goes through the solver runner, even on CPython.
-  - **Done when:** with the option on, every row has `peak_memory_mb` >=
-    `baseline_memory_mb`; with it off, rows carry no memory stats and the plan
-    panel does not mention memory.
-
-- [ ] **MEM-5. Solvers count their peak stored literals**
-  - **Difficulty:** hard (solver code; speed must not change)
-  - **How:** stat `peak_stored_literals`. CDCL: input literals plus learned
-    literals with a running maximum, updated where `add_clause()` adds a
-    learned clause and where `reduce_learned()` deletes; never in
-    propagation. DPLL and WalkSAT/ProbSAT: the input literal count.
-  - **Done when:** tests show the stat equals the input literal count for DPLL
-    and WalkSAT and is at least that for CDCL (greater on a formula that
-    causes conflicts); the conflicts column and the times of
-    `scripts/solver_timings.py` are unchanged.
-
-- [ ] **MEM-6. Memory in the CSV, the table and the charts**
-  - **Difficulty:** medium
-  - **Blocked by:** MEM-4, MEM-5
-  - **How:** `peak_memory_mb`, `baseline_memory_mb` and `peak_stored_literals`
-    as `StatSpec` entries (`csv=True`; `chart=True` for "Peak memory" and
-    "Stored literals", which makes them chart measures and Runs table
-    columns); the run drawer. One y-axis per chart (memory and time are
-    separate measures).
-  - **Done when:** the CSV of a measured benchmark has the three columns
-    filled; a chart can use each new measure; rows without the measurement
-    show "not measured", never 0.
-
-- [ ] **MEM-7. Documentation**
-  - **Difficulty:** easy
-  - **Blocked by:** MEM-6
-  - **Done when:** `docs/guide/benchmarking.md` explains what the numbers mean
-    and cost; `docs/guide/performance.md` carries the measurements of this
-    plan; the user guide mentions the option. (Updating
-    `docs/report/table-templates.md` is the owner's call: the report folder is
-    edited only on request.)
-
-- [ ] **MEM-8. Memory limit and status MEMOUT (optional)**
-  - **Difficulty:** hard (new status everywhere, process limits)
-  - **Blocked by:** MEM-4
-  - **Needs decision:** whether to build it, and whether Linux/macOS only is
-    acceptable at first. Recommendation: yes, Linux/macOS first, with the
-    option shown as unavailable on Windows.
-  - **How:** see "Optional later" above.
-  - **Done when:** a child with a 64 MB limit on a large formula reports
-    `MEMOUT` (test skipped on Windows); the status has a colour, a place in
-    the status shares and CSV counts, and an entry in `GLOSSARY.md` (and
-    the count in the "Statuses" rule of `AGENTS.md`); it is never counted as UNSAT.
 
 ## Rules for results (thesis)
 

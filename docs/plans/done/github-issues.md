@@ -1,16 +1,15 @@
 # Plan: work items as GitHub issues, plans as design docs
 
-- **Status:** Accepted (2026-11-27, PR #86); tasks still in this file until
-  MIG-5
+- **Status:** done (2026-11-30)
 - **Written:** 2026-11-27, against commit `a27533b`
-- **Related:** [ADR 0001](../adr/0001-agent-workflow.md) (the file-based
+- **Related:** [ADR 0001](../../adr/0001-agent-workflow.md) (the file-based
   workflow this replaces; its "GitHub Issues" alternative is revisited here),
-  [ADR 0005](../adr/0005-one-item-skill-model-by-difficulty.md),
-  [agent workflow](done/agent-workflow.md),
-  [PyPy solver runner](done/pypy-solver-runner.md) (RUNNER-5, the case that
+  [ADR 0005](../../adr/0005-one-item-skill-model-by-difficulty.md),
+  [agent workflow](agent-workflow.md),
+  [PyPy solver runner](pypy-solver-runner.md) (RUNNER-5, the case that
   motivates design review before tasks)
 - Item format, difficulty and closing rule (for the tasks below, until the
-  switch): [README.md](README.md)
+  switch): [README.md](../README.md)
 
 This is the first plan written in the new design-doc form it describes. It is
 also the last one that keeps its tasks in the file: `to-issues` does not
@@ -31,7 +30,7 @@ The design part is also too thin. The PyPy runner plan described the happy
 path and the protocol, but not what happens to the solver child when its
 parent dies. The RUNNER-3 review found the gap; RUNNER-5 then built a pid
 watchdog (`7b052db`) and replaced it a few hours later with the stdin
-lifeline (`917e8ae`, [ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md)).
+lifeline (`917e8ae`, [ADR 0006](../../adr/0006-the-solver-child-ends-with-its-stdin.md)).
 A design that had to show its failure paths and compare two solutions would
 have raised that question before any code.
 
@@ -294,7 +293,7 @@ No open question blocks the decision.
 
 ## Tasks
 
-Until MIG-5, these tasks follow the item format in [README.md](README.md),
+Until MIG-5, these tasks follow the item format in [README.md](../README.md),
 and findings met along the way are still filed in `docs/reviews/findings.md`.
 
 - [x] **MIG-1. ADR 0008, the design doc format and the `to-issues` skill** - Done 2026-11-27.
@@ -429,7 +428,7 @@ and findings met along the way are still filed in `docs/reviews/findings.md`.
     Not tested: writing dependencies and sub-issues (MIG-5 checks those
     first). The other skills still name the GraphQL commands: F22.
 
-- [ ] **MIG-5. The switch: migrate the open items and rewrite the workflow docs**
+- [x] **MIG-5. The switch: migrate the open items and rewrite the workflow docs** - Done 2026-11-30.
   - **Difficulty:** medium
   - **Blocked by:** MIG-2, MIG-3, MIG-4
   - **How:** follow "The migration" above with a one-off script that is not
@@ -461,6 +460,24 @@ and findings met along the way are still filed in `docs/reviews/findings.md`.
     their `blocked by` dependencies on GitHub; the three parent issues show
     their sub-issues; `/do-item` with no argument
     names the first unblocked issue in the order of work.
+
+  - **Built as:** a one-off script (not committed) wrote 59 drafts that the
+    owner read, then created 13 labels with descriptions, the parents
+    #97 (Audit: 2026-10-16, 26 sub-issues), #100
+    (Plan: memory-measurement, 5) and #101 (Plan:
+    solver-optimisations, 6), 18 standalone findings (#126 to #143), the
+    follow-up #155, and 17 dependencies; then deleted the nine
+    default labels. The first parent, its first two children and one
+    dependency (#99 blocked by #98) were made before anything
+    else: both endpoints work through `gh api` with an issue's `id`. A rerun
+    that links a sub-issue again gets a 422 ("may not contain duplicate
+    sub-issues"), not "already", so `to-issues` now reads the links before
+    writing. 55 file lines became `Moved to #N` (audit and `findings.md`) or
+    were removed with their plan's open tasks; the done MEM-1 to MEM-3 stay
+    in `memory-measurement.md` on the owner's choice. Re-rated to hard while
+    drafting: A4 (#102, `sat_web/manager.py`) and B9 (#118, the
+    CDCL conflict path). `do-item` lost its file-ID path: an old ID leads to
+    its issue through the `Moved to` line (eval `finds-moved-id`).
 
 ### Glossary changes (applied in MIG-5)
 

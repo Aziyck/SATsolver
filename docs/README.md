@@ -7,8 +7,8 @@
 | [report/](report/) | thesis and report material, in English (for people; agents edit it only when asked) | [report index](report/README.md) |
 | [visualisations/](visualisations/) | standalone interactive DPLL, CDCL and WalkSAT pages | open `index.html` in any subfolder |
 | [images/](images/) | screenshots for the README (PNG, about 1440 x 900, light theme) | [where they are used](../README.md) |
-| [plans/](plans/) | features to build, and the order of all open work | [the work queue](plans/README.md) |
-| [reviews/](reviews/) | code review findings still to fix: one dated file per review, and findings made while working | [2026-10-16 audit](reviews/2026-10-16-audit.md), [findings](reviews/findings.md) |
+| [plans/](plans/) | design docs of features, and the order of open work (the work itself is GitHub issues) | [the work queue](plans/README.md) |
+| [reviews/](reviews/) | closed archive of review findings; open findings are GitHub issues (`type: fix`) | [2026-10-16 audit](reviews/2026-10-16-audit.md), [findings](reviews/findings.md) |
 | [adr/](adr/) | architecture decision records: one short note per decision | [what an ADR is](adr/README.md) |
 
 The words the project uses are defined in [`GLOSSARY.md`](../GLOSSARY.md).

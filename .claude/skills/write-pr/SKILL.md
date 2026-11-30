@@ -15,8 +15,7 @@ say what it risks.
 
 - The item. An issue: `gh api repos/{owner}/{repo}/issues/N`, and for a
   plan task the plan section its body links (the plan's problem statement
-  or Goal). A file item (until MIG-5):
-  `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`.
+  or Goal).
 - `git add -N .`, then `git diff main --stat`. Every file in it belongs to
   this item; delete or leave out a stray file (scratch output, a log).
 - From this session: each check run after the last edit with its result
@@ -25,8 +24,7 @@ say what it risks.
 
 ## 2. Commit message
 
-Subject `<ID>: <what changed>` for a file item (several IDs: `A13, A26: ...`),
-`A4 (#N): <what changed>` for a migrated item (an issue whose title starts
+Subject `A4 (#N): <what changed>` for a migrated item (an issue whose title starts
 with an old ID), `#N: <what changed>` for any other issue; at most 72
 characters. A `#N` in a subject is always an issue. Git reads a line that
 starts with `#` as a comment when the message goes through an editor:
@@ -45,10 +43,8 @@ An **easy** item gets the opening line and `## Evidence`, nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line (GitHub closes the issue when the pull request merges; a second
-   `Fixes #<parent>` line when the change closes a plan's last sub-issue),
-   for a file
-   item `Closes **<ID>** in [<file>](<file>)`; then one or two lines: what
-   was wrong or missing, what is true now.
+   `Fixes #<parent>` line when the change closes a plan's last sub-issue);
+   then one or two lines: what was wrong or missing, what is true now.
 2. `## Shape` (medium and hard): the smallest view of the change. A
    `diff` block of a call tree, file tree or control flow, or pseudocode.
    Five to fifteen lines. Not a list of files.
@@ -69,9 +65,9 @@ An **easy** item gets the opening line and `## Evidence`, nothing else.
      benchmark number and thesis table moves). Say what a revert cannot undo.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
-6. `## Known gaps`: what stays wrong or untested, with the item tracking it
-   (`#N` for an issue, the ID for a file item). A new finding filed during
-   the work is named here, with its issue number or ID.
+6. `## Known gaps`: what stays wrong or untested, with the issue tracking it
+   (`#N`). A new finding filed during the work is named here, with its issue
+   number.
 
 ## 4. Hand over
 

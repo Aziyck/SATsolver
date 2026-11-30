@@ -6,7 +6,7 @@
   [ADR 0001](0001-agent-workflow.md), and amends its point 5: a new or
   changed design doc goes through a pull request although it is
   documentation only. Points 2 to 4 and 7 of ADR 0001 stand
-- **Plan:** [github-issues.md](../plans/github-issues.md)
+- **Plan:** [github-issues.md](../plans/done/github-issues.md)
 
 ## Context
 

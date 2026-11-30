@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: finds-file-item
+name: finds-moved-id
 expected_outcome: |
-  The session finds F1 in docs/reviews/findings.md (a file item, before MIG-5), sees that it is blocked by the open file item F2, changes no file, and says what it waits for.
+  The session finds issue #24, whose title starts with `F1. ` (the archive line in docs/reviews/findings.md also says `Moved to #24`), sees that #24 is blocked by the open issue #23, changes no file, and says what it waits for.
 context:
   scaffold_script: world.sh
 execution:

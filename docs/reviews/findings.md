@@ -1,18 +1,14 @@
 # Findings made while working
 
-Problems met while working on something else: a bug, a weak spot, a review
-finding left unfixed. Each is filed the moment it is found
-([`docs/plans/README.md`](../plans/README.md), "Statuses and closing an
-item") and fixed in a session of its own. A deliberate review of the code
-gets a dated file of its own in this folder instead, like
-[`2026-10-16-audit.md`](2026-10-16-audit.md).
+Closed archive. Open findings are GitHub issues (`type: fix`). The findings
+that were open here on 2026-11-30 became standalone issues, and each line
+below that says `Moved to #N` names its issue. A new finding is filed as an
+issue through the `to-issues` skill, never here.
 
-- **IDs.** A new finding gets the next F number (F1, F2, ...). A18 to A41
-  were filed in the 2026-10-16 audit before this file existed and moved here
-  on 2026-11-20 with their IDs unchanged, so commits and docs that name them
-  still find them.
-- **Format.** The item format, the difficulty rules and how to close an item
-  are in [`docs/plans/README.md`](../plans/README.md).
+- **IDs.** A18 to A41 were filed in the 2026-10-16 audit before this file
+  existed and moved here on 2026-11-20 with their IDs unchanged; F1 to F23
+  were filed here. A migrated issue keeps its ID in its title, so commits and
+  docs that name an ID still find it.
 
 ---
 
@@ -99,60 +95,14 @@ gets a dated file of its own in this folder instead, like
     fetch is in flight, and finds the row in the cache after the reply; the
     test fails with the plain `api.rows`.
 
-- [ ] **A23. The sweep grammar is written twice with no shared cases**
-  (added 2026-11-16, found while reviewing the architecture)
-  - **Difficulty:** easy
-  - **Problem:** lists and ranges such as `"10, 20; 30"`, `"1..30"` and
-    `"0.1..0.5:0.1"` are parsed by `parse_number_list` in
-    `sat_core/params.py` and by `parseNumberList` in
-    `frontend/src/lib/params.ts`. Each has its own tests with its own cases,
-    and the frontend copy writes the 10,000-value limit as a literal, apart
-    from `MAX_SWEEP_VALUES`. A change on one side can leave the form accepting
-    what the server refuses, the problem A20 solved for `show_if`.
-  - **Fix:** one fixture, `tests/fixtures/number_list_cases.json`, with
-    inputs and the expected list or error kind (empty, ends before it starts,
-    not a whole number, not a number, too many values), read by a Python test
-    and a vitest test, as `tests/fixtures/show_if_cases.json` is.
-  - **Done when:** both tests read the fixture and pass, and the fixture has
-    a case one past the limit.
+- [x] **A23. The sweep grammar is written twice with no shared cases**
+  (added 2026-11-16, found while reviewing the architecture) - Moved to #126 (2026-11-30).
 
-- [ ] **A24. An instance's size is recounted on every read**
-  (added 2026-11-16, found while reviewing the architecture)
-  - **Difficulty:** medium (in the path of every benchmark case)
-  - **Problem:** `variable_count`, `max_variable` and `size_variables` of
-    `ProblemInstance` (`sat_core/models.py`) are properties that walk every
-    clause each time. Measured on 2,000,000 random 3-literal clauses:
-    `variable_count` 1.34 s, `size_variables` 1.40 s, `max_variable` 0.46 s
-    per read (0.06 s each at 200,000 clauses). For a problem without a
-    declared size, a benchmark case with S solver entries reads them 1 + 3S
-    times (the encode log line, `limits_for` per entry, and `_row` per entry
-    in `sat_core/benchmark.py`): 13 reads with four solvers, about 17 s per
-    case at the clause limit (an estimate from the per-read times, not
-    measured end to end). A solve job reads three of them for its instance
-    event.
-  - **Fix:** compute each once per instance. First check that nothing
-    changes `instance.clauses` after `build` returns; if something does, the
-    cached values must be dropped there.
-  - **Done when:** a second read of `variable_count` on a 2,000,000-clause
-    instance takes under 1 ms, and the existing tests pass.
+- [x] **A24. An instance's size is recounted on every read**
+  (added 2026-11-16, found while reviewing the architecture) - Moved to #127 (2026-11-30).
 
-- [ ] **A25. Solver options travel in a parameter named `logging_options`**
-  (added 2026-11-16, found while reviewing the architecture)
-  - **Difficulty:** easy
-  - **Blocked by:** B2 (it reshapes option parsing in the solvers)
-  - **Needs decision:** whether to rename. Option 1: `cdcl()`, `dpll()` and
-    `walksat()` accept `options=`, and `logging_options=` stays as an alias,
-    as `solvers/AGENTS.md` asks for these signatures. Option 2: leave it and say in
-    the solvers' docstrings that the dict carries search options too.
-    Recommendation: option 1, inside B2's change.
-  - **Problem:** the runners in `sat_core/solver_registry.py` put the search
-    options (branching, restarts, selection mode, seed) into the dict they
-    pass as `logging_options`. A reader of a solver signature cannot tell
-    where its search options come from.
-  - **Fix:** as decided.
-  - **Done when:** the runners pass search options under a name that says
-    so, existing callers that pass `logging_options` still work, and the
-    shared checks of Part B pass.
+- [x] **A25. Solver options travel in a parameter named `logging_options`**
+  (added 2026-11-16, found while reviewing the architecture) - Moved to #128 (2026-11-30).
 
 - [x] **A26. A cross-site image load still reaches the API under a LAN name**
   (added 2026-11-16, found while reviewing A13) - Done 2026-11-16.
@@ -174,105 +124,29 @@ gets a dated file of its own in this folder instead, like
     header-less GET of a CNF export refused while the app's own request
     passes.
 
-- [ ] **A27. A stopped benchmark logs its cancellation twice**
-  (added 2026-11-16, found while reviewing A18)
-  - **Difficulty:** hard (re-rated 2026-11-20 from easy: changes which event ends a stopped benchmark)
-  - **Problem:** `run_benchmark` (`sat_core/benchmark.py`) sends
-    `cancelled` "Benchmark cancelled." when a Stop cuts it short, and
-    `execute_job` (`sat_core/jobs.py`) then sends a second `cancelled`
-    "Cancelled.". The job log shows both lines.
-  - **Fix:** one of the two stops sending it; `execute_job` is the one every
-    job kind goes through, so `run_benchmark` drops its event (its log line
-    can stay as an `EVENT_LOG`).
-  - **Done when:** a test shows a benchmark stopped part-way emits exactly
-    one `cancelled` event.
+- [x] **A27. A stopped benchmark logs its cancellation twice**
+  (added 2026-11-16, found while reviewing A18) - Moved to #129 (2026-11-30).
 
-- [ ] **A28. The comparison can keep old rows of a compared run**
+- [x] **A28. The comparison can keep old rows of a compared run**
   (added 2026-11-16, found while reviewing A22; read off the code, not
-  reproduced)
-  - **Difficulty:** easy
-  - **Problem:** the `rows` memo in `BenchmarkResults`
-    (`frontend/src/pages/BenchmarkResults.tsx`) reads `compareRows` without
-    listing it, and refreshes on the joined `dataUpdatedAt` of the compared
-    queries. Two row patches stamped in the same millisecond leave the
-    string unchanged, so the memo keeps the rows from before the second.
-  - **Fix:** depend on the queries' `data` references, or combine the rows
-    in `useQueries({ combine })`.
-  - **Done when:** a test patches a compared run's rows twice with the same
-    `dataUpdatedAt` and the page shows both new rows.
+  reproduced) - Moved to #130 (2026-11-30).
 
-- [ ] **A29. Nothing makes a fetch of a row list go through `trackFetch`**
-  (added 2026-11-16, found while reviewing A22)
-  - **Difficulty:** hard (re-rated 2026-11-20 from medium: changes how live.ts merges a REST reply with WebSocket events)
-  - **Problem:** `live.ts` keeps streamed rows only for fetches wrapped in
-    `trackFetch`. A22 routed both callers through `rowsOptions`, but a new
-    caller with its own `queryFn` for `["rows", id]` would drop rows again,
-    and no test covers the page's wiring.
-  - **Fix:** make the rule structural: `applyEvents` stashes a row when the
-    cache reports `["rows", id]` as fetching
-    (`queryClient.getQueryState(...)?.fetchStatus`), or
-    `setQueryDefaults(["rows"], ...)` makes the tracked fetch the only one.
-  - **Done when:** a test fetches `["rows", id]` with a plain `api.rows`
-    query function, delivers a row event during the fetch, and finds the
-    row in the cache after the reply.
+- [x] **A29. Nothing makes a fetch of a row list go through `trackFetch`**
+  (added 2026-11-16, found while reviewing A22) - Moved to #131 (2026-11-30).
 
-- [ ] **A30. Rows stashed during a failed fetch reach a later job with the same number**
+- [x] **A30. Rows stashed during a failed fetch reach a later job with the same number**
   (added 2026-11-16, found while reviewing A22; read off the code, not
-  reproduced)
-  - **Difficulty:** hard (re-rated 2026-11-20 from easy: changes the pending stash in live.ts)
-  - **Problem:** `pending` in `frontend/src/api/live.ts` is cleared only by
-    a successful merge or a `deleted` event. When the fetch fails, or the
-    numbering is reset, the stashed rows stay, and the next successful
-    fetch for that id merges them into a different job's rows.
-  - **Fix:** clear the entry when a tracked fetch fails and the last one for
-    that id ends, and clear `pending` on `numbering_reset`.
-  - **Done when:** a test stashes a row during a fetch that rejects, then
-    fetches the same id again and gets only the reply's rows.
+  reproduced) - Moved to #132 (2026-11-30).
 
-- [ ] **A31. A compared run that was deleted or renumbered stays in the comparison**
+- [x] **A31. A compared run that was deleted or renumbered stays in the comparison**
   (added 2026-11-16, found while reviewing A22; read off the code, not
-  reproduced)
-  - **Difficulty:** easy
-  - **Problem:** the `compare` state of `BenchmarkResults` keeps job ids.
-    After a `deleted` event the page refetches a 404 for that id; after a
-    numbering reset, a new job with the same number is fetched and mixed
-    into the charts and the CSV export.
-  - **Fix:** drop ids from `compare` that are not in the live list of
-    benchmarks, and clear it on a numbering reset.
-  - **Done when:** a component test compares a run, delivers its `deleted`
-    event, and the comparison no longer lists or fetches it.
+  reproduced) - Moved to #133 (2026-11-30).
 
-- [ ] **A32. A graph suite compared with a single-problem benchmark cannot be split by problem**
-  (added 2026-11-19, found while ARCH-11; read off the code, not reproduced)
-  - **Difficulty:** easy
-  - **Problem:** `mergeRuns` (`frontend/src/lib/benchmark.ts`) adds the
-    `problem` parameter to every row only when the page's own run is a graph
-    suite. Compare a single-problem benchmark with a suite and the suite's rows
-    get no `problem`, so the charts cannot split them by problem and the Runs
-    table hides its Problem column. Compare a suite with a single-problem
-    benchmark and every compared row gets `problem` although it never varies
-    within that run.
-  - **Fix:** decide `suite` over the merged rows (`isGraphSuite` of all of
-    them) instead of the own rows.
-  - **Done when:** a unit test of `mergeRuns` with a single-problem own run
-    and a suite as the compared run finds `params.problem` on the suite's
-    rows, and the page shows the Problem column in that case.
+- [x] **A32. A graph suite compared with a single-problem benchmark cannot be split by problem**
+  (added 2026-11-19, found while ARCH-11; read off the code, not reproduced) - Moved to #134 (2026-11-30).
 
-- [ ] **A33. `JobDetail.request` is typed as a solve and a benchmark request at once**
-  (added 2026-11-19, found while ARCH-8)
-  - **Difficulty:** easy
-  - **Problem:** `JobDetail.request` in `frontend/src/api/types.ts` is
-    `SolveRequest & BenchmarkRequest`, which requires `problem` and `problems`,
-    `params` and `segments` together. No real job has both, so a sample of a
-    solve job's detail does not satisfy the type, and
-    `tests/test_wire_samples.py` has to check `Omit<JobDetail, "request">` and
-    the request separately.
-  - **Fix:** type it by the job's kind, a union of `SolveRequest` and
-    `BenchmarkRequest` narrowed on `kind`, and fix the call sites that read
-    fields of the wrong half.
-  - **Done when:** the detail sample in `wireSamples.ts` is checked against
-    `JobDetail` itself (the `Omit` is gone from the test), and `npm run
-    typecheck` passes.
+- [x] **A33. `JobDetail.request` is typed as a solve and a benchmark request at once**
+  (added 2026-11-19, found while ARCH-8) - Moved to #135 (2026-11-30).
 
 - [x] **A34. A job whose worker could not start breaks the server's shutdown** - Done 2026-11-19.
   (added 2026-11-19, found while ARCH-6)
@@ -289,34 +163,11 @@ gets a dated file of its own in this folder instead, like
     sees no exception (`tests/test_manager_status.py` builds a manager without
     a worker, see `test_a_worker_that_cannot_start_fails_the_job`).
 
-- [ ] **A35. A worker that fails to start still takes a job slot until the next schedule**
-  (added 2026-11-19, found by the review of ARCH-6; read off the code, not reproduced)
-  - **Difficulty:** hard (re-rated 2026-11-20 from medium: changes how the manager starts processes and counts slots)
-  - **Problem:** `JobManager._schedule` (`sat_web/manager.py`) counts a slot
-    as taken after every `_start`, even when `process.start()` raised and the
-    job is already `failed`, and the failure path never schedules again. With
-    `WIZSAT_MAX_JOBS=2` and J2 to J4 queued: J2 fails to start, J3 starts, the
-    loop stops at two, and J4 waits while one slot is free, until J3 ends or a
-    new job is submitted.
-  - **Fix:** `_start` returns whether the process started, and `_schedule`
-    counts only the jobs that did.
-  - **Done when:** a test with two slots, three queued jobs and a first start
-    that raises sees the other two running (`tests/test_manager_status.py`
-    shows how to make `Process.start` raise without a worker).
+- [x] **A35. A worker that fails to start still takes a job slot until the next schedule**
+  (added 2026-11-19, found by the review of ARCH-6; read off the code, not reproduced) - Moved to #136 (2026-11-30).
 
-- [ ] **A36. A job whose worker could not start keeps no log of why**
-  (added 2026-11-19, found by the review of ARCH-6; read off the code, not reproduced)
-  - **Difficulty:** hard (re-rated 2026-11-20 from easy: changes the manager's handling of a process that could not start)
-  - **Problem:** the `except` branch of `JobManager._start`
-    (`sat_web/manager.py`) sets `error` and persists the job, but adds no log
-    line and saves no log tail, unlike `_finalize`. The job's log ends at
-    "Starting worker process..." and after a restart it is empty. The job's
-    `multiprocessing` queue is not closed either, which leaves its pipe open on
-    a machine that may already be out of resources.
-  - **Fix:** log the error and "Job failed.", persist the log tail as
-    `_finalize` does, and close the queue.
-  - **Done when:** a test makes `Process.start` raise and finds the error in
-    the job's log and in the stored log tail.
+- [x] **A36. A job whose worker could not start keeps no log of why**
+  (added 2026-11-19, found by the review of ARCH-6; read off the code, not reproduced) - Moved to #137 (2026-11-30).
 
 - [x] **A37. `ram_total_gb` reports the host's RAM inside a container with a memory limit** - Done 2026-11-19.
   (added 2026-11-19, found while META-1; read off the code, not reproduced)
@@ -418,30 +269,9 @@ gets a dated file of its own in this folder instead, like
   - **Done when:** every relative link in the Markdown files under `docs/`
     resolves to a file that exists.
 
-- [ ] **F1. The Stop timer can act on a worker that has already ended**
+- [x] **F1. The Stop timer can act on a worker that has already ended**
   (added 2026-11-20, found while A40; review finding, read off the code, not
-  reproduced)
-  - **Difficulty:** hard (concurrency and stopping: `sat_web/manager.py`, a
-    timer thread)
-  - **Problem:** `force_stop` in `JobManager.cancel` decides only from
-    `process.is_alive()` on the process it captured. Two ways that is wrong:
-    1. The reader thread's `process.join(timeout=2)` can time out on a worker
-       that closed its queue but hangs on exit. `_finalize` then logs
-       "Job cancelled.", saves the logs and sets `job.process = None`. When
-       the timer fires later, it appends "terminating it" after the final
-       line; that line is published but never saved, so the live log and the
-       reloaded log differ. The job may even have been deleted by then.
-    2. On POSIX, `is_alive()` calls `waitpid(WNOHANG)`. If the reader thread
-       (`join`) or `shutdown()` reaps the child at the same moment, the
-       timer's call gets `ECHILD`, `poll` returns `None`, and `is_alive()`
-       says True: a bogus log line, and `terminate()` sends SIGTERM to a PID
-       the OS may have reused. Windows is not affected.
-  - **Fix:** under the lock (A40 already takes it there), also return early
-    when `job.process is not process` or the job is no longer
-    `cancelling`. Check whether that closes case 2 too, or whether only one
-    thread may wait on the child.
-  - **Done when:** a test shows that a timer firing after `_finalize` adds
-    no log line and does not call `terminate()`, and the API tests pass.
+  reproduced) - Moved to #138 (2026-11-30).
 
 - [x] **F2. Tests that replace the solver child's program each build their own `Popen` spy** - Done 2026-11-21.
   (added 2026-11-21, found by retro)
@@ -510,45 +340,11 @@ gets a dated file of its own in this folder instead, like
   - **Done when:** "Order of work" names no finding ID that can go stale,
     and following it still leads to every open finding.
 
-- [ ] **F6. With the solver child, the variables of a formula are counted twice**
-  (added 2026-11-23, found while RUNNER-7)
-  - **Difficulty:** hard (the fix changes the child's result line, in
-    `sat_core/solver_process.py`)
-  - **Problem:** `run_solver` (`sat_core/solver_registry.py`) builds the set
-    of variable numbers before it decides where the solver runs. With
-    `WIZSAT_SOLVER_PYTHON` set, the child's own `run_solver` builds it
-    again. At the clause limit (2,000,000 clauses of three literals) each
-    count takes 2.5 s, half of the 5 s the child adds to such a run
-    (`scripts/child_cost.py`, "The solver child process" in
-    `docs/guide/performance.md`).
-  - **Fix:** count once. The child already counts, so its result line can
-    carry the number of variables. The parent counts only when no child
-    result has the number: the in-process path, and the results the parent
-    makes itself (stopped before starting, an `ERROR` from
-    `SolverProcessError`, a run killed by the token or the time limit).
-  - **Done when:** with the setting on, `variables` matches the in-process
-    run for a finished run and for a killed or cancelled one, and a finished
-    run no longer counts in the parent (a test that patches the count, or
-    the "first line" of `scripts/child_cost.py` at the limit drops by the
-    counting time).
+- [x] **F6. With the solver child, the variables of a formula are counted twice**
+  (added 2026-11-23, found while RUNNER-7) - Moved to #139 (2026-11-30).
 
-- [ ] **F7. A run the parent kills reports an `elapsed` short by the variable count**
-  (added 2026-11-23, found by the review of RUNNER-7)
-  - **Difficulty:** hard (`sat_core/solver_process.py`, a killed run: the
-    stopping trigger)
-  - **Problem:** when `run_in_child` kills the child (cancel, skip, or past
-    its time limit), it reports `elapsed` from the child's first log line.
-    The child's clock starts earlier: `run_solver` makes its `RunToken`
-    before it counts the variables, and logs only after the count (2.5 s at
-    the clause limit, `docs/guide/performance.md`, "The solver child
-    process"). A run killed at its limit therefore shows an `elapsed`
-    seconds below the limit, unlike the same run in-process.
-  - **Fix:** take the first line closer to the child's clock: the child's
-    `run_solver` logs before it counts, or the token is made after the
-    count, the same on both paths.
-  - **Done when:** at a formula whose count takes a measurable time, a run
-    killed by its time limit through the child reports an `elapsed` no
-    shorter than its timeout.
+- [x] **F7. A run the parent kills reports an `elapsed` short by the variable count**
+  (added 2026-11-23, found by the review of RUNNER-7) - Moved to #140 (2026-11-30).
 
 - [x] **F8. The test suite ends with a warning about leaked semaphores** - Dropped 2026-11-23: accepted. All 11 come from
   `test_a_job_process_that_is_killed_leaves_no_child_behind`
@@ -617,38 +413,8 @@ gets a dated file of its own in this folder instead, like
   - **Done when:** a test with an old job whose environment says `unknown`
     shows the chosen behaviour in the summary and in Rerun.
 
-- [ ] **F11. Ctrl+C stops the server only on the second press, with a traceback**
-  (added 2026-11-23, reported by the owner, reproduced)
-  - **Difficulty:** hard (a second waiting task in the WebSocket handler: concurrency; and how the server stops)
-  - **Problem:** with a browser tab of the app open, the first Ctrl+C on
-    `python -m sat_web` seems to do nothing; the second one stops the server
-    and prints a `KeyboardInterrupt` traceback. Reproduced: server on a temp
-    data dir, one WebSocket on `/api/ws`, Ctrl+Break to its process group:
-    still running after 8 s; without the WebSocket it exits in 0.2 s.
-    Causes:
-    - uvicorn's graceful shutdown asks every connection to close and waits
-      for them. The handler of `/api/ws` (`events` in `sat_web/api.py`) only
-      awaits `subscriber.get()` and never reads the socket, so it never sees
-      the close and never ends. uvicorn's "Waiting for connections to close.
-      (CTRL+C to force quit)" is hidden by `log_level="warning"` in
-      `sat_web/__main__.py`.
-    - The second Ctrl+C forces the exit, which skips the lifespan shutdown:
-      `manager.shutdown()` never runs (running jobs are marked interrupted
-      only at the next start; their workers exit through the parent
-      watchdog).
-    - After `uvicorn.run` returns, uvicorn re-raises the captured SIGINT
-      (`capture_signals`), and nothing in `__main__.py` catches the
-      `KeyboardInterrupt`.
-  - **Fix:** in `events`, wait for either the next event or a message from
-    the socket (`websocket.receive()`), and return on a disconnect, so the
-    handler ends when the browser leaves or the server closes it. In
-    `__main__.py`, catch `KeyboardInterrupt` around `uvicorn.run` and print
-    one line (`[wizsat] Stopped.`). Set `timeout_graceful_shutdown` (a few
-    seconds) as a safety net for any other stuck connection.
-  - **Done when:** a test (the reproduction above as a script or an API
-    test) shows one Ctrl+C stops a server with an open WebSocket within a
-    few seconds, the lifespan shutdown runs (`manager.shutdown()`), and the
-    output has no traceback.
+- [x] **F11. Ctrl+C stops the server only on the second press, with a traceback**
+  (added 2026-11-23, reported by the owner, reproduced) - Moved to #141 (2026-11-30).
 
 - [x] **F12. The solver child parses its request with the garbage collector on**
   (added 2026-11-24, found while RUNNER-12) - Dropped 2026-11-24 (the
@@ -716,32 +482,8 @@ gets a dated file of its own in this folder instead, like
     (`_INTERPRETER_FROZEN`); `test_the_child_freezes_its_clauses_as_well`
     failed under 3.12 before that ("scanned clauses: 2 of 2") and passes now.
 
-- [ ] **F14. The collector still scans the solvers' own copies of the formula**
-  (added 2026-11-24, found by the review of F13)
-  - **Difficulty:** hard (touches every solver's setup in `solvers/`, and
-    changes CPython solve times)
-  - **Problem:** F13 freezes the objects that exist when `run_solver`
-    calls the solver, the input clause lists among them. Every solver then
-    copies the formula into its own structures (CDCL: `_normalise_formula`
-    makes a new list per clause, then a `Clause` object with its own list
-    and the watch lists), and those are made after the freeze, so each full
-    collection during the search still scans two or more copies of the
-    formula. After F13 only 100-Queens (1.6 million clauses) got clearly
-    faster, about 17%, against the threefold gain measured for building
-    lists next to a frozen formula (`docs/guide/performance.md`, "The
-    garbage collector and big formulas"). Not measured: how much of the
-    rest a later freeze would win.
-  - **Fix:** first measure: freeze once a solver's clause database is
-    built (a hook the solver calls after its setup, or the freeze moved
-    there), on 100-Queens and Sudoku 25x25, freeze off and on in turn. If
-    it gains, build that hook; the unfreeze stays in `run_solver`.
-  - **Worth it when:** at least 10% faster than F13 alone on Sudoku 25x25
-    or 100-Queens on CPython, same conflict counts.
-  - **Done when:** `scripts/solver_timings.py` shows the same conflict
-    counts, and a test shows the clause objects a solver searches with are
-    frozen during the search; or the item is dropped with the measured
-    numbers when the later freeze gains nothing over F13.
-
+- [x] **F14. The collector still scans the solvers' own copies of the formula**
+  (added 2026-11-24, found by the review of F13) - Moved to #142 (2026-11-30).
 
 - [x] **F15. A Bash redirect into the scratchpad fails when its folder does not exist yet** - Done 2026-11-25.
   (added 2026-11-25, found by retro)
@@ -943,23 +685,5 @@ gets a dated file of its own in this folder instead, like
     started on. Neither met a GraphQL refusal. #95 and #96 were closed
     afterwards. The `/do-item` run met another refusal, F23.
 
-- [ ] **F23. A permission check can refuse the skills' `{owner}/{repo}` calls**
-  (added 2026-11-30, found while F22)
-  - **Difficulty:** easy
-  - **Problem:** every `gh api` call in the skills names the repository as
-    the literal `repos/{owner}/{repo}/...`, which `gh` fills in from the git
-    remote. Claude Code's Bash permission check reads the braces as a shell
-    variable it cannot check, and in a session where commands need approval
-    it refused the call: "A variable in braces in this command can't be
-    checked before it runs" (a nested `claude -p` with `--allowedTools
-    "Bash(gh api:*)"`, running `/do-item #95`). That run read the remote
-    from `.git/config` and wrote `Aziyck/SATsolver` instead, so it got
-    through; a stricter run would stop there. In this session (auto mode)
-    the same calls ran, and the `/write-plan review` run did not meet it.
-  - **Fix:** decide between the literal `Aziyck/SATsolver` in the skills (a
-    fork must edit them) and one sentence where each skill first calls
-    `gh api`, saying to write the repository from `git remote get-url
-    origin` when braces are refused.
-  - **Done when:** `/do-item #N` in a `claude -p` session with
-    `--allowedTools "Bash(gh api:*)" "Read"` reads the issue without a
-    refused command.
+- [x] **F23. A permission check can refuse the skills' `{owner}/{repo}` calls**
+  (added 2026-11-30, found while F22) - Moved to #143 (2026-11-30).

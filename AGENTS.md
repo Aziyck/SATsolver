@@ -81,7 +81,7 @@ frontend/src/
   test/            renderWithApp() and field() fixtures for component tests, vitest setup
 tests/           unittest suites
 docs/            guide/, algorithms/, visualisations/ (standalone HTML),
-                 plans/ (features to build), reviews/ (findings to fix),
+                 plans/ (design docs), reviews/ (closed review archive),
                  adr/ (decisions), report/ (thesis material)
 .claude/         skills/, agents/ (reviewer), hooks/, archive/
 ```
@@ -123,22 +123,26 @@ Rules that hold everywhere:
 
 ## Working on items
 
-Open work is a queue of **items**: findings in `docs/reviews/`, feature tasks
-in `docs/plans/`. Read [`docs/plans/README.md`](docs/plans/README.md) before
-taking one: it gives the order of work, the item format, the difficulty
-levels and how to close an item. The skill `/do-item` walks through one
-item (`/do-item-hard` for a hard one).
+Open work is a queue of **items**, each a GitHub issue: `type: fix` for a
+finding, `type: feature` for a task of a plan (a design doc in
+`docs/plans/`). Read [`docs/plans/README.md`](docs/plans/README.md) before
+taking one: it gives the order of work, the difficulty levels and how to
+close an item; the issue format is in
+[`ISSUE-FORMAT.md`](.claude/skills/to-issues/ISSUE-FORMAT.md). The skill
+`/do-item` walks through one item (`/do-item-hard` for a hard one).
+`docs/reviews/` is a closed archive.
 
 - **Test first.** Turn the item's "done when" into a failing test before
   changing code.
-- **Stop at `Needs decision`** and at anything the item does not settle that
+- **Stop at `needs-decision`** and at anything the item does not settle that
   the owner would want a say in; ask instead of choosing silently.
 - **Branches.** A change that touches code, tests, CI or dependencies is made
   on a branch (in a Claude Code cloud session: the branch the session was
   given), one item or a few small related items per branch, and reaches
   `main` through a pull request so CI runs first. Open the pull request when
   the work is verified; merging is the owner's call. Documentation-only
-  changes may go straight to `main`.
+  changes may go straight to `main`, except a new or changed design doc in
+  `docs/plans/`, which goes through a pull request.
 - **One thing per change.** A new problem noticed along the way becomes a new
   item, not an extra edit.
 - **Decisions** that are hard to reverse or were chosen over a real
@@ -160,7 +164,8 @@ needs a routine edit.
 | launcher, settings, dependencies, CI | `README.md`, this file |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
 | a term's meaning, or a new term | `GLOSSARY.md` |
-| the workflow or the item format | `docs/plans/README.md` |
+| the workflow | `docs/plans/README.md` |
+| the issue format or the labels | `.claude/skills/to-issues/ISSUE-FORMAT.md` and the labels' descriptions on GitHub |
 | `docs/report/` | thesis material: edit only when the owner asks |
 | `legacy/` | never (frozen archive, ADR 0003) |
 
@@ -175,8 +180,10 @@ needs a routine edit.
 4. For frontend changes: `npm run typecheck`, `npm test`, `npm run build`,
    and `npm run test:e2e` when a user flow changed.
 5. The docs for the area are updated (table above).
-6. The item is closed in its file as `docs/plans/README.md` describes, and
-   the commit subject starts with its ID.
+6. The pull request body starts with `Fixes #N` (a documentation-only
+   change pushed straight to `main`: its commit body), and the commit
+   subject names the issue (`A4 (#N): ...` or `#N: ...`), as
+   `docs/plans/README.md` describes.
 
 State a result only from output you have just seen: "tests pass" means the
 command ran in this session after the last edit.

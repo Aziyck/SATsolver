@@ -22,9 +22,12 @@ runs the same steps on Opus.
   then what blocks it:
   `gh api --paginate repos/{owner}/{repo}/issues/12/dependencies/blocked_by --jq '.[] | "#\(.number) \(.state)"'`.
   The labels give the difficulty, the type and `needs-decision`. Read the
-  plan section the body links. When `gh` cannot read the issue (not
-  installed, not logged in, no network, no such issue), stop and tell the
-  owner that; do not fall back to the files.
+  plan section the body links. In a cloud session the `gh issue` commands
+  here are refused (GitHub's GraphQL is closed there): run their REST
+  forms from "GitHub issues from a cloud session" in `CLAUDE.md`. When
+  `gh` cannot read the issue that way either (not installed, not logged
+  in, no network, no such issue), stop and tell the owner that; do not
+  fall back to the files.
 - **A file ID (`A4`, `MEM-4`)**, until MIG-5 moves the open items:
   `grep -rn "\*\*<ID>\. " docs/reviews docs/plans`, then read the whole item
   and the header of its file. A line that says `Moved to #N` is issue `#N`.

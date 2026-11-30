@@ -16,8 +16,9 @@ and a folder.
 ## Decision
 
 The extended export runs as a job of a new kind, `export`. When it is
-created, the server writes a snapshot of the source rows into its folder; the
-worker reads only that snapshot, writes the zip into the folder, and deletes
+created, the server writes a snapshot of the source rows and of the CNF
+feature entries of their hashes (stored once per formula, ADR 0011) into its
+folder; the worker reads only that snapshot, writes the zip into the folder, and deletes
 the snapshot when it ends. Export jobs are listed in the Jobs tab with their
 download.
 

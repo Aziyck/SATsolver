@@ -2,8 +2,9 @@
 
 - **Written:** 2026-12-01
 - **Related:** [cnf-features](https://github.com/Aziyck/SATsolver/pull/157)
-  (the features and the CNF hash this export carries; ADR 0009 in that pull
-  request fixes the hash rule),
+  (the features and the CNF hash this export carries; in that pull request
+  ADR 0009 fixes the hash rule and ADR 0011 stores the features once per
+  formula, in the `cnf_features` table, while rows carry only `cnf_sha256`),
   [ADR 0010](../adr/0010-an-export-is-a-job.md) (an export is a job),
   [Benchmarking](../guide/benchmarking.md) ("CSV columns"),
   issue #104 (A6, rows kept in server memory)
@@ -47,19 +48,25 @@ export**).
    | `cnf/<cnf_sha256>.cnf` | unchecked by default |
 
 3. **When "Extended…" is greyed out.** With a tooltip that says why: the
-   benchmark has no CNF features (run before the cnf-features plan); it is
+   benchmark has no CNF features (its stored result has no
+   `cnf_features_version`: run before the cnf-features plan); it is
    queued or running; or, when runs are compared, any compared benchmark is
    one of those, and the tooltip names it.
 4. **`runs.csv`.** Every column of today's CSV, in today's order, then one
    column per CNF feature named by its key in the cnf-features catalogue
-   (every key starts with `cnf_`), then `cnf_features_error` and `cnf_match`.
-   A feature key that is already a column (`cnf_variables`, `cnf_clauses`) is
+   (every key starts with `cnf_`), then `cnf_features_version`,
+   `cnf_features_error` and `cnf_match`. A row's feature cells come from the
+   features table entry of its `cnf_sha256`, at its benchmark's
+   `cnf_features_version`, looked up by hash: rows hold only the hash. A
+   feature key that is already a column (`cnf_variables`, `cnf_clauses`) is
    written once, in its existing place. A test checks that no column name
-   repeats.
-5. **`instances.csv`.** One row per distinct `cnf_sha256` across the exported
-   benchmarks: the hash, the problem, the case's parameters and every feature
-   column. Its row count equals the number of distinct hashes in
-   `runs.csv`.
+   repeats, and that two runs of one formula in two benchmarks get the same
+   feature cells from one entry.
+5. **`instances.csv`.** One row per distinct pair of `cnf_sha256` and
+   `cnf_features_version` across the exported benchmarks: the hash, the
+   version, the problem, the case's parameters and every feature column,
+   from the same entries as `runs.csv`. Its row count equals the number of
+   distinct pairs in `runs.csv`.
 6. **The CNF files.** One file per distinct hash, at `cnf/<cnf_sha256>.cnf`,
    holding exactly the canonical DIMACS text of ADR 0009, so `sha256sum` of
    each file equals its name. A test checks it on a small benchmark.
@@ -70,13 +77,16 @@ export**).
    otherwise, empty when no CNF files were asked for), lists the case in the
    manifest, and the dialog and the job's log show the count when the job
    ends. A test makes a mismatch by changing a stored row's hash.
-8. **A case whose features failed** (the cnf-features plan's `error`): its
-   feature cells are empty, the message is in `cnf_features_error`, and the
-   export goes on.
+8. **A formula without usable features:** when the entry of its hash has
+   `error` set (the cnf-features plan's MUST 5), or the table has no entry
+   for its hash (the features were lost before they were stored), its
+   feature cells are empty, `cnf_features_error` holds the entry's message
+   or "no stored features", and the export goes on.
 9. **`manifest.json`.** `format_version` (1), the export time, the app's
    commit, the chosen files, each source benchmark's label, id and full
-   request (enough to run it again), the fingerprint of the source rows (the
-   SHA-256 of the row snapshot), one entry per run that maps its row to its
+   request (enough to run it again) and `cnf_features_version`, the
+   fingerprint of the source data (the SHA-256 of the snapshot: the rows and
+   their feature entries), one entry per run that maps its row to its
    `cnf_sha256`, and the mismatched cases.
 10. **The data dictionary.** `dictionary.json` has one entry per column of
     `runs.csv` and `instances.csv` (name, type, unit, group, meaning), and
@@ -91,19 +101,22 @@ export**).
     is one row of `instances.csv` and one CNF file.
 12. **The export job.** It is a job of kind `export`: it waits for a free
     job slot like any job, runs in its own worker process, reports progress
-    (cases done of cases total), and Stop cancels it. It reads a snapshot of
-    the source rows that the server writes into its folder when the job is
-    created, and deletes the snapshot when it ends. It writes the zip into
-    its folder.
+    (cases done of cases total), and Stop cancels it. It reads a snapshot
+    that the server writes into its folder when the job is created: the
+    source rows, and the features table entries of their distinct hashes
+    (the job process has no database access). It deletes the snapshot when
+    it ends, and writes the zip into its folder.
 13. **In the Jobs tab.** An export job is listed like any job. Its page shows
     the benchmarks it came from (as links), the files chosen, its progress
     and log, and a "Download zip" button. Delete removes its zip. Rerun makes
     the same export again, with the same sources and choices.
 14. **The same export twice.** When an export job that is done has the same
-    sources, the same file choices and the same row fingerprint, "Start
-    export" downloads its zip instead of starting a job, and the dialog links
-    that job. When the source rows have changed since, that job's page and
-    the dialog mark it **outdated**, and "Start export" makes a new one.
+    sources, the same file choices and the same fingerprint, "Start export"
+    downloads its zip instead of starting a job, and the dialog links that
+    job. When the source rows or their feature entries have changed since
+    (an entry whose `error` was replaced by a later successful computation
+    counts), that job's page and the dialog mark it **outdated**, and "Start
+    export" makes a new one.
 15. **Docs.** `docs/guide/benchmarking.md` describes the extended export and
     its files (the column meanings stay in the generated dictionary);
     `docs/guide/user-guide.md` the buttons, the dialog and the export job's
@@ -123,7 +136,8 @@ export**).
   library.
 - Hold the whole zip, or more than one case's formula, in memory: the zip is
   written to disk entry by entry.
-- Change a benchmark's stored rows: an export only reads them.
+- Change a benchmark's stored rows or the features table: an export only
+  reads them.
 
 ## Non-goals
 
@@ -147,7 +161,7 @@ Set before any measurement, on CPython, with nothing else heavy running:
 |---|---|---|
 | time of an extended export | at most 10 s | 4,000 runs, CNF files not chosen |
 | time of an extended export with CNF files | no target: encoding time plus writing, shown by the progress bar | - |
-| memory of the export job | the row snapshot plus at most one case's formula | any size; the zip is written to disk as it goes |
+| memory of the export job | the snapshot (rows and feature entries) plus at most one case's formula | any size; the zip is written to disk as it goes |
 
 ## Architecture and contracts
 
@@ -162,10 +176,15 @@ Set before any measurement, on CPython, with nothing else heavy running:
   (for CNF files, and for the hash check), writes the zip, and emits
   progress events.
 - **`sat_web/manager.py`** creates an export job like any job, and writes the
-  row snapshot into the job's folder before the worker starts (ADR 0010).
-- **`sat_web/api.py`** gains the endpoints below. The size estimate reads the
-  rows and does not rebuild cases: CNF size from the clause and literal
-  counts in the features.
+  snapshot into the job's folder before the worker starts (ADR 0010): the
+  source rows, then the features table entries of their distinct hashes,
+  read from the store by hash at each benchmark's `cnf_features_version`.
+  The fingerprint is taken of that file.
+- **`sat_web/api.py`** gains the endpoints below. The size estimate does not
+  rebuild cases: it collects the distinct `cnf_sha256` of the rows, looks up
+  their entries in the features table, and takes each CNF's size from the
+  entry's `cnf_clauses` and `cnf_literals`; the CSV sizes from the row and
+  distinct-hash counts.
 - **Frontend:** the Export button pair and the dialog on the Results page,
   the export job's page; the dialog's hover texts come from the dictionary
   source through the API, so no file description is written twice.
@@ -183,8 +202,17 @@ GET  /api/jobs/{id}/files/export.zip                             -> the zip
 ```
 
 `runs.csv` and `manifest.json` are not named in `files`; they are always in
-the zip. The matching rule of MUST 14 compares `jobs`, `files` and the row
+the zip. The matching rule of MUST 14 compares `jobs`, `files` and the
 fingerprint.
+
+### The snapshot
+
+A JSON-lines file in the export job's folder: one line per source benchmark
+(label, id, request, `cnf_features_version`), one per row as stored (with
+its `cnf_sha256`), and one per distinct hash with its features table entry,
+or a line saying the hash has none. The job joins rows to entries by hash in
+memory; the entries are few (one per distinct formula), so the join costs
+little next to the rows.
 
 ### The zip
 
@@ -203,8 +231,9 @@ J43_export.zip
 **Main flow.** The owner clicks "Export", then "Extended…"; the dialog asks
 for the estimate and shows it. The owner picks the files and clicks "Start
 export". The server looks for a done export job with the same sources,
-choices and row fingerprint; finding none, it creates an export job, writes
-the row snapshot into its folder, and queues it. When a slot is free, the
+choices and fingerprint; finding none, it creates an export job, writes the
+snapshot (rows, then the feature entries of their hashes) into its folder,
+and queues it. When a slot is free, the
 worker reads the snapshot, writes `runs.csv` and `instances.csv` into the zip,
 then for each case (when CNF files were chosen) rebuilds it, checks its hash
 and adds its CNF file, emitting progress after each case; it writes the
@@ -280,7 +309,8 @@ the manager.
 
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
-| The cnf-features plan (#157) changes: keys renamed to `cnf_<key>`, a per-benchmark "has features" flag (MUST 3 needs it without loading every row), a `version` key inside `cnf_features` | MUST 3, 4 and 10 depend on them | the owner updates #157 before either plan merges | yes |
+| The cnf-features plan (#157) changes again before it merges | MUST 3, 4, 5, 8 and the snapshot follow its current text: keys `cnf_<key>`, `cnf_features_version` on the benchmark job, features stored once per hash in the `cnf_features` table, rows holding only `cnf_sha256` | re-read #157 when it merges and align this doc in the same round | no |
+| A formula shared by benchmarks of two different `cnf_features_version` | its `instances.csv` row would need two sets of features | one row per hash and version; `instances.csv` gets a `cnf_features_version` column too | no |
 | The row snapshot at the 200,000-run limit is about 1 GB on disk | an export of a huge benchmark needs that much free disk for a while | the estimate shows the snapshot size too; measured in the first task | no |
 | A generator changed since the benchmark ran | its cases mismatch, and their CNF files are missing from the zip | that is MUST 7 doing its job; the manifest names the cases | no |
 | Two exports of the same sources start at the same moment | two jobs do the same work | accepted: the second one is still correct; the match only checks done jobs | no |

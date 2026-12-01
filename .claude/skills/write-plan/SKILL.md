@@ -95,6 +95,11 @@ Report the plan's path, the pull request, and what is still open.
 
 ## 5. Issues (after the merge)
 
+The merge normally makes them: the "Plan issues" workflow
+(`.github/workflows/plan-issues.yml`) runs `to-issues` on every plan on
+`main` whose header says `Issues: none yet`. This mode is the fallback when
+that run failed or did not start.
+
 `/write-plan issues <name>`:
 
 1. Check out `main` and bring it up to date (`git pull --ff-only`), then

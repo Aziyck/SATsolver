@@ -35,7 +35,9 @@
   and Switch hide their inputs: click `label[for$="-<value>"]`, or the
   switch role with `{ force: true }`.
 - A push to `main` starts two workflows: "CI" (the tests) and "pages build
-  and deployment". Check "CI".
+  and deployment". Check "CI". A push that changes `docs/plans/*.md` also
+  starts "Plan issues", which makes the issues of an accepted plan
+  (`AGENTS.md`, after "Before you finish").
 - Line endings: git stores LF and converts on checkout (`.gitattributes`), and
   Edit keeps a file's own endings. Edit files with Edit; a CRLF rule from a
   parent folder's `CLAUDE.md` does not apply here.

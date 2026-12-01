@@ -1,0 +1,131 @@
+# Creates the issues of an accepted plan when it reaches main (issue #155).
+#
+# A plan is accepted when its design doc is on main with the header line
+# "- **Issues:** none yet" (.claude/skills/write-plan/DESIGN-DOC-FORMAT.md).
+# The merge is the owner's go-ahead, so the issues are made without drafts to
+# review; a wrong one is closed as not planned.
+#
+# Only the "find" job runs on every push to docs/plans/. Claude starts only
+# when scripts/plans_without_issues.py names a plan, so a push with nothing to
+# do costs no tokens.
+name: Plan issues
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/plans/*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # the header commit "Plan <name>: issues created (#N)"
+  issues: write     # the issues, their labels, sub-issues and dependencies
+
+concurrency:
+  group: plan-issues
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # -eo pipefail: a failing script in a pipe fails the step
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    outputs:
+      plans: ${{ steps.find.outputs.plans }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main   # a manual run from another branch still works on main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Find accepted plans without issues
+        id: find
+        run: |
+          python scripts/plans_without_issues.py > plans.txt
+          echo "Plans without issues: $(paste -sd ' ' plans.txt)"
+          echo "plans=$(python -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' < plans.txt)" >> "$GITHUB_OUTPUT"
+
+  issues:
+    needs: find
+    if: needs.find.outputs.plans != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # One plan per run, one after the other: each starts from the main the
+      # previous one pushed its header commit to, and has its own turn budget.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJSON(needs.find.outputs.plans) }}
+    env:
+      PLAN: ${{ matrix.plan }}   # checked by the script: [a-z0-9-] only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set the commit author
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Create the issues
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          # --permission-mode default: the allow list below is the whole list.
+          # The action's own default (auto mode) can pass other calls after a
+          # safety review (claude-code-action docs/usage.md, "Permission Mode").
+          # --add-dir: the drafts are written outside the checkout.
+          claude_args: >-
+            --model sonnet
+            --max-turns 200
+            --permission-mode default
+            --add-dir ${{ runner.temp }}
+            --allowed-tools "Bash(gh api:*),Bash(T=:*),Bash(git:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill"
+          prompt: |
+            You run in GitHub Actions after a push to main of ${{ github.repository }}.
+            The plan `${{ matrix.plan }}` is accepted and has no issues yet.
+
+            Call the Skill tool for `to-issues` with the argument `${{ matrix.plan }}`
+            (create mode, not `draft`) and follow it to the end, including the header
+            commit, pushed to main with `git push`.
+
+            - The owner's merge of the plan is the go-ahead its step 6 asks for; nobody
+              can answer a question here, so do not wait for one.
+            - Write the repository as `${{ github.repository }}` wherever a command in a
+              skill says `{owner}/{repo}`.
+            - Put the drafts in `${{ runner.temp }}/to-issues/${{ matrix.plan }}`, and each
+              issue body (the draft without its front matter) in its own file there,
+              written with the Write tool.
+            - Only `gh api ...`, `T='...' gh api ...`, `git ...` and `mkdir ...` commands
+              can run. Run each `gh api` call on its own and use the numbers and ids
+              from its output literally in the next call: no shell variables, `$(...)`,
+              pipes into other programs, or scripts.
+            - Before creating issues, run `git pull --ff-only` and check that the plan's
+              header still says `- **Issues:** none yet`; if not, stop: nothing to do.
+            - If a call fails, stop as the skill says, and make your last message the
+              failing command and its error.
+
+      - name: Check that main has the header change
+        run: |
+          # What origin has, not this checkout: a commit Claude made but could
+          # not push must fail here.
+          git fetch origin main
+          git checkout -q --detach FETCH_HEAD
+          python scripts/plans_without_issues.py > left.txt   # a crash fails the step
+          if grep -qx "$PLAN" left.txt; then
+            echo "::error::$PLAN still says 'Issues: none yet' on main"
+            exit 1
+          fi

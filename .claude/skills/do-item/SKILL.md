@@ -34,8 +34,10 @@ runs the same steps on Opus.
 - **A plan name:** read the `Issues:` line of its header.
   - `#N`: the first open sub-issue of that parent that can start, in the
     parent's order (`gh api --paginate repos/{owner}/{repo}/issues/N/sub_issues`).
-  - `none yet`: the plan is accepted and its issues are not made. Tell the
-    owner to run `/write-plan issues <name>`, and stop.
+  - `none yet`: the plan is accepted and its issues are not made; the
+    "Plan issues" workflow makes them when the plan reaches `main`. Tell
+    the owner its last run failed or has not finished, that
+    `/write-plan issues <name>` makes them by hand, and stop.
 - **Nothing:** follow "Order of work" in `docs/plans/README.md` to the first
   item that can start. A plan gives its tasks as in "A plan name". The rest
   are the open `type: fix` issues, lowest number first

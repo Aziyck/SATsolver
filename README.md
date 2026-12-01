@@ -245,6 +245,14 @@ A quick command-line check of every solver (no server needed):
 python scripts/benchmark_cdcl.py
 ```
 
+### GitHub workflows
+
+Besides CI, two workflows run Claude Code with the repository secret
+`CLAUDE_CODE_OAUTH_TOKEN` (made with `claude setup-token`; a fork needs its
+own). "Plan issues" makes the issues of a plan when its design doc reaches
+`main`; "Claude Code" answers an `@claude` mention from a user with write
+access. `AGENTS.md` describes both.
+
 ## Project layout
 
 ```text

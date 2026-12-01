@@ -222,7 +222,9 @@ start-up setting does not reach `run_solver`: it only says where PyPy is
 (`find_pypy()`, `sat_core/environment.py`). Each job process sets or clears
 the variable in itself at its start from the request's `interpreter`
 (`choose_solver_python()` in `sat_core/jobs.py`), and its pool workers inherit
-it, so one job never runs on two interpreters. The child's protocol is
+it; a benchmark that measures memory and has no PyPy sets it to its own
+interpreter while it runs (`solver_child_for_memory()` in
+`sat_core/benchmark.py`), so every run is a child, so one job never runs on two interpreters. The child's protocol is
 `sat_core/solver_protocol.py`: pure code that builds the log and result lines
 the child writes and parses the lines the parent reads, with no process,
 thread or pipe in it, so it is tested alone. `solver_process.py` holds the

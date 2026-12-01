@@ -14,6 +14,7 @@ import {
   SegmentedControl,
   Select,
   Stack,
+  Switch,
   Text,
   TextInput,
   Title,
@@ -203,6 +204,11 @@ export default function BenchmarkBuilder() {
                       {formatCount(plan.data.cases)} cases x {plan.data.solvers.length} solver{plan.data.solvers.length === 1 ? "" : "s"}
                       {plan.data.workers > 1 ? `, ${plan.data.workers} cases at a time` : ""}
                     </Text>
+                    {plan.data.measure_memory ? (
+                      <Text size="sm" c="dimmed">
+                        Memory measured: every run in its own process
+                      </Text>
+                    ) : null}
                   </div>
                   {plan.data.largest ? (
                     <Text size="sm">
@@ -558,6 +564,17 @@ function SettingsCard({
           still runs on the same formula for each case.
         </Text>
       </Group>
+
+      <Divider my="md" />
+      <Switch
+        label="Measure memory"
+        checked={draft.measureMemory === true}
+        onChange={(event) => onChange({ measureMemory: event.currentTarget.checked })}
+      />
+      <Text size="xs" c="dimmed" mt="xs">
+        Every run starts in its own process and its peak memory goes into the results. Costs about 0.05 s per run: nothing for long runs, but
+        hours on a benchmark of 200,000 tiny ones. Off, the runs stay in the benchmark's process and have no memory numbers.
+      </Text>
 
       <Divider my="md" />
       <Group justify="space-between" mb="xs">

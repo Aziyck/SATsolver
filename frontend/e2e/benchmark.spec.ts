@@ -32,3 +32,29 @@ test("jobs and learn pages", async ({ page }) => {
   await expect(page).toHaveURL(/\/learn\/cdcl$/);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
 });
+
+test("Measure memory is off until switched on, shows in the plan and puts memory in the rows", async ({ page }) => {
+  await page.goto("/benchmarks/new");
+  const memory = page.getByRole("switch", { name: "Measure memory" });
+  await expect(memory).not.toBeChecked();
+  await expect(page.getByText("Solver runs").first()).toBeVisible();
+  await expect(page.getByText(/Memory measured/)).toHaveCount(0);
+
+  await memory.check({ force: true });
+  await expect(page.getByText(/Memory measured/)).toBeVisible();
+  const created = page.waitForResponse((response) => response.url().endsWith("/api/jobs") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Start benchmark" }).click();
+  const response = await created;
+  expect(response.request().postDataJSON().request.measure_memory).toBe(true);
+
+  const id = (await response.json()).id;
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
+  const { rows } = await (await page.request.get(`/api/jobs/${id}/rows`)).json();
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row.stats.baseline_memory_mb).toBeGreaterThan(0);
+    expect(row.stats.peak_memory_mb).toBeGreaterThanOrEqual(row.stats.baseline_memory_mb);
+  }
+  await page.getByRole("tab", { name: /Setup/ }).click();
+  await expect(page.getByText("Measure memory", { exact: true })).toBeVisible();
+});

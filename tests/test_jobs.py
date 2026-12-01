@@ -92,6 +92,65 @@ class JobTests(unittest.TestCase):
         self.assertGreaterEqual(stats["peak_memory_mb"], stats["baseline_memory_mb"])
         self.assertNotEqual(stats["peak_memory_mb"], 999.0)
 
+    BENCHMARK_REQUEST = {"problems": ["n_queens"], "segments": [{"size": "4, 5"}], "solvers": ["cdcl", "dpll"]}
+
+    def benchmark_rows(self, **overrides):
+        events = run("benchmark", {**self.BENCHMARK_REQUEST, **overrides})
+        self.assertEqual(events[-1].type, EVENT_DONE)
+        return [event.payload["row"] for event in of_type(events, EVENT_ROW)]
+
+    def test_a_benchmark_that_measures_memory_gives_every_row_a_peak_at_least_its_baseline(self):
+        # On CPython, with no WIZSAT_SOLVER_PYTHON: the option alone sends every run through the child.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            rows = self.benchmark_rows(measure_memory=True)
+
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(index=row["index"]):
+                self.assertGreater(row["stats"]["baseline_memory_mb"], 0)
+                self.assertGreaterEqual(row["stats"]["peak_memory_mb"], row["stats"]["baseline_memory_mb"])
+
+    def test_a_benchmark_that_measures_memory_with_pool_workers_does_too(self):
+        # The pool workers are spawned after the job set the variable, so they inherit it.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            rows = self.benchmark_rows(measure_memory=True, workers=2)
+
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(index=row["index"]):
+                self.assertGreaterEqual(row["stats"]["peak_memory_mb"], row["stats"]["baseline_memory_mb"])
+
+    def test_a_benchmark_that_does_not_measure_memory_runs_in_process_and_its_rows_have_none(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            for extra in ({}, {"measure_memory": False}):
+                with self.subTest(extra):
+                    rows = self.benchmark_rows(**extra)
+                    self.assertEqual(len(rows), 4)
+                    for row in rows:
+                        self.assertNotIn("peak_memory_mb", row["stats"])
+                        self.assertNotIn("baseline_memory_mb", row["stats"])
+                    self.assertNotIn("WIZSAT_SOLVER_PYTHON", os.environ)  # in this process, no child
+
+    def test_measuring_memory_does_not_change_the_recorded_interpreter(self):
+        # The child is the same interpreter, so the machine record stays the job's own.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            events = run("benchmark", {**self.BENCHMARK_REQUEST, "measure_memory": True})
+
+        self.assertEqual(of_type(events, EVENT_ENVIRONMENT)[0].payload, run_environment())
+
+    def test_a_solve_job_ignores_the_option_it_has_no_use_for(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            events = run("solve", {**self.SOLVE_REQUEST, "measure_memory": True})
+            in_process = "WIZSAT_SOLVER_PYTHON" not in os.environ
+
+        self.assertEqual(of_type(events, EVENT_RESULT)[0].payload["status"], "SAT")
+        self.assertTrue(in_process)
+
     def test_every_job_first_reports_the_environment_it_runs_in(self):
         # Sent before the request is checked, so a job that fails still says where it ran (META-2).
         for kind, request in (

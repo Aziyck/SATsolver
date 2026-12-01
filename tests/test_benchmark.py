@@ -1,6 +1,8 @@
 import csv
 import dataclasses
 import io
+import os
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -349,6 +351,70 @@ class ParallelTests(unittest.TestCase):
             parse_request(request(workers=0))
         self.assertIn("workers", context.exception.errors)
         self.assertEqual(parse_request(request()).workers, 1)
+
+
+class MeasureMemoryTests(unittest.TestCase):
+    """The "measure_memory" option (MEM-4, docs/plans/memory-measurement.md)."""
+
+    MEMORY_KEYS = {"baseline_memory_mb", "peak_memory_mb"}
+
+    def rows(self, **overrides):
+        # The job process sets WIZSAT_SOLVER_PYTHON for a run that measures (choose_solver_python);
+        # here the child is switched on by hand, to look at the rows alone.
+        with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}):
+            return run_benchmark(parse_request(request(segments=[{"size": "4, 5"}], solvers=["cdcl", "dpll"], **overrides)))
+
+    def test_it_is_off_by_default_and_a_boolean(self):
+        self.assertIs(parse_request(request()).measure_memory, False)
+        self.assertIs(parse_request(request()).normalized["measure_memory"], False)
+        self.assertIs(parse_request(request(measure_memory=True)).measure_memory, True)
+        self.assertIs(parse_request(request(measure_memory=True)).normalized["measure_memory"], True)
+        for bad in ("yes", 1, 0, "true", []):
+            with self.subTest(bad), self.assertRaises(ParamError) as context:
+                parse_request(request(measure_memory=bad))
+            self.assertIn("measure_memory", context.exception.errors)
+
+    def test_the_plan_summary_says_so_only_through_its_flag(self):
+        self.assertIs(parse_request(request()).summary()["measure_memory"], False)
+        self.assertIs(parse_request(request(measure_memory=True)).summary()["measure_memory"], True)
+
+    def test_with_it_on_every_row_has_a_peak_at_least_its_baseline(self):
+        rows = self.rows(measure_memory=True)
+
+        self.assertEqual(len(rows), 4)
+        for row in rows:
+            with self.subTest(index=row.index):
+                self.assertGreater(row.stats["baseline_memory_mb"], 0)
+                self.assertGreaterEqual(row.stats["peak_memory_mb"], row.stats["baseline_memory_mb"])
+
+    def test_run_benchmark_starts_the_child_itself_and_restores_the_setting(self):
+        # Not only through a job: a script calling run_benchmark gets the numbers it asked for.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            rows = run_benchmark(parse_request(request(measure_memory=True)))
+            self.assertNotIn("WIZSAT_SOLVER_PYTHON", os.environ)
+
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertGreaterEqual(row.stats["peak_memory_mb"], row.stats["baseline_memory_mb"])
+
+    def test_an_interpreter_that_cannot_start_itself_refuses_instead_of_measuring_nothing(self):
+        with mock.patch.dict(os.environ), mock.patch("sys.executable", ""):
+            os.environ.pop("WIZSAT_SOLVER_PYTHON", None)
+            with self.assertRaises(ParamError) as context:
+                run_benchmark(parse_request(request(measure_memory=True)))
+        self.assertIn("measure_memory", context.exception.errors)
+
+    def test_with_it_off_no_row_carries_memory_even_when_the_run_was_in_a_child(self):
+        # A job on PyPy runs every run in a child, and the child reports its memory (MEM-3).
+        # Off means the rows do not carry it, whatever the interpreter.
+        for rows in (self.rows(), self.rows(measure_memory=False)):
+            self.assertEqual(len(rows), 4)
+            for row in rows:
+                with self.subTest(index=row.index):
+                    self.assertIn("decisions", row.stats)  # it ran, in the child
+                    self.assertFalse(self.MEMORY_KEYS & set(row.stats))
+                    self.assertFalse(self.MEMORY_KEYS & set(row.to_dict()["stats"]))
 
 
 class CsvTests(unittest.TestCase):

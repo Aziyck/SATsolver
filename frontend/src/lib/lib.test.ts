@@ -261,6 +261,18 @@ describe("benchmark drafts", () => {
     expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
   });
 
+  it("sends measure_memory only when the draft asks for it, and copies it back from a request", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
+    const draft = draftFromRequest(catalog, base);
+
+    expect(requestFromDraft(catalog, draft).measure_memory).toBe(false);
+    expect(requestFromDraft(catalog, { ...draft, measureMemory: true }).measure_memory).toBe(true);
+    // Drafts stored before the setting existed, and requests of benchmarks that ran before it, do not measure.
+    expect(requestFromDraft(catalog, { ...draft, measureMemory: undefined }).measure_memory).toBe(false);
+    expect(draftFromRequest(catalog, { ...base, measure_memory: true }).measureMemory).toBe(true);
+    expect(draftFromRequest(catalog, base).measureMemory).toBe(false);
+  });
+
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {
     const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] });
 

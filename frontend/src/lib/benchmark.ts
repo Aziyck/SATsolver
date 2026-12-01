@@ -20,6 +20,8 @@ export interface BenchmarkDraft {
   rules: Rule[];
   /** Cases solved at the same time; 1 runs them one after another. */
   workers: number | string;
+  /** Every run in its own process, with its memory in the results. Drafts saved before this setting existed have none. */
+  measureMemory?: boolean;
 }
 
 let nextId = 1;
@@ -82,6 +84,7 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
     logLevel: "normal",
     rules: catalog.defaults.benchmark_rules.map((rule) => ({ ...rule })),
     workers: 1,
+    measureMemory: false,
   };
 }
 
@@ -116,6 +119,7 @@ export function draftFromRequest(catalog: Catalog, request: BenchmarkRequest): B
     logLevel: request.log_level ?? "normal",
     rules: (request.rules ?? []).map((rule) => ({ ...rule })),
     workers: request.workers ?? 1,
+    measureMemory: request.measure_memory === true,
   };
 }
 
@@ -140,6 +144,7 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
     seed: draft.seed === "" ? null : draft.seed,
     // Drafts saved before this setting existed have no workers value.
     workers: Number(draft.workers ?? 1) || 1,
+    measure_memory: draft.measureMemory === true,
     interpreter,
   };
 }

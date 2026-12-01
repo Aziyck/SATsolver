@@ -198,9 +198,11 @@ Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
 secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push
 to `main` that changes `docs/plans/*.md`: when
 `scripts/plans_without_issues.py` names a plan whose header says
-`Issues: none yet`, it runs the `to-issues` skill on it, which creates the
-issues and commits the header change; otherwise it stops before Claude
-starts. "Claude Code" (`.github/workflows/claude.yml`) answers an `@claude`
+`Issues: none yet`, it starts itself again as a manual run (the action
+refuses the push event), and that run calls the `to-issues` skill on each
+plan, which creates the issues and commits the header change; otherwise it
+stops before Claude starts. "Run workflow" in the Actions tab starts the
+same manual run. "Claude Code" (`.github/workflows/claude.yml`) answers an `@claude`
 mention in an issue or pull request from a user with write access.
 
 ## Conventions

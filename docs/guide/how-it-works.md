@@ -304,7 +304,11 @@ Why processes and not threads:
   process runs Python code at a time. Threads help with waiting (network,
   disk) but not with computing, and the solvers are pure Python that
   computes. Four solver threads would share one core. Separate processes
-  each have their own interpreter and really run in parallel.
+  each have their own interpreter and really run in parallel. Threads still
+  take turns: CPython switches between them about every 5 ms
+  (`sys.getswitchinterval()`) and whenever one waits on I/O, so a switch can
+  fall between any two steps of a function. That is why the server's
+  threads need a lock even with the GIL ([Locks and threads](#locks-and-threads)).
 - **Stopping.** Python cannot safely kill a thread from outside, but it can
   terminate a process. A solver that ignores a Stop can still be ended.
 - **Crashes.** A worker that dies is reported as a failed job; the server
@@ -333,6 +337,45 @@ runs its cases one after another inside its own job process. With
 created once, that are handed one case after another. They are processes and not
 threads for the same GIL reason, and a pool is used because starting a
 process is expensive, so N processes are reused for all the cases.
+
+### Every process and its threads
+
+The rule behind the layout: **processes compute, threads wait.** Work that
+uses the CPU, or that must be killable, gets a process. A thread is started
+only to wait on something (a queue, a pipe, a parent, a timer) so that the
+waiting does not hold up anything else. None of these threads runs a
+solver, so the GIL costs them nothing: they sleep almost all the time.
+
+| Process | Lives | Its threads besides the main one | What they wait on |
+|---|---|---|---|
+| server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; the pool threads of slow endpoints | the job's event queue; `CANCEL_GRACE_SECONDS`; requests |
+| job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop and Skip to pass on |
+| pool worker (`workers` > 1) | one benchmark | `parent-watchdog` | the job process ending |
+| solver child (PyPy jobs only) | one run | `stdin-lifeline` | its stdin reaching its end |
+
+The process that starts a solver child (the job process, or a pool worker)
+adds three threads for that run: one writes the request to the child's
+stdin, two read its stdout and stderr
+([why three](#why-every-pipe-has-its-own-thread)).
+
+Each process talks only to the processes it started. The server never sees
+a pool worker or a solver child: the job process turns their rows and lines
+into ordinary events and sends them up its own queue.
+
+The **event queue** is one `multiprocessing.Queue` per job, made in
+`JobManager._start`, not one shared by all jobs. It is three things: an
+operating-system pipe; a small lock, so that two writers cannot mix their
+bytes; and a hidden feeder thread on the sending side that pickles each
+event and pushes it into the pipe. The job's code only calls `put()`. The
+server end is read by that job's `job-N` thread. `JobManager.lock` never
+crosses into another process: it lives in the server, and the only things
+shared between processes are pipes and the two flags of
+[Talking to a running job](#talking-to-a-running-job).
+
+The solver child is used only when it is needed, because it costs about
+0.05 s per run to start an interpreter and to send the formula through the
+pipe (`scripts/child_cost.py`): invisible for one solve, hours on a benchmark
+of 200,000 tiny runs. In the job process a run is a function call.
 
 ### Talking to a running job
 
@@ -407,6 +450,17 @@ What each one does:
   moment the run started; nobody has to set anything. A benchmark gives each
   run its own deadline, which a limit rule can lower.
 
+Where a run's time comes from: each solver reads the clock
+(`time.perf_counter()`) when it starts and when it ends and reports the
+difference as `elapsed`; `run_solver` times the call itself only for a
+solver that reports none. Log lines play no part. In a solver child the
+same `run_solver` runs inside the child, so the time is the same number,
+without the child's start or the pipe. The one exception is a child the
+parent has to kill (Stop, Skip, or still running past its deadline): it
+cannot report, so the parent measures from the child's first log line, when
+the child's own clock had started, to the kill. The deadline itself is
+always the child's, on its own clock.
+
 ### Daemons and the watchdog
 
 In Python's `multiprocessing`, a process marked `daemon=True` is killed
@@ -424,6 +478,11 @@ parent". Two things replace it:
   process with `os._exit`. The parent does not kill anything. After a server
   crash the jobs exit within about a second, and then each pool worker sees
   that its parent, the job, is gone and exits too.
+
+  The thread does not poll a pid. `multiprocessing.parent_process()` gives a
+  handle to an operating-system object that becomes ready when the parent
+  ends (the parent's process handle on Windows, a pipe the parent holds on
+  POSIX), and `parent.join(1.0)` waits on it in a loop.
 - In a job that runs on PyPy (`"interpreter": "pypy"`), each run is a child process that
   `subprocess` starts (`sat_core/solver_process.py`), outside
   `multiprocessing`. Its stdin is its lifeline
@@ -435,7 +494,10 @@ parent". Two things replace it:
   through its watchdog), the child reads the end of its stdin and exits
   (`exit_when_stdin_closes`). This works the same on every platform, and
   through a launcher that starts the real interpreter as its own child (a
-  venv's `python.exe` on Windows).
+  venv's `python.exe` on Windows). The parent watchdog above cannot serve
+  here: the child is not started by `multiprocessing`, so it has no
+  `parent_process()`, and a launcher in between would make it watch the
+  launcher instead of the job (the alternatives are in the ADR).
 
   The parent and the child talk JSON over the child's standard pipes. The
   parent writes the request (clauses, solver, options, log level, timeout)
@@ -456,6 +518,57 @@ parent". Two things replace it:
 The watchdog itself is a daemon *thread*, a third use of the word: a thread
 that does not keep its process alive.
 
+A watchdog is a thread of its own, so it does not depend on the solver's
+checks (those serve Stop and the deadline, [above](#stop-skip-and-timeouts)).
+It can still be late, or be the wrong tool:
+
+- **A long C call holds the GIL.** No thread switch happens inside one call
+  into C, such as sorting a huge list, so the watchdog runs when the call
+  returns. A pure-Python solver loop gives way every 5 ms.
+- **Before the lifeline starts.** The child reads its request line first
+  and starts `stdin-lifeline` after it (`main` in
+  `sat_core/solver_process.py`). A parent that dies while sending the
+  request leaves `readline` at the end of the input; the JSON fails and the
+  child exits anyway.
+- **Another holder of the pipe.** The end of stdin comes only when every
+  holder of its write end has closed it. `Popen` passes a child only its own
+  pipes, so the parent is the only holder; the lifeline rests on that.
+- **A solver that never asks the token.** The watchdogs still work, but Stop
+  and the deadline do not. The fallbacks: a solver child is killed by its
+  parent on Stop, or `KILL_MARGIN_SECONDS` (1 s) after its deadline; a solver
+  in the job process is ended with its process `CANCEL_GRACE_SECONDS` (3 s)
+  after a Stop.
+
+The timer of that last fallback lives in the server. If the server itself
+dies, the timer goes with it, and the watchdogs take over: the job process
+exits within a second, then its pool workers, and a solver child when its
+stdin closes. The next start marks the job `interrupted`.
+
+#### Why every pipe has its own thread
+
+A pipe has a small buffer in the operating system (a few KB up to 64 KB). A
+process that writes into a full pipe stops until someone reads. With one
+thread in the parent this can stop both sides for good:
+
+1. The parent writes a 30 MB formula into the child's stdin. The buffer
+   fills, and the parent waits for the child to read.
+2. The child writes a long traceback to stderr, which nobody reads. That
+   buffer fills, and the child waits too.
+
+Each now waits for the other. So `run_in_child` starts a writer thread for
+stdin and a reader thread for each of stdout and stderr before anything else;
+each can wait alone. The main thread takes lines from an in-memory queue
+with a short timeout (`POLL_SECONDS`), so between lines it can still check
+Stop and the deadline. The reader threads decode with `errors="replace"`: a
+reader that died on a bad byte would leave its pipe unread and the child
+blocked.
+
+This is a different problem from the one `JobManager.lock` solves. A lock
+keeps threads of one process from changing the same data at once; a pipe
+carries data between processes and blocks when it is full. Both can end in
+two parties waiting for each other, which is why the lock is never held
+while waiting on a process.
+
 ### Locks and threads
 
 Several threads in the server touch the same `Job` objects:
@@ -473,7 +586,11 @@ Several threads in the server touch the same `Job` objects:
 `JobManager.lock` makes them take turns: a thread takes the lock, reads or
 changes the jobs, and releases it. "Under the lock" on this page means
 exactly that. Without it, a Stop and a `done` event arriving together could
-interleave and leave a finished job marked as cancelled. The lock is
+interleave and leave a finished job marked as cancelled. The GIL does not
+prevent this: it lets one thread run at a time, but a switch can come
+between any two steps, for example after the reader thread has read the
+status and before it writes the new one, while the cancel handler changes
+the status in between. The lock is
 re-entrant (`threading.RLock`), because methods that hold it call other
 methods that take it again.
 
@@ -545,7 +662,10 @@ parallel benchmark looks like a sequential one.
 - `parse_request` is deterministic, so every process agrees on the cases.
   That is why the coordinator can send a bare number: "case 17" means the
   same case in every worker, and no parameters or clauses have to cross the
-  process boundary.
+  process boundary. A formula can be tens of MB, more costly to send than to
+  build again, and the encoding is then spread over the workers too. A
+  worker checks the case's label against its own plan and fails loudly if
+  they differ.
 - At most 2N cases wait in the queue. That is enough to keep every worker
   busy, and a Stop does not leave a long queue behind.
 - `run_case()` is the same function the sequential loop uses.

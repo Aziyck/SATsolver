@@ -340,6 +340,12 @@ process is expensive, so N processes are reused for all the cases.
 
 ### Every process and its threads
 
+The page [How WizSAT runs](../visualisations/processes/index.html) plays this
+layout as an animation, scenario by scenario (served at
+`/visualisations/processes/`, and opened from the Learn page). It shows the
+same processes, threads, queues, pipes, flags and `JobManager.lock` as this
+section, step by step, with the function and file of each step.
+
 The rule behind the layout: **processes compute, threads wait.** Work that
 uses the CPU, or that must be killable, gets a process. A thread is started
 only to wait on something (a queue, a pipe, a parent, a timer) so that the
@@ -947,7 +953,7 @@ when its port is busy instead of moving to the next one.
   - Every reply (except the bare 500 of an unhandled error, which is sent
     outside the middleware) carries `Content-Security-Policy: frame-ancestors 'self'`
     and `X-Frame-Options: SAMEORIGIN`, so only the app itself may show its
-    pages in a frame (the Learn page frames `/visualisations/`). Another
+    pages in a frame (the Learn page frames the DPLL, CDCL and WalkSAT pages under `/visualisations/`). Another
     site cannot lay the app under a transparent overlay and steer the
     user's clicks onto Cancel or Delete.
 

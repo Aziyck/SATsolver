@@ -11,10 +11,18 @@ const documents = import.meta.glob("../../../docs/algorithms/*.md", { query: "?r
 const ORDER = ["dpll", "cdcl", "walksat", "encodings"];
 const TITLES: Record<string, string> = { dpll: "DPLL", cdcl: "CDCL", walksat: "WalkSAT & ProbSAT", encodings: "Problem encodings" };
 
+// Each one is a standalone page under /visualisations/<key>/. A page that is
+// built for the whole screen is opened in its own tab and not framed.
 const VISUALISATIONS = [
-  { key: "dpll", title: "DPLL, step by step", description: "Unit propagation, branching and backtracking on a small formula." },
-  { key: "cdcl", title: "CDCL, step by step", description: "The implication graph, conflict analysis and backjumping." },
-  { key: "walksat", title: "WalkSAT, step by step", description: "Local search: random and greedy flips on a full assignment." },
+  { key: "dpll", title: "DPLL, step by step", description: "Unit propagation, branching and backtracking on a small formula.", framed: true },
+  { key: "cdcl", title: "CDCL, step by step", description: "The implication graph, conflict analysis and backjumping.", framed: true },
+  { key: "walksat", title: "WalkSAT, step by step", description: "Local search: random and greedy flips on a full assignment.", framed: true },
+  {
+    key: "processes",
+    title: "How WizSAT runs",
+    description: "The processes, threads, queues and locks behind a solve or a benchmark, scenario by scenario.",
+    framed: false,
+  },
 ];
 
 const rank = (key: string) => (ORDER.includes(key) ? ORDER.indexOf(key) : ORDER.length);
@@ -58,9 +66,15 @@ export default function LearnPage() {
                 Open full screen
               </Button>
             </Group>
-            <Card padding={0} style={{ overflow: "hidden" }}>
-              <iframe title={visualisation.title} src={`/visualisations/${visualisation.key}/`} style={{ width: "100%", height: "78vh", border: 0, background: "white" }} />
-            </Card>
+            {visualisation.framed ? (
+              <Card padding={0} style={{ overflow: "hidden" }}>
+                <iframe title={visualisation.title} src={`/visualisations/${visualisation.key}/`} style={{ width: "100%", height: "78vh", border: 0, background: "white" }} />
+              </Card>
+            ) : (
+              <Card>
+                <Text>This page needs the whole screen (at least 1366 x 768): it draws every process and thread, so it opens in its own tab.</Text>
+              </Card>
+            )}
           </Stack>
         ) : current ? (
           <Card>

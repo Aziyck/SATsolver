@@ -175,6 +175,8 @@ A short tour; the [user guide](docs/guide/user-guide.md) has the details.
    [DPLL](https://aziyck.github.io/SATsolver/docs/visualisations/dpll/),
    [CDCL](https://aziyck.github.io/SATsolver/docs/visualisations/cdcl/),
    [WalkSAT](https://aziyck.github.io/SATsolver/docs/visualisations/walksat/).
+   "How WizSAT runs" animates the processes and threads behind a solve:
+   [open it](https://aziyck.github.io/SATsolver/docs/visualisations/processes/).
 
 ## Development
 

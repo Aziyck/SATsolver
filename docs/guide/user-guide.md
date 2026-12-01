@@ -340,6 +340,14 @@ jobs that were running when the server stopped are marked *interrupted*.
 
 - **Interactive**: step-by-step visualisations of DPLL, CDCL (implication
   graph, conflict analysis, learned clauses) and WalkSAT, on small formulas.
+- **How WizSAT runs**: a full-screen animation of the browser, the server, the
+  job processes, the pool workers and the solver children, with the threads,
+  queues, pipes and the lock between them. Pick a scenario, then play it or
+  step with the arrow keys; each step says what happens and in which function
+  and file, and a step that is a design decision has a *Why this way?* button.
+  The address (`#solve-cpython/12`) names a scenario and a step, so a moment
+  can be linked. The page opens in its own tab ("Open full screen") and wants
+  a screen of at least 1366 x 768.
 - **Notes**: the DPLL, CDCL and WalkSAT/ProbSAT documents from
   `docs/algorithms/`.
 

@@ -173,10 +173,10 @@ share; field names may be refined in the first task, then they are fixed):
   steps: [
     {
       clock: "0.05 s",           // optional real-time label
-      spawn: ["worker-1", "child-1"], light: ["pipe-stdin-1"], fade: [], move: [{ on: "pipe-stdin-1", item: "request" }],
-      what: "Worker 1 starts a solver child for the first run.",
+      what: "Worker 1 starts a solver child for the first run.",   // "what" comes first: the reference test counts steps by it
       where: ["sat_core/solver_process.py:run_in_child"],
-      why: { text: "...", link: "../../adr/0006-the-solver-child-ends-with-its-stdin.md" }   // only on decision steps
+      why: { text: "...", link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md" },   // only on decision steps; a repo path, optionally #anchor
+      spawn: ["worker-1", "child-1"], light: ["pipe-stdin-1"], fade: [], move: [{ on: "pipe-stdin-1", item: "request" }]
     }
   ],
   questions: [{ q: "Why a child per run?", a: "..." }]
@@ -185,6 +185,18 @@ share; field names may be refined in the first task, then they are fixed):
 
 Part identifiers (`worker-1`, `pipe-stdin-1`, `lock`) are defined once by the
 map in `index.html`; a scenario may use only those.
+
+Fixed in VIS-1 (the header of `scenarios.js` is the full reference): a scenario
+also has `start` (parts alive before step 1); a step also has `fill`
+(`{ channel: 0..1 }`, a pipe's fill level or a raised flag, kept until
+changed), `lock` (`{ holder, waiting }`, for that step only) and `badge`
+(`{ on, text }`, kept until replaced; SAT and the other run statuses take the
+status colours); `move` takes `back` and `branch`. Steps count from 1 in the
+address. `why.link` is a repo path with an optional `#anchor`, which the page
+turns into a GitHub link (the local server serves only `docs/visualisations/`)
+and the reference test checks. The boxes are drawn side by side, left to
+right, each parent joined to its children by a spawn arrow, not literally
+inside each other.
 
 ## Main flow and failures
 

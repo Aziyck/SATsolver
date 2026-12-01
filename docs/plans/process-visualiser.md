@@ -8,7 +8,7 @@
   [ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md) (the
   lifeline), the existing visualisers in `docs/visualisations/`,
   [memory-measurement.md](memory-measurement.md) (Measure memory, #144)
-- **Issues:** none yet
+- **Issues:** #184
 
 ## Problem statement
 

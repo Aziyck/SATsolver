@@ -103,6 +103,13 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # The run the dispatch job starts has the actor github-actions[bot],
+          # which the action refuses unless listed ("Workflow initiated by
+          # non-human actor"). This job runs only on workflow_dispatch, which
+          # only a user with write access or this repository's workflow token
+          # can send. With a bot listed, git gets its token from GH_TOKEN (set
+          # above), and the session keeps the strict permission mode below.
+          allowed_bots: github-actions
           # --permission-mode default: the allow list below is the whole list.
           # The action's own default (auto mode) can pass other calls after a
           # safety review (claude-code-action docs/usage.md, "Permission Mode").

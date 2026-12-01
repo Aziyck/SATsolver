@@ -10,7 +10,7 @@
   [ADR 0010](../adr/0010-an-export-is-a-job.md) (an export is a job),
   [Benchmarking](../guide/benchmarking.md) ("CSV columns"),
   issue #104 (A6, rows kept in server memory)
-- **Issues:** none yet
+- **Issues:** #163
 
 ## Problem statement
 

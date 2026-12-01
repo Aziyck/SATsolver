@@ -7,7 +7,7 @@
   (`peak_memory_mb`), issue #104 (A6, rows kept in server memory), issue #127
   (A24, size recounted per case), [Benchmarking](../guide/benchmarking.md),
   [encodings](../algorithms/encodings.md)
-- **Issues:** none yet
+- **Issues:** #173
 
 ## Problem statement
 

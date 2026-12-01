@@ -29,7 +29,9 @@ with nothing to say:
   `Decided (date): ...` and removes the label.
 - Where it came from: `From the 2026-10-16 audit (A4)`, `Found while #N`,
   `Found by retro (<date>)`, or `From plan <name>, section <heading>` with a
-  relative link to the plan file on `main` (`docs/plans/<name>.md#<anchor>`).
+  absolute link to the plan file on `main`
+  (`https://github.com/Aziyck/SATsolver/blob/main/docs/plans/<name>.md#<anchor>`).
+  A relative link breaks: an issue resolves it against `/issues/`.
 
 Text is copied from the source item unchanged, apart from the `Blocked by`
 line (it becomes a dependency) and the checkbox. Names, not line numbers;

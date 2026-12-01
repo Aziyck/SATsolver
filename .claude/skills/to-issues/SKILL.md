@@ -81,6 +81,8 @@ Rules, in this order:
    A reference to text elsewhere in the source ("see 'Optional later'
    above", "the shared checks above") becomes a link to that section of
    the file on `main`. For a plan task, link the plan's section it builds.
+   Every link to a repo file is absolute (`https://github.com/<owner>/<repo>/blob/main/<path>`,
+   from `git remote`): a relative link breaks in an issue.
 2. **Difficulty.** Copy it, then compare the files the fix names with the
    hard triggers in `docs/plans/README.md` ("Difficulty"). A match with no
    `Not hard` line becomes `difficulty: hard`, with one line in the body:
@@ -97,7 +99,7 @@ Rules, in this order:
 
 Then the parent, when the source has one: `00-parent.md` with its title, one
 sentence on what it delivers, and the link to the source file by its path
-on `main` (`docs/reviews/2026-10-16-audit.md`). Nothing copied from the
+on `main`, as an absolute link (`docs/reviews/2026-10-16-audit.md`). Nothing copied from the
 file.
 
 **Done when** every open item has one draft, every `blocked_by` names a

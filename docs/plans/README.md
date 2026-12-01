@@ -52,6 +52,9 @@ touched anyway:
   [#101](https://github.com/Aziyck/SATsolver/issues/101), once the audit's
   CDCL clean-up issues that touch the same code are closed (its first task
   is blocked by them).
+- [process-visualiser.md](process-visualiser.md) (its issues are made by
+  the "Plan issues" workflow): the "How WizSAT runs" animation; its last
+  task waits for MEM-4 (#144).
 
 An accepted plan whose header says `Issues: none yet` gets its issues when
 it reaches `main`: the "Plan issues" workflow runs `to-issues` on it and

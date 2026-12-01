@@ -8,6 +8,13 @@
 # Only the "find" job runs on every push to docs/plans/. Claude starts only
 # when scripts/plans_without_issues.py names a plan, so a push with nothing to
 # do costs no tokens.
+#
+# claude-code-action does not accept the push event ("Unsupported event type:
+# push"; its src/github/context.ts lists the events it takes). So a push only
+# finds the plans and, when there are some, starts this workflow again as a
+# workflow_dispatch run, which the action accepts and which makes the issues.
+# A dispatch sent with the workflow token does start a run (pushes made with
+# it do not).
 name: Plan issues
 
 on:
@@ -49,9 +56,21 @@ jobs:
           echo "Plans without issues: $(paste -sd ' ' plans.txt)"
           echo "plans=$(python -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' < plans.txt)" >> "$GITHUB_OUTPUT"
 
+  dispatch:
+    needs: find
+    if: github.event_name == 'push' && needs.find.outputs.plans != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write   # to start the workflow_dispatch run
+    steps:
+      - name: Start the run that makes the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/plan-issues.yml/dispatches" -f ref=main
+
   issues:
     needs: find
-    if: needs.find.outputs.plans != '[]'
+    if: github.event_name != 'push' && needs.find.outputs.plans != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

@@ -102,6 +102,27 @@ On a 4-core machine, 24 cases took 16.7 s with 1 worker, 9.4 s with 2 and
 6.9 s with 4. How the processes are organised is described in
 [How it works](how-it-works.md#parallel-benchmark-runs).
 
+## Measuring memory
+
+**Measure memory** in the builder (`"measure_memory": true` in a request, off
+by default) records how much memory each run needed:
+
+- Every run goes through the solver runner, in a child process of the job's
+  interpreter, even on CPython. A process's peak only ever grows, so the
+  number of one run exists only in a process that ran just that run; in the
+  shared job process every row after a big case would report that case's peak
+  ([the measurement](../plans/memory-measurement.md#why-the-obvious-ways-mislead-measured-2026-10-19)).
+- Each row's `stats` gets `peak_memory_mb` and `baseline_memory_mb` (MiB; the
+  baseline is read in the child after the interpreter, the imports and the
+  clauses, before the solver starts). A platform that cannot report memory
+  leaves them out.
+- It costs about 0.05 s per run to start the child: nothing for long runs, but
+  about 2.8 hours on a benchmark of 200,000 tiny runs. Times are the solver's
+  own and do not include it.
+- Off, rows carry no memory numbers (never 0), also on a PyPy benchmark whose
+  runs are in a child anyway. Compare memory only between runs on the same
+  interpreter.
+
 ## Presets
 
 Presets are plain benchmark requests (see `sat_core/presets.py`). Opening one

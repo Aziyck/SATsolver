@@ -131,7 +131,8 @@ Body: `{"request": BenchmarkRequest}`. Expands the plan without running it:
   "total_clauses": 45000,
   "sample": [{"problem": "random_3sat", "label": "n=30 r=3 Random seed=1", "repeat": 1, "estimate": {...}}],
   "seed": 1,
-  "workers": 1
+  "workers": 1,
+  "measure_memory": false
 }
 ```
 
@@ -184,6 +185,7 @@ A **BenchmarkRequest**:
   "log_level": "normal",
   "title": "optional",
   "workers": 1,
+  "measure_memory": false,
   "interpreter": "python"
 }
 ```
@@ -194,6 +196,13 @@ ranges (see [Benchmarking](benchmarking.md#writing-parameter-values)).
 `seconds`) or `skip`. `workers` (default 1, at most `limits.max_workers`,
 the number of CPU cores) is how many cases are solved at the same time; see
 [Benchmarking](benchmarking.md#parallel-runs).
+
+`measure_memory` (default `false`; a JSON boolean, anything else is a 422 with
+`{"errors": {"measure_memory": "..."}}`) runs every solver run in its own
+child process of the job's interpreter and puts `baseline_memory_mb` and
+`peak_memory_mb` into each row's `stats`; see
+[Benchmarking](benchmarking.md#measuring-memory). The plan reply repeats it as
+`measure_memory`.
 
 `interpreter` (solve and benchmark requests; `"python"` when missing) is where
 the job's solvers run: `"python"`, in the job's own process, or `"pypy"`, each
@@ -305,10 +314,11 @@ Benchmark rows: `{"job_id", "label", "rows": [BenchmarkRow, ...]}`. A row has
 `index`, `case_index`, `problem`, `case_label`, `params`, `repeat`, `solver`,
 `solver_label`, `status`, `elapsed`, `variables`, `clauses`,
 `size_variables`, `expected`, `verified`, `check_errors`, `stats`, `timeout`,
-`rule`, `error` and `decoded`. A run of a benchmark whose `interpreter` is
-`pypy` goes through the solver child and has `baseline_memory_mb` and
-`peak_memory_mb` in its `stats`, measured in that child; other rows have no
-memory numbers.
+`rule`, `error` and `decoded`. A run of a benchmark whose `measure_memory` is
+`true` goes through the solver child and has `baseline_memory_mb` and
+`peak_memory_mb` in its `stats`, measured in that child (absent when the
+platform cannot report memory); the rows of any other benchmark have no memory
+numbers, on PyPy too.
 
 ### `GET /api/jobs/{id}/logs`
 

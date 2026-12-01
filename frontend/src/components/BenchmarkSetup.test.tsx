@@ -77,6 +77,15 @@ describe("BenchmarkSetup", () => {
     expect(screen.getByText("This solver is no longer available.")).toBeTruthy();
   });
 
+  it("says whether memory was measured: no for a benchmark that does not say", () => {
+    const { unmount } = renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={CATALOG} environment={null} />);
+    expect(screen.getByText("Measure memory").nextElementSibling?.textContent).toBe("no");
+    unmount();
+
+    renderWithApp(<BenchmarkSetup request={{ ...request([{ solver: "cdcl" }]), measure_memory: true }} catalog={CATALOG} environment={null} />);
+    expect(screen.getByText("Measure memory").nextElementSibling?.textContent).toMatch(/^yes/);
+  });
+
   it("says None when there are no limit rules", () => {
     renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={CATALOG} environment={null} />);
     expect(screen.getByText(/^None: every solver ran every case/)).toBeTruthy();

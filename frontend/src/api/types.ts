@@ -78,6 +78,8 @@ export interface BenchmarkRequest {
   seed?: number | string | null;
   title?: string;
   workers?: number;
+  /** Run every solver run in its own process and record its memory (MEM-4); off when missing. */
+  measure_memory?: boolean;
   interpreter?: Interpreter;
 }
 
@@ -266,6 +268,7 @@ export interface PlanSummary {
   sample: { problem: string; label: string; repeat: number; estimate: Estimate | null }[];
   seed: number;
   workers: number;
+  measure_memory: boolean;
 }
 
 export interface PreviewResponse {

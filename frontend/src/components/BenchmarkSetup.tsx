@@ -42,6 +42,7 @@ export function BenchmarkSetup({
           { label: "Repeats", value: request.repeats ?? 1 },
           { label: "Time limit per run", value: request.timeout === null || request.timeout === undefined ? "none" : formatSeconds(request.timeout) },
           { label: "Parallel workers", value: request.workers ?? 1 },
+          { label: "Measure memory", value: request.measure_memory ? "yes, every run in its own process" : "no" },
           { label: "Run with", value: interpreterOf({ interpreter }) === "pypy" ? "PyPy" : "Python" },
           { label: "Benchmark seed", value: request.seed === null || request.seed === undefined || request.seed === "" ? "none" : String(request.seed) },
           { label: "Log level", value: request.log_level ?? "normal" },

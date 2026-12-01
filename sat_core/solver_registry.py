@@ -585,14 +585,16 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Time spent inside the solver, without encoding and checking.",
         unit="s",
     ),
-    # Not reported by a solver: solve_job (MEM-2) or the solver child (MEM-3) adds these two.
+    # Not reported by a solver: solve_job (MEM-2) or the solver child (MEM-3) adds these two;
+    # benchmark rows keep them only with measure_memory (MEM-4).
     # MEM-6 turns on csv and chart.
     StatSpec(
         "peak_memory_mb",
         "Peak memory",
         "",
-        "The most memory the process that ran the solver used: the solve job's own process, or the "
-        "solver child of this run for a job run on PyPy. Formula and interpreter included, so even "
+        "The most memory the process that ran the solver used: the solve job's own process, the "
+        "solver child of a solve job run on PyPy, or the run's own child in a benchmark with "
+        "Measure memory on. Formula and interpreter included, so even "
         "a trivial run shows a few MiB.",
         unit="MiB",
     ),

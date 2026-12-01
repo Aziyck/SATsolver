@@ -247,6 +247,13 @@ The [benchmarking guide](benchmarking.md) describes each preset exactly.
      benchmark: one interpreter for every solver, so the comparison stays about
      the algorithms. The Setup tab of the results shows which one ran. A copy
      of a past benchmark keeps its interpreter; a new one starts on Python.
+   - **Measure memory** (off by default): every run starts in its own
+     process, which reports its peak memory (MiB) and the memory it had
+     before the solver started. A run's own number needs a process of its own,
+     so this costs about 0.05 s per run: nothing for long runs, hours on a
+     benchmark of 200,000 tiny ones. Off, runs have no memory numbers, never 0.
+     When on, the Plan panel says so and the Setup tab shows it. See
+     [Benchmarking](benchmarking.md#measuring-memory).
    - **Parallel cases**: how many cases to solve at the same time (1 to the
      number of CPU cores). 1 gives the cleanest timings; more finishes sooner
      but makes individual times noisier. See
@@ -297,7 +304,7 @@ benchmark and keeps the rows so far.
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
   **Download CNF**.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,
-  time limit, parallel workers, seed, the limit rules, the **Machine** it ran
+  time limit, parallel workers, whether memory was measured, seed, the limit rules, the **Machine** it ran
   on (Python, operating system, processor, cores, memory, WizSAT version and
   commit; the same facts fill the machine columns of the CSV), and a settings
   table for each solver (value used, default, changed options marked).

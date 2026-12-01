@@ -30,11 +30,13 @@ grid, and which solvers to run on every generated instance:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
 import os
+import sys
 import time
-from typing import Any
+from typing import Any, Iterator
 
 from problems import get_problem
 from problems.base import ProblemSpec
@@ -58,12 +60,15 @@ from sat_core.runtime import (
     skip_requested,
 )
 from sat_core.seeds import fresh_seed, repeat_seed
-from sat_core.solver_registry import LOG_LEVELS, get_solver, options_summary, parse_interpreter, run_solver
+from sat_core.solver_registry import LOG_LEVELS, SOLVER_PYTHON_ENV, get_solver, options_summary, parse_interpreter, run_solver
 
 
 MAX_BENCHMARK_RUNS = 200_000
 MAX_ROW_DECODED_CHARS = 16_000
 DEFAULT_TIMEOUT = 30.0
+# What the solver child adds to a run's stats (sat_core/solver_process.py); a row keeps them only
+# when the request asked to measure memory.
+MEMORY_STATS = ("baseline_memory_mb", "peak_memory_mb")
 
 # Default safety net for the recursive DPLL baseline on larger formulas.
 # Presets and new benchmarks start with it; it can be edited or removed.
@@ -125,6 +130,9 @@ class BenchmarkPlan:
     normalized: dict[str, Any] = field(default_factory=dict)
     # Cases solved at the same time (1 = one after another, the default).
     workers: int = 1
+    # Every run in its own solver child, with its memory in the row's stats (MEM-4). run_benchmark
+    # switches the child on (solver_child_for_memory); run_case only decides what a row keeps.
+    measure_memory: bool = False
 
     @property
     def total_runs(self) -> int:
@@ -147,6 +155,7 @@ class BenchmarkPlan:
             ],
             "seed": self.seed,
             "workers": self.workers,
+            "measure_memory": self.measure_memory,
         }
 
 
@@ -274,6 +283,15 @@ def _parse_workers(raw: Any) -> int:
     if workers < 1 or workers > limit:
         raise ParamError({"workers": f"must be between 1 and {limit} (the CPU cores of this machine)"})
     return workers
+
+
+def _parse_measure_memory(raw: Any) -> bool:
+    # Only a real boolean: "false" or 0 read as true by bool() would measure when the user said not to.
+    if raw is None:
+        return False
+    if not isinstance(raw, bool):
+        raise ParamError({"measure_memory": "must be true or false"})
+    return raw
 
 
 def _graph_signature(spec: ProblemSpec, params: dict[str, Any]) -> str:
@@ -408,6 +426,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     rules = _parse_rules(raw.get("rules"))
     timeout = parse_timeout(raw.get("timeout", DEFAULT_TIMEOUT))
     interpreter = parse_interpreter(raw)
+    measure_memory = _parse_measure_memory(raw.get("measure_memory"))
 
     expansion = _expand_cases(raw, len(solvers))
 
@@ -423,6 +442,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         "title": str(raw.get("title") or ""),
         "workers": workers,
         "interpreter": interpreter,
+        "measure_memory": measure_memory,
     }
     return BenchmarkPlan(
         problems=[spec.key for spec in expansion.specs],
@@ -436,6 +456,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         title=str(raw.get("title") or ""),
         normalized=normalized,
         workers=workers,
+        measure_memory=measure_memory,
     )
 
 
@@ -508,6 +529,31 @@ def _row(case, instance, spec, solver, index, **values) -> BenchmarkRow:
     return BenchmarkRow(**defaults)
 
 
+@contextmanager
+def solver_child_for_memory(plan: BenchmarkPlan) -> Iterator[None]:
+    """
+    While the plan runs, send every run to a solver child when it measures memory (MEM-4).
+
+    A process's peak only ever grows, so a run's own peak exists only in a process
+    that ran just that run. run_solver uses a child when WIZSAT_SOLVER_PYTHON is set;
+    a job on PyPy has set it already (choose_solver_python), otherwise it is set here
+    to this interpreter and removed afterwards. Pool workers are spawned inside, so
+    they inherit it.
+    """
+
+    if not plan.measure_memory or os.environ.get(SOLVER_PYTHON_ENV, "").strip():
+        yield
+        return
+    if not sys.executable:
+        # Embedded or frozen Python: no path to start a child of, so no run could be measured.
+        raise ParamError({"measure_memory": "this Python cannot start a copy of itself, so memory cannot be measured"})
+    os.environ[SOLVER_PYTHON_ENV] = sys.executable
+    try:
+        yield
+    finally:
+        os.environ.pop(SOLVER_PYTHON_ENV, None)
+
+
 def run_benchmark(
     plan: BenchmarkPlan,
     event_callback=None,
@@ -540,16 +586,17 @@ def run_benchmark(
         emit(event_callback, EVENT_ROW, payload={"row": row.to_dict()}, current=len(rows), total=total)
         emit(event_callback, EVENT_PROGRESS, f"{len(rows)}/{total} runs", current=len(rows), total=total)
 
-    if plan.workers > 1 and len(plan.cases) > 1:
-        from sat_core.parallel import run_cases_in_pool
+    with solver_child_for_memory(plan):
+        if plan.workers > 1 and len(plan.cases) > 1:
+            from sat_core.parallel import run_cases_in_pool
 
-        finished = run_cases_in_pool(plan, add, event_callback, cancel_token)
-    else:
-        finished = True
-        for case in plan.cases:
-            if not run_case(plan, case, add, event_callback, cancel_token):
-                finished = False
-                break
+            finished = run_cases_in_pool(plan, add, event_callback, cancel_token)
+        else:
+            finished = True
+            for case in plan.cases:
+                if not run_case(plan, case, add, event_callback, cancel_token):
+                    finished = False
+                    break
 
     if not finished:
         emit(event_callback, EVENT_CANCELLED, "Benchmark cancelled.", current=len(rows), total=total)
@@ -629,6 +676,9 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
             return False
 
         verdict = judge_answer(spec, instance, result)
+        # A run on PyPy is in a child anyway and the child reports its memory; without the option
+        # the rows do not carry it, so what a row holds follows from the request alone.
+        stats = result.stats if plan.measure_memory else {key: value for key, value in result.stats.items() if key not in MEMORY_STATS}
 
         add(
             _row(
@@ -641,7 +691,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
                 elapsed=result.elapsed,
                 verified=verdict.verified,
                 check_errors=verdict.errors,
-                stats=result.stats,
+                stats=stats,
                 timeout=timeout,
                 rule="skipped by user" if result.status == STATUS_SKIPPED else rule_text,
                 error=result.error,

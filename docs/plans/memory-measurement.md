@@ -1,6 +1,6 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23)
+- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
@@ -144,7 +144,7 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
-The open tasks, MEM-4 to MEM-8, are the sub-issues of
+The open tasks, MEM-5 to MEM-8, are the sub-issues of
 [#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
 here as a record.
 
@@ -217,6 +217,25 @@ here as a record.
     Since INTERP-2 a job uses the child when its request names `pypy`;
     `solve_job` still decides from `WIZSAT_SOLVER_PYTHON`, which
     `choose_solver_python` sets or clears before the job runs.
+
+- [x] **MEM-4. Benchmark option "Measure memory"** - Done 2026-12-01.
+  - **Difficulty:** medium
+  - **Built as:** request field `measure_memory` (a JSON boolean, off by
+    default; anything else is a `ParamError`), parsed in `parse_request` into
+    `BenchmarkPlan.measure_memory` and echoed in the plan summary. When it is
+    true and `WIZSAT_SOLVER_PYTHON` is unset (not on PyPy),
+    `solver_child_for_memory()` in `run_benchmark` (`sat_core/benchmark.py`)
+    sets it to `sys.executable` for the length of the run and removes it
+    afterwards, so `run_solver` sends every run to a child and the pool workers
+    inherit it, whether a job or a script calls `run_benchmark`; no change in
+    `solver_process.py`, `parallel.py` or `jobs.py`. An interpreter without a
+    `sys.executable` (embedded) refuses with a `ParamError`. The job still
+    records its own interpreter. `run_case` keeps `baseline_memory_mb` and `peak_memory_mb` in
+    a row's stats only when the option is on, so on PyPy (always a child)
+    off means no memory too. The builder has a **Measure memory** switch with
+    the cost in its help text, the Plan panel says "Memory measured" when on,
+    and the Setup tab has a **Measure memory** line. A solve job ignores the
+    field.
 
 ## Rules for results (thesis)
 

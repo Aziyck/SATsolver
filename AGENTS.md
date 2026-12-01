@@ -194,6 +194,15 @@ and on pull requests: lint and Python tests on Ubuntu (3.10, 3.13) and Windows
 the solvers in a PyPy child (`WIZSAT_TEST_SOLVER_PYTHON`); the frontend
 checks, then the end-to-end tests.
 
+Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
+secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push
+to `main` that changes `docs/plans/*.md`: when
+`scripts/plans_without_issues.py` names a plan whose header says
+`Issues: none yet`, it runs the `to-issues` skill on it, which creates the
+issues and commits the header change; otherwise it stops before Claude
+starts. "Claude Code" (`.github/workflows/claude.yml`) answers an `@claude`
+mention in an issue or pull request from a user with write access.
+
 ## Conventions
 
 - Replies, progress updates, commit messages and pull requests: shortest

@@ -49,12 +49,12 @@ touched anyway:
 - [solver-optimisations.md](solver-optimisations.md), parent
   [#101](https://github.com/Aziyck/SATsolver/issues/101), once the audit's
   CDCL clean-up issues that touch the same code are closed (its first task
-  is blocked by them);
-- [#155](https://github.com/Aziyck/SATsolver/issues/155), a plan's issues
-  created when its design doc pull request merges.
+  is blocked by them).
 
-An accepted plan whose header says `Issues: none yet` has no issues yet:
-run `/write-plan issues <name>` before its work can start.
+An accepted plan whose header says `Issues: none yet` gets its issues when
+it reaches `main`: the "Plan issues" workflow runs `to-issues` on it and
+commits the header change. When that run fails (its log says why),
+`/write-plan issues <name>` does the same by hand.
 
 To list the open issues:
 `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`.

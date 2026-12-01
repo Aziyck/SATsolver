@@ -42,13 +42,14 @@ anyway, so nothing is flipped by hand:
 |---|---|---|
 | draft | the file exists only on its pull request branch (`plan/<name>`) | `write-plan` opens the pull request |
 | accepted | the file is on `main` and its header says `- **Issues:** none yet` | `write-plan` writes `none yet`; the owner's merge accepts |
-| in progress | the header says `- **Issues:** #N`, the plan's parent issue | `to-issues` replaces `none yet`, in a docs-only commit to `main` |
+| in progress | the header says `- **Issues:** #N`, the plan's parent issue | `to-issues` replaces `none yet`, in a docs-only commit to `main`, run by the "Plan issues" workflow when the plan reaches `main` |
 | done | the file is in `docs/plans/done/` | the pull request that closes the last sub-issue |
 
 - An open question that blocks the decision is closed before the merge,
   since the merge is the acceptance.
 - `/do-item` with no argument names an accepted plan (`Issues: none yet`):
-  its issues are still to be made, with `/write-plan issues <name>`.
+  its issues are still to be made. The workflow should have made them; when
+  its run failed, `/write-plan issues <name>` makes them by hand.
 - Plans written before this format keep their `Status:` line next to their
   `Issues:` line; their issues were made in MIG-5.
 

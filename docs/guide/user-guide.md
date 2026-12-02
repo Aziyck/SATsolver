@@ -253,7 +253,8 @@ The [benchmarking guide](benchmarking.md) describes each preset exactly.
      so this costs about 0.05 s per run: nothing for long runs, hours on a
      benchmark of 200,000 tiny ones. Off, runs have no memory numbers, never 0.
      When on, the Plan panel says so and the Setup tab shows it. See
-     [Benchmarking](benchmarking.md#measuring-memory).
+     [Benchmarking](benchmarking.md#measuring-memory), and
+     [performance](performance.md#memory) for what runs measured.
    - **Parallel cases**: how many cases to solve at the same time (1 to the
      number of CPU cores). 1 gives the cleanest timings; more finishes sooner
      but makes individual times noisier. See

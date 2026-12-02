@@ -21,7 +21,7 @@ export const SCENARIOS: Scenario[] = [
     title: "A solve on CPython",
     parts: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "lock", "db", "job-folder", "job", "job-main", "job-feeder", "job-watchdog"],
     layout: { browser: [0, 0], server: [420, 0], db: [420, 330], "job-folder": [420, 440], job: [920, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "job-folder", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "download", "folder-pool"],
+    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "job-folder", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "download", "folder-pool", "threadpool"],
     steps: [
       {
         what: "The page is open and its WebSocket to /api/ws is already connected: live.ts opened it when the app loaded. The server's event loop holds the socket and has sent a hello that lists every job; live.ts keeps that list and marks cached job details as stale. No job exists yet.",
@@ -38,7 +38,12 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "create_job hands the check to a thread of the endpoint pool (run_in_threadpool), so the event loop keeps serving others. A bad value is refused here with a 422 that names the field; this one is fine.",
         where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/jobs.py:parse_solve_request"],
-        light: ["event-loop", "endpoint-pool"],
+        why: {
+          text: "Every endpoint runs on the event loop, which also serves the WebSocket. Slow work there would freeze every other request, so the loop hands it to a thread of Starlette's pool and only writes the reply when the result is back; the pool never touches a socket.",
+          link: "docs/guide/how-it-works.md#locks-and-threads",
+        },
+        light: ["event-loop", "endpoint-pool", "threadpool"],
+        move: [{ on: "threadpool", item: "validate" }],
       },
       {
         what: "Back on the event loop, JobManager.submit writes the job to SQLite as queued. The Store has a lock of its own, so this write needs no JobManager.lock yet.",

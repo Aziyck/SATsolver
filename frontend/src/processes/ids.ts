@@ -11,6 +11,7 @@ export const PART_IDS = [
 ] as const;
 
 export const CHANNEL_IDS = [
+  "threadpool",
   "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "lines-job",
   "stderr-tail-job", "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-counter-1",
   "watch-worker-1", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1",

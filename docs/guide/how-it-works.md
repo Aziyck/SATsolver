@@ -9,14 +9,14 @@ meaning (case, run, row, registry, ...) are in the
 [glossary](../../GLOSSARY.md).
 
 How to read this page: the first two sections are the story. "What the big
-picture hides" adds two details to the first diagram, and "One solve, start
+picture hides" adds two details to the server's flow diagram in Architecture, and "One solve, start
 to finish" follows one click through every part. Everything after that is
 reference: each section explains one part and can be read on its own.
 
 ## What the big picture hides
 
-Two things the [big picture](architecture.md#the-big-picture) diagram shows
-but does not explain.
+Two things the flow diagram of the [big
+picture](architecture.md#inside-the-server) shows but does not explain.
 
 **Why there is a reader thread.** A job runs in its own process, and a
 process cannot see another process's memory. The job cannot reach the

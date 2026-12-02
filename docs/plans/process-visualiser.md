@@ -188,7 +188,9 @@ fails when the code a step names is renamed or removed.
     description and an "Open full screen" button that opens
     `/processes/` in a new tab; it is not framed.
 12. **Docs.** `how-it-works.md` (at "Every process and its threads") and
-    `architecture.md` link to the page; their static diagrams stay.
+    `architecture.md` link to the page; their static diagrams stay
+    (the owner later had the top of `architecture.md` rewritten as system and
+    container views, keeping its flow diagram, #207).
     `AGENTS.md` "Which docs go with which code" gains a row: a change to the
     processes, threads, queues, pipes, flags, `Store` callers or
     `JobManager.lock` also updates `frontend/src/processes/`.

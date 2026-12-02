@@ -1,22 +1,116 @@
 # Architecture
 
 WizSAT is a Python backend with a React frontend, both running on the user's
-machine. This page shows the parts, how they depend on each other, where each
-rule lives, and what is stored. For the reasons behind each choice and a
-step-by-step walk through one solve, read [How it works](how-it-works.md).
-The file-by-file map is in [AGENTS.md](../../AGENTS.md); words with a fixed
-meaning are in the [glossary](../../GLOSSARY.md).
+machine. This page shows the system and its parts, which record decides each
+fact, what happens when something fails, how the code depends on itself,
+where each rule lives, and what is stored. For the reasons behind each
+choice and a step-by-step walk through one solve, read [How it
+works](how-it-works.md). The file-by-file map is in
+[AGENTS.md](../../AGENTS.md); words with a fixed meaning are in the
+[glossary](../../GLOSSARY.md).
 
 ## The big picture
 
-Three separate programs run while the app is in use:
+This section describes WizSAT the way a system design document does: first
+the system and what is outside it, then the programs it is made of, then the
+records that decide what is true, then one request with what can go wrong.
+The page "How WizSAT runs" (`/processes/` in the running app, also on the
+Learn page) draws the same parts with every thread and plays them step by
+step.
 
-- **The browser** (`frontend/`): the React app the user sees.
-- **The server process** (`sat_web/`): answers HTTP requests, keeps track of
-  jobs and owns the database.
-- **A job process, one per job**: every solve, encode or benchmark runs in
-  its own Python process, so a slow solver cannot freeze the server and a job
-  can be stopped.
+### System view
+
+```mermaid
+flowchart LR
+    user["User<br/>one person, on their own machine"]
+    wizsat["WizSAT<br/>encode problems as CNF, solve, benchmark"]
+    pypy["PyPy interpreter<br/>external, optional"]
+    user -->|"Picks a problem and a solver, starts solves and benchmarks, reads results"| wizsat
+    wizsat -->|"Runs the solvers of a job that asks for it, one child per run"| pypy
+```
+
+WizSAT is a local app: one user, one machine, no login, no network service
+beyond the browser talking to the server on `127.0.0.1`
+([ADR 0002](../adr/0002-origin-and-host-checks.md)). PyPy is the only system
+outside it, and it is optional: the server finds it from
+`WIZSAT_SOLVER_PYTHON` or the `PATH`, and a job uses it only when its request
+says `"interpreter": "pypy"`
+([ADR 0007](../adr/0007-each-job-chooses-its-interpreter.md)).
+
+### Container view
+
+A container here is a program or a store that runs or lives on its own.
+
+```mermaid
+flowchart LR
+    user["User"]
+    subgraph always["Always running while the app is open"]
+        browser["Browser<br/>React app + React Query cache"]
+        server["Server process<br/>FastAPI, JobManager"]
+        db[("Database<br/>SQLite, output/wizsat.db")]
+        folders[("Job folders<br/>output/jobs/N")]
+    end
+    subgraph perjob["Exists only while a job runs"]
+        job["Job process<br/>one per job"]
+        workers["Pool workers<br/>only with workers > 1"]
+        child["Solver child<br/>PyPy only, one per run"]
+    end
+    user -->|"Uses"| browser
+    browser -->|"HTTP requests; WebSocket for live events"| server
+    server -->|"Saves and loads jobs and rows"| db
+    server -->|"Serves instance.cnf and model.txt; deletes with the job"| folders
+    server -->|"Starts; raises Stop and Skip flags"| job
+    job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
+    job -->|"Writes instance.cnf and model.txt"| folders
+    job -->|"Case numbers out, rows back; Stop and Skip"| workers
+    job -->|"Request on stdin; lines back"| child
+    workers -->|"Request on stdin; lines back"| child
+```
+
+| Container | Responsibility | Lifetime |
+|---|---|---|
+| Browser (`frontend/`) | The pages the user works in. Server data is kept in the React Query cache; pages read only the cache, and live events patch it (`frontend/src/api/live.ts`) | the open tab |
+| Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once), and is the only writer of the database | while the app runs |
+| Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
+| Job folders (`output/jobs/N/`) | The large files of a job: the formula (`instance.cnf`) and the model (`model.txt`) | until the job is deleted |
+| Job process (`sat_core/jobs.py`) | Runs one solve, encode or benchmark: builds the instance, runs the solver, judges the answer, sends events up its queue. It never touches the database or a socket | one job |
+| Pool workers (`sat_core/parallel.py`) | Run the cases of a benchmark with `workers` above 1, one case at a time each, and send rows back to the job process | one benchmark |
+| Solver child (`sat_core/solver_process.py`) | Runs one solver run under PyPy and answers with log lines and a result, as JSON lines | one run |
+
+Each process talks only to the process that started it. The server never sees
+a pool worker or a solver child: the job process turns their rows and lines
+into ordinary events.
+
+### Records that settle important state
+
+Several parts hold a copy of the same fact. This table says which one decides.
+
+| State | Settled by | Never settled by |
+|---|---|---|
+| A job's status | `JobManager._transition`, which asks the pure rule `next_status` (`sat_web/lifecycle.py`), saved to the job's row in the database | the browser's copy; a late event after the job finished; the job process itself |
+| That a solver's answer is right ("verified") | `judge_answer` (`sat_core/answers.py`): the model against every clause, then the decoded solution against the problem | the solver's own claim of SAT |
+| A benchmark's rows | The `rows` table, each row at index `case x solvers + position`, so a parallel run gives the same rows as a sequential one | the order in which rows arrive |
+| The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
+| What the page shows | Nothing: the React Query cache only holds copies of the server's replies and events | the cache, which never decides |
+| The interpreter and machine a job ran on | The environment event the job sends first, saved with the job | the server's own interpreter |
+| A random instance | Its parameters and seed: the same seed gives the same formula (`sat_core/seeds.py`) | the time of day |
+
+### Inside the server
+
+The server process is one program with several threads. The **event loop**
+(the main thread) runs every endpoint and the WebSocket, and hands slow work
+(validation, reading rows, delete) to a **pool of threads** with
+`run_in_threadpool`; it writes the HTTP reply itself when the result is back.
+Each running job has a **reader thread** that takes the job's events off its
+queue and applies them. A Stop starts a **timer thread** that ends the process
+if it has not stopped after 3 seconds. All of them read or change the same
+jobs, so they take turns through one lock, `JobManager.lock`; the database has
+a lock of its own and is always called "manager, then store", so the two
+cannot deadlock. The why and the details: [Locks and
+threads](how-it-works.md#locks-and-threads) and [Every process and its
+threads](how-it-works.md#every-process-and-its-threads).
+
+The three paths a request, an event and a Stop take through the server:
 
 How to read the diagram: a yellow band is a **process**, a separate running
 program. A rounded box is work done on one of the server's **threads**. The
@@ -48,7 +142,6 @@ flowchart LR
         jobs
         reader
         loop
-        db
     end
     subgraph jobp["JOB PROCESS, one per running job"]
         flag
@@ -69,7 +162,7 @@ The boxes:
 | JobManager (`manager.py`) | double box | the server's list of all jobs, and the one lock that guards it |
 | event loop | rounded | the server's main thread. It also runs the job endpoints; it is drawn here for the part it plays in path 2, writing messages to open browser tabs |
 | reader thread | rounded | one per running job; takes that job's events and applies them |
-| SQLite (`store.py`) | cylinder | the database file, `output/wizsat.db` |
+| SQLite (`store.py`) | cylinder | the database file, `output/wizsat.db`, written only by the server (drawn outside its band: a file, not a thread) |
 | run_job (`sat_core/jobs.py`) | rectangle | the code that encodes and solves, inside the job process |
 | event queue | parallelogram | the pipe from a job process to its reader thread |
 | cancel flag | hexagon | a yes/no flag shared by the server and one job process |
@@ -92,28 +185,6 @@ The arrows:
 | 3 | JobManager -> cancel flag | a Stop sets the flag (dotted: a signal, not data) |
 | 3 | cancel flag -> run_job | the solver checks it at its checkpoints and stops |
 
-Three things the diagram leaves out:
-
-- **Several jobs at once** are several copies of the job band, each with its
-  own queue and reader thread. All of them share the one `JobManager` and its
-  lock.
-- **A benchmark with `workers` above 1** starts a pool of worker processes
-  inside its job process
-  ([How it works](how-it-works.md#parallel-benchmark-runs)).
-- **The skip flag**, a second flag next to the cancel flag, used by
-  benchmarks for Skip case.
-- **The job folder**, `output/jobs/<id>/`, where the job process writes
-  `instance.cnf` and `model.txt`.
-- **The solver child**, a process inside the job process (or inside a pool
-  worker) that exists only in a job whose request says `"interpreter": "pypy"`:
-  each run then starts a child of PyPy, sends it the formula as JSON and
-  reads back log lines and a result
-  (`sat_core/solver_process.py`, the message shapes and the rules for a line
-  in `sat_core/solver_protocol.py`,
-  [How it works](how-it-works.md#daemons-and-the-watchdog)).
-  The events and the cancel flag work as drawn: the job process forwards the
-  log lines and ends the child on Stop. Unset, nothing changes.
-
 Pages read only the cache, whether a value came as a reply (path 1) or as an
 event (path 2). The reader thread is code of the `JobManager` running on
 its own thread. The lock is what lets the event loop, the pool threads and
@@ -128,6 +199,69 @@ which threads share the lock
 ([Locks and threads](how-it-works.md#locks-and-threads)). The walk through one
 solve is in
 [How it works](how-it-works.md#one-solve-start-to-finish).
+
+
+### Main flow and failures
+
+One solve on CPython, at the level of the containers:
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Browser
+    participant Server as Server process
+    participant DB as Database
+    participant Job as Job process
+    participant Folder as Job folder
+    User->>Browser: Solve
+    Browser->>Server: POST /api/jobs
+    Server->>Server: Validate (thread pool)
+    Server->>DB: Insert the job as queued
+    Server->>Job: Start a process (a slot is free)
+    Server-->>Browser: 201 and the job summary
+    Job->>Server: environment (event)
+    Job->>Folder: Write instance.cnf
+    Job->>Server: instance, with the file's path (event)
+    Job->>Job: Run the solver, judge the answer
+    Job->>Folder: Write model.txt
+    Job->>Server: result, then done (events)
+    Server->>DB: Save each event that must survive
+    Server-->>Browser: Each event over the WebSocket
+    Browser->>Browser: Patch the cache, then the page shows SAT (verified)
+```
+
+**Success point:** the job is `done` in the database, with its result saved.
+The answer shows on the page as soon as the `result` event arrives; the
+status turns final when `done` does, and a refresh fetches the same.
+
+What the user sees when something goes wrong:
+
+| Failure | What happens | What the user sees |
+|---|---|---|
+| A bad request (a value out of range, an unknown solver) | Validation refuses it before any job exists | HTTP 422; the form names the field |
+| The solver ignores Stop | The job is `cancelling`; after 3 seconds the timer thread terminates the process | The job ends `cancelled` |
+| The job or a pool worker crashes | No final event arrives, or a worker dies; the job process reports an error or simply ends | The job ends `failed`, with the error or the exit code |
+| A solver child (PyPy) breaks the protocol or dies | The job process kills it and makes the run's result itself | That run ends `ERROR` with the end of the child's stderr; the job goes on |
+| The server dies mid-job | Each job process's watchdog sees it within a second and exits; pool workers follow their job; each solver child ends when its stdin closes ([ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md)) | On the next start the job is marked `interrupted`; rows already saved stay |
+
+### Quality goals
+
+What the design is for, and the part of it that delivers each:
+
+- **The UI never blocks.** Work runs in job processes; the server's event loop
+  hands slow requests to a thread pool; the browser listens to events instead
+  of polling.
+- **Every long operation can be stopped.** Code checks `stop_requested(token)`
+  regularly; a process that does not stop is terminated.
+- **One crash fails one job.** Each job is a process; the server records the
+  failure and goes on.
+- **An answer is never trusted unchecked.** `judge_answer` verifies every SAT
+  model.
+- **Runs are reproducible.** An instance comes from its parameters and seed;
+  `UNKNOWN` is never shown as `UNSAT`.
+
+The decisions behind these, and the alternatives that were set aside, are
+the [ADRs](../adr/README.md).
 
 ## Layers
 

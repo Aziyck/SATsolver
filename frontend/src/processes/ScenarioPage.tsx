@@ -1,5 +1,5 @@
 import { Background, ConnectionMode, ReactFlow } from "@xyflow/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { REPOSITORY_URL } from "../lib/learn";
 import ChannelEdge from "./ChannelEdge";
 import { graphOf } from "./graph";
@@ -102,8 +102,17 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
     setPlaying(true);
   };
 
+  // The listener is added once and calls the latest render's actions through a ref (#205).
+  // Re-adding it after every render left a gap during playback: a press that came after a
+  // step was drawn but before the effects ran found the old listener gone and the new one
+  // added too late for that event, so the space bar did not pause.
+  const actions = useRef({ forward, back, restart, togglePlay });
+  useLayoutEffect(() => {
+    actions.current = { forward, back, restart, togglePlay };
+  });
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      const { forward, back, restart, togglePlay } = actions.current;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === "SELECT" || tag === "INPUT" || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -125,7 +134,7 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, []);
 
   const view = useMemo<StepView>(() => {
     const moves = new Map<string, { item: string; back?: boolean }[]>();

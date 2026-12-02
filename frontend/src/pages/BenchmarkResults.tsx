@@ -59,10 +59,10 @@ import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
 import { draftFromRequest, isGraphSuite, mergeRuns } from "../lib/benchmark";
-import { duration, formatCount, formatSeconds, formatStat } from "../lib/format";
+import { duration, formatCount, formatSeconds } from "../lib/format";
 import { interpreterOf } from "../lib/interpreter";
 import { formatValue } from "../lib/params";
-import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
+import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { DRAFT_KEY } from "./BenchmarkBuilder";
 
@@ -499,7 +499,7 @@ function RunsTable({
                   <Cell right>{formatSeconds(row.elapsed)}</Cell>
                   {statColumns.map((spec) => (
                     <Cell key={spec.key} right>
-                      {formatStat(row.stats[spec.key])}
+                      {formatMetric(catalog.stats, spec.key, typeof row.stats[spec.key] === "number" ? (row.stats[spec.key] as number) : null)}
                     </Cell>
                   ))}
                 </div>
@@ -514,7 +514,7 @@ function RunsTable({
 
 function Cell({ children, right = false }: { children: ReactNode; right?: boolean }) {
   return (
-    <div role="cell" style={{ minWidth: 0, textAlign: right ? "right" : undefined }}>
+    <div role="cell" style={{ minWidth: 0, textAlign: right ? "right" : undefined, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
       {children}
     </div>
   );

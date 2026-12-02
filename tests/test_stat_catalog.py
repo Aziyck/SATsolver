@@ -40,16 +40,22 @@ class CatalogTests(unittest.TestCase):
                 self.assertTrue(spec.label)
                 self.assertTrue(spec.help)
 
-    def test_the_job_memory_statistics_are_declared_and_say_what_they_measure(self):
-        # Measured by solve_job (MEM-2) or by the solver child (MEM-3), not by a solver; the CSV and
-        # chart flags come with MEM-6. The help names both places, since a child is one run, not a job.
+    def test_the_memory_statistics_are_declared_and_say_what_they_measure(self):
+        # Measured by solve_job (MEM-2) or by the solver child (MEM-3), not by a solver. The help names both
+        # places, since a child is one run, not a job. MEM-6: all three are CSV columns; the peak memory and
+        # the stored literals are also chart measures, the baseline only the subtrahend of the peak.
         specs = {spec.key: spec for spec in STAT_SPECS}
-        for key, words in (("peak_memory_mb", "solver child"), ("baseline_memory_mb", "solver had not started")):
+        for key, words, unit in (
+            ("peak_memory_mb", "solver child", "MiB"),
+            ("baseline_memory_mb", "solver had not started", "MiB"),
+            ("peak_stored_literals", "literals", ""),
+        ):
             with self.subTest(key=key):
                 self.assertIn(key, specs)
-                self.assertEqual(specs[key].unit, "MiB")
+                self.assertEqual(specs[key].unit, unit)
                 self.assertIn(words, (specs[key].label + " " + specs[key].help).lower())
-                self.assertFalse(specs[key].csv or specs[key].chart)
+                self.assertTrue(specs[key].csv)
+                self.assertEqual(specs[key].chart, key != "baseline_memory_mb")
 
     def test_csv_columns_are_the_csv_entries_in_catalog_order(self):
         self.assertEqual(
@@ -63,6 +69,9 @@ class CatalogTests(unittest.TestCase):
                 "tries",
                 "flips",
                 "best_unsatisfied",
+                "peak_stored_literals",
+                "peak_memory_mb",
+                "baseline_memory_mb",
             ),
         )
         self.assertEqual(export.STAT_COLUMNS, tuple(spec.key for spec in STAT_SPECS if spec.csv))

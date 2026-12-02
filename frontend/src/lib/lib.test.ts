@@ -14,6 +14,7 @@ import {
   defaultAxes,
   filterRows,
   metricOption,
+  formatMetric,
   metricValue,
   type RowFilter,
   seriesByX,
@@ -221,6 +222,26 @@ describe("stats", () => {
     expect(metricValue(row({ stats: { stored_literals: 42 } }), "stored_literals")).toBe(42);
   });
 
+  it("puts a statistic's unit in its measure label, so a chart title and the select say MiB", () => {
+    const stats = [statSpec({ key: "peak_memory_mb", label: "Peak memory", unit: "MiB", chart: true })];
+    expect(chartMetrics(stats)[1]).toEqual({ value: "peak_memory_mb", label: "Peak memory (MiB)" });
+  });
+
+  it("formats a measure with its unit, and a value that is not there as not measured, never 0", () => {
+    const stats = [
+      statSpec({ key: "peak_memory_mb", label: "Peak memory", unit: "MiB", chart: true }),
+      statSpec({ key: "conflicts", label: "Conflicts", chart: true }),
+    ];
+    expect(formatMetric(stats, "peak_memory_mb", 21.34)).toBe("21.3 MiB");
+    expect(formatMetric(stats, "conflicts", 12345.4)).toBe("12,345");
+    expect(formatMetric(stats, "elapsed", 0.25)).toBe("250.0 ms");
+    for (const metric of ["peak_memory_mb", "conflicts", "elapsed"]) {
+      expect(formatMetric(stats, metric, undefined)).toBe(metric === "peak_memory_mb" ? "not measured" : "-");
+    }
+    expect(formatMetric(stats, "peak_memory_mb", null)).toBe("not measured");
+    expect(formatMetric(stats, "peak_memory_mb", 0)).toBe("0.0 MiB");
+  });
+
   it("labels a measure the catalog no longer charts", () => {
     expect(metricOption([], "peak_memory")).toEqual({ value: "peak_memory", label: "Peak memory" });
   });
@@ -368,9 +389,9 @@ describe("sorting runs", () => {
     expect(order("case_label", false)).toEqual([1, 0, 2]);
   });
 
-  it("sorts by a statistic and puts a run that lacks it first, then last when descending", () => {
-    expect(sortValue(rows[1], "conflicts")).toBe(-1);
-    expect(order("conflicts", false)).toEqual([1, 2, 0]);
+  it("sorts by a statistic and puts a run that lacks it last, whichever way", () => {
+    expect(sortValue(rows[1], "conflicts")).toBeNull();
+    expect(order("conflicts", false)).toEqual([2, 0, 1]);
     expect(order("conflicts", true)).toEqual([0, 2, 1]);
   });
 

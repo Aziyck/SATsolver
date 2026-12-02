@@ -1,6 +1,6 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03)
+- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 2026-12-02)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
@@ -144,7 +144,7 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
-The open tasks, MEM-6 to MEM-8, are the sub-issues of
+The open tasks, MEM-7 and MEM-8, are the sub-issues of
 [#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
 here as a record.
 
@@ -254,6 +254,24 @@ here as a record.
     `scripts/solver_timings.py` before and after: the same conflicts on every
     case that finishes, and times within the run-to-run spread (Sudoku 25x25
     gave 44.8 s and 53.2 s on the unchanged code, 52.9 s after).
+
+- [x] **MEM-6. Memory in the CSV, the table and the charts** - Done 2026-12-02.
+  - **Difficulty:** medium
+  - **Built as:** `peak_memory_mb` (`csv`, `chart`), `baseline_memory_mb`
+    (`csv` only: it is the subtrahend of the peak, not a measure of its own)
+    and `peak_stored_literals` (`csv`, `chart`) in `STAT_SPECS`; the CSV
+    columns, the chart measures and the Runs table columns follow from the
+    flags. Each CSV column is `export.STAT_COLUMNS`, in catalog order, after
+    `best_unsatisfied`, so the two golden CSVs gained three columns. A measure
+    with a unit shows it ("Peak memory (MiB)" in the selects and chart titles,
+    "21.3 MiB" in cells and tooltips), and a row without a value shows "not
+    measured" (`formatMetric` in `frontend/src/lib/stats.ts`), an empty CSV
+    cell, never 0. Only a statistic with a unit (the memory numbers, taken
+    outside the solver) says "not measured"; a count the solver does not have
+    (a WalkSAT row has no conflicts) keeps "-". In the Runs table a missing
+    value sorts last, whichever way. The run
+    drawer's Statistics table lists only the numbers a run has, so a run
+    without memory has no "Peak memory" line there.
 
 ## Rules for results (thesis)
 

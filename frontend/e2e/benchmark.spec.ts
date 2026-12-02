@@ -15,6 +15,11 @@ test("run a preset benchmark and read the results", async ({ page }) => {
   await page.getByRole("tab", { name: /Runs/ }).click();
   const runs = page.getByRole("table", { name: "Solver runs" });
   await expect(runs.getByRole("row")).not.toHaveCount(0);
+  // Memory was not measured: the column is there and says so, never 0.
+  await expect(runs.getByRole("columnheader", { name: "Peak memory" })).toBeVisible();
+  const memoryColumn = (await runs.getByRole("columnheader").allTextContents()).findIndex((text) => text.startsWith("Peak memory"));
+  expect(memoryColumn).toBeGreaterThan(0);
+  await expect(runs.getByRole("row").nth(1).getByRole("cell").nth(memoryColumn)).toHaveText("not measured");
   await runs.getByRole("row").nth(1).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -55,6 +60,10 @@ test("Measure memory is off until switched on, shows in the plan and puts memory
     expect(row.stats.baseline_memory_mb).toBeGreaterThan(0);
     expect(row.stats.peak_memory_mb).toBeGreaterThanOrEqual(row.stats.baseline_memory_mb);
   }
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  const measured = page.getByRole("table", { name: "Solver runs" });
+  const column = (await measured.getByRole("columnheader").allTextContents()).findIndex((text) => text.startsWith("Peak memory"));
+  await expect(measured.getByRole("row").nth(1).getByRole("cell").nth(column)).toHaveText(/^[\d.,]+ MiB$/);
   await page.getByRole("tab", { name: /Setup/ }).click();
   await expect(page.getByText("Measure memory", { exact: true })).toBeVisible();
 });

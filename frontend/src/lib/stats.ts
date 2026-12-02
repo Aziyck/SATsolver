@@ -1,5 +1,5 @@
 import type { BenchmarkRow, StatSpec } from "../api/types";
-import { statLabel } from "./format";
+import { formatCount, formatSeconds, statLabel } from "./format";
 
 export type Aggregate = "median" | "mean" | "min" | "max";
 /** `"elapsed"` or the key of a statistic in the catalog. */
@@ -17,8 +17,20 @@ export interface MetricOption {
 export function chartMetrics(stats: readonly StatSpec[]): MetricOption[] {
   return [
     { value: TIME_METRIC, label: "Time" },
-    ...stats.filter((spec) => spec.chart).map((spec) => ({ value: spec.key, label: spec.label })),
+    ...stats.filter((spec) => spec.chart).map((spec) => ({ value: spec.key, label: spec.unit ? `${spec.label} (${spec.unit})` : spec.label })),
   ];
+}
+
+/** What a cell, a tooltip or an axis shows for a measurement taken outside the solver (it has a unit) that a run lacks: never taken, which is not 0. */
+export const NOT_MEASURED = "not measured";
+
+/** A measure's value as text: seconds for time, the catalog's unit for a statistic that has one, else a count. */
+export function formatMetric(stats: readonly StatSpec[], metric: Metric, value: number | null | undefined): string {
+  const unit = stats.find((spec) => spec.key === metric)?.unit;
+  // A statistic with no unit is one the solver counts; a solver that does not have it shows "-", not "not measured".
+  if (value === null || value === undefined) return unit ? NOT_MEASURED : "-";
+  if (metric === TIME_METRIC) return formatSeconds(value);
+  return unit ? `${value.toFixed(1)} ${unit}` : formatCount(Math.round(value));
 }
 
 /** The option for one measure, also for a key the catalog no longer charts. */
@@ -192,11 +204,11 @@ function isBuiltInSortKey(key: string): key is BuiltInSortKey {
   return (BUILT_IN_SORT_KEYS as readonly string[]).includes(key);
 }
 
-/** What a run is sorted by; a run that lacks the statistic gets -1, so it sorts before every count. */
-export function sortValue(row: BenchmarkRow, key: SortKey): number | string {
+/** What a run is sorted by; a run that lacks the statistic gets null, which sortRows puts last. */
+export function sortValue(row: BenchmarkRow, key: SortKey): number | string | null {
   if (isBuiltInSortKey(key)) return row[key];
   const value = row.stats[key];
-  return typeof value === "number" ? value : -1;
+  return typeof value === "number" ? value : null;
 }
 
 /** A sorted copy: numbers by value, text with the numbers in it as numbers. */
@@ -204,6 +216,7 @@ export function sortRows(rows: readonly BenchmarkRow[], key: SortKey, desc: bool
   return [...rows].sort((a, b) => {
     const x = sortValue(a, key);
     const y = sortValue(b, key);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // runs without the value last, whichever way
     const order = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
     return desc ? -order : order;
   });

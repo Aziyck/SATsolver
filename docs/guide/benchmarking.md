@@ -119,7 +119,11 @@ by default) records how much memory each run needed:
 - It costs about 0.05 s per run to start the child: nothing for long runs, but
   about 2.8 hours on a benchmark of 200,000 tiny runs. Times are the solver's
   own and do not include it.
-- Off, rows carry no memory numbers (never 0), also on a PyPy benchmark whose
+- The CSV has both numbers as columns (`peak_memory_mb`, `baseline_memory_mb`),
+  and the charts offer **Peak memory** as a measure next to time and the
+  counts. Memory and time are separate measures, never two axes on one chart.
+- Off, rows carry no memory numbers (never 0): an empty CSV cell, "not
+  measured" in the Runs table and the charts, also on a PyPy benchmark whose
   runs are in a child anyway. Compare memory only between runs on the same
   interpreter.
 
@@ -250,6 +254,8 @@ Every benchmark exports the same format, whatever the problem:
 | `rule` | the limit rule that applied, if any |
 | `decisions`, `conflicts`, `propagations`, `learned_clauses`, `restarts` | CDCL/DPLL statistics (`learned_clauses` and `restarts` are CDCL only) |
 | `tries`, `flips`, `best_unsatisfied` | WalkSAT/ProbSAT statistics |
+| `peak_stored_literals` | the most literals the solver kept in clauses at once; every solver reports it, and only CDCL's grows beyond the formula's |
+| `peak_memory_mb`, `baseline_memory_mb` | MiB used by the run's own process, and before the solver started; empty unless the benchmark ran with **Measure memory** ([below](#measuring-memory)) |
 | `error` | the error message for ERROR rows |
 | `python` | the interpreter that ran the solvers, such as `CPython 3.11.15`: the job's own, or the PyPy one when the benchmark's `interpreter` is `"pypy"` |
 | `cpu`, `cores` | the processor model and its logical core count |

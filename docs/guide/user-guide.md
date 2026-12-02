@@ -349,8 +349,7 @@ jobs that were running when the server stopped are marked *interrupted*.
   restores it. Switch off "Helper threads" for the overview: each process
   shows its main thread and its stores, and the lines of the hidden threads
   become one line per pair of processes. It is a page of its own at
-  `/processes/index.html` (the Learn page links it once the scenarios
-  exist).
+  `/processes/` (the Learn page links it once the scenarios exist).
 
 ## Files you can import and export
 

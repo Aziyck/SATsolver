@@ -971,6 +971,58 @@ class FrontendServingTests(unittest.TestCase):
                 self.assertEqual(client.get("/favicon.png").content, b"png")
                 self.assertEqual(client.get("/api/missing").status_code, 404)
 
+    def test_a_page_entry_folder_serves_its_index(self):
+        # The process map is a second Vite entry, built to dist/processes/index.html (#194).
+        with tempfile.TemporaryDirectory() as folder:
+            dist = Path(folder) / "dist"
+            (dist / "processes").mkdir(parents=True)
+            (dist / "index.html").write_text("<html>app</html>")
+            (dist / "processes" / "index.html").write_text("<html>map</html>")
+            (dist / "empty").mkdir()
+            with local_client(make_settings(folder, dist)) as client:
+                for path in ("/processes/", "/processes", "/processes/index.html"):
+                    response = client.get(path)
+                    self.assertEqual(response.status_code, 200, path)
+                    self.assertIn("map", response.text, path)
+                # Without the slash, a relative URL in the page would resolve against "/".
+                response = client.get("/processes", follow_redirects=False)
+                self.assertEqual(response.status_code, 307)
+                self.assertEqual(response.headers["location"], "/processes/")
+                # A folder without an index.html is a client route like any other.
+                self.assertIn("app", client.get("/empty/").text)
+                # The page answers only for the server's own names, like the app.
+                self.assertEqual(client.get("/processes/", headers={"Host": "evil.example"}).status_code, 400)
+
+    def test_nothing_outside_dist_is_served(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dist = Path(folder) / "dist"
+            dist.mkdir()
+            (dist / "index.html").write_text("<html>app</html>")
+            outside = Path(folder) / "outside"
+            outside.mkdir()
+            (outside / "index.html").write_text("<html>secret</html>")
+            (Path(folder) / "secret.txt").write_text("secret")
+            with local_client(make_settings(folder, dist)) as client:
+                # %2e%2e reaches the route as "..": the client does not normalise it away.
+                for path in ("/%2e%2e/outside/", "/%2e%2e/outside", "/%2e%2e/outside/index.html", "/%2e%2e/secret.txt", "/%2e%2e/", "/%2e%2e"):
+                    response = client.get(path)
+                    self.assertNotIn("secret", response.text, path)
+
+    def test_a_symlinked_page_index_outside_dist_is_not_served(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dist = Path(folder) / "dist"
+            (dist / "page").mkdir(parents=True)
+            (dist / "index.html").write_text("<html>app</html>")
+            secret = Path(folder) / "secret.html"
+            secret.write_text("<html>secret</html>")
+            try:
+                os.symlink(secret, dist / "page" / "index.html")
+            except OSError:
+                self.skipTest("this account cannot create symlinks (Windows without developer mode)")
+            with local_client(make_settings(folder, dist)) as client:
+                for path in ("/page/", "/page/index.html"):
+                    self.assertNotIn("secret", client.get(path).text, path)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
@@ -579,9 +579,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Not found")
         if not index_file.is_file():
             return HTMLResponse(NOT_BUILT_PAGE, status_code=503)
+        root = dist.resolve()
         candidate = (dist / full_path).resolve()
-        if full_path and candidate.is_file() and dist.resolve() in candidate.parents:
-            return FileResponse(candidate)
+        if full_path and root in candidate.parents:
+            # A folder is a page of its own (a second Vite entry, such as processes/): its index.html.
+            if candidate.is_dir():
+                if not full_path.endswith("/"):
+                    # As a static server does: relative URLs in the page then resolve inside the folder.
+                    return RedirectResponse("/" + full_path.lstrip("/") + "/")
+                # Resolved again: a symlinked index.html must not lead out of dist either.
+                candidate = (candidate / "index.html").resolve()
+            if candidate.is_file() and root in candidate.parents:
+                return FileResponse(candidate)
         return FileResponse(index_file)
 
     return app

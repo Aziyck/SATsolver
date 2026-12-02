@@ -1,4 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import type { Role, StoreIcon } from "./catalogue";
 import type { Port } from "./graph";
 
 /** The connection points of a part; every one is the end of a channel. */
@@ -8,63 +9,73 @@ function Ports({ ports }: { ports: Port[] }) {
   ));
 }
 
-/** A process card: a header in the process kind's colour; its threads are rows inside it. */
+/** Small line icons for the stores: a cache, the job list, a database, a folder. */
+function StoreGlyph({ icon }: { icon: StoreIcon }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" className="store-icon">
+      {icon === "db" ? (
+        <>
+          <ellipse cx="11" cy="5" rx="8" ry="3" />
+          <path d="M3,5 V17 a8,3 0 0 0 16,0 V5" />
+          <path d="M3,11 a8,3 0 0 0 16,0" />
+        </>
+      ) : icon === "folder" ? (
+        <path d="M2,6 a2,2 0 0 1 2,-2 h5 l2,2 h7 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 z" />
+      ) : icon === "jobs" ? (
+        <>
+          <rect x="3" y="9" width="16" height="11" rx="2" />
+          <path d="M7,9 V6 a4,4 0 0 1 8,0 V9" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="3" width="16" height="16" rx="3" />
+          <path d="M3,9 H19 M3,14 H19" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** A process card: a header in the process kind's colour, its lifetime when it does not always run; its rows are nodes inside it. */
 export function ProcessNode({ data }: NodeProps) {
-  const { label, kind, ports } = data as { label: string; kind: string; ports: Port[] };
+  const { label, kind, lifetime, ports } = data as { label: string; kind: string; lifetime?: string; ports: Port[] };
   return (
     <div className={`process process-${kind}`}>
       <div className="process-head">
         <span className="process-title">{label}</span>
-        <span className="process-type">process</span>
+        <span className="process-type">{lifetime ?? "process"}</span>
       </div>
       <Ports ports={ports} />
     </div>
   );
 }
 
-/** One thread: the main thread is a tall, bold row; a helper is a slim row that only waits. */
-export function ThreadNode({ data }: NodeProps) {
-  const { label, role, tag, kind, ports } = data as { label: string; role: string; tag?: string; kind: string; ports: Port[] };
+/** One row of a card: the main thread is tall and bold, a helper is slim and only waits, a store holds data. */
+export function RowNode({ data }: NodeProps) {
+  const { label, role, tag, sub, icon, kind, ports } = data as { label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon; kind: string; ports: Port[] };
   return (
-    <div className={`thread thread-${role} process-${kind}`}>
-      <span className="thread-label">{label}</span>
+    <div className={`thread thread-${role} process-${kind}`} title="Drag up or down to reorder">
+      {icon ? <StoreGlyph icon={icon} /> : null}
+      <span className="thread-label">
+        {label}
+        {sub ? <small>{sub}</small> : null}
+      </span>
       {tag ? <span className="thread-tag">{tag}</span> : null}
       <Ports ports={ports} />
     </div>
   );
 }
 
-/** The database: one SQLite file, written only by the server process. */
-export function DbNode({ data }: NodeProps) {
-  const { label, sub, ports } = data as { label: string; sub: string; ports: Port[] };
+/** A store outside every process: a file on disk, written and read by the parts its lines name. */
+export function DiskNode({ data }: NodeProps) {
+  const { label, sub, lifetime, icon, ports } = data as { label: string; sub: string; lifetime: string; icon: StoreIcon; ports: Port[] };
   return (
-    <div className="db">
-      <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true" className="db-icon">
-        <ellipse cx="11" cy="5" rx="9" ry="3.5" />
-        <path d="M2,5 V21 a9,3.5 0 0 0 18,0 V5" />
-        <path d="M2,13 a9,3.5 0 0 0 18,0" />
-      </svg>
+    <div className="disk">
+      <StoreGlyph icon={icon} />
       <span>
         <strong>{label}</strong>
         <small>{sub}</small>
-      </span>
-      <Ports ports={ports} />
-    </div>
-  );
-}
-
-/** JobManager.lock: one padlock that a thread holds while the others wait. */
-export function LockNode({ data }: NodeProps) {
-  const { label, ports } = data as { label: string; ports: Port[] };
-  return (
-    <div className="lock">
-      <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true">
-        <path className="lock-shackle" d="M5,11 V7 a6,6 0 0 1 12,0 V11" />
-        <rect className="lock-body" x="2" y="11" width="18" height="12" rx="3" />
-      </svg>
-      <span>
-        <strong>{label}</strong>
-        <small>free</small>
+        <small className="disk-life">{lifetime}</small>
       </span>
       <Ports ports={ports} />
     </div>

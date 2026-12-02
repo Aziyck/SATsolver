@@ -1,26 +1,25 @@
 import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
-import { CHANNELS, PARTS, centreOf } from "./catalogue";
-import { buildGraph, focusCss, focusOf, labelPoint, portsOf, type Port } from "./graph";
+import { CHANNELS, centreOf, layoutParts } from "./catalogue";
+import { buildGraph, endAnchor, focusCss, focusOf, labelPoint, portsOf, zonesOf, type Port } from "./graph";
 
 describe("the graph built from the catalogue", () => {
-  const { nodes, edges } = buildGraph();
+  const { parts, channels, nodes, edges } = buildGraph();
 
   it("has a node for every part and an edge for every channel", () => {
-    expect(nodes.map((n) => n.id).sort()).toEqual(PARTS.map((p) => p.id).sort());
+    expect(nodes.map((n) => n.id).sort()).toEqual(parts.map((p) => p.id).sort());
     expect(edges.map((e) => e.id).sort()).toEqual(CHANNELS.map((c) => c.id).sort());
   });
 
-  it("nests threads and the lock in the process they belong to", () => {
-    for (const part of PARTS) {
-      const node = nodes.find((n) => n.id === part.id)!;
-      expect(node.parentId, part.id).toBe(part.type === "thread" || part.type === "lock" ? part.parent : undefined);
+  it("nests rows in the card they belong to", () => {
+    for (const part of parts) {
+      expect(nodes.find((n) => n.id === part.id)!.parentId, part.id).toBe(part.type === "row" ? part.parent : undefined);
     }
   });
 
   it("draws a port for both ends of every edge, on the side the catalogue names", () => {
     for (const edge of edges) {
-      const channel = CHANNELS.find((c) => c.id === edge.id)!;
+      const channel = channels.find((c) => c.id === edge.id)!;
       for (const [id, handle, side] of [
         [edge.source, edge.sourceHandle, channel.from[1]],
         [edge.target, edge.targetHandle, channel.to[1]],
@@ -34,10 +33,10 @@ describe("the graph built from the catalogue", () => {
   it("orders the ports of one side by where the other end sits, top to bottom", () => {
     const otherY = (portId: string) => {
       const [channelId, end] = portId.split(":");
-      const c = CHANNELS.find((x) => x.id === channelId)!;
-      return centreOf((end === "s" ? c.to : c.from)[0]).y;
+      const c = channels.find((x) => x.id === channelId)!;
+      return centreOf(parts, (end === "s" ? c.to : c.from)[0]).y;
     };
-    for (const [partId, ports] of portsOf()) {
+    for (const [partId, ports] of portsOf(parts, channels)) {
       for (const side of ["l", "r"]) {
         const mine = ports.filter((p) => p.side === side);
         for (let i = 1; i < mine.length; i++) {
@@ -47,27 +46,57 @@ describe("the graph built from the catalogue", () => {
       }
     }
   });
+
+  it("gives each bundle one chip, on its first channel", () => {
+    const leads = edges.filter((e) => (e.data as { bundleLead?: boolean }).bundleLead).map((e) => e.id);
+    expect(leads.sort()).toEqual(["pipe-stdin-1", "pipe-stdin-2", "pipe-stdin-job"]);
+  });
+
+  it("still builds with the helper threads hidden", () => {
+    const hidden = buildGraph(undefined, false);
+    expect(hidden.nodes.some((n) => n.id === "job-feeder")).toBe(false);
+    expect(hidden.edges.length).toBeLessThan(edges.length * 0.6);
+  });
+});
+
+describe("the zones", () => {
+  it("enclose their cards and disks, and move with them", () => {
+    const parts = layoutParts({ positions: { db: { x: 400, y: 900 } }, order: {} });
+    const server = zonesOf(parts).find((z) => z.zone === "server")!;
+    expect(server.y + server.h).toBeGreaterThan(900 + 72);
+    const job = zonesOf(parts).find((z) => z.zone === "job")!;
+    for (const p of parts) {
+      if (p.type !== "process" || p.zone !== "job") continue;
+      expect(p.x >= job.x && p.x + p.w <= job.x + job.w && p.y >= job.y && p.y + p.h <= job.y + job.h, p.id).toBe(true);
+    }
+  });
 });
 
 describe("focus on hover", () => {
-  it("brings a channel forward with the two parts it joins and their processes", () => {
-    const { nodes, edges } = focusOf({ type: "edge", id: "event-queue" });
+  const { parts, channels } = buildGraph();
+
+  it("brings a channel forward with the two parts it joins and their cards", () => {
+    const { nodes, edges } = focusOf({ type: "edge", id: "event-queue" }, parts, channels);
     expect([...edges]).toEqual(["event-queue"]);
     expect([...nodes].sort()).toEqual(["job", "job-feeder", "reader", "server"]);
   });
 
-  it("brings a process forward with its threads' channels and the parts at their other ends", () => {
-    const { nodes, edges } = focusOf({ type: "node", id: "child-job" });
+  it("brings a whole bundle forward when one of its pipes is hovered", () => {
+    const { edges } = focusOf({ type: "edge", id: "pipe-stdout-job" }, parts, channels);
+    expect([...edges].sort()).toEqual(["pipe-stderr-job", "pipe-stdin-job", "pipe-stdout-job"]);
+  });
+
+  it("brings a card forward with its rows' channels and the parts at their other ends", () => {
+    const { nodes, edges } = focusOf({ type: "node", id: "child-job" }, parts, channels);
     expect(edges.has("pipe-stdin-job")).toBe(true);
     expect(edges.has("lifeline-job")).toBe(true);
-    expect(nodes.has("job")).toBe(true);
     expect(edges.has("pipe-stdin-1")).toBe(false);
     expect(nodes.has("job-writer")).toBe(true);
     expect(nodes.has("worker-1")).toBe(false);
   });
 
   it("brings a thread forward without its sibling threads' channels", () => {
-    const { edges } = focusOf({ type: "node", id: "job-reader-err" });
+    const { edges } = focusOf({ type: "node", id: "job-reader-err" }, parts, channels);
     expect(edges.has("pipe-stderr-job")).toBe(true);
     expect(edges.has("pipe-stdout-job")).toBe(false);
   });
@@ -85,6 +114,13 @@ describe("the focus style sheet", () => {
     expect(css).toContain('.react-flow__edge[data-id="put"] .channel');
     expect(css).toContain('.channel-label[data-edge="put"]');
     expect(css).not.toContain("server");
+    expect(css).not.toContain("data-bundle");
+  });
+
+  it("swaps a bundle's one chip for its pipes' own chips", () => {
+    const css = focusCss({ nodes: new Set(), edges: new Set(["pipe-stdin-job"]) }, CHANNELS);
+    expect(css).toContain('.channel-label[data-bundle="std-job"] { display: none; }');
+    expect(css).toContain('.channel-label[data-edge="pipe-stdin-job"] { opacity: 1; display: block;');
   });
 });
 
@@ -101,6 +137,11 @@ describe("where a label chip goes", () => {
 
   it("sits further along its piece when told to", () => {
     expect(labelPoint(e, 0.5, [100, 50], 0.25)).toEqual([25, 10]);
+  });
+
+  it("sits just outside the card a merged line arrives at, growing away from it", () => {
+    expect(endAnchor(e)).toEqual({ x: 186, y: 90, shift: "-100%" });
+    expect(endAnchor({ ...e, targetPosition: Position.Right })).toEqual({ x: 214, y: 90, shift: "0%" });
   });
 
   it("keeps the middle of a loop", () => {

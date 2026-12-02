@@ -439,6 +439,58 @@ Of the about 5 s the child adds at the limit, about half is counting the
 variables a second time, in the child ([F6](../reviews/findings.md)); most
 of the rest is encoding and parsing the JSON (0.9 s and 1.4 s).
 
+## Memory
+
+Two numbers per run, from [the memory plan](../plans/memory-measurement.md);
+how to switch them on and read them is in
+[Benchmarking](benchmarking.md#measuring-memory).
+
+**Why one run needs its own process.** Measured 2026-10-19 on CPython 3.11,
+Linux, in the way the plan describes:
+
+| Approach | What happened | Problem |
+|---|---|---|
+| Peak of the shared job process (`ru_maxrss`) | CDCL on 3-SAT n=200: 39 MB; after a Sudoku 16x16 run the peak stayed at 116 MB | only ever grows: every later row reports the biggest earlier case |
+| The same run alone in a fresh child | baseline 17 MB, peak 21 MB | exact; starting a child costs about 0.05 s |
+| `tracemalloc` | the CDCL run took 25.6 s instead of 3.7 s | 7x slower, so times are lost; sees only Python objects |
+| `ru_maxrss` in a child (Linux) | a child of a 316 MB process read 316 MB at start | the child inherits the parent's peak; `VmHWM` in `/proc/self/status` is the child's own |
+
+So a run's peak is read in a child that runs only that run, from `VmHWM` on
+Linux. A small case, then 300,000 clauses, then the small case again gave
+the same small peak both times (within 5 MiB, `ChildMemoryTests`).
+
+**What a run uses.** Measured 2026-12-02 with **Measure memory** on, one
+worker and nothing else running, CPython 3.13.18 on Linux, 20 s limit, MiB:
+
+| Instance | Solver | Status, time | Baseline | Peak | Peak stored literals |
+|---|---|---|---|---|---|
+| 3-SAT n=50, ratio 4.26 | CDCL | SAT, 0.00 s | 16.8 | 16.9 | 668 |
+| 3-SAT n=200, ratio 4.26 | CDCL | SAT, 7.91 s | 17.0 | 21.7 | 89,971 |
+| 3-SAT n=200, ratio 4.26 | DPLL | TIMEOUT, 20 s | 17.0 | 17.2 | 2,556 |
+| 3-SAT n=200, ratio 4.26 | WalkSAT | SAT, 0.04 s | 17.0 | 17.3 | 2,556 |
+| 20-Queens | CDCL | SAT, 0.11 s | 19.1 | 23.8 | 40,849 |
+| 20-Queens | DPLL | SAT, 6.65 s | 19.1 | 21.6 | 25,480 |
+| 20-Queens | WalkSAT | SAT, 0.02 s | 19.1 | 23.2 | 25,480 |
+
+- The baseline (17 MiB here) is the interpreter and the imports: for small
+  instances it is nearly all of the peak, so read "peak minus baseline" or
+  quote the baseline.
+- Stored literals show what the peak memory hides. DPLL and WalkSAT keep the
+  formula (2,556 literals for n=200) and nothing else; CDCL's learned
+  clauses took it to 89,971, about 35 times the formula. The same run's
+  peak moved by only 4.7 MiB, so for comparing algorithms use stored
+  literals, for "what does this need on a real machine" the peak.
+- Counting stored literals did not change the searches: `scripts/solver_timings.py`
+  gave the same conflicts on every case that finishes, before and after, and
+  times within the run-to-run spread (Sudoku 25x25: 44.8 s and 53.2 s on the
+  unchanged code, 52.9 s after).
+- Compare peak memory only between runs on the same interpreter and machine;
+  PyPy uses memory differently from CPython.
+
+To repeat the table, run a benchmark of those cases with **Measure memory**
+on and **Parallel cases** at 1, then read the `peak_memory_mb`,
+`baseline_memory_mb` and `peak_stored_literals` columns of its CSV.
+
 ## Ideas for later
 
 - Compact cardinality encodings (sequential counters) to shrink the formulas

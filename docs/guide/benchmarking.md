@@ -116,6 +116,17 @@ by default) records how much memory each run needed:
   baseline is read in the child after the interpreter, the imports and the
   clauses, before the solver starts). A platform that cannot report memory
   leaves them out.
+- The numbers include the interpreter and the imports, about 17 MiB on
+  CPython with the solvers loaded, so a small instance's peak is mostly
+  that. **Peak minus baseline** is the solver's own share, and the baseline
+  alone shows what the interpreter costs. Compare memory only between runs
+  on the same interpreter and machine.
+- `peak_stored_literals` is the other number, independent of Python and the
+  machine: the most literals the solver kept in clauses at once. It is in
+  every run, with **Measure memory** on or off. DPLL and WalkSAT/ProbSAT
+  report the formula's own count; CDCL's grows with its learned clauses, so
+  it is the number to compare algorithms by. Measured values are in
+  [performance](performance.md#memory).
 - It costs about 0.05 s per run to start the child: nothing for long runs, but
   about 2.8 hours on a benchmark of 200,000 tiny runs. Times are the solver's
   own and do not include it.

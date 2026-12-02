@@ -1,6 +1,6 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 2026-12-02)
+- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 and MEM-7 2026-12-02)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
@@ -144,7 +144,7 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
-The open tasks, MEM-7 and MEM-8, are the sub-issues of
+The open task, MEM-8, are the sub-issues of
 [#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
 here as a record.
 
@@ -272,6 +272,17 @@ here as a record.
     value sorts last, whichever way. The run
     drawer's Statistics table lists only the numbers a run has, so a run
     without memory has no "Peak memory" line there.
+
+- [x] **MEM-7. Documentation** - Done 2026-12-02.
+  - **Difficulty:** easy
+  - **Built as:** "Measuring memory" in `docs/guide/benchmarking.md` says what
+    the numbers include, what the baseline is for, that stored literals are
+    in every run, and the cost; a new "Memory" section in
+    `docs/guide/performance.md` holds the measurements of this plan (the
+    table of approaches, the per-run table of 2026-12-02, the MEM-5 timing
+    check); the user guide's option text links to both.
+    `docs/report/table-templates.md` (Table 8) is untouched: the report
+    folder is edited only on request.
 
 ## Rules for results (thesis)
 

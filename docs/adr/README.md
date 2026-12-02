@@ -60,3 +60,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0009](0009-cnf-hash-is-sha256-of-canonical-dimacs.md) | The CNF hash is the SHA-256 of the canonical DIMACS text; nothing else is normalised |
 | [0010](0010-an-export-is-a-job.md) | An extended export is a job of its own kind, working from a snapshot of the rows and their CNF feature entries |
 | [0011](0011-cnf-features-are-stored-once-per-formula.md) | CNF features are stored once per formula in their own table, keyed by the CNF hash; rows carry only the hash |
+| [0012](0012-the-process-visualiser-is-a-react-flow-page.md) | The process visualiser is a React Flow page in the frontend project, bundled and served by the Python server |

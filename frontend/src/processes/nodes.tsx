@@ -1,6 +1,22 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { RUN_STATUS_ORDER, runStatusColor } from "../lib/palette";
 import type { Role, StoreIcon } from "./catalogue";
 import type { Port } from "./graph";
+import { useMedia, useStep } from "./stepContext";
+
+const isStatus = (text: string) => (RUN_STATUS_ORDER as readonly string[]).includes(text);
+
+/** A pill a scenario puts on a part; a run status takes the app's status colour, anything else is neutral. */
+function Badge({ id }: { id: string }) {
+  const text = useStep().badges.get(id);
+  const scheme = useMedia("(prefers-color-scheme: dark)") ? "dark" : "light";
+  if (!text) return null;
+  return (
+    <span className={`badge${isStatus(text) ? " badge-status" : ""}`} style={isStatus(text) ? { background: runStatusColor(text, scheme) } : undefined}>
+      {text}
+    </span>
+  );
+}
 
 /** The connection points of a part; every one is the end of a channel. */
 function Ports({ ports }: { ports: Port[] }) {
@@ -37,12 +53,13 @@ function StoreGlyph({ icon }: { icon: StoreIcon }) {
 }
 
 /** A process card: a header in the process kind's colour, its lifetime when it does not always run; its rows are nodes inside it. */
-export function ProcessNode({ data }: NodeProps) {
+export function ProcessNode({ id, data }: NodeProps) {
   const { label, kind, lifetime, ports } = data as { label: string; kind: string; lifetime?: string; ports: Port[] };
   return (
     <div className={`process process-${kind}`}>
       <div className="process-head">
         <span className="process-title">{label}</span>
+        <Badge id={id} />
         <span className="process-type">{lifetime ?? "process"}</span>
       </div>
       <Ports ports={ports} />
@@ -51,15 +68,17 @@ export function ProcessNode({ data }: NodeProps) {
 }
 
 /** One row of a card: the main thread is tall and bold, a helper is slim and only waits, a store holds data. */
-export function RowNode({ data }: NodeProps) {
+export function RowNode({ id, data }: NodeProps) {
   const { label, role, tag, sub, icon, kind, ports } = data as { label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon; kind: string; ports: Port[] };
+  const note = useStep().notes.get(id);
   return (
     <div className={`thread thread-${role} process-${kind}`} title="Drag up or down to reorder">
       {icon ? <StoreGlyph icon={icon} /> : null}
       <span className="thread-label">
         {label}
-        {sub ? <small>{sub}</small> : null}
+        {note ?? sub ? <small className={note ? "thread-note" : undefined}>{note ?? sub}</small> : null}
       </span>
+      <Badge id={id} />
       {tag ? <span className="thread-tag">{tag}</span> : null}
       <Ports ports={ports} />
     </div>
@@ -67,7 +86,7 @@ export function RowNode({ data }: NodeProps) {
 }
 
 /** A store outside every process: a file on disk, written and read by the parts its lines name. */
-export function DiskNode({ data }: NodeProps) {
+export function DiskNode({ id, data }: NodeProps) {
   const { label, sub, lifetime, icon, ports } = data as { label: string; sub: string; lifetime: string; icon: StoreIcon; ports: Port[] };
   return (
     <div className="disk">
@@ -77,6 +96,7 @@ export function DiskNode({ data }: NodeProps) {
         <small>{sub}</small>
         <small className="disk-life">{lifetime}</small>
       </span>
+      <Badge id={id} />
       <Ports ports={ports} />
     </div>
   );

@@ -163,6 +163,7 @@ needs a routine edit.
 | server, jobs, storage, events (`sat_web/`, `sat_core/jobs.py`, `runtime.py`) | `docs/guide/architecture.md` when a part, layer, rule's home, status or database column changes; `docs/guide/how-it-works.md` for how it behaves; `docs/guide/api.md` for endpoints, JSON and events |
 | a page or a component (`frontend/src/`) | `docs/guide/user-guide.md`; "Frontend" in `docs/guide/how-it-works.md` if the structure changed |
 | launcher, settings, dependencies, CI | `README.md`, this file |
+| the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
 | a term's meaning, or a new term | `GLOSSARY.md` |
 | the workflow | `docs/plans/README.md` |

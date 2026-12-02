@@ -194,7 +194,7 @@ channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
 // The manager calls the Store while it holds its lock; the Store never calls back.
-channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40 });
+channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "put()", offset: 10 });
@@ -205,8 +205,8 @@ channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token
 // files for download on the event loop, reads instance.cnf for the CNF viewer and
 // deletes the folder with the job, both on the endpoint pool (sat_web/api.py, manager.py).
 channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "write", lane: 0.75 });
-channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52 });
-channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, delete", offset: 62 });
+channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52, labelAt: 0.75 });
+channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, delete", offset: 62, labelAt: 0.25 });
 
 // -- layout ------------------------------------------------------------------------
 
@@ -268,10 +268,14 @@ export function reorder(full: string[], visible: string[]): string[] {
   return full.map((id) => (shown.has(id) ? visible[next++] : id));
 }
 
-/** The placed parts for a layout; with helpers off, helper threads are left out and the cards shrink. */
-export function layoutParts(layout: Layout = DEFAULT_LAYOUT, helpers = true): Part[] {
+/**
+ * The placed parts for a layout; with helpers off, helper threads are left out
+ * and the cards shrink. `include` keeps only some parts (a scenario's).
+ */
+export function layoutParts(layout: Layout = DEFAULT_LAYOUT, helpers = true, include: (id: string) => boolean = () => true): Part[] {
   const parts: Part[] = [];
   for (const spec of PROCESSES) {
+    if (!include(spec.id)) continue;
     const { rows, ...card } = spec;
     const order = layout.order[spec.id] ?? rows;
     const at = layout.positions[spec.id] ?? { x: spec.x, y: spec.y };
@@ -279,14 +283,14 @@ export function layoutParts(layout: Layout = DEFAULT_LAYOUT, helpers = true): Pa
     const placed: Part[] = [];
     for (const id of order) {
       const row = ROWS.find((r) => r.id === id)!;
-      if (!helpers && row.role === "helper") continue;
+      if ((!helpers && row.role === "helper") || !include(id)) continue;
       const h = ROW_H[row.role];
       placed.push({ type: "row", ...row, x: PAD_LEFT, y: top, w: spec.w - PAD_LEFT - PAD_RIGHT, h });
       top += h + GAP;
     }
     parts.push({ type: "process", ...card, x: at.x, y: at.y, h: top + PAD_BOTTOM }, ...placed);
   }
-  for (const disk of DISKS) parts.push({ type: "disk", ...disk, ...(layout.positions[disk.id] ?? {}) });
+  for (const disk of DISKS) if (include(disk.id)) parts.push({ type: "disk", ...disk, ...(layout.positions[disk.id] ?? {}) });
   return parts;
 }
 

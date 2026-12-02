@@ -1,0 +1,152 @@
+import { SCENARIOS } from "../src/processes/scenarios";
+import { expect, test } from "./fixtures";
+
+// The page "How WizSAT runs" (frontend/processes/, built into frontend/dist/processes/)
+// served by the real server at /processes/. The scenarios come from the same file the
+// page is built from, so a new scenario is played here without touching this test.
+const PAGE = "/processes/";
+
+test.use({ viewport: { width: 1366, height: 768 } });
+
+test("the map shows the database and the threads", async ({ page }) => {
+  await page.goto(`${PAGE}#/map`);
+  await expect(page.locator('.react-flow__node[data-id="db"]')).toBeVisible();
+  await expect(page.locator('.react-flow__node[data-id="event-loop"]')).toContainText("event loop");
+  await expect(page.getByLabel("Helper threads")).toBeChecked();
+});
+
+for (const scenario of SCENARIOS) {
+  test(`plays "${scenario.id}" to its last step`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const total = scenario.steps.length;
+    await page.goto(`${PAGE}#/${scenario.id}/1`);
+    await expect(page.getByTestId("step-label")).toHaveText(`Step 1 of ${total}`);
+
+    await page.getByLabel("Speed").selectOption("8");
+    await page.getByRole("button", { name: "Play" }).click();
+    await expect(page.getByTestId("step-label")).toHaveText(`Step ${total} of ${total}`, { timeout: 60_000 });
+
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByTestId("what")).toHaveText(scenario.steps[total - 1].what);
+    // The examiner questions appear at the end, and playing stopped by itself.
+    await expect(page.getByTestId("questions").locator("details")).toHaveCount(scenario.questions.length);
+    await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+  });
+}
+
+test("an address opens a scenario at a step, and the address follows the step", async ({ page }) => {
+  const scenario = SCENARIOS[0];
+  const total = scenario.steps.length;
+  await page.goto(`${PAGE}#/${scenario.id}/4`);
+  await expect(page.getByTestId("step-label")).toHaveText(`Step 4 of ${total}`);
+  await expect(page.getByTestId("what")).toHaveText(scenario.steps[3].what);
+  await expect(page.getByRole("status")).toHaveCount(0);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("step-label")).toHaveText(`Step 5 of ${total}`);
+  await expect(page).toHaveURL(new RegExp(`#/${scenario.id}/5$`));
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page).toHaveURL(new RegExp(`#/${scenario.id}/3$`));
+  await page.getByRole("button", { name: "Restart" }).click();
+  await expect(page).toHaveURL(new RegExp(`#/${scenario.id}/1$`));
+});
+
+test("an unknown scenario opens the map and a step past the end opens step 1, each with one line", async ({ page }) => {
+  const first = SCENARIOS[0];
+  await page.goto(`${PAGE}#/nowhere/3`);
+  await expect(page.getByRole("status")).toContainText("not found");
+  await expect(page.locator('.react-flow__node[data-id="db"]')).toBeVisible();
+  await expect(page).toHaveURL(/#\/map$/);
+
+  await page.goto(`${PAGE}#/${first.id}/999`);
+  await expect(page.getByTestId("step-label")).toHaveText(`Step 1 of ${first.steps.length}`);
+  await expect(page.getByRole("status")).toContainText("does not exist");
+});
+
+test("the space bar plays and pauses, and the forward and back buttons step", async ({ page }) => {
+  const scenario = SCENARIOS[0];
+  await page.goto(`${PAGE}#/${scenario.id}/1`);
+  await page.getByLabel("Speed").selectOption("8");
+  await page.locator(".canvas").first().click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(page.getByTestId("step-label")).not.toHaveText(`Step 1 of ${scenario.steps.length}`);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+  const shown = await page.getByTestId("step-label").textContent();
+  await page.waitForTimeout(900);
+  await expect(page.getByTestId("step-label")).toHaveText(shown!);
+
+  await page.getByRole("button", { name: /Forward/ }).click();
+  await page.getByRole("button", { name: /Back/ }).click();
+  await expect(page.getByTestId("step-label")).toHaveText(shown!);
+});
+
+test("a design decision has a why that opens from its marker; an easy step has none", async ({ page }) => {
+  const scenario = SCENARIOS[0];
+  const decision = scenario.steps.findIndex((step) => step.why);
+  const easy = scenario.steps.findIndex((step) => !step.why);
+
+  await page.goto(`${PAGE}#/${scenario.id}/${easy + 1}`);
+  await expect(page.getByRole("button", { name: "Why this way?" })).toHaveCount(0);
+
+  await page.goto(`${PAGE}#/${scenario.id}/${decision + 1}`);
+  const marker = page.getByRole("button", { name: "Why this way?" });
+  await expect(marker).toHaveAttribute("aria-expanded", "false");
+  await marker.click();
+  await expect(page.getByTestId("why")).toContainText(scenario.steps[decision].why!.text);
+  await expect(page.getByTestId("why").locator("a")).toHaveAttribute("href", /^https:\/\/github\.com\/.+\/docs\/.+\.md/);
+});
+
+test("a scenario draws only its own parts", async ({ page }) => {
+  const scenario = SCENARIOS[0];
+  await page.goto(`${PAGE}#/${scenario.id}/1`);
+  const drawn = await page.locator(".react-flow__node").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-id")));
+  expect(drawn.sort()).toEqual([...scenario.parts].sort());
+});
+
+test("below 1366x768 the page says it is best viewed full screen and keeps its layout", async ({ page }) => {
+  await page.goto(`${PAGE}#/${SCENARIOS[0].id}/1`);
+  await expect(page.locator(".small-note")).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.locator(".small-note")).toHaveText("best viewed full screen (F11)");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeGreaterThanOrEqual(1366);
+});
+
+test("with reduced motion a message rests; otherwise it travels", async ({ page }) => {
+  const scenario = SCENARIOS[0];
+  const moving = scenario.steps.findIndex((step) => step.move?.length) + 1;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${PAGE}#/${scenario.id}/${moving}`);
+  await expect(page.locator(".message").first()).toBeAttached();
+  await expect(page.locator(".message animateMotion")).toHaveCount(0);
+  // The narration is text on the page, not only in the picture.
+  await expect(page.getByTestId("what")).toHaveText(scenario.steps[moving - 1].what);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(`${PAGE}#/${scenario.id}/${moving}`);
+  await expect(page.locator(".message animateMotion").first()).toBeAttached();
+});
+
+test("the colour scheme follows the system", async ({ page }) => {
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(PAGE);
+  const light = await background();
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await background()).not.toBe(light);
+});
+
+test("the Learn page lists the page and opens it full screen in a new tab, not framed", async ({ page }) => {
+  await page.goto("/learn");
+  await page.getByText("How WizSAT runs", { exact: true }).first().click();
+  const open = page.getByRole("link", { name: /Open full screen/ });
+  await expect(open).toHaveAttribute("href", PAGE);
+  await expect(open).toHaveAttribute("target", "_blank");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  const popup = page.waitForEvent("popup");
+  await open.click();
+  const tab = await popup;
+  await expect(tab.locator('.react-flow__node[data-id="db"]')).toBeVisible();
+});

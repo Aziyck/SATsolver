@@ -349,8 +349,13 @@ jobs that were running when the server stopped are marked *interrupted*.
   layout is kept in your browser, and "Reset layout" restores it. Switch off
   "Helper threads" for the overview: each process shows its main thread and
   its stores, and the lines of the hidden threads become one line per pair
-  of processes. It is a page of its own at `/processes/` (the Learn page
-  links it once the scenarios exist).
+  of processes. Pick a scenario in the header to play it: each scenario
+  draws only the parts it uses, and each step says what happens, in which
+  function and file, and, for a design decision, why ("Why this way?"). Step
+  with the arrow keys, play or pause with the space bar; the address
+  (`#/solve-cpython/12`) names a scenario and a step, so a moment can be
+  linked. The page is part of the app at `/processes/`; the Learn page opens
+  it in its own tab, and it wants a screen of at least 1366 x 768.
 
 ## Files you can import and export
 

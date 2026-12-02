@@ -13,6 +13,7 @@
   --ink: #182033;
   --on-kind: #ffffff;
   --lit: #f2b705;
+  --lit-strong: #c98f00;
   --k-browser: #5b6b82;
   --k-server: #7353d6;
   --k-job: #0b7f81;
@@ -31,6 +32,7 @@
     --text: #e6e9f0;
     --muted: #9ea8ba;
     --pipe: #4c566b;
+    --lit-strong: #f2b705;
     --wire: #aeb7c8;
     --ink: #e6e9f0;
     --on-kind: #12151c;
@@ -54,30 +56,292 @@ body {
   font-family: var(--font-ui);
 }
 
-.map-page {
+/* The layout is fixed: below 1366x768 the page scrolls and says so; it does not reflow. */
+.page {
   display: grid;
-  grid-template-rows: 48px 1fr;
-  height: 100%;
+  grid-template-rows: 52px 1fr;
+  min-width: 1366px;
+  height: max(100vh, 768px);
 }
-.map-page header {
+.page-head {
   display: flex;
-  align-items: baseline;
-  gap: 16px;
-  padding: 10px 18px;
+  align-items: center;
+  gap: 18px;
+  padding: 0 18px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  font-size: 13px;
 }
-.map-page h1 {
+.page-head h1 {
   margin: 0;
   font-size: 18px;
 }
-.map-page header span {
+.page-head nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.page-head button,
+.page-head select,
+.controls button,
+.controls select {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.page-head button.is-on {
+  border-color: var(--ink);
+  font-weight: 700;
+}
+.page-head label,
+.controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.notice {
+  color: var(--k-server);
+}
+.small-note {
+  display: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+@media (max-width: 1365px), (max-height: 767px) {
+  .small-note {
+    display: inline;
+  }
+}
+.canvas {
+  position: relative;
+  min-height: 0;
+}
+
+/* ---- a scenario: picture, narration panel, controls ---- */
+.scenario {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  grid-template-rows: 1fr auto;
+  min-height: 0;
+}
+.panel {
+  grid-row: 1;
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+}
+.panel-head span {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.clock {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.clock b {
+  font-family: var(--font-ui);
+  color: var(--muted);
+}
+.step-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #d03b3b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.card h2 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.where {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.where li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.where a {
+  color: var(--k-server);
+  text-decoration: none;
+  word-break: break-all;
+}
+.where a:hover {
+  text-decoration: underline;
+}
+.where code {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.card-why {
+  border-color: color-mix(in srgb, var(--k-server) 45%, var(--border));
+}
+.why-marker {
+  padding: 3px 12px;
+  border: 1px solid var(--k-server);
+  border-radius: 999px;
+  background: none;
+  color: var(--k-server);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.card-why p {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.card-why a {
+  color: var(--k-server);
+}
+.questions details {
+  margin: 6px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.questions summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.questions details p {
+  margin-top: 4px;
   font-size: 13px;
   color: var(--muted);
 }
-.map-page main {
+.controls {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 18px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+.controls .buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.controls .buttons > button {
+  min-width: 82px;
+}
+.controls button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.controls .hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.track button {
+  width: 15px;
+  height: 15px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: var(--soft);
+}
+.track button.decision {
+  border-radius: 3px;
+  transform: rotate(45deg) scale(0.8);
+}
+.track button.done {
+  background: var(--muted);
+}
+.track button.current {
+  background: var(--k-server);
+  border-color: var(--k-server);
+}
+
+/* ---- a step's marks on the picture ---- */
+.badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* On a row or a disk the badge sits on the top edge, clear of the label and the note. */
+.thread .badge,
+.disk .badge {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  z-index: 1;
+}
+.thread,
+.disk {
   position: relative;
-  min-height: 0;
+}
+.badge-status {
+  border: none;
+  color: #fff;
+}
+.thread-note {
+  color: var(--text) !important;
+  font-weight: 650 !important;
 }
 
 /* React Flow takes its colours from these variables. */

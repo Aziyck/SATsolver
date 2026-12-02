@@ -99,6 +99,7 @@ export default function MapPage() {
   const [liveRoute, setLiveRoute] = useState<RouteDrag["live"]>(null);
   const routeDrag = useMemo<RouteDrag>(
     () => ({
+      enabled: true,
       live: liveRoute,
       preview: (key, shift) => setLiveRoute({ key, shift }),
       save: (key, shift) => {
@@ -124,12 +125,8 @@ export default function MapPage() {
   const css = useMemo(() => focusCss(focus && focusOf(focus, graph.parts, graph.channels), graph.channels), [focus, graph]);
 
   return (
-    <div className="map-page">
-      <header>
-        <h1>How WizSAT runs</h1>
-        <span>The map: every process, its threads, the stores and the channels between them. Drag to pan, scroll to zoom.</span>
-      </header>
-      <main>
+    <>
+      <main className="canvas">
         <style>{css}</style>
         {/* One arrowhead for every channel; context-stroke takes the colour of the channel it ends. */}
         <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
@@ -191,6 +188,6 @@ export default function MapPage() {
         </ReactFlow>
         </RouteContext.Provider>
       </main>
-    </div>
+    </>
   );
 }

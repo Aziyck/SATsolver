@@ -3,10 +3,10 @@ import "./processes.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import MapPage from "./MapPage";
+import App from "./App";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MapPage />
+    <App />
   </StrictMode>,
 );

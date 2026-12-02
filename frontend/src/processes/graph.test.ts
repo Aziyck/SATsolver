@@ -146,6 +146,7 @@ describe("where a label chip goes", () => {
 
   it("keeps the middle of a loop", () => {
     expect(labelPoint({ ...e, targetPosition: Position.Right }, 0.5, [7, 8])).toEqual([7, 8]);
+    expect(labelPoint({ ...e, targetPosition: Position.Right }, 0.5, [7, 8], 0.25)).toEqual([7, 30]);
   });
 });
 

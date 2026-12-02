@@ -92,11 +92,16 @@ function toNode(parts: Part[], part: Part, ports: Port[]): Node {
 
 export type Graph = { parts: Part[]; channels: Channel[]; nodes: Node[]; edges: Edge[] };
 
+/** The map: every part for the viewer's layout, or only main threads and stores with helpers off. */
 export function buildGraph(layout: Layout = DEFAULT_LAYOUT, helpers = true): Graph {
   const parts = layoutParts(layout, helpers);
-  const channels = visibleChannels(parts);
+  return graphOf(parts, visibleChannels(parts), layout, true, DEMO);
+}
+
+/** Nodes and edges for placed parts and the channels between them; a scenario draws without dragging. */
+export function graphOf(parts: Part[], channels: Channel[], layout: Layout = DEFAULT_LAYOUT, draggable = false, demo: typeof DEMO = {}): Graph {
   const ports = portsOf(parts, channels);
-  const nodes = parts.map((part) => toNode(parts, part, ports.get(part.id) ?? []));
+  const nodes = parts.map((part) => ({ ...toNode(parts, part, ports.get(part.id) ?? []), draggable }));
   const leads = new Set<string>();
   const edges: Edge[] = channels.map((channel) => {
     const bundleLead = !!channel.bundle && !leads.has(channel.bundle);
@@ -128,7 +133,7 @@ export function buildGraph(layout: Layout = DEFAULT_LAYOUT, helpers = true): Gra
         bundle: channel.bundle,
         bundleLead,
         labelNearEnd: channel.labelNearEnd,
-        ...DEMO[channel.id],
+        ...demo[channel.id],
       } satisfies ChannelData,
     };
   });
@@ -222,9 +227,11 @@ export function labelPoint(
   e: { sourceX: number; sourceY: number; targetX: number; targetY: number; sourcePosition: Position; targetPosition: Position },
   step: number,
   middle: [number, number],
-  at = 0.5,
+  at?: number,
 ): [number, number] {
-  if (e.sourcePosition === e.targetPosition) return middle;
+  // A loop's chip sits on its vertical piece: in the middle, or `at` of the way from the source's height.
+  if (e.sourcePosition === e.targetPosition) return at === undefined ? middle : [middle[0], e.sourceY + (e.targetY - e.sourceY) * at];
+  at ??= 0.5;
   const turnX = e.sourceX + (e.targetX - e.sourceX) * step;
   if (Math.abs(turnX - e.sourceX) >= ROOM_FOR_LABEL) return [e.sourceX + (turnX - e.sourceX) * at, e.sourceY];
   if (Math.abs(e.targetX - turnX) >= ROOM_FOR_LABEL) return [turnX + (e.targetX - turnX) * at, e.targetY];

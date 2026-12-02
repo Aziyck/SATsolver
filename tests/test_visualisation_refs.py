@@ -1,7 +1,7 @@
 """
 The code references of the process visualiser stay true.
 
-docs/visualisations/processes/scenarios.js names the code each step shows, as
+frontend/src/processes/scenarios.ts names the code each step shows, as
 "<path>:<name>" (for example "sat_core/solver_process.py:run_in_child"). A
 rename or a removal must break this test and name the scenario and step, so
 the page does not keep describing code that is gone. The test checks names,
@@ -10,7 +10,7 @@ AGENTS.md row for the page and the reviewer cover that).
 
 How a step is found: every `id: "..."` line starts a scenario and every
 `what:` line starts a step, so a step's "what" must come before its "where"
-(the header of scenarios.js says so).
+(the header of scenarios.ts says so).
 """
 
 import ast
@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCENARIOS = ROOT / "docs" / "visualisations" / "processes" / "scenarios.js"
+SCENARIOS = ROOT / "frontend" / "src" / "processes" / "scenarios.ts"
 
 REFERENCE = re.compile(r'"([A-Za-z0-9_./-]+\.(?:py|ts|tsx)):([A-Za-z_][A-Za-z0-9_.]*)"')
 WHERE_LIST = re.compile(r'where:\s*\[((?:\s*"[^"]*"\s*,?)*)\s*\]')
@@ -132,7 +132,7 @@ def check_reference(root: Path, ref: dict) -> str | None:
 
 
 def describe(ref: dict, problem: str) -> str:
-    return f'scenario "{ref["scenario"]}", step {ref["step"]} (scenarios.js line {ref["line"]}): {problem}'
+    return f'scenario "{ref["scenario"]}", step {ref["step"]} (scenarios.ts line {ref["line"]}): {problem}'
 
 
 def slug(heading: str) -> str:
@@ -174,7 +174,7 @@ def check_link(root: Path, link: str) -> str | None:
 
 
 class CodeReferences(unittest.TestCase):
-    def test_every_reference_in_scenarios_js_resolves(self):
+    def test_every_reference_in_scenarios_resolves(self):
         text = SCENARIOS.read_text(encoding="utf-8")
         refs = find_references(text)
         self.assertGreater(len(refs), 10, "the reference pattern found almost nothing: did the format change?")
@@ -233,8 +233,8 @@ class Checker(unittest.TestCase):
         self.assertEqual(
             problems,
             [
-                'scenario "first", step 2 (scenarios.js line 6): pkg/mod.py defines no gone',
-                'scenario "second", step 1 (scenarios.js line 12): pkg/missing.py does not exist',
+                'scenario "first", step 2 (scenarios.ts line 6): pkg/mod.py defines no gone',
+                'scenario "second", step 1 (scenarios.ts line 12): pkg/missing.py does not exist',
             ],
         )
 

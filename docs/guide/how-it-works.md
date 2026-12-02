@@ -340,11 +340,12 @@ process is expensive, so N processes are reused for all the cases.
 
 ### Every process and its threads
 
-The page [How WizSAT runs](../visualisations/processes/index.html) plays this
-layout as an animation, scenario by scenario (served at
-`/visualisations/processes/`, and opened from the Learn page). It shows the
-same processes, threads, queues, pipes, flags and `JobManager.lock` as this
-section, step by step, with the function and file of each step.
+The page "How WizSAT runs" draws this layout as a map and plays it as an
+animation, scenario by scenario: `/processes/` in the running app, opened
+from the Learn page (its code is `frontend/src/processes/`, its scenarios
+`frontend/src/processes/scenarios.ts`). It shows the same processes, threads,
+queues, pipes, flags, stores and `JobManager.lock` as this section, step by
+step, with the function and file of each step.
 
 The rule behind the layout: **processes compute, threads wait.** Work that
 uses the CPU, or that must be killable, gets a process. A thread is started

@@ -1,32 +1,21 @@
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, useReactFlow, type EdgeProps } from "@xyflow/react";
-import { createContext, useContext, useRef, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { BUNDLE_LABEL, endAnchor, gripOf, labelPoint, routeOf, shiftAfterDrag, type ChannelData } from "./graph";
+import { useMedia, useStep } from "./stepContext";
 
 /**
  * The route drag, shared by all lines: the live shift while one is dragged (so
  * a whole bundle follows the pointer), and the save on drop. MapPage provides it.
  */
 export type RouteDrag = {
+  /** Only the map lets the viewer drag lines; a scenario page does not. */
+  enabled: boolean;
   live: { key: string; shift: number } | null;
   preview: (key: string, shift: number) => void;
   save: (key: string, shift: number) => void;
   cancel: () => void;
 };
-export const RouteContext = createContext<RouteDrag>({ live: null, preview: () => {}, save: () => {}, cancel: () => {} });
-
-const REDUCE = "(prefers-reduced-motion: reduce)";
-
-/** Follows the system setting while the page is open, not only when it loads. */
-function useReducedMotion(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = window.matchMedia(REDUCE);
-      query.addEventListener("change", changed);
-      return () => query.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(REDUCE).matches,
-  );
-}
+export const RouteContext = createContext<RouteDrag>({ enabled: false, live: null, preview: () => {}, save: () => {}, cancel: () => {} });
 
 /** A channel: a pipe, queue, flag, request, ... drawn between two connection points. */
 export default function ChannelEdge(props: EdgeProps) {
@@ -51,7 +40,9 @@ export default function ChannelEdge(props: EdgeProps) {
     offset: route.offset,
     stepPosition: step,
   });
-  const grip = gripOf(props, route);
+  const grip = drag.enabled ? gripOf(props, route) : null;
+  const step_ = useStep();
+  const moves = step_.moves.get(props.id) ?? [];
   const end_ = () => {
     grab.current = null;
     drag.cancel();
@@ -88,6 +79,8 @@ export default function ChannelEdge(props: EdgeProps) {
   const [labelX, labelY] = labelPoint(props, step, [midX, midY], data.labelAt);
   const end = data.labelNearEnd ? endAnchor(props) : null;
   const thick = data.kind === "pipe" || data.kind === "queue";
+  // Every pipe, queue and buffer has a fill layer; a scenario step sets its level in CSS (stepCss).
+  const fillable = thick || data.kind === "buffer";
   return (
     <g className={`channel channel-${data.kind}`}>
       <BaseEdge id={props.id} path={path} className="channel-base" markerEnd="url(#pm-arrow)" markerStart={data.both ? "url(#pm-arrow-start)" : undefined} interactionWidth={props.interactionWidth} />
@@ -96,11 +89,15 @@ export default function ChannelEdge(props: EdgeProps) {
           <title>Drag sideways to move this line</title>
         </path>
       ) : null}
-      {thick && data.fill !== undefined ? (
+      {fillable ? (
         // pathLength makes the dash length a percentage of the pipe, whatever its length.
-        <path d={path} className="channel-fill" pathLength={100} strokeDasharray={`${data.fill * 100} 100`} />
+        <path d={path} className="channel-fill" pathLength={100} strokeDasharray={`${(data.fill ?? 0) * 100} 100`} />
       ) : null}
-      {data.message ? <Message path={path} x={midX} y={midY} text={data.message} /> : null}
+      {data.message ? <Message path={path} x={midX} y={midY} text={data.message} loop /> : null}
+      {moves.map((m, i) => (
+        // Keyed by the step, so the trip starts again when the step changes.
+        <Message key={`${step_.key}-${i}`} path={path} x={midX} y={midY} text={m.item} back={m.back} />
+      ))}
       {data.label ? (
         <EdgeLabelRenderer>
           <div
@@ -124,9 +121,20 @@ export default function ChannelEdge(props: EdgeProps) {
   );
 }
 
-/** A message pill that travels along the channel; with reduced motion it rests at the middle. */
-function Message({ path, x, y, text }: { path: string; x: number; y: number; text: string }) {
+/**
+ * A message pill that travels along the channel (from its end to its start when
+ * `back`): once per step in a scenario, round and round on the map. With reduced
+ * motion it rests at the middle.
+ */
+function Message({ path, x, y, text, back, loop }: { path: string; x: number; y: number; text: string; back?: boolean; loop?: boolean }) {
   const width = text.length * 6.4 + 12;
+  const reduced = useMedia("(prefers-reduced-motion: reduce)");
+  // A one-off trip starts when it is drawn: without this it would follow the svg's
+  // own clock, which began when the edge first appeared, and arrive at once.
+  const motion = useRef<SVGAnimateMotionElement>(null);
+  useEffect(() => {
+    if (!loop) motion.current?.beginElement();
+  }, [loop]);
   const pill = (
     <>
       <rect x={-width / 2} y={-8} width={width} height={16} rx={8} />
@@ -135,7 +143,7 @@ function Message({ path, x, y, text }: { path: string; x: number; y: number; tex
       </text>
     </>
   );
-  if (useReducedMotion()) {
+  if (reduced) {
     return (
       <g className="message" transform={`translate(${x} ${y})`}>
         {pill}
@@ -145,7 +153,18 @@ function Message({ path, x, y, text }: { path: string; x: number; y: number; tex
   return (
     <g className="message">
       {pill}
-      <animateMotion dur="3s" repeatCount="indefinite" path={path} />
+      <animateMotion
+        ref={motion}
+        begin={loop ? "0s" : "indefinite"}
+        dur={loop ? "3s" : "1.4s"}
+        repeatCount={loop ? "indefinite" : "1"}
+        fill="freeze"
+        path={path}
+        // A one-off trip stops short of its end, so the pill does not cover the label it arrives at.
+        keyPoints={loop ? (back ? "1;0" : "0;1") : back ? "1;0.2" : "0;0.8"}
+        keyTimes="0;1"
+        calcMode="linear"
+      />
     </g>
   );
 }

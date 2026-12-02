@@ -382,7 +382,7 @@ store handles threads, the WAL files and startup is in
 | Question | Section of [How it works](how-it-works.md) |
 |---|---|
 | What happens, step by step, when I click Solve? | [One solve, start to finish](how-it-works.md#one-solve-start-to-finish) |
-| How do the processes, threads, queues and the lock move over time? | the animation [How WizSAT runs](../visualisations/processes/index.html) (Learn page, or `/visualisations/processes/`) |
+| How do the processes, threads, queues and the lock move over time? | the page "How WizSAT runs": `/processes/` in the running app, or the Learn page (scenarios in `frontend/src/processes/scenarios.ts`) |
 | Why processes and not threads? What is the GIL? | [Jobs](how-it-works.md#jobs) |
 | What does the lock protect? | [Locks and threads](how-it-works.md#locks-and-threads) |
 | Why is there a reader thread? | [What the big picture hides](how-it-works.md#what-the-big-picture-hides) |

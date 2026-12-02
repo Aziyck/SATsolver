@@ -245,6 +245,10 @@ frontend/src/processes/
                  the database, the lock
   graph.ts       React Flow nodes and edges from the catalogue: ports,
                  label places, the hover focus (pure, tested)
+  ids.ts         the part and channel ids as types (a typo does not compile)
+  player.ts      Scenario and Step, the state after N steps, the step's
+                 style sheet, the address (pure, tested)
+  App.tsx        the header and the view the address names
   MapPage.tsx    the map (#/map)
   ScenarioPage.tsx  one scenario: picture, narration cards, controls
   scenarios.ts   the scenarios as data (below); no drawing code
@@ -253,16 +257,16 @@ frontend/e2e/visualisation.spec.ts         the smoke test (MUST 10)
 frontend/src/pages/LearnPage.tsx           the Learn entry (MUST 11)
 ```
 
-The shape of one scenario in `scenarios.ts` (the interface the files share;
-field names may be refined in VIS-1, then they are fixed):
+The shape of one scenario in `scenarios.ts`, fixed in VIS-1 (`Scenario` and
+`Step` in `player.ts`):
 
 ```ts
 {
   id: "full-picture",            // used in the address: #/full-picture/12
   title: "Parallel benchmark on PyPy",
-  parts: ["server", "job", "worker-1", "child-1", "db"],   // all parts it draws
-  layout: { server: [0, 0], job: [420, 0], "worker-1": [800, 0] },  // process nodes
-  start: ["server", "job"],      // alive before step 1
+  parts: ["server", "event-loop", "job", "job-main", "worker-1", "w1-main", "db"],  // cards, rows, disks it draws
+  layout: { server: [0, 0], job: [420, 0], "worker-1": [800, 0] },  // cards and disks
+  start: ["server", "event-loop", "job", "spawn-job"],  // parts and channels alive before step 1
   steps: [
     {
       what: "Worker 1 starts a solver child for the first run.",
@@ -270,7 +274,10 @@ field names may be refined in VIS-1, then they are fixed):
       why: { text: "...", link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md" },  // decision steps only
       clock: "0.05 s",           // optional real-time label
       spawn: ["child-1"], light: ["pipe-stdin-1"], fade: [],
-      move: [{ on: "pipe-stdin-1", item: "request" }],
+      fill: { "pipe-stdin-1": 0.5 },         // pipes, queues and buffers; stays until changed
+      move: [{ on: "pipe-stdin-1", item: "request", back: false }],
+      lock: { holder: "reader", waiting: ["event-loop"] },  // this step only
+      badge: { on: "job", text: "SAT" },     // stays until replaced; run statuses take their colours
     }
   ],
   questions: [{ q: "Why a child per run?", a: "..." }]
@@ -278,8 +285,10 @@ field names may be refined in VIS-1, then they are fixed):
 ```
 
 Part identifiers (`worker-1`, `pipe-stdin-1`, `lock`, `db`) are defined once
-by the catalogue; a scenario may use only those, and only those listed in its
-`parts`.
+by the catalogue and typed in `ids.ts`; a scenario may use only those. A
+channel is drawn when both its ends are among the scenario's `parts`, and a
+step may name only what the scenario draws; anything else is an error that
+names the scenario and the step.
 
 ## Main flow and failures
 

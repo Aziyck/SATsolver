@@ -11,16 +11,18 @@ const documents = import.meta.glob("../../../docs/algorithms/*.md", { query: "?r
 const ORDER = ["dpll", "cdcl", "walksat", "encodings"];
 const TITLES: Record<string, string> = { dpll: "DPLL", cdcl: "CDCL", walksat: "WalkSAT & ProbSAT", encodings: "Problem encodings" };
 
-// Each one is a standalone page under /visualisations/<key>/. A page that is
-// built for the whole screen is opened in its own tab and not framed.
+// Each one is a standalone page: the algorithm pages are under /visualisations/<key>/
+// and framed here; "How WizSAT runs" is the app's second build entry (/processes/),
+// built for the whole screen, so it opens in its own tab and is not framed.
 const VISUALISATIONS = [
-  { key: "dpll", title: "DPLL, step by step", description: "Unit propagation, branching and backtracking on a small formula.", framed: true },
-  { key: "cdcl", title: "CDCL, step by step", description: "The implication graph, conflict analysis and backjumping.", framed: true },
-  { key: "walksat", title: "WalkSAT, step by step", description: "Local search: random and greedy flips on a full assignment.", framed: true },
+  { key: "dpll", title: "DPLL, step by step", description: "Unit propagation, branching and backtracking on a small formula.", href: "/visualisations/dpll/", framed: true },
+  { key: "cdcl", title: "CDCL, step by step", description: "The implication graph, conflict analysis and backjumping.", href: "/visualisations/cdcl/", framed: true },
+  { key: "walksat", title: "WalkSAT, step by step", description: "Local search: random and greedy flips on a full assignment.", href: "/visualisations/walksat/", framed: true },
   {
     key: "processes",
     title: "How WizSAT runs",
     description: "The processes, threads, queues and locks behind a solve or a benchmark, scenario by scenario.",
+    href: "/processes/",
     framed: false,
   },
 ];
@@ -62,13 +64,13 @@ export default function LearnPage() {
                 <Title order={2}>{visualisation.title}</Title>
                 <Text c="dimmed">{visualisation.description}</Text>
               </div>
-              <Button component="a" href={`/visualisations/${visualisation.key}/`} target="_blank" variant="default" rightSection={<IconExternalLink size={14} />}>
+              <Button component="a" href={visualisation.href} target="_blank" variant="default" rightSection={<IconExternalLink size={14} />}>
                 Open full screen
               </Button>
             </Group>
             {visualisation.framed ? (
               <Card padding={0} style={{ overflow: "hidden" }}>
-                <iframe title={visualisation.title} src={`/visualisations/${visualisation.key}/`} style={{ width: "100%", height: "78vh", border: 0, background: "white" }} />
+                <iframe title={visualisation.title} src={visualisation.href} style={{ width: "100%", height: "78vh", border: 0, background: "white" }} />
               </Card>
             ) : (
               <Card>

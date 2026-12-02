@@ -1,0 +1,364 @@
+// Every part of the runtime map, defined once: processes (cards), their rows
+// (threads and in-process stores), the stores on disk and the channels between
+// them. layoutParts() turns these specs into placed parts for a given layout;
+// the map page and scenarios (VIS-1) may name only these ids. The facts come
+// from docs/guide/how-it-works.md ("Every process and its threads", "Talking to
+// a running job", "Locks and threads", "Parallel benchmark runs",
+// "Persistence"), docs/guide/architecture.md and the code each comment names.
+
+export type Kind = "browser" | "server" | "job" | "worker" | "child";
+
+/** Where a card sits: the browser, the always-running server side, or the parts that exist only while a job runs. */
+export type Zone = "browser" | "server" | "job";
+
+/**
+ * main: the thread that does the process's work; the process ends when it does.
+ * helper: a thread that only waits on something (a pipe, a timer, a parent).
+ * plain: browser code, which is not a thread of its own.
+ * store: data kept inside the process (a cache, the job list), not a thread.
+ */
+export type Role = "main" | "helper" | "plain" | "store";
+
+export type StoreIcon = "cache" | "jobs" | "db" | "folder";
+
+export type ProcessSpec = { id: string; kind: Kind; zone: Zone; label: string; lifetime?: string; x: number; y: number; w: number; rows: string[] };
+export type RowSpec = { id: string; parent: string; label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon };
+/** A store outside every process: a file on disk. */
+export type DiskSpec = { id: string; zone: Zone; label: string; sub: string; lifetime: string; icon: StoreIcon; x: number; y: number; w: number; h: number };
+
+/** A placed part, as the map draws it; a row's x and y are relative to its card. */
+export type Part =
+  | ({ type: "process" } & Omit<ProcessSpec, "rows"> & { h: number })
+  | ({ type: "row" } & RowSpec & { x: number; y: number; w: number; h: number })
+  | ({ type: "disk" } & DiskSpec);
+
+/** pipe and queue cross processes; buffer (a queue or list) stays inside one process; the rest carry no data. */
+export type ChannelKind = "http" | "websocket" | "spawn" | "flag" | "counter" | "pipe" | "queue" | "buffer" | "watch" | "lock" | "db" | "file";
+
+export type Side = "l" | "r";
+
+/** A channel runs from one side of a part to one side of another: [part id, side]. The map places the point on that side. */
+export type Channel = {
+  id: string;
+  kind: ChannelKind;
+  from: [string, Side];
+  to: [string, Side];
+  label?: string;
+  both?: boolean;
+  /** Distance the route keeps from its ends when both ends face the same way (a loop). */
+  offset?: number;
+  /** Where the route turns between the two ends, 0 at the left end and 1 at the right; set apart channels that share a gap. */
+  lane?: number;
+  /** Where on its straight piece the label chip sits, 0 to 1 (default the middle). */
+  labelAt?: number;
+  /** Channels drawn as one bundle with one chip (the three pipes of a solver child); hover shows them apart. */
+  bundle?: string;
+  /** With helper threads hidden: the channels this one line stands for. */
+  merged?: string[];
+  /** Put the label chip near the far end: merged lines all leave one card, but arrive at different ones. */
+  labelNearEnd?: boolean;
+};
+
+export const HEAD = 38;
+const ROW_H: Record<Role, number> = { main: 52, helper: 40, plain: 40, store: 50 };
+const GAP = 6;
+const PAD_LEFT = 40;
+const PAD_RIGHT = 16;
+const PAD_BOTTOM = 14;
+
+export const PROCESSES: ProcessSpec[] = [];
+export const ROWS: RowSpec[] = [];
+export const DISKS: DiskSpec[] = [];
+export const CHANNELS: Channel[] = [];
+
+type RowArgs = [id: string, label: string, role: Role, tag?: string, extra?: Partial<RowSpec>];
+
+function addProcess(spec: Omit<ProcessSpec, "rows">, rows: RowArgs[]) {
+  PROCESSES.push({ ...spec, rows: rows.map(([id]) => id) });
+  for (const [id, label, role, tag, extra] of rows) ROWS.push({ id, parent: spec.id, label, role, tag, ...extra });
+}
+
+function channel(id: string, kind: ChannelKind, from: [string, Side], to: [string, Side], extra: Partial<Channel> = {}) {
+  CHANNELS.push({ id, kind, from, to, ...extra });
+}
+
+// -- the browser -------------------------------------------------------------
+
+addProcess({ id: "browser", kind: "browser", zone: "browser", label: "Browser", x: 0, y: 0, w: 270 }, [
+  ["page", "page (React)", "plain"],
+  ["live", "live.ts (WebSocket)", "plain"],
+  ["cache", "React Query cache", "store", undefined, { icon: "cache", sub: "the browser's copy of server data" }],
+]);
+
+// -- the server and its data on disk ------------------------------------------
+
+addProcess({ id: "server", kind: "server", zone: "server", label: "Server process", x: 420, y: 0, w: 300 }, [
+  ["event-loop", "event loop", "main", "main"],
+  ["endpoint-pool", "endpoint thread pool", "helper", "pool"],
+  ["reader", "job-N (reader thread)", "helper", "daemon"],
+  ["stop-timer", "Stop timer", "helper", "daemon"],
+  // The part id stays "lock": scenarios light it when a thread holds JobManager.lock.
+  ["lock", "JobManager", "store", undefined, { icon: "jobs", sub: "all jobs + the one lock" }],
+]);
+
+DISKS.push(
+  { id: "db", zone: "server", label: "Database", sub: "SQLite, output/wizsat.db (Store lock)", lifetime: "kept", icon: "db", x: 420, y: 380, w: 300, h: 72 },
+  // A job's folder outlives the job: it stays until the job is deleted (JobManager.delete).
+  { id: "job-folder", zone: "server", label: "Job folders", sub: "output/jobs/N: instance.cnf, model.txt", lifetime: "kept until the job is deleted", icon: "folder", x: 420, y: 490, w: 300, h: 72 },
+);
+
+// -- what exists only while a job runs -------------------------------------------
+
+addProcess({ id: "job", kind: "job", zone: "job", label: "Job process", lifetime: "one per job", x: 920, y: 0, w: 320 }, [
+  ["job-main", "main thread", "main", "main"],
+  ["job-writer", "writer (stdin)", "helper", "daemon"],
+  ["job-reader-out", "reader (stdout)", "helper", "daemon"],
+  ["job-reader-err", "reader (stderr)", "helper", "daemon"],
+  ["job-feeder", "event queue feeder", "helper", "daemon"],
+  ["job-watchdog", "parent-watchdog", "helper", "daemon"],
+  ["job-mirror", "benchmark-mirror", "helper", "daemon"],
+  ["job-pool", "inside ProcessPoolExecutor", "helper", "executor"],
+]);
+
+/**
+ * A parent that runs a solver child: its writer and two readers (run_in_child,
+ * sat_core/solver_process.py). stdout lines go through the `lines` queue to the
+ * parent's main thread; stderr only fills a tail buffer, read after the child ends
+ * for the error message.
+ */
+function solverChild(n: string, parent: string, p: string, childId: string, c: string, x: number, y: number, lanes: number[]) {
+  const [trunk, eof, spawn] = lanes;
+  const bundle = `std-${n}`;
+  addProcess({ id: childId, kind: "child", zone: "job", label: "Solver child", lifetime: "PyPy only, one per run", x, y, w: 250 }, [
+    [`${c}-main`, "main thread", "main", "main"],
+    [`${c}-lifeline`, "stdin-lifeline", "helper", "daemon"],
+  ]);
+  channel(`spawn-${childId}`, "spawn", [parent, "r"], [childId, "l"], { lane: spawn });
+  // The three pipes run side by side as one bundle; each keeps its own direction and meaning.
+  channel(`pipe-stdin-${n}`, "pipe", [`${p}-writer`, "r"], [`${c}-main`, "l"], { label: "stdin", lane: trunk, labelAt: 0.5, bundle });
+  channel(`pipe-stdout-${n}`, "pipe", [`${c}-main`, "l"], [`${p}-reader-out`, "r"], { label: "stdout", lane: trunk + 0.015, labelAt: 0.3, bundle });
+  channel(`pipe-stderr-${n}`, "pipe", [`${c}-main`, "l"], [`${p}-reader-err`, "r"], { label: "stderr", lane: trunk + 0.03, labelAt: 0.75, bundle });
+  // The parent keeps the child's stdin open for the run; the child ends when it closes (ADR 0006).
+  channel(`lifeline-${n}`, "watch", [parent, "r"], [`${c}-lifeline`, "l"], { lane: eof });
+  channel(`lines-${n}`, "buffer", [`${p}-reader-out`, "l"], [`${p}-main`, "l"], { label: n === "job" ? "lines" : undefined, offset: 12 });
+  channel(`stderr-tail-${n}`, "buffer", [`${p}-reader-err`, "l"], [`${p}-main`, "l"], { label: n === "job" ? "tail" : undefined, offset: 22 });
+}
+
+function worker(n: string, y: number) {
+  const id = `worker-${n}`;
+  const first = n === "1";
+  // The second worker's channels run beside the first one's, not on top of them.
+  const k = first ? 0 : 0.03;
+  addProcess({ id, kind: "worker", zone: "job", label: `Pool worker ${n}`, lifetime: "only with workers > 1", x: 1500, y, w: 290 }, [
+    [`w${n}-main`, "main thread", "main", "main"],
+    [`w${n}-watchdog`, "parent-watchdog", "helper", "daemon"],
+    [`w${n}-writer`, "writer (stdin)", "helper", "daemon"],
+    [`w${n}-reader-out`, "reader (stdout)", "helper", "daemon"],
+    [`w${n}-reader-err`, "reader (stderr)", "helper", "daemon"],
+  ]);
+  channel(`spawn-${id}`, "spawn", ["job", "r"], [id, "l"], { lane: 0.42 + k });
+  channel(`tasks-${n}`, "queue", ["job-pool", "r"], [`w${n}-main`, "l"], { label: first ? "tasks" : undefined, lane: 0.52 + k, labelAt: 0.4 });
+  channel(`results-${n}`, "queue", [`w${n}-main`, "l"], ["job-pool", "r"], { label: first ? "results" : undefined, lane: 0.62 + k, labelAt: 0.25 });
+  // benchmark-mirror passes Stop and Skip on (sat_core/parallel.py, run_parallel).
+  channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3 });
+  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78 });
+  channel(`watch-${id}`, "watch", [`w${n}-watchdog`, "l"], ["job", "r"], { lane: 0.9 + k });
+  solverChild(n, id, `w${n}`, `child-${n}`, `c${n}`, 1990, y, [0.4, 0.6, 0.2]);
+}
+
+solverChild("job", "job", "job", "child-job", "cj", 1500, 0, [0.1, 0.2, 0.03]);
+worker("1", 230);
+worker("2", 600);
+
+// -- the channels between the other parts ------------------------------------
+
+channel("http", "http", ["page", "r"], ["event-loop", "l"], { label: "HTTP", both: true });
+channel("websocket", "websocket", ["event-loop", "l"], ["live", "r"], { label: "WebSocket" });
+// Pages read only the cache; live.ts patches it with each WebSocket event (frontend/src/api/live.ts).
+channel("cache-patch", "buffer", ["live", "l"], ["cache", "l"], { label: "patch", offset: 12 });
+channel("cache-read", "buffer", ["cache", "l"], ["page", "l"], { label: "read", offset: 24 });
+
+channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
+// The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
+channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4 });
+channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6 });
+channel("terminate", "flag", ["stop-timer", "r"], ["job", "l"], { label: "terminate", lane: 0.2 });
+channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "event queue", lane: 0.6 });
+channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
+
+// Every server thread that reads or changes jobs takes JobManager.lock first
+// (sat_web/manager.py: submit and cancel on the event loop, rows and delete on
+// the endpoint pool, _apply on the reader thread, force_stop on the Stop timer).
+channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
+channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
+channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
+channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
+// The manager calls the Store while it holds its lock; the Store never calls back.
+channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40 });
+
+// In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
+channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "put()", offset: 10 });
+// The mirror reads the same run token the main thread asks (stop_requested).
+channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
+// A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder
+// (sat_core/jobs.py). The server makes the folder (JobManager._start), serves the two
+// files for download on the event loop, reads instance.cnf for the CNF viewer and
+// deletes the folder with the job, both on the endpoint pool (sat_web/api.py, manager.py).
+channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "write", lane: 0.75 });
+channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52 });
+channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, delete", offset: 62 });
+
+// -- layout ------------------------------------------------------------------------
+
+/**
+ * What the viewer changed: where cards and disks are, the order of rows in each
+ * card, and how far each line's route was dragged (by routeKeyOf: a bundle moves
+ * as one). A route shift is a change of lane (a fraction of the gap) for a line
+ * between two cards, and of offset (pixels) for a loop beside one card.
+ */
+export type Layout = { positions: Record<string, { x: number; y: number }>; order: Record<string, string[]>; routes: Record<string, number> };
+
+export const DEFAULT_LAYOUT: Layout = { positions: {}, order: {}, routes: {} };
+
+/** The key a line's route change is saved under: its bundle, so the three std pipes move together, or its own id. */
+export function routeKeyOf(c: Channel): string {
+  return c.bundle ?? c.id;
+}
+
+/** Every key a route change may be saved under: channels, bundles, and the merged lines of the helper switch. */
+function isRouteKey(key: string): boolean {
+  if (CHANNELS.some((c) => c.id === key || c.bundle === key)) return true;
+  const pieces = key.split("+");
+  return pieces.length > 1 && pieces.every((id) => CHANNELS.some((c) => c.id === id));
+}
+
+/** A saved layout made safe: unknown ids dropped, missing rows added back in catalogue order, bad values ignored. */
+export function cleanLayout(raw: unknown): Layout {
+  const layout: Layout = { positions: {}, order: {}, routes: {} };
+  if (!raw || typeof raw !== "object") return layout;
+  const { positions, order, routes } = raw as Partial<Layout>;
+  const movable = new Set([...PROCESSES.map((p) => p.id), ...DISKS.map((d) => d.id)]);
+  if (positions && typeof positions === "object") {
+    for (const [id, point] of Object.entries(positions)) {
+      if (movable.has(id) && point && Number.isFinite(point.x) && Number.isFinite(point.y)) layout.positions[id] = { x: point.x, y: point.y };
+    }
+  }
+  if (order && typeof order === "object") {
+    for (const process of PROCESSES) {
+      const saved = (order as Record<string, unknown>)[process.id];
+      if (!Array.isArray(saved)) continue;
+      const known = saved.filter((id, i): id is string => typeof id === "string" && process.rows.includes(id) && saved.indexOf(id) === i);
+      layout.order[process.id] = [...known, ...process.rows.filter((id) => !known.includes(id))];
+    }
+  }
+  if (routes && typeof routes === "object") {
+    for (const [key, shift] of Object.entries(routes)) if (isRouteKey(key) && Number.isFinite(shift)) layout.routes[key] = shift;
+  }
+  return layout;
+}
+
+/**
+ * The full row order of a card after the viewer dragged its visible rows into
+ * `visible`: hidden rows keep their places, the visible ones fill the other
+ * places in their new order.
+ */
+export function reorder(full: string[], visible: string[]): string[] {
+  const shown = new Set(visible);
+  let next = 0;
+  return full.map((id) => (shown.has(id) ? visible[next++] : id));
+}
+
+/** The placed parts for a layout; with helpers off, helper threads are left out and the cards shrink. */
+export function layoutParts(layout: Layout = DEFAULT_LAYOUT, helpers = true): Part[] {
+  const parts: Part[] = [];
+  for (const spec of PROCESSES) {
+    const { rows, ...card } = spec;
+    const order = layout.order[spec.id] ?? rows;
+    const at = layout.positions[spec.id] ?? { x: spec.x, y: spec.y };
+    let top = HEAD;
+    const placed: Part[] = [];
+    for (const id of order) {
+      const row = ROWS.find((r) => r.id === id)!;
+      if (!helpers && row.role === "helper") continue;
+      const h = ROW_H[row.role];
+      placed.push({ type: "row", ...row, x: PAD_LEFT, y: top, w: spec.w - PAD_LEFT - PAD_RIGHT, h });
+      top += h + GAP;
+    }
+    parts.push({ type: "process", ...card, x: at.x, y: at.y, h: top + PAD_BOTTOM }, ...placed);
+  }
+  for (const disk of DISKS) parts.push({ type: "disk", ...disk, ...(layout.positions[disk.id] ?? {}) });
+  return parts;
+}
+
+/** The name a channel goes by in a merged line's chip. */
+function nameOf(c: Channel): string {
+  if (c.label) return c.label;
+  if (c.kind === "spawn" || c.kind === "watch") return c.kind;
+  return c.id.replace(/-(job|\d+)$/, "").replace(/-/g, " ");
+}
+
+const KIND_RANK: ChannelKind[] = ["pipe", "queue", "buffer", "flag", "counter", "file", "db", "lock", "http", "websocket", "watch", "spawn"];
+
+/**
+ * The channels between the parts shown. A channel whose end is a hidden row ends
+ * on that row's card instead; one that would then run from a card to itself is
+ * left out (it was inside the card). Moved channels that now join the same two
+ * parts become one line that names them all. Channels whose two ends are both
+ * still shown (spawn, the cancel and skip flags) keep their own lines.
+ */
+export function visibleChannels(parts: Part[]): Channel[] {
+  const shown = new Set(parts.map((p) => p.id));
+  const parentOf = (id: string) => ROWS.find((r) => r.id === id)?.parent;
+  const kept: Channel[] = [];
+  const groups = new Map<string, Channel[]>();
+  for (const c of CHANNELS) {
+    const from: [string, Side] = shown.has(c.from[0]) ? c.from : [parentOf(c.from[0])!, c.from[1]];
+    const to: [string, Side] = shown.has(c.to[0]) ? c.to : [parentOf(c.to[0])!, c.to[1]];
+    if (from === c.from && to === c.to) {
+      kept.push(c);
+      continue;
+    }
+    if (processOf(parts, from[0]) === processOf(parts, to[0])) continue;
+    const key = [from[0], to[0]].sort().join("|");
+    groups.set(key, [...(groups.get(key) ?? []), { ...c, from, to }]);
+  }
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      kept.push(group[0]);
+      continue;
+    }
+    const [first] = group;
+    const kind = KIND_RANK.find((k) => group.some((c) => c.kind === k)) ?? first.kind;
+    kept.push({
+      id: group.map((c) => c.id).join("+"),
+      kind,
+      from: first.from,
+      to: first.to,
+      label: [...new Set(group.map(nameOf))].join(" \u00b7 "),
+      both: group.some((c) => c.from[0] !== first.from[0]),
+      lane: first.lane,
+      merged: group.map((c) => c.id),
+      labelNearEnd: true,
+    });
+  }
+  return kept;
+}
+
+// -- lookups ---------------------------------------------------------------------
+
+/** The card a part belongs to (a card is its own); a disk is its own too. */
+export function processOf(parts: Part[], id: string): string | undefined {
+  const part = parts.find((p) => p.id === id);
+  if (!part) return undefined;
+  return part.type === "row" ? part.parent : part.id;
+}
+
+/** The centre of a part on the canvas (rows are placed relative to their card). */
+export function centreOf(parts: Part[], id: string): { x: number; y: number } {
+  const part = parts.find((p) => p.id === id)!;
+  if (part.type === "row") {
+    const card = parts.find((p) => p.id === part.parent)!;
+    return { x: card.x + part.x + part.w / 2, y: card.y + part.y + part.h / 2 };
+  }
+  return { x: part.x + part.w / 2, y: part.y + part.h / 2 };
+}

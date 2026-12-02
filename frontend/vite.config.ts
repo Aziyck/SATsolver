@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
@@ -21,6 +22,8 @@ export default defineConfig({
     outDir: "dist",
     chunkSizeWarningLimit: 1600,
     rollupOptions: {
+      // The app, and the process map (processes/index.html), a page of its own.
+      input: { main: resolve(__dirname, "index.html"), processes: resolve(__dirname, "processes/index.html") },
       output: {
         manualChunks: {
           echarts: ["echarts"],

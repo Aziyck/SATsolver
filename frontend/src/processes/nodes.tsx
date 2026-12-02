@@ -1,0 +1,83 @@
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+import type { Role, StoreIcon } from "./catalogue";
+import type { Port } from "./graph";
+
+/** The connection points of a part; every one is the end of a channel. */
+function Ports({ ports }: { ports: Port[] }) {
+  return ports.map((port) => (
+    <Handle key={port.id} id={port.id} type="source" position={port.side === "l" ? Position.Left : Position.Right} style={{ top: port.top }} isConnectable={false} />
+  ));
+}
+
+/** Small line icons for the stores: a cache, the job list, a database, a folder. */
+function StoreGlyph({ icon }: { icon: StoreIcon }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" className="store-icon">
+      {icon === "db" ? (
+        <>
+          <ellipse cx="11" cy="5" rx="8" ry="3" />
+          <path d="M3,5 V17 a8,3 0 0 0 16,0 V5" />
+          <path d="M3,11 a8,3 0 0 0 16,0" />
+        </>
+      ) : icon === "folder" ? (
+        <path d="M2,6 a2,2 0 0 1 2,-2 h5 l2,2 h7 a2,2 0 0 1 2,2 v9 a2,2 0 0 1 -2,2 h-14 a2,2 0 0 1 -2,-2 z" />
+      ) : icon === "jobs" ? (
+        <>
+          <rect x="3" y="9" width="16" height="11" rx="2" />
+          <path d="M7,9 V6 a4,4 0 0 1 8,0 V9" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="3" width="16" height="16" rx="3" />
+          <path d="M3,9 H19 M3,14 H19" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** A process card: a header in the process kind's colour, its lifetime when it does not always run; its rows are nodes inside it. */
+export function ProcessNode({ data }: NodeProps) {
+  const { label, kind, lifetime, ports } = data as { label: string; kind: string; lifetime?: string; ports: Port[] };
+  return (
+    <div className={`process process-${kind}`}>
+      <div className="process-head">
+        <span className="process-title">{label}</span>
+        <span className="process-type">{lifetime ?? "process"}</span>
+      </div>
+      <Ports ports={ports} />
+    </div>
+  );
+}
+
+/** One row of a card: the main thread is tall and bold, a helper is slim and only waits, a store holds data. */
+export function RowNode({ data }: NodeProps) {
+  const { label, role, tag, sub, icon, kind, ports } = data as { label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon; kind: string; ports: Port[] };
+  return (
+    <div className={`thread thread-${role} process-${kind}`} title="Drag up or down to reorder">
+      {icon ? <StoreGlyph icon={icon} /> : null}
+      <span className="thread-label">
+        {label}
+        {sub ? <small>{sub}</small> : null}
+      </span>
+      {tag ? <span className="thread-tag">{tag}</span> : null}
+      <Ports ports={ports} />
+    </div>
+  );
+}
+
+/** A store outside every process: a file on disk, written and read by the parts its lines name. */
+export function DiskNode({ data }: NodeProps) {
+  const { label, sub, lifetime, icon, ports } = data as { label: string; sub: string; lifetime: string; icon: StoreIcon; ports: Port[] };
+  return (
+    <div className="disk">
+      <StoreGlyph icon={icon} />
+      <span>
+        <strong>{label}</strong>
+        <small>{sub}</small>
+        <small className="disk-life">{lifetime}</small>
+      </span>
+      <Ports ports={ports} />
+    </div>
+  );
+}

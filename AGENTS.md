@@ -79,6 +79,7 @@ frontend/src/
   components/      forms (fields/ParamForm.tsx), result views (views/), charts (charts/)
   pages/           Solve, Benchmarks, BenchmarkBuilder, BenchmarkResults, Jobs, Learn
   test/            renderWithApp() and field() fixtures for component tests, vitest setup
+  processes/       the "How WizSAT runs" page, a second build entry (frontend/processes/index.html): catalogue of parts, React Flow map
 tests/           unittest suites
 docs/            guide/, algorithms/, visualisations/ (standalone HTML),
                  plans/ (design docs), reviews/ (closed review archive),

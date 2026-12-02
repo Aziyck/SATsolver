@@ -210,16 +210,33 @@ channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { la
 
 // -- layout ------------------------------------------------------------------------
 
-/** What the viewer changed: where cards and disks are, and the order of rows in each card. */
-export type Layout = { positions: Record<string, { x: number; y: number }>; order: Record<string, string[]> };
+/**
+ * What the viewer changed: where cards and disks are, the order of rows in each
+ * card, and how far each line's route was dragged (by routeKeyOf: a bundle moves
+ * as one). A route shift is a change of lane (a fraction of the gap) for a line
+ * between two cards, and of offset (pixels) for a loop beside one card.
+ */
+export type Layout = { positions: Record<string, { x: number; y: number }>; order: Record<string, string[]>; routes: Record<string, number> };
 
-export const DEFAULT_LAYOUT: Layout = { positions: {}, order: {} };
+export const DEFAULT_LAYOUT: Layout = { positions: {}, order: {}, routes: {} };
+
+/** The key a line's route change is saved under: its bundle, so the three std pipes move together, or its own id. */
+export function routeKeyOf(c: Channel): string {
+  return c.bundle ?? c.id;
+}
+
+/** Every key a route change may be saved under: channels, bundles, and the merged lines of the helper switch. */
+function isRouteKey(key: string): boolean {
+  if (CHANNELS.some((c) => c.id === key || c.bundle === key)) return true;
+  const pieces = key.split("+");
+  return pieces.length > 1 && pieces.every((id) => CHANNELS.some((c) => c.id === id));
+}
 
 /** A saved layout made safe: unknown ids dropped, missing rows added back in catalogue order, bad values ignored. */
 export function cleanLayout(raw: unknown): Layout {
-  const layout: Layout = { positions: {}, order: {} };
+  const layout: Layout = { positions: {}, order: {}, routes: {} };
   if (!raw || typeof raw !== "object") return layout;
-  const { positions, order } = raw as Partial<Layout>;
+  const { positions, order, routes } = raw as Partial<Layout>;
   const movable = new Set([...PROCESSES.map((p) => p.id), ...DISKS.map((d) => d.id)]);
   if (positions && typeof positions === "object") {
     for (const [id, point] of Object.entries(positions)) {
@@ -233,6 +250,9 @@ export function cleanLayout(raw: unknown): Layout {
       const known = saved.filter((id, i): id is string => typeof id === "string" && process.rows.includes(id) && saved.indexOf(id) === i);
       layout.order[process.id] = [...known, ...process.rows.filter((id) => !known.includes(id))];
     }
+  }
+  if (routes && typeof routes === "object") {
+    for (const [key, shift] of Object.entries(routes)) if (isRouteKey(key) && Number.isFinite(shift)) layout.routes[key] = shift;
   }
   return layout;
 }

@@ -110,7 +110,9 @@ fails when the code a step names is renamed or removed.
    a click keeps it until the next click. The page links to each scenario.
 
    **The viewer's layout.** Cards and disks can be dragged, and rows dragged
-   up or down within their card, where they snap into order. The layout is
+   up or down within their card, where they snap into order. A line's
+   vertical piece can be dragged sideways (#201), kept between its two cards;
+   the three pipes of a std bundle move together. The layout is
    kept in this browser; "Reset layout" restores the catalogue's. A saved
    layout that no longer fits the catalogue is cleaned, never trusted. The
    scenarios keep their own layouts.

@@ -1,7 +1,7 @@
 import { Background, ConnectionMode, Controls, Panel, ReactFlow, ViewportPortal, type Node, type OnNodesChange } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePersistentState } from "../lib/storage";
-import ChannelEdge from "./ChannelEdge";
+import ChannelEdge, { RouteContext, type RouteDrag } from "./ChannelEdge";
 import { DEFAULT_LAYOUT, PROCESSES, cleanLayout, reorder, type Part } from "./catalogue";
 import { buildGraph, focusCss, focusOf, zonesOf } from "./graph";
 import { DiskNode, ProcessNode, RowNode } from "./nodes";
@@ -48,7 +48,7 @@ function Legend() {
           {text}
         </div>
       ))}
-      <div className="legend-hint">Hover a part or a line to follow it; click to keep it. Drag cards to move them, rows to reorder them.</div>
+      <div className="legend-hint">Hover a part or a line to follow it; click to keep it. Drag cards to move them, rows to reorder them, a line sideways to move it.</div>
     </Panel>
   );
 }
@@ -95,6 +95,21 @@ export default function MapPage() {
     [nodes, layout, setSaved],
   );
 
+  // A line being dragged: its live shift, shared so that a whole bundle follows; a drop saves it.
+  const [liveRoute, setLiveRoute] = useState<RouteDrag["live"]>(null);
+  const routeDrag = useMemo<RouteDrag>(
+    () => ({
+      live: liveRoute,
+      preview: (key, shift) => setLiveRoute({ key, shift }),
+      save: (key, shift) => {
+        setSaved({ ...layout, routes: { ...layout.routes, [key]: shift } });
+        setLiveRoute(null);
+      },
+      cancel: () => setLiveRoute(null),
+    }),
+    [liveRoute, layout, setSaved],
+  );
+
   // The zones follow the cards while they are dragged.
   const zones = useMemo(() => {
     const at = new Map(nodes.map((n) => [n.id, n.position]));
@@ -127,6 +142,7 @@ export default function MapPage() {
             </marker>
           </defs>
         </svg>
+        <RouteContext.Provider value={routeDrag}>
         <ReactFlow
           nodes={nodes}
           edges={graph.edges}
@@ -173,6 +189,7 @@ export default function MapPage() {
           </Panel>
           <Legend />
         </ReactFlow>
+        </RouteContext.Provider>
       </main>
     </div>
   );

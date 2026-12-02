@@ -1,6 +1,18 @@
-import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type EdgeProps } from "@xyflow/react";
-import { useSyncExternalStore } from "react";
-import { BUNDLE_LABEL, endAnchor, labelPoint, type ChannelData } from "./graph";
+import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, useReactFlow, type EdgeProps } from "@xyflow/react";
+import { createContext, useContext, useRef, useSyncExternalStore, type MouseEvent, type PointerEvent } from "react";
+import { BUNDLE_LABEL, endAnchor, gripOf, labelPoint, routeOf, shiftAfterDrag, type ChannelData } from "./graph";
+
+/**
+ * The route drag, shared by all lines: the live shift while one is dragged (so
+ * a whole bundle follows the pointer), and the save on drop. MapPage provides it.
+ */
+export type RouteDrag = {
+  live: { key: string; shift: number } | null;
+  preview: (key: string, shift: number) => void;
+  save: (key: string, shift: number) => void;
+  cancel: () => void;
+};
+export const RouteContext = createContext<RouteDrag>({ live: null, preview: () => {}, save: () => {}, cancel: () => {} });
 
 const REDUCE = "(prefers-reduced-motion: reduce)";
 
@@ -19,8 +31,15 @@ function useReducedMotion(): boolean {
 /** A channel: a pipe, queue, flag, request, ... drawn between two connection points. */
 export default function ChannelEdge(props: EdgeProps) {
   const data = props.data as ChannelData;
+  const drag = useContext(RouteContext);
+  const { getZoom } = useReactFlow();
+  const shift = drag.live?.key === data.routeKey ? drag.live.shift : data.shift;
+  const route = routeOf(data.route, shift);
+  // The pointer that grabbed the grip, and whether it moved (then its click must not pin the line).
+  const grab = useRef<{ x: number; moved: boolean } | null>(null);
+  const moved = useRef(false);
   // lane is counted from the left end, whichever end the channel starts at.
-  const step = data.lane === undefined ? 0.5 : props.sourceX < props.targetX ? data.lane : 1 - data.lane;
+  const step = props.sourceX < props.targetX ? route.lane : 1 - route.lane;
   const [path, midX, midY] = getSmoothStepPath({
     sourceX: props.sourceX,
     sourceY: props.sourceY,
@@ -29,15 +48,54 @@ export default function ChannelEdge(props: EdgeProps) {
     targetY: props.targetY,
     targetPosition: props.targetPosition,
     borderRadius: 8,
-    offset: data.offset ?? 18,
+    offset: route.offset,
     stepPosition: step,
   });
+  const grip = gripOf(props, route);
+  const end_ = () => {
+    grab.current = null;
+    drag.cancel();
+  };
+  const handlers = {
+    onPointerDown: (e: PointerEvent) => {
+      // The grip handles its own pointer: no pan, no card drag.
+      e.stopPropagation();
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      grab.current = { x: e.clientX, moved: false };
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (!grab.current) return;
+      grab.current.moved = true;
+      drag.preview(data.routeKey, shiftAfterDrag(props, data.route, data.shift, (e.clientX - grab.current.x) / getZoom()));
+    },
+    onPointerUp: (e: PointerEvent) => {
+      const g = grab.current;
+      moved.current = !!g?.moved;
+      if (g?.moved) drag.save(data.routeKey, shiftAfterDrag(props, data.route, data.shift, (e.clientX - g.x) / getZoom()));
+      else end_();
+      grab.current = null;
+    },
+    // A touch gesture or a lost window cancels the drag: nothing is saved.
+    onPointerCancel: end_,
+    onLostPointerCapture: () => {
+      if (grab.current) end_();
+    },
+    onClick: (e: MouseEvent) => {
+      if (moved.current) e.stopPropagation();
+      moved.current = false;
+    },
+  };
   const [labelX, labelY] = labelPoint(props, step, [midX, midY], data.labelAt);
   const end = data.labelNearEnd ? endAnchor(props) : null;
   const thick = data.kind === "pipe" || data.kind === "queue";
   return (
     <g className={`channel channel-${data.kind}`}>
       <BaseEdge id={props.id} path={path} className="channel-base" markerEnd="url(#pm-arrow)" markerStart={data.both ? "url(#pm-arrow-start)" : undefined} interactionWidth={props.interactionWidth} />
+      {grip && Math.abs(grip.y2 - grip.y1) > 8 ? (
+        <path d={`M${grip.x},${grip.y1} V${grip.y2}`} className="route-grip nodrag nopan" {...handlers}>
+          <title>Drag sideways to move this line</title>
+        </path>
+      ) : null}
       {thick && data.fill !== undefined ? (
         // pathLength makes the dash length a percentage of the pipe, whatever its length.
         <path d={path} className="channel-fill" pathLength={100} strokeDasharray={`${data.fill * 100} 100`} />

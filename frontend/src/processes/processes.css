@@ -433,3 +433,15 @@ body {
 .toolbar button:hover {
   border-color: var(--muted);
 }
+
+/* ---- a line's draggable piece: invisible, wide enough to grab ---- */
+.route-grip {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  cursor: ew-resize;
+}
+.route-grip:hover {
+  stroke: color-mix(in srgb, var(--lit) 35%, transparent);
+}

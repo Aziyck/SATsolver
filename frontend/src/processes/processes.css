@@ -2,33 +2,38 @@
    are not used here: they belong to statuses only. */
 :root {
   color-scheme: light dark;
-  --bg: #f4f6fb;
+  --bg: #f3f5f9;
   --panel: #ffffff;
-  --soft: #eef1f7;
-  --border: #d5dbe6;
+  --soft: #eef1f6;
+  --border: #d6dce7;
   --text: #182033;
-  --muted: #586174;
-  --pipe: #b4bccb;
+  --muted: #5b6478;
+  --pipe: #aab4c5;
+  --wire: #4b5568;
   --ink: #182033;
+  --on-kind: #ffffff;
   --lit: #f2b705;
   --k-browser: #5b6b82;
-  --k-server: #7c5cd6;
-  --k-job: #0b8486;
-  --k-worker: #c0408a;
-  --k-child: #946a3a;
+  --k-server: #7353d6;
+  --k-job: #0b7f81;
+  --k-worker: #b83a83;
+  --k-child: #8f6534;
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14171f;
-    --panel: #1c212c;
-    --soft: #252b38;
-    --border: #343c4d;
+    --bg: #12151c;
+    --panel: #1b2029;
+    --soft: #232a36;
+    --border: #333b4b;
     --text: #e6e9f0;
-    --muted: #a3acbd;
-    --pipe: #4a5368;
+    --muted: #9ea8ba;
+    --pipe: #4c566b;
+    --wire: #aeb7c8;
     --ink: #e6e9f0;
+    --on-kind: #12151c;
     --k-browser: #93a4bd;
     --k-server: #a78bfa;
     --k-job: #3cbcbf;
@@ -78,24 +83,27 @@ body {
 /* React Flow takes its colours from these variables. */
 .react-flow {
   --xy-background-color: var(--bg);
-  --xy-background-pattern-color: color-mix(in srgb, var(--muted) 22%, transparent);
+  --xy-background-pattern-color: color-mix(in srgb, var(--muted) 20%, transparent);
   --xy-controls-button-background-color: var(--panel);
+  --xy-controls-button-background-color-hover: var(--soft);
   --xy-controls-button-color: var(--text);
   --xy-controls-button-border-color: var(--border);
-  --xy-handle-background-color: var(--muted);
-  --xy-handle-border-color: var(--panel);
-  --xy-edge-label-background-color: transparent;
+}
+/* Labels above the cards, so a card never hides the name of a line. */
+.react-flow__edgelabel-renderer {
+  z-index: 5;
 }
 .react-flow__handle {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   min-width: 0;
   min-height: 0;
-  opacity: 0.8;
+  border: 1.5px solid var(--panel);
+  background: var(--k, var(--wire));
   pointer-events: none;
 }
 
-/* ---- processes and threads ---- */
+/* ---- process cards: a header in the kind's colour, the threads as rows ---- */
 .process,
 .thread {
   --k: var(--k-server);
@@ -109,47 +117,106 @@ body {
 .process-child { --k: var(--k-child); }
 
 .process {
-  border: 1.6px solid var(--k);
+  border: 1.5px solid var(--k);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--k) 8%, var(--panel));
+  background: color-mix(in srgb, var(--k) 5%, var(--panel));
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.process-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px 8px 0 0;
+  background: var(--k);
+  color: var(--on-kind);
 }
 .process-title {
-  padding: 8px 12px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: var(--k);
 }
+.process-type {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
 .thread {
   display: flex;
   align-items: center;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--k) 70%, transparent);
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px 0 10px;
   border-radius: 6px;
-  background: var(--panel);
-  font-size: 12.5px;
   white-space: nowrap;
 }
-.thread-pool {
-  border-style: dashed;
+.thread-main {
+  border: 1px solid color-mix(in srgb, var(--k) 55%, transparent);
+  border-left: 4px solid var(--k);
+  background: color-mix(in srgb, var(--k) 13%, var(--panel));
+  font-size: 13px;
+  font-weight: 650;
+}
+.thread-helper {
+  border: 1px solid var(--border);
+  border-left: 2px solid color-mix(in srgb, var(--k) 45%, var(--border));
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+.thread-plain {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 12.5px;
+}
+.thread-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 15px;
+}
+.thread-main .thread-tag {
+  background: var(--k);
+  color: var(--on-kind);
+}
+.thread-helper .thread-tag {
+  border: 1px solid var(--border);
+  color: var(--muted);
 }
 
 .db {
   box-sizing: border-box;
   height: 100%;
-  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.db span,
+.lock span {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  border: 1.6px solid var(--ink);
-  border-radius: 12px / 16px;
-  background: var(--soft);
-  box-shadow: inset 0 8px 0 -6px color-mix(in srgb, var(--ink) 30%, transparent);
+  line-height: 1.3;
+}
+.db strong {
   font-size: 14px;
 }
-.db span {
-  font-size: 11.5px;
+.db small,
+.lock small {
+  font-size: 11px;
   color: var(--muted);
+}
+.db-icon {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
 }
 
 .lock {
@@ -159,19 +226,10 @@ body {
   align-items: center;
   gap: 10px;
   padding: 0 12px;
-  border: 1.4px solid var(--ink);
+  border: 1.4px dashed var(--ink);
   border-radius: 8px;
   background: var(--panel);
   font-size: 12.5px;
-}
-.lock span {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-.lock small {
-  color: var(--muted);
-  font-size: 11px;
 }
 .lock-body {
   fill: var(--panel);
@@ -187,8 +245,8 @@ body {
 /* ---- channels ---- */
 .channel-base {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.6;
+  stroke: var(--wire);
+  stroke-width: 1.5;
 }
 .channel-pipe .channel-base,
 .channel-queue .channel-base {
@@ -197,43 +255,50 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.channel-buffer .channel-base {
+  stroke: var(--pipe);
+  stroke-width: 2.5;
+  stroke-dasharray: 5 3;
+}
 .channel-fill {
   fill: none;
   stroke: var(--ink);
   stroke-width: 2.4;
   stroke-linecap: round;
-  stroke-linejoin: round;
   opacity: 0.8;
 }
 .channel-websocket .channel-base {
   stroke-dasharray: 2 3;
 }
 .channel-spawn .channel-base {
-  stroke: var(--muted);
-  stroke-dasharray: 6 4;
-}
-.channel-flag .channel-base,
-.channel-counter .channel-base {
-  stroke: var(--muted);
+  stroke-dasharray: 7 4;
 }
 .channel-watch .channel-base {
-  stroke: var(--muted);
   stroke-dasharray: 1.5 3.5;
-  opacity: 0.8;
+  opacity: 0.75;
 }
 .channel-db .channel-base {
   stroke: var(--k-server);
   stroke-width: 2;
 }
+
+/* A label is a chip on its own line: solid, so the lines behind it do not show through. */
 .channel-label {
   position: absolute;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--bg);
-  font-size: 10.5px;
-  color: var(--muted);
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text);
+  white-space: nowrap;
   pointer-events: none;
 }
+.channel-label-db {
+  border-color: color-mix(in srgb, var(--k-server) 50%, var(--border));
+}
+
 .message rect {
   fill: var(--lit);
   stroke: var(--ink);
@@ -245,19 +310,50 @@ body {
   fill: #182033;
 }
 
+/* ---- hover and pinned focus: the rules come from focusCss() in graph.ts ---- */
+.react-flow__node,
+.channel,
+.channel-label {
+  transition: opacity 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node,
+  .channel,
+  .channel-label {
+    transition: none;
+  }
+}
+
+/* ---- legend ---- */
 .legend {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 12px;
+  max-width: 330px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--panel);
   font-size: 11.5px;
   color: var(--muted);
 }
-.legend div {
+.legend-row {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.legend-thread {
+  --k: var(--k-job);
+  flex: none;
+  width: 34px;
+  padding: 1px 0;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-align: center;
+}
+.legend-hint {
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
 }

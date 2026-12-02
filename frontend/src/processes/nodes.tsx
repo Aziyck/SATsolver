@@ -1,50 +1,61 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
+import type { Port } from "./graph";
 
-const TOPS: Record<string, string> = { "1": "14%", "2": "38%", "3": "62%", "4": "86%" };
+/** The connection points of a part; every one is the end of a channel. */
+function Ports({ ports }: { ports: Port[] }) {
+  return ports.map((port) => (
+    <Handle key={port.id} id={port.id} type="source" position={port.side === "l" ? Position.Left : Position.Right} style={{ top: port.top }} isConnectable={false} />
+  ));
+}
 
-/** A process box: its title; the threads are nodes inside it. pl and pr are where spawn arrows start and end. */
+/** A process card: a header in the process kind's colour; its threads are rows inside it. */
 export function ProcessNode({ data }: NodeProps) {
-  const { label, kind, handles } = data as { label: string; kind: string; handles: string[] };
+  const { label, kind, ports } = data as { label: string; kind: string; ports: Port[] };
   return (
     <div className={`process process-${kind}`}>
-      <div className="process-title">{label}</div>
-      {handles.map((id) => (
-        <Handle key={id} id={id} type="source" position={id === "pl" ? Position.Left : Position.Right} style={{ top: 17 }} isConnectable={false} />
-      ))}
+      <div className="process-head">
+        <span className="process-title">{label}</span>
+        <span className="process-type">process</span>
+      </div>
+      <Ports ports={ports} />
     </div>
   );
 }
 
-/** One thread: a lane with four connection points on each side. */
+/** One thread: the main thread is a tall, bold row; a helper is a slim row that only waits. */
 export function ThreadNode({ data }: NodeProps) {
-  const { label, pool, kind, handles } = data as { label: string; pool?: boolean; kind: string; handles: string[] };
+  const { label, role, tag, kind, ports } = data as { label: string; role: string; tag?: string; kind: string; ports: Port[] };
   return (
-    <div className={`thread process-${kind}${pool ? " thread-pool" : ""}`}>
-      <span>{label}</span>
-      {handles.map((id) => (
-        <Handle key={id} id={id} type="source" position={id.startsWith("l") ? Position.Left : Position.Right} style={{ top: TOPS[id.slice(1)] }} isConnectable={false} />
-      ))}
+    <div className={`thread thread-${role} process-${kind}`}>
+      <span className="thread-label">{label}</span>
+      {tag ? <span className="thread-tag">{tag}</span> : null}
+      <Ports ports={ports} />
     </div>
   );
 }
 
-/** The database: a cylinder-like box; three connection points on its left. */
+/** The database: one SQLite file, written only by the server process. */
 export function DbNode({ data }: NodeProps) {
-  const { label, sub, handles } = data as { label: string; sub: string; handles: string[] };
+  const { label, sub, ports } = data as { label: string; sub: string; ports: Port[] };
   return (
     <div className="db">
-      <strong>{label}</strong>
-      <span>{sub}</span>
-      {handles.map((id) => (
-        <Handle key={id} id={id} type="source" position={Position.Left} style={{ top: { l1: "28%", l2: "50%", l3: "72%" }[id] }} isConnectable={false} />
-      ))}
+      <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true" className="db-icon">
+        <ellipse cx="11" cy="5" rx="9" ry="3.5" />
+        <path d="M2,5 V21 a9,3.5 0 0 0 18,0 V5" />
+        <path d="M2,13 a9,3.5 0 0 0 18,0" />
+      </svg>
+      <span>
+        <strong>{label}</strong>
+        <small>{sub}</small>
+      </span>
+      <Ports ports={ports} />
     </div>
   );
 }
 
 /** JobManager.lock: one padlock that a thread holds while the others wait. */
 export function LockNode({ data }: NodeProps) {
-  const { label } = data as { label: string };
+  const { label, ports } = data as { label: string; ports: Port[] };
   return (
     <div className="lock">
       <svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true">
@@ -55,6 +66,7 @@ export function LockNode({ data }: NodeProps) {
         <strong>{label}</strong>
         <small>free</small>
       </span>
+      <Ports ports={ports} />
     </div>
   );
 }

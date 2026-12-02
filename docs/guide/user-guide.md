@@ -344,7 +344,7 @@ jobs that were running when the server stopped are marked *interrupted*.
   `docs/algorithms/`.
 - **How WizSAT runs**: a map of the processes, their threads, the database
   and the channels between them, on a canvas you pan and zoom. It is a page
-  of its own at `/processes/index.html` (the Learn page links it once the
+  of its own at `/processes/` (the Learn page links it once the
   scenarios exist).
 
 ## Files you can import and export

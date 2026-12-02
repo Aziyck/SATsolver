@@ -40,8 +40,8 @@ fails when the code a step names is renamed or removed.
      `frontend/src/processes/`, the scenarios in
      `frontend/src/processes/scenarios.ts`;
    - `npm run build` writes `frontend/dist/processes/index.html`; the Python
-     server serves it, unchanged, at `/processes/index.html` (its catch-all
-     serves any file of `frontend/dist`); `npm run dev` serves it at
+     server serves it at `/processes/` (its catch-all serves a folder of
+     `frontend/dist` by its `index.html`, #194); `npm run dev` serves it at
      `:5173/processes/`;
    - it works offline: the dependency is bundled, no file is loaded from
      another site;
@@ -162,7 +162,7 @@ fails when the code a step names is renamed or removed.
     with no browser error (the e2e fixture fails on any).
 11. **Learn page.** The Learn page lists "How WizSAT runs" with a short
     description and an "Open full screen" button that opens
-    `/processes/index.html` in a new tab; it is not framed.
+    `/processes/` in a new tab; it is not framed.
 12. **Docs.** `how-it-works.md` (at "Every process and its threads") and
     `architecture.md` link to the page; their static diagrams stay.
     `AGENTS.md` "Which docs go with which code" gains a row: a change to the
@@ -185,7 +185,10 @@ fails when the code a step names is renamed or removed.
 ### MUST NOT
 
 1. No change to Python or server code for the page: it is documentation.
-   The only Python added is the reference test.
+   The only Python added is the reference test, and one exception the
+   owner allowed (2026-12-02, #194): the server serves the page's build
+   entry at `/processes/`, and `python -m sat_web` rebuilds the frontend
+   when `frontend/processes/` changes.
 2. No live data: the page never reads jobs or events from the server.
 3. No library besides React Flow (and what `frontend/` already has).
 
@@ -256,7 +259,7 @@ by the catalogue; a scenario may use only those, and only those listed in its
 
 ## Main flow and failures
 
-Main flow: the viewer opens `/processes/index.html` (from the Learn page's
+Main flow: the viewer opens `/processes/` (from the Learn page's
 button or a link in the docs) and sees the map, or the address names a
 scenario and step. The viewer pans and zooms the map, opens a scenario, plays
 or steps; each step updates the picture, the clock and the narration, and

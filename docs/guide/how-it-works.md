@@ -875,7 +875,8 @@ usually a real error.
 
 `python -m sat_web` (`sat_web/__main__.py`) is the launcher. In order, it:
 
-1. rebuilds the frontend when its sources, or the notes in
+1. rebuilds the frontend when its sources (`SOURCE_PATHS`, which names
+   each entry page: `index.html` and `processes/`), or the notes in
    `docs/algorithms/` that the Learn pages are built from, are newer than
    `frontend/dist`. Without Node.js the server still starts, and the page
    explains how to build the interface;
@@ -895,8 +896,8 @@ The app serves:
 | `/assets/...` | the built frontend bundle (`frontend/dist/assets/`) |
 | `/media/...` | the repository's `assets/` folder (logo, problem pictures) |
 | `/visualisations/...` | `docs/visualisations/` (the standalone HTML visualisers) |
-| `/processes/index.html` | the process map page, a second entry of the frontend build (`frontend/processes/`, code in `frontend/src/processes/`); a file of `frontend/dist`, so the catch-all row below serves it |
-| anything else | a file from `frontend/dist` if one matches, else `index.html` (client-side routes) |
+| `/processes/` | the process map page, a second entry of the frontend build (`frontend/processes/`, code in `frontend/src/processes/`); a folder of `frontend/dist`, so the catch-all row below serves its `index.html` |
+| anything else | a file from `frontend/dist` if one matches, the `index.html` of a folder of `frontend/dist` if one matches (a folder asked for without its trailing `/` is redirected to it first), else `index.html` (client-side routes) |
 
 Mind the names: the URL `/assets` is the frontend bundle, and the folder
 `assets/` is served as `/media`.

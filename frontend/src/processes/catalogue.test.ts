@@ -99,7 +99,14 @@ describe("the viewer's layout", () => {
   });
 
   it("falls back to the default for anything that is not a layout", () => {
-    for (const raw of [null, 3, "x", [], { positions: 1, order: 2 }]) expect(cleanLayout(raw)).toEqual({ positions: {}, order: {} });
+    for (const raw of [null, 3, "x", [], { positions: 1, order: 2, routes: 3 }]) expect(cleanLayout(raw)).toEqual({ positions: {}, order: {}, routes: {} });
+  });
+
+  it("keeps route changes for lines, bundles and merged lines only, and only numbers", () => {
+    const { routes } = cleanLayout({
+      routes: { http: 0.1, "std-job": -0.05, "tasks-1+results-1": 0.2, ghost: 0.3, "http+ghost": 0.1, websocket: "far", put: Number.POSITIVE_INFINITY },
+    });
+    expect(routes).toEqual({ http: 0.1, "std-job": -0.05, "tasks-1+results-1": 0.2 });
   });
 
   it("keeps hidden rows in place when the visible ones are reordered", () => {
@@ -109,7 +116,7 @@ describe("the viewer's layout", () => {
   });
 
   it("places a card where the layout says and stacks its rows in the layout's order", () => {
-    const parts = layoutParts({ positions: { "child-job": { x: 10, y: 20 } }, order: { "child-job": ["cj-lifeline", "cj-main"] } });
+    const parts = layoutParts({ positions: { "child-job": { x: 10, y: 20 } }, order: { "child-job": ["cj-lifeline", "cj-main"] }, routes: {} });
     const card = parts.find((p) => p.id === "child-job")!;
     expect([card.x, card.y]).toEqual([10, 20]);
     const rows = parts.filter((p): p is Extract<Part, { type: "row" }> => p.type === "row" && p.parent === "child-job");

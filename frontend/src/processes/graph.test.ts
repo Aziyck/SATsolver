@@ -1,7 +1,7 @@
 import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import { CHANNELS, centreOf, layoutParts } from "./catalogue";
-import { buildGraph, endAnchor, focusCss, focusOf, labelPoint, portsOf, zonesOf, type Port } from "./graph";
+import { buildGraph, endAnchor, focusCss, focusOf, canDragRoute, gripOf, labelPoint, portsOf, routeOf, shiftAfterDrag, shiftRange, type ChannelData, type RouteBase, type Port, zonesOf } from "./graph";
 
 describe("the graph built from the catalogue", () => {
   const { parts, channels, nodes, edges } = buildGraph();
@@ -61,7 +61,7 @@ describe("the graph built from the catalogue", () => {
 
 describe("the zones", () => {
   it("enclose their cards and disks, and move with them", () => {
-    const parts = layoutParts({ positions: { db: { x: 400, y: 900 } }, order: {} });
+    const parts = layoutParts({ positions: { db: { x: 400, y: 900 } }, order: {}, routes: {} });
     const server = zonesOf(parts).find((z) => z.zone === "server")!;
     expect(server.y + server.h).toBeGreaterThan(900 + 72);
     const job = zonesOf(parts).find((z) => z.zone === "job")!;
@@ -146,5 +146,66 @@ describe("where a label chip goes", () => {
 
   it("keeps the middle of a loop", () => {
     expect(labelPoint({ ...e, targetPosition: Position.Right }, 0.5, [7, 8])).toEqual([7, 8]);
+  });
+});
+
+describe("dragging a line's route", () => {
+  const across = { sourceX: 100, sourceY: 0, targetX: 300, targetY: 80, sourcePosition: Position.Right, targetPosition: Position.Left };
+  const back = { ...across, sourceX: 300, targetX: 100, sourcePosition: Position.Left, targetPosition: Position.Right };
+  const rightLoop = { ...across, targetX: 100, sourcePosition: Position.Right, targetPosition: Position.Right };
+  const leftLoop = { ...rightLoop, sourcePosition: Position.Left, targetPosition: Position.Left };
+  const line: RouteBase = { loop: false, lane: 0.5, offset: 18, range: shiftRange([0.5]) };
+  const loop: RouteBase = { loop: true, lane: 0.5, offset: 18, range: [0, 0] };
+
+  it("moves the turn with the pointer, both ways round", () => {
+    const shift = shiftAfterDrag(across, line, 0, 40);
+    expect(shift).toBeCloseTo(0.2);
+    expect(gripOf(across, routeOf(line, shift))!.x).toBeCloseTo(240);
+    expect(gripOf(back, routeOf(line, shiftAfterDrag(back, line, 0, 40)))!.x).toBeCloseTo(240);
+  });
+
+  it("adds to the shift already saved", () => {
+    expect(shiftAfterDrag(across, line, 0.1, 20)).toBeCloseTo(0.2);
+  });
+
+  it("keeps the turn between the two cards", () => {
+    expect(routeOf(line, shiftAfterDrag(across, line, 0, 1000)).lane).toBeCloseTo(0.97);
+    expect(routeOf(line, shiftAfterDrag(across, line, 0, -1000)).lane).toBeCloseTo(0.03);
+  });
+
+  it("widens a loop when dragged away from its card, and keeps it off the card", () => {
+    expect(shiftAfterDrag(rightLoop, loop, 0, 10)).toBe(10);
+    expect(routeOf(loop, shiftAfterDrag(rightLoop, loop, 0, -100)).offset).toBe(4);
+    expect(shiftAfterDrag(leftLoop, loop, 0, -10)).toBe(10);
+  });
+
+  it("clamps a bundle's shift so that every pipe in it stays between the cards, and none drifts", () => {
+    const range = shiftRange([0.1, 0.115, 0.13]);
+    const pipes = [0.1, 0.115, 0.13].map((lane): RouteBase => ({ loop: false, lane, offset: 18, range }));
+    const shift = shiftAfterDrag(across, pipes[0], 0, 10_000);
+    const lanes = pipes.map((p) => routeOf(p, shift).lane);
+    expect(lanes[2]).toBeCloseTo(0.97);
+    expect(lanes[1] - lanes[0]).toBeCloseTo(0.015);
+    // Dragging another pipe of the clamped bundle back a little moves it by exactly that much.
+    const back10 = shiftAfterDrag(across, pipes[2], shift, -10);
+    expect(routeOf(pipes[2], back10).lane).toBeCloseTo(0.97 - 0.05);
+  });
+
+  it("offers no grip where the cards were dragged past each other", () => {
+    const crossed = { ...across, sourceX: 300, targetX: 100 };
+    expect(canDragRoute(crossed)).toBe(false);
+    expect(gripOf(crossed, routeOf(line, 0))).toBeNull();
+    expect(canDragRoute(across) && canDragRoute(back) && canDragRoute(rightLoop)).toBe(true);
+  });
+
+  it("moves a whole std bundle together and leaves other lines alone", () => {
+    const before = buildGraph();
+    const after = buildGraph({ positions: {}, order: {}, routes: { "std-job": 0.1 } });
+    const lane = (g: typeof before, id: string) => {
+      const d = g.edges.find((e) => e.id === id)!.data as ChannelData;
+      return routeOf(d.route, d.shift).lane;
+    };
+    for (const id of ["pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"]) expect(lane(after, id) - lane(before, id), id).toBeCloseTo(0.1);
+    expect(lane(after, "pipe-stdin-1")).toBe(lane(before, "pipe-stdin-1"));
   });
 });

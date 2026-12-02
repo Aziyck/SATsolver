@@ -387,6 +387,21 @@ class MeasureMemoryTests(unittest.TestCase):
                 self.assertGreater(row.stats["baseline_memory_mb"], 0)
                 self.assertGreaterEqual(row.stats["peak_memory_mb"], row.stats["baseline_memory_mb"])
 
+    def test_the_csv_has_the_memory_columns_filled_only_for_measured_rows(self):
+        # MEM-6: a row without the measurement has an empty cell, never 0.
+        for measured in (True, False):
+            rows = self.rows(measure_memory=measured)
+            table = list(csv.DictReader(io.StringIO(rows_to_csv(rows))))
+            self.assertEqual(len(table), 4)
+            for row in table:
+                with self.subTest(measured=measured, solver=row["solver"]):
+                    self.assertGreater(float(row["peak_stored_literals"]), 0)
+                    for name in ("peak_memory_mb", "baseline_memory_mb"):
+                        if measured:
+                            self.assertGreater(float(row[name]), 0)
+                        else:
+                            self.assertEqual(row[name], "")
+
     def test_run_benchmark_starts_the_child_itself_and_restores_the_setting(self):
         # Not only through a job: a script calling run_benchmark gets the numbers it asked for.
         with mock.patch.dict(os.environ):

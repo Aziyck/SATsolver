@@ -289,7 +289,10 @@ benchmark and keeps the rows so far.
   - **X axis**: any parameter that varies (or the case number);
   - **Split into panels by**: a second parameter, one small chart per value;
   - **Measure**: time, or any statistic the catalog marks for charts
-    (decisions, conflicts, propagations, learned clauses and flips today);
+    (decisions, conflicts, propagations, learned clauses, flips, stored literals
+    and peak memory today; peak memory is in MiB and has values only for a
+    benchmark run with **Measure memory**, so in the others its points are
+    empty and its table view says "not measured");
   - **Summary**: median, mean, minimum or maximum over the runs that share an
     x value;
   - **Log scale** for measures that span orders of magnitude.
@@ -299,7 +302,9 @@ benchmark and keeps the rows so far.
   chart has a **Table view** with the same numbers and a download button for
   the image.
 - **Runs** tab: every run, sortable by any column (one column per charted
-  statistic), with search, status and solver filters. Click a row (or press Enter on it) for details: parameters,
+  statistic, including **Peak memory** and **Stored literals**; a run without
+  the number shows "not measured", never 0), with search, status and solver
+  filters. Click a row (or press Enter on it) for details: parameters,
   statistics, the solver's settings for that run, checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
   **Download CNF**.

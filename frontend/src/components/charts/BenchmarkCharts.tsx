@@ -5,7 +5,7 @@ import { formatCount, formatSeconds } from "../../lib/format";
 import { formatValue } from "../../lib/params";
 import { CATEGORICAL, RUN_STATUS_ORDER, runStatusColor, type Scheme } from "../../lib/palette";
 import { useStatSpecs } from "../../api/queries";
-import { CASE_X, metricOption, seriesByX, statusShares, TIME_METRIC, type Aggregate, type Metric } from "../../lib/stats";
+import { CASE_X, formatMetric, metricOption, seriesByX, statusShares, TIME_METRIC, type Aggregate, type Metric } from "../../lib/stats";
 import { baseOption, EChart, escapeHtml } from "./EChart";
 
 export interface ChartSettings {
@@ -20,11 +20,6 @@ const AGGREGATE_LABELS: Record<Aggregate, string> = { median: "Median", mean: "M
 
 function xAccessor(x: string) {
   return (row: BenchmarkRow) => (x === CASE_X ? row.case_label : row.params[x]);
-}
-
-function metricText(metric: Metric, value: number | null): string {
-  if (value === null) return "-";
-  return metric === TIME_METRIC ? formatSeconds(value) : formatCount(Math.round(value));
 }
 
 /** Solver series keep one colour per entity (in first-seen order), whatever the filter. */
@@ -88,7 +83,12 @@ export function MetricChart({
         ...base.axisCommon,
         axisLabel: {
           ...base.axisCommon.axisLabel,
-          formatter: (value: number) => (settings.metric === TIME_METRIC ? formatSeconds(value) : formatCount(value, "compact")),
+          formatter: (value: number) =>
+            settings.metric === TIME_METRIC
+              ? formatSeconds(value)
+              : stats.find((spec) => spec.key === settings.metric)?.unit
+                ? formatMetric(stats, settings.metric, value)
+                : formatCount(value, "compact"),
         },
       };
       const categoryAxis = asLine
@@ -115,7 +115,7 @@ export function MetricChart({
             const lines = list.map((item) => {
               const point = data.points.get(item.seriesName)?.[item.dataIndex];
               const value = point?.value ?? null;
-              return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:12px;height:2px;background:${item.color}"></span>${escapeHtml(item.seriesName)}</span><b>${escapeHtml(metricText(settings.metric, value))}</b><span style="opacity:.6">n=${point?.count ?? 0}</span></div>`;
+              return `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span style="display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:12px;height:2px;background:${item.color}"></span>${escapeHtml(item.seriesName)}</span><b>${escapeHtml(formatMetric(stats, settings.metric, value))}</b><span style="opacity:.6">n=${point?.count ?? 0}</span></div>`;
             });
             return `<div style="margin-bottom:4px;font-weight:600">${header}</div>${lines.join("")}`;
           },
@@ -125,7 +125,7 @@ export function MetricChart({
         series,
       };
     },
-    [data, settings, asLine, seriesOrder, metric, title],
+    [data, settings, asLine, seriesOrder, stats, title],
   );
 
   return <EChart option={option} height={height} ariaLabel={`${title}: ${metric.label} by ${settings.x}`} />;
@@ -198,6 +198,7 @@ export function AggregateTable({
   settings: ChartSettings;
   seriesOf: (row: BenchmarkRow) => string;
 }) {
+  const stats = useStatSpecs();
   const data = useMemo(() => seriesByX(rows, xAccessor(settings.x), seriesOf, settings.metric, settings.aggregate), [rows, settings, seriesOf]);
   return (
     <Table.ScrollContainer minWidth={400} maxHeight={320}>
@@ -220,7 +221,7 @@ export function AggregateTable({
                 const point = data.points.get(key)?.[index];
                 return (
                   <Table.Td key={key} ta="right">
-                    {metricText(settings.metric, point?.value ?? null)}
+                    {formatMetric(stats, settings.metric, point?.value)}
                     <Text span size="xs" c="dimmed">
                       {" "}
                       (n={point?.count ?? 0})
@@ -279,7 +280,7 @@ export function FacetedCharts({
             settings={settings}
             seriesOf={seriesOf}
             seriesOrder={seriesOrder}
-            title={`${AGGREGATE_LABELS[settings.aggregate]} ${metricLabel.toLowerCase()}${settings.log ? " (log scale)" : ""}${group.label ? ` - ${group.label}` : ""}`}
+            title={`${AGGREGATE_LABELS[settings.aggregate]} ${metricLabel.replace(/^[^(]*/, (name) => name.toLowerCase())}${settings.log ? " (log scale)" : ""}${group.label ? ` - ${group.label}` : ""}`}
           />
         </Paper>
       ))}

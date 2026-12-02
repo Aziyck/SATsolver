@@ -578,13 +578,14 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Sum of the break counts of every flip: clauses made false along the way.",
     ),
     StatSpec("last_break", "Last break", "", "Break count of the last flip."),
-    # MEM-6 turns on csv and chart.
     StatSpec(
         "peak_stored_literals",
         "Stored literals",
         "stored literals",
         "Most literals the solver kept in clauses at once: the formula's, plus learned clauses "
         "for CDCL. Independent of Python and the machine, so it compares algorithms.",
+        csv=True,
+        chart=True,
     ),
     StatSpec(
         "elapsed",
@@ -594,8 +595,8 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         unit="s",
     ),
     # Not reported by a solver: solve_job (MEM-2) or the solver child (MEM-3) adds these two;
-    # benchmark rows keep them only with measure_memory (MEM-4).
-    # MEM-6 turns on csv and chart.
+    # benchmark rows keep them only with measure_memory (MEM-4), so a row without them has an empty CSV
+    # cell and "not measured" in the UI. The baseline is no chart measure: it is the subtrahend of the peak.
     StatSpec(
         "peak_memory_mb",
         "Peak memory",
@@ -605,6 +606,8 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Measure memory on. Formula and interpreter included, so even "
         "a trivial run shows a few MiB.",
         unit="MiB",
+        csv=True,
+        chart=True,
     ),
     StatSpec(
         "baseline_memory_mb",
@@ -613,6 +616,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "The same process's peak once the formula was ready and the solver had not started: "
         "subtract it from the peak for the solver's own share.",
         unit="MiB",
+        csv=True,
     ),
 )
 _STAT_SPEC_KEYS = [spec.key for spec in STAT_SPECS]

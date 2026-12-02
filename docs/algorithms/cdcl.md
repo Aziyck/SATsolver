@@ -272,6 +272,16 @@ benchmark) or `TIMEOUT`.
 | reductions | number of clean-ups |
 | avg_lbd | average LBD of the learned clauses still kept |
 | restarts | restarts performed |
+| peak_stored_literals | most literals kept in clauses at once: the input clauses (after repeated literals and tautologies are dropped) plus the learned clauses kept at that moment |
+
+`peak_stored_literals` is the solver's own memory measure: it does not depend
+on Python, the interpreter or the machine, so it compares algorithms where
+peak memory cannot. It changes only where a learned clause is added (after
+conflict analysis) or deleted (in a clean-up), never in propagation, so it
+costs nothing measurable. A deleted clause counts as gone at the clean-up,
+although propagation drops it from its watch lists only when it next meets
+it. A run without conflicts reports the input count, the same number DPLL and
+WalkSAT report for the formula.
 
 ## Options
 

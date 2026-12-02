@@ -125,6 +125,7 @@ checking negligible while still reacting within a fraction of a second.
 | conflicts | branches that ended with an all-false clause |
 | propagations | literals forced by unit clauses |
 | max_depth | the largest number of open decisions at once |
+| peak_stored_literals | literals of the formula after repeated literals and tautologies are dropped; DPLL learns nothing, so this is also its peak (compare CDCL's in [cdcl.md](cdcl.md#statistics)) |
 
 ## Cost
 

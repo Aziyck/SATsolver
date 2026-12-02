@@ -238,6 +238,7 @@ means.
 | `adaptive_noise`, `final_noise`, `stagnation_limit` | WalkSAT's noise control |
 | `cb`, `weight_function` | ProbSAT's weight function as used |
 | `flip_break_total`, `last_break` | sum of the break of every flip, and the last one |
+| `peak_stored_literals` | literals of the formula after repeated literals and tautologies are dropped; local search learns nothing, so this is also its peak (compare CDCL's in [cdcl.md](cdcl.md#statistics)) |
 
 The Python result also has `best_assignment` (the assignment with the fewest
 false clauses), `restart_stats` (per try: best count, the flip where it was

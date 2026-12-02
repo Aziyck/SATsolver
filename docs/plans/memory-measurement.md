@@ -1,6 +1,6 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01)
+- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
@@ -144,7 +144,7 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
-The open tasks, MEM-5 to MEM-8, are the sub-issues of
+The open tasks, MEM-6 to MEM-8, are the sub-issues of
 [#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
 here as a record.
 
@@ -236,6 +236,24 @@ here as a record.
     the cost in its help text, the Plan panel says "Memory measured" when on,
     and the Setup tab has a **Measure memory** line. A solve job ignores the
     field.
+
+- [x] **MEM-5. Solvers count their peak stored literals** - Done 2026-12-03.
+  - **Difficulty:** hard (solver code; speed must not change)
+  - **Built as:** stat `peak_stored_literals`, counted after each solver's
+    normalisation (repeated literals and tautologies dropped, the same rule
+    in all three), so every solver reports the same input count for the same
+    formula. DPLL and WalkSAT/ProbSAT set it once after normalising. CDCL
+    keeps a running count, raised in `add_clause()` for a learned clause and
+    lowered in `reduce_learned()`, with its maximum reported; a deleted
+    clause counts as gone at the clean-up, before propagation unhooks it. A
+    run stopped before the formula is normalised has no value; one stopped
+    while CDCL builds its input clauses reports the full input count. Declared in
+    `STAT_SPECS` as "Stored literals" without `csv` and `chart` (MEM-6 turns
+    them on); `learned_literals_peak` was left out, since the peak minus the
+    input count gives it. Tests: `tests/test_stored_literals.py`.
+    `scripts/solver_timings.py` before and after: the same conflicts on every
+    case that finishes, and times within the run-to-run spread (Sudoku 25x25
+    gave 44.8 s and 53.2 s on the unchanged code, 52.9 s after).
 
 ## Rules for results (thesis)
 

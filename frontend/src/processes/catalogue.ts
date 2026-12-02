@@ -173,6 +173,9 @@ worker("2", 600);
 // -- the channels between the other parts ------------------------------------
 
 channel("http", "http", ["page", "r"], ["event-loop", "l"], { label: "HTTP", both: true });
+// Every endpoint runs on the event loop; it hands slow work to Starlette's thread pool and
+// writes the reply itself when the result is back (sat_web/api.py, run_in_threadpool).
+channel("threadpool", "buffer", ["event-loop", "r"], ["endpoint-pool", "r"], { label: "run_in_threadpool", both: true, offset: 10, labelNearEnd: true });
 channel("websocket", "websocket", ["event-loop", "l"], ["live", "r"], { label: "WebSocket" });
 // Pages read only the cache; live.ts patches it with each WebSocket event (frontend/src/api/live.ts).
 channel("cache-patch", "buffer", ["live", "l"], ["cache", "l"], { label: "patch", offset: 12 });

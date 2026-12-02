@@ -47,6 +47,12 @@ describe("the catalogue of the process map", () => {
     for (const thread of ["event-loop", "endpoint-pool", "reader", "stop-timer"]) expect(channel(thread, "lock")?.kind, thread).toBe("lock");
   });
 
+  it("has the event loop hand slow work to the endpoint thread pool, which never talks HTTP (run_in_threadpool)", () => {
+    const handOff = channel("event-loop", "endpoint-pool");
+    expect(handOff).toMatchObject({ kind: "buffer", label: "run_in_threadpool", both: true });
+    expect(CHANNELS.some((c) => c.kind === "http" && (c.from[0] === "endpoint-pool" || c.to[0] === "endpoint-pool"))).toBe(false);
+  });
+
   it("has pages read only the React Query cache, which live.ts patches", () => {
     expect(channel("live", "cache")?.kind).toBe("buffer");
     expect(channel("cache", "page")?.kind).toBe("buffer");

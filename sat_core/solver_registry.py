@@ -578,6 +578,14 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Sum of the break counts of every flip: clauses made false along the way.",
     ),
     StatSpec("last_break", "Last break", "", "Break count of the last flip."),
+    # MEM-6 turns on csv and chart.
+    StatSpec(
+        "peak_stored_literals",
+        "Stored literals",
+        "stored literals",
+        "Most literals the solver kept in clauses at once: the formula's, plus learned clauses "
+        "for CDCL. Independent of Python and the machine, so it compares algorithms.",
+    ),
     StatSpec(
         "elapsed",
         "Solver time",

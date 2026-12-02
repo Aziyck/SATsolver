@@ -438,6 +438,7 @@ export const jobDetail = {
       "restarts": 0,
       "reductions": 0,
       "elapsed": 0.0,
+      "peak_stored_literals": 24087,
       "baseline_memory_mb": 0.0,
       "peak_memory_mb": 0.0
     },
@@ -606,7 +607,8 @@ export const benchmarkRow = {
     "avg_lbd": 2.5,
     "restarts": 0,
     "reductions": 0,
-    "elapsed": 0.0
+    "elapsed": 0.0,
+    "peak_stored_literals": 173
   },
   "timeout": 30.0,
   "rule": null,

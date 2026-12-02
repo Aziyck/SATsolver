@@ -397,6 +397,9 @@ def walksat(
         return finish(None, cancellation_status(cancel_token))
 
     formula, variables, has_empty_clause = _normalise_formula(clauses)
+    # Local search learns nothing, so its stored literals are the formula's,
+    # the same count CDCL starts from (MEM-5).
+    stats["peak_stored_literals"] = sum(len(clause) for clause in formula)
     if has_empty_clause:
         stats["best_unsatisfied"] = 1
         stats["termination_reason"] = "empty_clause"

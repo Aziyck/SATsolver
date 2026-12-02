@@ -298,10 +298,18 @@ def cdcl(
     # time on large formulas.)
     learned_count = 0
     learned_lbd_sum = 0
+    # Literals stored in clauses (input plus learned) and their running
+    # maximum: the solver's own memory measure, independent of Python. Updated
+    # only where a learned clause is added or deleted, never in propagation.
+    # None until the formula is normalised, so a run stopped before has no value.
+    stored_literals = 0
+    stored_literals_peak = None
 
     def refresh_learned_stats():
         stats["active_learned_clauses"] = learned_count
         stats["avg_lbd"] = learned_lbd_sum / learned_count if learned_count else 0.0
+        if stored_literals_peak is not None:
+            stats["peak_stored_literals"] = stored_literals_peak
 
     def log_debug(message):
         nonlocal verbose_emitted
@@ -349,6 +357,8 @@ def cdcl(
         return finish(None, cancellation_status(cancel_token))
 
     normalised, variables, max_var, has_empty_clause = _normalise_formula(clauses)
+    stored_literals = sum(len(lits) for lits in normalised)
+    stored_literals_peak = stored_literals
 
     if has_empty_clause:
         return finish(None, "UNSAT")
@@ -521,7 +531,7 @@ def cdcl(
         just became false. That avoids scanning every clause after every
         assignment, which is the main practical speedup over simple DPLL.
         """
-        nonlocal learned_sequence, learned_count, learned_lbd_sum
+        nonlocal learned_sequence, learned_count, learned_lbd_sum, stored_literals, stored_literals_peak
         if learnt:
             learned_sequence += 1
         clause = Clause(list(lits), learnt=learnt, created=learned_sequence if learnt else 0, lbd=lbd)
@@ -532,6 +542,10 @@ def cdcl(
             learned_db.append(clause)
             learned_count += 1
             learned_lbd_sum += lbd or 0
+            # Input clauses were counted when the formula was read.
+            stored_literals += len(clause.lits)
+            if stored_literals > stored_literals_peak:
+                stored_literals_peak = stored_literals
         else:
             original_clauses.append(clause)
         return clause
@@ -770,7 +784,7 @@ def cdcl(
         Deleted clauses are only flagged here; propagate drops them from the
         watch lists when it next meets them, so no watch list is rebuilt.
         """
-        nonlocal learned_db, learned_count, learned_lbd_sum
+        nonlocal learned_db, learned_count, learned_lbd_sum, stored_literals
         if protect_glue:
             candidates = [
                 clause for clause in learned_db
@@ -788,6 +802,9 @@ def cdcl(
             clause.deleted = True
             learned_count -= 1
             learned_lbd_sum -= clause.lbd or 0
+            # Counted as gone now, though propagate drops the clause from its
+            # watch lists only when it next meets it.
+            stored_literals -= len(clause.lits)
         learned_db = [clause for clause in learned_db if not clause.deleted]
         stats["deleted_learned_clauses"] += len(remove_set)
         stats["reductions"] += 1

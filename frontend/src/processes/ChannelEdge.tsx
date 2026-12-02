@@ -1,6 +1,6 @@
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type EdgeProps } from "@xyflow/react";
 import { useSyncExternalStore } from "react";
-import { labelPoint, type ChannelData } from "./graph";
+import { BUNDLE_LABEL, endAnchor, labelPoint, type ChannelData } from "./graph";
 
 const REDUCE = "(prefers-reduced-motion: reduce)";
 
@@ -33,6 +33,7 @@ export default function ChannelEdge(props: EdgeProps) {
     stepPosition: step,
   });
   const [labelX, labelY] = labelPoint(props, step, [midX, midY], data.labelAt);
+  const end = data.labelNearEnd ? endAnchor(props) : null;
   const thick = data.kind === "pipe" || data.kind === "queue";
   return (
     <g className={`channel channel-${data.kind}`}>
@@ -44,8 +45,20 @@ export default function ChannelEdge(props: EdgeProps) {
       {data.message ? <Message path={path} x={midX} y={midY} text={data.message} /> : null}
       {data.label ? (
         <EdgeLabelRenderer>
-          <div className={`channel-label channel-label-${data.kind}`} data-edge={props.id} style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+          <div
+            className={`channel-label channel-label-${data.kind}${data.bundle ? " in-bundle" : ""}`}
+            data-edge={props.id}
+            style={{ transform: end ? `translate(${end.shift}, -50%) translate(${end.x}px, ${end.y}px)` : `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          >
             {data.label}
+          </div>
+        </EdgeLabelRenderer>
+      ) : null}
+      {data.bundleLead ? (
+        // One chip for the bundle; hover shows the three pipes' own chips instead (focusCss).
+        <EdgeLabelRenderer>
+          <div className="channel-label channel-label-pipe" data-bundle={data.bundle} style={{ transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)` }}>
+            {BUNDLE_LABEL}
           </div>
         </EdgeLabelRenderer>
       ) : null}

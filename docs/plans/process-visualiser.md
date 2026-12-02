@@ -4,7 +4,9 @@
 - **Revised:** 2026-12-02 (after the first build, VIS-1, was rejected: see
   "Solutions and decision"); 2026-12-02 again, after the owner's review of
   the map (#195): cards with thread rows, main and helper threads told
-  apart, threads that talk inside a process, label chips, hover
+  apart, threads that talk inside a process, label chips, hover; and once
+  more for map v2 (#196): zones, stores, the pipe bundle, a saved layout and
+  the helper threads switch
 - **Related:** [How it works](../guide/how-it-works.md#jobs) (the facts the
   page animates: "Every process and its threads", "Why every pipe has its own
   thread", "Daemons and the watchdog", "Locks and threads"),
@@ -51,9 +53,15 @@ fails when the code a step names is renamed or removed.
 2. **The map** (`#/map`). One big canvas, pan and zoom, with the whole system
    in fixed positions, drawn like a database diagram or a visual-coding
    canvas:
-   - nodes for the browser, the server, the database, job processes, pool
-     workers and solver children; a process is a card with a header in its
-     kind's colour and one row per thread, each row with its own connection
+   - three **zones** behind the cards, as in `architecture.md`: the
+     browser; the server, always running (the server process, the database
+     and the job folders); and, dashed, what exists only while a job runs
+     (job processes, pool workers, solver children), each card there with
+     its lifetime ("one per job", "only with workers > 1", "PyPy only, one
+     per run");
+   - cards for the browser, the server, job processes, pool workers and
+     solver children; a process is a card with a header in its kind's colour
+     and one row per thread or store, each row with its own connection
      points;
    - the main thread of each process (the one that does its work; the
      process ends with it) is a tall, bold row tagged `main`; every other
@@ -66,25 +74,28 @@ fails when the code a step names is renamed or removed.
      ProcessPoolExecutor"; in a pool worker the main thread and
      `parent-watchdog`; in the parent of a solver child the writer and the
      two reader threads; in the child the main thread and `stdin-lifeline`;
-   - the **database** (SQLite, `output/wizsat.db`, with `Store`'s own lock):
-     edges from the server threads that call `Store` (the event loop for
-     `submit`, the reader threads for `_apply` and `_finalize`, the endpoint
-     pool for reading and deleting, start-up for recovery); no edge from a
-     job process, a pool worker or a solver child, because they never touch
-     the database (`sat_web/AGENTS.md`);
+   - the stores: the **React Query cache** in the browser (pages read it,
+     `live.ts` patches it); **JobManager**, all jobs and the one lock, in the
+     server, taken by every server thread that reads or changes jobs; the
+     **database** (SQLite, `output/wizsat.db`, with `Store`'s own lock),
+     reached only through JobManager, so no job process, pool worker or
+     solver child has a line to it (`sat_web/AGENTS.md`); the **job
+     folders** (`instance.cnf`, `model.txt`), written by the job process and
+     served by the server for download, kept until the job is deleted;
    - the channels, each an edge from one thread's connection point to
      another's: HTTP and WebSocket to the browser, each job's event queue
      (a pipe, from the feeder thread to the reader thread), the cancel and
      skip flags, the pool's cancel event and skip counter (sent on by
      `benchmark-mirror`), the pool's task and result queues, and the child's
-     stdin, stdout and stderr pipes;
+     stdin, stdout and stderr pipes, drawn as one bundle with one chip
+     (hover shows the three apart);
    - the channels between threads of one process: `put()` from the main
      thread into the event queue's buffer, the run token the main thread and
      `benchmark-mirror` both read, and in a parent of a solver child the
      `lines` queue (stdout reader to main thread) and the stderr tail buffer
      (stderr reader, read by the main thread after the child ends), as
      `run_in_child` has them;
-   - `JobManager.lock` as a node in the server that one thread holds while
+   - `JobManager.lock`, on the JobManager row, which one thread holds while
      the others wait in line.
 
    Every part is defined once, in a catalogue (`frontend/src/processes/`),
@@ -97,6 +108,17 @@ fails when the code a step names is renamed or removed.
    touches (a line: the two parts it joins; a thread: its lines and their
    other ends; a process: the same for all its threads) and fades the rest;
    a click keeps it until the next click. The page links to each scenario.
+
+   **The viewer's layout.** Cards and disks can be dragged, and rows dragged
+   up or down within their card, where they snap into order. The layout is
+   kept in this browser; "Reset layout" restores the catalogue's. A saved
+   layout that no longer fits the catalogue is cleaned, never trusted. The
+   scenarios keep their own layouts.
+
+   **Helper threads switch.** Off, each card shows only its main thread and
+   its stores; a line that ended on a hidden thread ends on its card, and
+   such lines joining the same two cards become one line that names them
+   all. The choice is kept in this browser.
 3. **The scenarios**, each its own page at `#/<scenario>/<step>`, in this
    order:
    1. a solve on CPython (request in, job process, result out over the

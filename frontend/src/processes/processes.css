@@ -187,59 +187,93 @@ body {
   color: var(--muted);
 }
 
-.db {
+.thread-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-right: auto;
+  line-height: 1.25;
+}
+.thread-label small,
+.disk small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.thread-store {
+  gap: 9px;
+  border: 1.4px dashed color-mix(in srgb, var(--k) 60%, var(--border));
+  background: var(--soft);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.store-icon {
+  flex: none;
+  fill: none;
+  stroke: var(--k, var(--ink));
+  stroke-width: 1.5;
+}
+.react-flow__node-row {
+  cursor: ns-resize;
+}
+.react-flow__node-process,
+.react-flow__node-disk {
+  cursor: grab;
+}
+
+.disk {
+  --k: var(--ink);
   box-sizing: border-box;
   height: 100%;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 14px;
+  padding: 0 12px 0 14px;
   border: 1.5px solid var(--ink);
   border-radius: 10px;
   background: var(--panel);
   box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 35%, transparent);
 }
-.db span,
-.lock span {
+.disk > span:first-of-type {
   display: flex;
   flex-direction: column;
+  margin-right: auto;
   line-height: 1.3;
 }
-.db strong {
+.disk strong {
   font-size: 14px;
 }
-.db small,
-.lock small {
-  font-size: 11px;
-  color: var(--muted);
-}
-.db-icon {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.5;
+.disk-life {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
 }
 
-.lock {
+/* ---- zones: drawn behind the cards, from zonesOf() ---- */
+.react-flow__viewport-portal {
+  z-index: -1;
+}
+.zone {
+  position: absolute;
   box-sizing: border-box;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border: 1.4px dashed var(--ink);
-  border-radius: 8px;
-  background: var(--panel);
-  font-size: 12.5px;
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--soft) 60%, transparent);
+  pointer-events: none;
 }
-.lock-body {
-  fill: var(--panel);
-  stroke: var(--ink);
-  stroke-width: 1.6;
+.zone span {
+  position: absolute;
+  top: 7px;
+  left: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
-.lock-shackle {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 2.2;
+.zone-job {
+  border-style: dashed;
+  border-width: 2px;
+  background: transparent;
 }
 
 /* ---- channels ---- */
@@ -281,6 +315,14 @@ body {
   stroke: var(--k-server);
   stroke-width: 2;
 }
+.channel-lock .channel-base {
+  stroke: color-mix(in srgb, var(--k-server) 70%, var(--wire));
+  stroke-width: 1.3;
+}
+.channel-file .channel-base {
+  stroke-width: 1.6;
+  stroke-dasharray: 8 2 2 2;
+}
 
 /* A label is a chip on its own line: solid, so the lines behind it do not show through. */
 .channel-label {
@@ -294,6 +336,9 @@ body {
   color: var(--text);
   white-space: nowrap;
   pointer-events: none;
+}
+.channel-label.in-bundle {
+  display: none;
 }
 .channel-label-db {
   border-color: color-mix(in srgb, var(--k-server) 50%, var(--border));
@@ -326,10 +371,10 @@ body {
 
 /* ---- legend ---- */
 .legend {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  max-width: 330px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 18px;
+  max-width: 600px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -353,7 +398,38 @@ body {
   text-align: center;
 }
 .legend-hint {
+  grid-column: 1 / -1;
   margin-top: 3px;
   padding-top: 6px;
   border-top: 1px solid var(--border);
+}
+
+/* ---- toolbar ---- */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 12.5px;
+}
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.toolbar button {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.toolbar button:hover {
+  border-color: var(--muted);
 }

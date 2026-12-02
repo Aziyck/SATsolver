@@ -74,6 +74,9 @@ test("the space bar plays and pauses, and the forward and back buttons step", as
   await expect(page.getByTestId("step-label")).not.toHaveText(`Step 1 of ${scenario.steps.length}`);
   await page.keyboard.press("Space");
   await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+  // Playback also stops by itself at the last step and shows Play: fail here if the
+  // space bar did not pause, not later at a disabled Forward button.
+  await expect(page.getByTestId("step-label")).not.toHaveText(`Step ${scenario.steps.length} of ${scenario.steps.length}`);
   const shown = await page.getByTestId("step-label").textContent();
   await page.waitForTimeout(900);
   await expect(page.getByTestId("step-label")).toHaveText(shown!);

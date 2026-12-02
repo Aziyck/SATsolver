@@ -2,7 +2,9 @@
 
 - **Written:** 2026-12-01
 - **Revised:** 2026-12-02 (after the first build, VIS-1, was rejected: see
-  "Solutions and decision")
+  "Solutions and decision"); 2026-12-02 again, after the owner's review of
+  the map (#195): cards with thread rows, main and helper threads told
+  apart, threads that talk inside a process, label chips, hover
 - **Related:** [How it works](../guide/how-it-works.md#jobs) (the facts the
   page animates: "Every process and its threads", "Why every pipe has its own
   thread", "Daemons and the watchdog", "Locks and threads"),
@@ -47,10 +49,16 @@ fails when the code a step names is renamed or removed.
    - GitHub Pages does not serve the page (it serves `docs/`, not the build);
      the owner accepted this on 2026-12-02.
 2. **The map** (`#/map`). One big canvas, pan and zoom, with the whole system
-   in fixed positions:
+   in fixed positions, drawn like a database diagram or a visual-coding
+   canvas:
    - nodes for the browser, the server, the database, job processes, pool
-     workers and solver children; a process node contains one node per
-     thread, each with its own connection points;
+     workers and solver children; a process is a card with a header in its
+     kind's colour and one row per thread, each row with its own connection
+     points;
+   - the main thread of each process (the one that does its work; the
+     process ends with it) is a tall, bold row tagged `main`; every other
+     thread is a slim helper row that only waits on something, tagged with
+     what it is (`daemon`, `pool`, `executor`);
    - in the server the event loop, the endpoint thread pool, one reader
      thread per job (`job-N`) and the Stop timer; in a job process the main
      thread, `parent-watchdog`, the event queue's feeder thread and, with a
@@ -67,16 +75,28 @@ fails when the code a step names is renamed or removed.
    - the channels, each an edge from one thread's connection point to
      another's: HTTP and WebSocket to the browser, each job's event queue
      (a pipe, from the feeder thread to the reader thread), the cancel and
-     skip flags, the pool's skip counter, the pool's task and result queues,
-     the child's stdin, stdout and stderr pipes, and the `lines` queue inside
-     `run_in_child`;
+     skip flags, the pool's cancel event and skip counter (sent on by
+     `benchmark-mirror`), the pool's task and result queues, and the child's
+     stdin, stdout and stderr pipes;
+   - the channels between threads of one process: `put()` from the main
+     thread into the event queue's buffer, the run token the main thread and
+     `benchmark-mirror` both read, and in a parent of a solver child the
+     `lines` queue (stdout reader to main thread) and the stderr tail buffer
+     (stderr reader, read by the main thread after the child ends), as
+     `run_in_child` has them;
    - `JobManager.lock` as a node in the server that one thread holds while
      the others wait in line.
 
    Every part is defined once, in a catalogue (`frontend/src/processes/`),
-   and drawn from it. An edge is attached to the connection points of the
-   two parts it joins; no coordinates of a pipe are written by hand. The
-   page links to each scenario.
+   and drawn from it. A channel names the side of each part it ends on; the
+   map places the connection point there, so no coordinates of a pipe are
+   written by hand. A label is a chip on its own line, never under another
+   line or a card. A legend explains the row kinds and the line kinds.
+
+   **Hover.** Pointing at a part or a line brings it forward with what it
+   touches (a line: the two parts it joins; a thread: its lines and their
+   other ends; a process: the same for all its threads) and fades the rest;
+   a click keeps it until the next click. The page links to each scenario.
 3. **The scenarios**, each its own page at `#/<scenario>/<step>`, in this
    order:
    1. a solve on CPython (request in, job process, result out over the
@@ -193,8 +213,11 @@ fails when the code a step names is renamed or removed.
 ```text
 frontend/processes/index.html              entry of the page
 frontend/src/processes/
-  catalogue.ts   every part once: processes, threads, connection points,
-                 channels (edges), the database, the lock
+  catalogue.ts   every part once: processes, threads (main or helper),
+                 channels (edges, each end named by part and side),
+                 the database, the lock
+  graph.ts       React Flow nodes and edges from the catalogue: ports,
+                 label places, the hover focus (pure, tested)
   MapPage.tsx    the map (#/map)
   ScenarioPage.tsx  one scenario: picture, narration cards, controls
   scenarios.ts   the scenarios as data (below); no drawing code

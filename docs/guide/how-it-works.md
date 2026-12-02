@@ -895,6 +895,7 @@ The app serves:
 | `/assets/...` | the built frontend bundle (`frontend/dist/assets/`) |
 | `/media/...` | the repository's `assets/` folder (logo, problem pictures) |
 | `/visualisations/...` | `docs/visualisations/` (the standalone HTML visualisers) |
+| `/processes/index.html` | the process map page, a second entry of the frontend build (`frontend/processes/`, code in `frontend/src/processes/`); a file of `frontend/dist`, so the catch-all row below serves it |
 | anything else | a file from `frontend/dist` if one matches, else `index.html` (client-side routes) |
 
 Mind the names: the URL `/assets` is the frontend bundle, and the folder

@@ -29,8 +29,12 @@ from sat_web.config import Settings
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 DIST_INDEX = FRONTEND / "dist" / "index.html"
-# Every Vite entry page (rollupOptions.input in vite.config.ts) belongs here: index.html and processes/.
-SOURCE_PATHS = ("src", "public", "index.html", "processes", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json")
+# Every input of `vite build` belongs here: the entry pages (rollupOptions.input in vite.config.ts:
+# index.html and processes/) and the config files it reads.
+SOURCE_PATHS = (
+    "src", "public", "index.html", "processes", "package.json", "package-lock.json",
+    "vite.config.ts", "tsconfig.json", "postcss.config.cjs",
+)
 
 
 def _newest_mtime(paths) -> float:

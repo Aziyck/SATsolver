@@ -875,8 +875,9 @@ usually a real error.
 
 `python -m sat_web` (`sat_web/__main__.py`) is the launcher. In order, it:
 
-1. rebuilds the frontend when its sources (`SOURCE_PATHS`, which names
-   each entry page: `index.html` and `processes/`), or the notes in
+1. rebuilds the frontend when its sources (`SOURCE_PATHS`: each entry
+   page, `index.html` and `processes/`, and the config files `vite build`
+   reads), or the notes in
    `docs/algorithms/` that the Learn pages are built from, are newer than
    `frontend/dist`. Without Node.js the server still starts, and the page
    explains how to build the interface;

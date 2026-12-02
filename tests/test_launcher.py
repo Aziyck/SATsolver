@@ -25,6 +25,8 @@ class FrontendIsStaleTests(unittest.TestCase):
         self.sources = {
             "src": self.frontend / "src" / "main.tsx",
             "processes": self.frontend / "processes" / "index.html",
+            # The config files `vite build` reads (#197 found postcss.config.cjs missing).
+            "postcss.config.cjs": self.frontend / "postcss.config.cjs",
         }
         for path in self.sources.values():
             self.write(path, 1_000)

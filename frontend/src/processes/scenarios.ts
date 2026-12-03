@@ -1024,4 +1024,110 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
   },
+  {
+    id: "server-dies",
+    title: "The server dies",
+    parts: [
+      "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool",
+      "worker-1", "w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err", "child-1", "c1-main", "c1-lifeline",
+      "worker-2", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err", "child-2", "c2-main", "c2-lifeline",
+    ],
+    layout: { server: [130, 0], db: [130, 330], job: [550, 0], "worker-1": [1030, 0], "worker-2": [1030, 380], "child-1": [1470, 0], "child-2": [1470, 380] },
+    start: [
+      "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool",
+      "worker-1", "w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err", "child-1", "c1-main", "c1-lifeline",
+      "worker-2", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err", "child-2", "c2-main", "c2-lifeline",
+      "spawn-job", "event-queue", "watch-job", "lock-loop", "lock-reader", "db-save", "cancel-flag", "skip-flag", "put", "token",
+      "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-counter-1", "watch-worker-1", "spawn-child-1",
+      "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "lines-1", "stderr-tail-1",
+      "spawn-worker-2", "tasks-2", "results-2", "cancel-event-2", "skip-counter-2", "watch-worker-2", "spawn-child-2",
+      "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "lines-2", "stderr-tail-2",
+    ],
+    steps: [
+      {
+        what: "Benchmark J1 runs on PyPy with two workers: the job process has a pool, each pool worker has a solver child running a case, and the server's reader thread job-1 reads the event queue. SQLite holds J1 as running and the rows so far. Two pool workers and one child each stand for all of them.",
+        where: ["sat_web/manager.py:JobManager._start", "sat_core/benchmark.py:run_benchmark", "sat_core/parallel.py:run_cases_in_pool", "sat_core/solver_process.py:run_in_child"],
+        light: ["job", "worker-1", "worker-2", "child-1", "child-2"],
+        badge: { on: "db", text: "J1: running" },
+      },
+      {
+        what: "The server process dies: it is killed, it crashes or the machine loses power. No code of the server runs any more. shutdown() is not called, so nothing sets the cancel flag, no job process is terminated, and the Stop timer is gone with the rest. The event loop, the reader thread and JobManager disappear; the database file stays as it was.",
+        where: ["sat_web/manager.py:JobManager.shutdown"],
+        why: {
+          text: "A job process is not a daemon: multiprocessing forbids a daemon process to start children, and a benchmark job must start a pool. So the operating system does not end the job with its parent, and after a crash nobody is left to stop it. The jobs stop themselves: each process watches its own parent. The server does nothing for this.",
+          link: "docs/guide/how-it-works.md#daemons-and-the-watchdog",
+        },
+        fade: ["event-loop", "reader", "lock"],
+        light: ["server", "db"],
+        badge: { on: "server", text: "dead" },
+      },
+      {
+        what: "The job process runs on without anyone to report to. Its parent-watchdog thread waits on the parent's process handle, with parent.join(1.0) in a loop. The handle is ready as soon as the parent has ended, so the wait returns at once (the 1 s is only how long one wait can last), and the thread finds that the parent is no longer alive.",
+        where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/jobs.py:run_job"],
+        clock: "1 s: one watchdog wait",
+        light: ["job-watchdog", "watch-job"],
+        move: [{ on: "watch-job", item: "parent gone", back: true }],
+      },
+      {
+        what: "The watchdog calls os._exit(1). The job process ends at once, with its main thread in the middle of a case, its feeder thread and the pool's own threads; nothing is flushed, and no final event is sent. The operating system closes its handles, so each pool worker's parent handle is now ready: both workers' watchdogs wake at once.",
+        where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/parallel.py:_init_worker"],
+        clock: "1 s: one watchdog wait",
+        fade: ["job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job"],
+        light: ["w1-watchdog", "w2-watchdog", "watch-worker-1", "watch-worker-2"],
+        move: [
+          { on: "watch-worker-1", item: "parent gone", back: true },
+          { on: "watch-worker-2", item: "parent gone", back: true },
+        ],
+        badge: { on: "job", text: "exited" },
+      },
+      {
+        what: "Each worker's watchdog calls os._exit(1). A worker ends even in the middle of a case, with its main thread and the three threads that serve its solver child: the writer and the two readers. The operating system closes the worker's end of the child's three pipes, among them the write end of its stdin, the one the parent held open for the run.",
+        where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/solver_process.py:run_in_child"],
+        fade: ["w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err", "job", "spawn-worker-1", "spawn-worker-2"],
+        light: ["lifeline-1", "lifeline-2", "c1-lifeline", "c2-lifeline"],
+        move: [
+          { on: "lifeline-1", item: "EOF" },
+          { on: "lifeline-2", item: "EOF" },
+        ],
+      },
+      {
+        what: "Each solver child is a process outside multiprocessing, so it has no parent handle to watch. Its stdin-lifeline thread has been blocked in os.read on stdin since the request was read; the read now returns the end of the input, because no process holds the write end any more. The thread calls os._exit(1): both children end, with the solver in the middle of its search. Nothing of J1 runs any more.",
+        where: ["sat_core/solver_process.py:exit_when_stdin_closes", "sat_core/solver_process.py:main"],
+        why: {
+          text: "A child started with subprocess has no parent_process(), and behind a launcher (a venv's python.exe on Windows) a pid check would watch the launcher. The end of stdin comes however the parent ends and passes through any launcher, on every platform; the cost is that the parent must keep the pipe open for the whole run, and nobody else may hold its write end.",
+          link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
+        },
+        fade: ["child-1", "c1-main", "c1-lifeline", "lifeline-1", "child-2", "c2-main", "c2-lifeline", "lifeline-2", "worker-1", "worker-2", "spawn-child-1", "spawn-child-2"],
+      },
+      {
+        what: "The user starts the server again. A new server process starts, and its lifespan opens the database and then builds a new JobManager (next step). Nothing of the old process is in it: no job, no thread, no lock, and J1 has no process.",
+        where: ["sat_web/__main__.py:main", "sat_web/api.py:create_app"],
+        spawn: ["event-loop"],
+        light: ["server", "event-loop"],
+        badge: { on: "server", text: "" },
+      },
+      {
+        what: "JobManager.__init__ calls _load, which reads every job from SQLite. J1 is saved as running (a Stop is not saved, so a cancelling job is also found as running), so _load asks next_status what a job found at startup becomes: interrupted. It saves that status with the error The server stopped while this job was running. The rows saved before the crash stay; the job is not started again and has to be rerun.",
+        where: ["sat_web/manager.py:JobManager._load", "sat_web/lifecycle.py:next_status", "sat_web/store.py:Store.update_job"],
+        spawn: ["lock", "db-save"],
+        light: ["lock", "db-save", "db", "server"],
+        move: [{ on: "db-save", item: "update: interrupted" }],
+        badge: { on: "db", text: "J1: interrupted" },
+      },
+    ],
+    questions: [
+      {
+        q: "What happens when the server crashes mid-benchmark?",
+        a: "Nothing runs the shutdown code, so the job process learns about it by itself: its parent-watchdog sees the parent gone within about a second and calls os._exit. Then each pool worker's watchdog does the same, and each solver child ends when its stdin closes. The next start finds J1 saved as running and marks it interrupted; the rows saved before the crash stay.",
+      },
+      {
+        q: "Why does each level end itself instead of the server killing it?",
+        a: "Because the server cannot kill anything once it is dead, and a job process cannot be a daemon (a daemon may not start the pool). So every process watches its own parent: the job and the pool workers through multiprocessing's parent handle, the solver child through the end of its stdin.",
+      },
+      {
+        q: "Why is the solver child not watched like the pool worker?",
+        a: "It is started with subprocess, so it has no multiprocessing parent to watch, and a launcher between the job and the real interpreter would make a pid check watch the launcher. The end of stdin comes however the parent ends, on every platform, and ADR 0006 records the alternatives.",
+      },
+    ],
+  },
 ];

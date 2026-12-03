@@ -591,12 +591,12 @@ export const SCENARIOS: Scenario[] = [
         },
       },
       {
-        what: "Meanwhile the child fails early, an import error say, and starts writing a long traceback to stderr, before it has read the request.",
+        what: "Meanwhile the child, still starting up, writes a lot to stderr (import-time warnings, say): more than the pipe holds, before it has read the request. A pipe holds a few KB on Windows and up to 64 KB elsewhere.",
         where: ["sat_core/solver_process.py:main"],
         light: ["cj-main", "pipe-stderr-job"],
         fill: { "pipe-stderr-job": 0.8 },
-        move: [{ on: "pipe-stderr-job", item: "traceback" }],
-        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 0.8 }, move: [{ on: "pipe-stderr-job", item: "traceback" }] },
+        move: [{ on: "pipe-stderr-job", item: "warnings" }],
+        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 0.8 }, move: [{ on: "pipe-stderr-job", item: "warnings" }] },
       },
       {
         what: "As built, the stderr reader takes the text off the pipe as fast as it comes and keeps only the last 20 lines in a tail buffer. Without that thread nobody reads stderr: its buffer fills up and the child's write blocks.",
@@ -632,7 +632,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["job-main", "cj-main"] },
       },
       {
-        what: "As built, the child sends its result line and exits. The main thread takes it from the queue, closes stdin, waits for the child and the three threads, and run_in_child returns the result. Without the threads the job process stays stuck for good.",
+        what: "As built, the child sends its result line and exits. The main thread takes it from the queue, closes stdin, waits for the child and the three threads, and run_in_child returns the result. Without the threads the job process stays stuck until a Stop's force stop ends it.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
         light: ["pipe-stdout-job", "lines-job", "job-main"],
         fill: { "lines-job": 0 },

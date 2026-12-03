@@ -138,6 +138,12 @@ function replay(s: Scenario, upto: number, copy: Copy): StepState {
   const drawn = new Map<string, "part" | Channel>([...parts.map((p) => [p.id, "part"] as const), ...channels.map((c) => [c.id, c] as const)]);
   const known = new Set<string>([...layoutParts().map((p) => p.id), ...CHANNELS.map((c) => c.id)]);
   const where = copy === "without" ? "in the copy without" : "in this scenario";
+  // A rewire that names no channel, or ends on a part the copy does not draw, would hide the channel silently.
+  for (const [id, ends] of Object.entries((copy === "without" && s.twin?.rewire) || {})) {
+    for (const [part] of [ends?.from, ends?.to].filter((e): e is [PartId, Side] => !!e)) {
+      if (!CHANNELS.some((c) => c.id === id) || !parts.some((p) => p.id === part)) throw new StepError(s, 0, `rewire of "${id}" names "${part}", which is not drawn in the copy without`);
+    }
+  }
   const check = (n: number, id: string, field: string) => {
     if (drawn.has(id)) return;
     throw new StepError(s, n, known.has(id) ? `"${id}" in ${field} is not drawn ${where}` : `"${id}" in ${field} is not a part of the map`);

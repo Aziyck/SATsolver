@@ -59,6 +59,7 @@ function Picture({ scenario, copy, state, stepKey }: { scenario: Scenario; copy:
       <style>{css}</style>
       <StepContext.Provider value={view}>
         <ReactFlow
+          id={`flow-${copy}`}
           nodes={graph.nodes}
           edges={graph.edges}
           nodeTypes={nodeTypes}

@@ -195,6 +195,11 @@ describe("a what-if scenario (twin)", () => {
     expect(() => computeState({ ...twin, steps: [twin.steps[0], { what: "x", where: [], light: ["job-writer"] }] }, 1)).not.toThrow();
   });
 
+  it("refuses a rewire that ends on a part the broken copy does not draw", () => {
+    const bad = { ...twin, twin: { ...twin.twin!, rewire: { "pipe-stdin-job": { from: ["job-writer", "r"] } } } } as Scenario;
+    expect(() => computeState(bad, 0)).toThrow('Scenario "twin", step 0: rewire of "pipe-stdin-job" names "job-writer"');
+  });
+
   it("refuses a without key in a scenario that has no twin", () => {
     const bad = { ...scenario, steps: [{ what: "x", where: [], without: { light: ["page"] } }] } as Scenario;
     expect(() => computeState(bad, 0)).toThrow("has no twin");

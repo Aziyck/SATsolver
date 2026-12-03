@@ -188,7 +188,7 @@ describe("scenario 7, the server dies", () => {
     const job = firstLighting("job-watchdog");
     const worker = firstLighting("w1-watchdog");
     const child = firstLighting("c1-lifeline");
-    const restart = s.steps.findIndex((step) => step.badge?.text.includes("interrupted"));
+    const restart = s.steps.findIndex((step) => [step.badge ?? []].flat().some((b) => b.text.includes("interrupted")));
     expect(job).toBeGreaterThanOrEqual(0);
     expect(worker).toBeGreaterThan(job);
     expect(child).toBeGreaterThan(worker);

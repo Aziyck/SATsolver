@@ -270,17 +270,20 @@ export const SCENARIOS: Scenario[] = [
           text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job dirty and one flusher publishes dirty summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is published as it arrives.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
-        clock: "0.2 s: summary flush",
-        light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "lock", "event-loop", "websocket"],
+        light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "lock"],
         fill: { "event-queue": 0 },
-        move: [
-          { on: "event-queue", item: "plan" },
-          { on: "websocket", item: "job: 0/6" },
-        ],
+        move: [{ on: "event-queue", item: "plan" }],
         lock: { holder: "reader" },
       },
       {
-        what: "run_case takes case 1. It encodes the formula once, then runs each solver of the plan on that same formula, one after the other. Each run is a function call (run_solver) in the job's main thread: nothing else computes in this process, and no solver child exists.",
+        what: "Within 0.2 s, flush_summaries on the event loop finds the job dirty and publishes its summary: 0 of 6 runs. The page draws its progress bar from the cached summary.",
+        where: ["sat_web/manager.py:JobManager.flush_summaries", "sat_web/manager.py:JobManager.publish_job"],
+        clock: "0.2 s: summary flush",
+        light: ["event-loop", "websocket", "live", "cache-patch", "cache"],
+        move: [{ on: "websocket", item: "job: 0/6" }],
+      },
+      {
+        what: "run_case takes case 1. It encodes the formula once, then runs each solver of the plan on that same formula, one after the other. Each run is a function call (run_solver) in the job's main thread: nothing else computes in this process, and without Measure memory no solver child exists.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         why: {
           text: "A benchmark with one worker runs its cases one after another inside its own job process. A run is a function call because a solver child costs about 0.05 s per run to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same CNF, so their rows compare.",
@@ -324,10 +327,10 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main", "event-queue", "reader", "db-save", "websocket"],
         fill: { "event-queue": 0.4 },
         move: [
-          { on: "event-queue", item: "row 2" },
-          { on: "websocket", item: "row 2" },
+          { on: "event-queue", item: "row 4" },
+          { on: "websocket", item: "row 4" },
         ],
-        badge: { on: "page", text: "2/6 runs" },
+        badge: { on: "page", text: "4/6 runs" },
       },
       {
         what: "Case 3 follows. Rows 5 and 6 take the path of the last three steps: put, feeder thread, pipe, reader thread, lock, SQLite, WebSocket, cache. The solver only ever waits for its own work, never for the browser.",
@@ -368,7 +371,7 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does a benchmark with one worker run all its cases in one process, not one process per case?",
-        a: "A process costs about 0.05 s to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the job process runs its cases one after another as function calls. Parallel runs use a pool, created once and reused, only when workers is above 1.",
+        a: "A process costs about 0.05 s to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the job process runs its cases one after another as function calls. Parallel runs use a pool, created once and reused, only when workers is above 1 and there is more than one case.",
       },
       {
         q: "The job process never talks to the browser. How do rows appear while it runs?",
@@ -385,7 +388,7 @@ export const SCENARIOS: Scenario[] = [
     title: "Stop, and the force stop",
     parts: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "stop-timer", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog"],
     layout: { browser: [0, 0], server: [420, 0], db: [420, 330], job: [920, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-reader", "db-save", "spawn-job", "watch-job", "put", "event-queue", "cancel-flag"],
+    start: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-reader", "db-save", "spawn-job", "watch-job", "put", "event-queue", "cancel-flag", "skip-flag"],
     steps: [
       {
         what: "Benchmark J1 is running (scenario 2): its main thread is inside a run and rows are arriving. The user presses Stop on the results page. The page sends POST /api/jobs/1/cancel.",
@@ -422,7 +425,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "http", item: "200 + job", back: true }],
       },
       {
-        what: "The job's main thread asks the run token at its next checkpoint: every 2,048 steps inside a solver, and before each solver entry in run_case. The token reads the cancel flag, so stop_requested is true. The solver returns CANCELLED (cancellation_status names the reason) and run_case returns False, without a row for the interrupted run.",
+        what: "The job's main thread asks the run token at its next checkpoint: every 1,024 or 2,048 steps inside a solver (CHECK_EVERY), and before each solver entry in run_case. The token reads the cancel flag, so stop_requested is true. The solver returns CANCELLED (cancellation_status names the reason) and run_case returns False, without a row for the interrupted run.",
         where: ["sat_core/runtime.py:stop_requested", "sat_core/runtime.py:cancellation_status", "sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         light: ["job-main", "cancel-flag"],
       },
@@ -440,7 +443,7 @@ export const SCENARIOS: Scenario[] = [
           text: "After a Stop the Stop decides the status, not the events: a cancelling job whose process ends is cancelled even when no final event arrived (a cancelled worker often ends without one), and done only when a done event came first because the work was already finished. The force stop below depends on this rule.",
           link: "docs/guide/how-it-works.md#statuses",
         },
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
         fill: { "event-queue": 0 },
         move: [{ on: "db-save", item: "update" }],
@@ -465,7 +468,7 @@ export const SCENARIOS: Scenario[] = [
         what: "The same Stop on a job that does not answer. Benchmark J2 is running, and its main thread is inside spec.build in run_case, encoding a very large formula. Nothing in an encoder asks the token, so this job will not notice a Stop.",
         where: ["sat_core/benchmark.py:run_case"],
         fade: ["stop-timer", "lock-timer"],
-        spawn: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "event-queue", "reader", "lock-reader"],
+        spawn: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader", "lock-reader"],
         light: ["job-main"],
         badge: { on: "lock", text: "J2: running" },
       },
@@ -488,23 +491,29 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main", "cancel-flag"],
       },
       {
-        what: "Three seconds after the Stop, force_stop runs on the timer thread. It takes the lock, finds the process still alive, writes the log line The worker did not stop in time; terminating it., and releases the lock. Then it calls process.terminate(), and the operating system ends the job process.",
+        what: "Three seconds after the Stop, force_stop runs on the timer thread. It takes the lock, finds the process still alive, writes the log line The worker did not stop in time; terminating it., and releases the lock.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:CANCEL_GRACE_SECONDS"],
+        clock: "3 s: CANCEL_GRACE_SECONDS",
+        light: ["stop-timer", "lock-timer", "lock"],
+        lock: { holder: "stop-timer" },
+      },
+      {
+        what: "With the lock released, force_stop calls process.terminate(), and the operating system ends the job process.",
+        where: ["sat_web/manager.py:JobManager.cancel"],
         why: {
           text: "Python cannot safely kill a thread from outside, but it can terminate a process. That is why a job is a process: an encoder or a solver that ignores Stop can still be ended. The log line is written under the lock and the terminate comes after the lock is released.",
           link: "docs/guide/how-it-works.md#jobs",
         },
         clock: "3 s: CANCEL_GRACE_SECONDS",
         spawn: ["terminate"],
-        light: ["stop-timer", "lock-timer", "lock", "terminate"],
+        light: ["stop-timer", "terminate"],
         move: [{ on: "terminate", item: "terminate()" }],
-        lock: { holder: "stop-timer" },
       },
       {
         what: "The job process is gone with its threads. What was still in the feeder's buffer may never reach the pipe, so no cancelled event comes. The reader notices the dead process (it asks every 0.25 s), drains the pipe and calls _finalize. No final event was seen, but cancelling plus process exited is cancelled, not failed. The rows applied so far stay.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         clock: "0.25 s: reader poll",
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
         fill: { "event-queue": 0 },
         move: [{ on: "db-save", item: "update" }],

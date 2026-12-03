@@ -360,7 +360,10 @@ jobs that were running when the server stopped are marked *interrupted*.
   function and file, and, for a design decision, why ("Why this way?"). Step
   with the arrow keys, play or pause with the space bar; the address
   (`#/solve-cpython/12`) names a scenario and a step, so a moment can be
-  linked. The page is part of the app at `/processes/`; the Learn page opens
+  linked. The "What if" scenarios (no pipe threads, no `JobManager.lock`)
+  show the process they concern twice on their page, as built and without,
+  and play both step for step; the broken copy ends with a red badge that
+  names the failure, and a short explanation under it. The page is part of the app at `/processes/`; the Learn page opens
   it in its own tab, and it wants a screen of at least 1366 x 768.
 
 ## Files you can import and export

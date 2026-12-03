@@ -2,19 +2,11 @@
 // steps, the style sheet that shows it, and the page address. ScenarioPage
 // draws what these return; tests run them without a browser.
 
-import { CHANNELS, DEFAULT_LAYOUT, layoutParts, type Channel, type Layout, type Part } from "./catalogue";
+import { CHANNELS, DEFAULT_LAYOUT, layoutParts, type Channel, type Layout, type Part, type Side } from "./catalogue";
 import type { ChannelId, Id, PartId } from "./ids";
 
-/** One step: what happens and where, and what the picture does. */
-export type Step = {
-  /** One or two sentences: what happens. */
-  what: string;
-  /** Code references, each "<path>:<name>"; tests/test_visualisation_refs.py checks them. */
-  where: string[];
-  /** Only on a design decision: the reason or the rejected alternative, and the ADR or guide section (a repo path, "#anchor" allowed). */
-  why?: { text: string; link: string };
-  /** A real duration, shown as a label ("1 s: watchdog check"). */
-  clock?: string;
+/** What a step does to one picture: the keys a step has in common with its `without` copy. */
+export type Effects = {
   /** Parts and channels that start now and stay until they fade. */
   spawn?: Id[];
   fade?: Id[];
@@ -26,9 +18,45 @@ export type Step = {
   move?: { on: ChannelId; item: string; back?: boolean }[];
   /** Who holds JobManager.lock in this step, and who waits in line. */
   lock?: { holder: PartId; waiting?: PartId[] };
-  /** A pill on a part that stays until replaced; an empty text removes it. SAT, UNSAT, ... take the status colours. */
-  badge?: { on: PartId; text: string };
+  /** A pill on a part that stays until replaced; an empty text removes it. SAT, UNSAT, ... take the status colours; `fail` makes it red and shows the twin's explanation. */
+  badge?: Badge | Badge[];
 };
+
+export type Badge = { on: PartId; text: string; fail?: boolean };
+
+/** One step: what happens and where, and what the picture does. */
+export type Step = Effects & {
+  /** One or two sentences: what happens. */
+  what: string;
+  /** Code references, each "<path>:<name>"; tests/test_visualisation_refs.py checks them. */
+  where: string[];
+  /** Only on a design decision: the reason or the rejected alternative, and the ADR or guide section (a repo path, "#anchor" allowed). */
+  why?: { text: string; link: string };
+  /** A real duration, shown as a label ("1 s: watchdog check"). */
+  clock?: string;
+  /** Only in a twin scenario: what this step does to the copy "without"; the keys above are the as-built copy's. */
+  without?: Effects;
+};
+
+/**
+ * A what-if scenario draws its process twice on its page, "as built" and "without"
+ * something, and plays one step on both.
+ */
+export type Twin = {
+  /** The headings of the two copies. */
+  built: string;
+  without: string;
+  /** The parts of the broken copy when they differ from the scenario's (a thread that does not exist is not drawn). */
+  withoutParts?: PartId[];
+  /** Channels of the broken copy that end elsewhere, because a part they ended on is not drawn there. */
+  rewire?: Partial<Record<ChannelId, { from?: [PartId, Side]; to?: [PartId, Side] }>>;
+  /** Shown under the broken copy once a red badge is on it: what went wrong, in a few sentences. */
+  explanation: string;
+  /** The two copies one above the other, or side by side. */
+  arrange: "stack" | "side";
+};
+
+export type Copy = "built" | "without";
 
 export type Scenario = {
   /** Used in the address: #/solve-cpython/12. */
@@ -40,6 +68,8 @@ export type Scenario = {
   layout: Partial<Record<PartId, [number, number]>>;
   /** Alive before the first step. */
   start: Id[];
+  /** Set on a what-if scenario (8 and 9). */
+  twin?: Twin;
   steps: Step[];
   /** Two or three likely examiner questions, shown after the last step. */
   questions: { q: string; a: string }[];
@@ -54,7 +84,17 @@ export type StepState = {
   moves: { on: string; item: string; back?: boolean }[];
   lock: Lock | null;
   badges: Map<string, string>;
+  /** The parts whose badge is a failure (red). */
+  fails: Set<string>;
+  /** The copy "without", in a twin scenario. */
+  without?: StepState;
 };
+
+export function emptyState(s: Scenario): StepState {
+  const state: StepState = { alive: new Set(), lit: new Set(), fill: new Map(), moves: [], lock: null, badges: new Map(), fails: new Set() };
+  if (s.twin) state.without = emptyState({ ...s, twin: undefined });
+  return state;
+}
 
 export class StepError extends Error {
   constructor(scenario: Scenario, step: number, message: string) {
@@ -69,28 +109,46 @@ export function scenarioLayout(s: Scenario): Layout {
   return { ...DEFAULT_LAYOUT, positions };
 }
 
-/** The parts a scenario draws, placed for its page, and the channels between them. */
-export function scenarioGraph(s: Scenario): { parts: Part[]; channels: Channel[]; layout: Layout } {
-  const drawn = new Set<string>(s.parts);
+/** The parts a scenario draws in one copy, placed for its page, and the channels between them. */
+export function scenarioGraph(s: Scenario, copy: Copy = "built"): { parts: Part[]; channels: Channel[]; layout: Layout } {
+  const broken = copy === "without" && s.twin;
+  const drawn = new Set<string>(broken && s.twin!.withoutParts ? s.twin!.withoutParts : s.parts);
   const layout = scenarioLayout(s);
   const parts = layoutParts(layout, true, (id) => drawn.has(id));
   const shown = new Set(parts.map((p) => p.id));
-  const channels = CHANNELS.filter((c) => shown.has(c.from[0]) && shown.has(c.to[0]));
+  const rewire = (broken && s.twin!.rewire) || {};
+  const channels = CHANNELS.map((c) => ({ ...c, ...rewire[c.id as ChannelId] })).filter((c) => shown.has(c.from[0]) && shown.has(c.to[0]));
   return { parts, channels, layout };
 }
 
 const FILLABLE = new Set(["pipe", "queue", "buffer"]);
 
-/** The state after steps 0..upto (counted from 0), checking every step on the way. */
+/**
+ * The state after steps 0..upto (counted from 0), checking every step on the way;
+ * in a twin scenario also the state of the copy "without", checked the same way.
+ */
 export function computeState(s: Scenario, upto: number): StepState {
-  const { parts, channels } = scenarioGraph(s);
+  const state = replay(s, upto, "built");
+  if (s.twin) state.without = replay(s, upto, "without");
+  return state;
+}
+
+function replay(s: Scenario, upto: number, copy: Copy): StepState {
+  const { parts, channels } = scenarioGraph(s, copy);
   const drawn = new Map<string, "part" | Channel>([...parts.map((p) => [p.id, "part"] as const), ...channels.map((c) => [c.id, c] as const)]);
   const known = new Set<string>([...layoutParts().map((p) => p.id), ...CHANNELS.map((c) => c.id)]);
+  const where = copy === "without" ? "in the copy without" : "in this scenario";
+  // A rewire that names no channel, or ends on a part the copy does not draw, would hide the channel silently.
+  for (const [id, ends] of Object.entries((copy === "without" && s.twin?.rewire) || {})) {
+    for (const [part] of [ends?.from, ends?.to].filter((e): e is [PartId, Side] => !!e)) {
+      if (!CHANNELS.some((c) => c.id === id) || !parts.some((p) => p.id === part)) throw new StepError(s, 0, `rewire of "${id}" names "${part}", which is not drawn in the copy without`);
+    }
+  }
   const check = (n: number, id: string, field: string) => {
     if (drawn.has(id)) return;
-    throw new StepError(s, n, known.has(id) ? `"${id}" in ${field} is not drawn in this scenario` : `"${id}" in ${field} is not a part of the map`);
+    throw new StepError(s, n, known.has(id) ? `"${id}" in ${field} is not drawn ${where}` : `"${id}" in ${field} is not a part of the map`);
   };
-  const state: StepState = { alive: new Set(), lit: new Set(), fill: new Map(), moves: [], lock: null, badges: new Map() };
+  const state: StepState = { alive: new Set(), lit: new Set(), fill: new Map(), moves: [], lock: null, badges: new Map(), fails: new Set() };
   for (const id of s.start) {
     check(0, id, "start");
     state.alive.add(id);
@@ -99,42 +157,47 @@ export function computeState(s: Scenario, upto: number): StepState {
     const step = s.steps[i];
     const n = i + 1;
     if (!step.what) throw new StepError(s, n, 'missing "what"');
+    if (step.without && !s.twin) throw new StepError(s, n, '"without" is for a what-if scenario, and this one has no twin');
+    const effects: Effects = copy === "without" ? (step.without ?? {}) : step;
     state.lit = new Set();
     state.moves = [];
     state.lock = null;
-    for (const id of step.spawn ?? []) {
+    for (const id of effects.spawn ?? []) {
       check(n, id, "spawn");
       state.alive.add(id);
     }
-    for (const id of step.fade ?? []) {
+    for (const id of effects.fade ?? []) {
       check(n, id, "fade");
       state.alive.delete(id);
     }
-    for (const id of step.light ?? []) {
+    for (const id of effects.light ?? []) {
       check(n, id, "light");
       state.lit.add(id);
     }
-    for (const [id, level] of Object.entries(step.fill ?? {})) {
+    for (const [id, level] of Object.entries(effects.fill ?? {})) {
       check(n, id, "fill");
       const channel = drawn.get(id);
       if (channel === "part" || !channel || !FILLABLE.has(channel.kind)) throw new StepError(s, n, `"${id}" in fill has no fill level`);
       if (typeof level !== "number" || level < 0 || level > 1) throw new StepError(s, n, `fill of "${id}" must be a number from 0 to 1`);
       state.fill.set(id, level);
     }
-    for (const m of step.move ?? []) {
+    for (const m of effects.move ?? []) {
       check(n, m.on, "move");
       if (drawn.get(m.on) === "part") throw new StepError(s, n, `"${m.on}" in move is not a channel`);
       state.moves.push(m);
     }
-    if (step.lock) {
-      check(n, step.lock.holder, "lock holder");
-      for (const id of step.lock.waiting ?? []) check(n, id, "lock waiting");
-      state.lock = step.lock;
+    if (effects.lock) {
+      check(n, effects.lock.holder, "lock holder");
+      for (const id of effects.lock.waiting ?? []) check(n, id, "lock waiting");
+      state.lock = effects.lock;
     }
-    if (step.badge) {
-      check(n, step.badge.on, "badge");
-      if (step.badge.text) state.badges.set(step.badge.on, step.badge.text);
-      else state.badges.delete(step.badge.on);
+    for (const badge of [effects.badge ?? []].flat()) {
+      check(n, badge.on, "badge");
+      state.fails.delete(badge.on);
+      if (badge.text) {
+        state.badges.set(badge.on, badge.text);
+        if (badge.fail) state.fails.add(badge.on);
+      } else state.badges.delete(badge.on);
     }
   }
   return state;
@@ -146,10 +209,13 @@ export function computeState(s: Scenario, upto: number): StepState {
  * level, and the lock's holder and waiting threads are outlined. A style sheet
  * keyed on ids, so the nodes never change and React Flow never measures again.
  */
-export function stepCss(state: StepState, parts: Part[], channels: Channel[]): string {
+export function stepCss(state: StepState, parts: Part[], channels: Channel[], scope = ""): string {
   const rules: string[] = [];
-  const node = (id: string) => `.react-flow__node[data-id="${id}"]`;
-  const edge = (id: string) => `.react-flow__edge[data-id="${id}"]`;
+  // A twin scenario has two pictures with the same ids: each sheet is scoped to its own.
+  const q = (selector: string) => (scope ? `${scope} ${selector}` : selector);
+  const node = (id: string) => q(`.react-flow__node[data-id="${id}"]`);
+  const edge = (id: string) => q(`.react-flow__edge[data-id="${id}"]`);
+  const label = (attribute: string, value: string) => q(`.channel-label[data-${attribute}="${value}"]`);
   const isAlive = (id: string) => {
     if (!state.alive.has(id)) return false;
     const part = parts.find((p) => p.id === id);
@@ -161,12 +227,12 @@ export function stepCss(state: StepState, parts: Part[], channels: Channel[]): s
     ...parts.filter((p) => !isAlive(p.id)).map((p) => node(p.id)),
     ...channels
       .filter((c) => !(state.alive.has(c.id) && isAlive(c.from[0]) && isAlive(c.to[0])))
-      .flatMap((c) => [edge(c.id), `.channel-label[data-edge="${c.id}"]`, ...(leads.has(c.id) ? [`.channel-label[data-bundle="${c.bundle}"]`] : [])]),
+      .flatMap((c) => [edge(c.id), label("edge", c.id), ...(leads.has(c.id) ? [label("bundle", c.bundle!)] : [])]),
   ];
   if (hidden.length) rules.push(`${hidden.join(", ")} { opacity: 0; pointer-events: none; }`);
   for (const id of state.lit) {
     if (parts.some((p) => p.id === id)) rules.push(`${node(id)} > div { outline: 3px solid var(--lit); outline-offset: 1px; }`);
-    else rules.push(`${edge(id)} .channel { --wire: var(--lit-strong); --pipe: var(--lit-strong); }`, `.channel-label[data-edge="${id}"] { border-color: var(--lit-strong); font-weight: 700; }`);
+    else rules.push(`${edge(id)} .channel { --wire: var(--lit-strong); --pipe: var(--lit-strong); }`, `${label("edge", id)} { border-color: var(--lit-strong); font-weight: 700; }`);
   }
   if (state.lock) {
     rules.push(`${node(state.lock.holder)} > div { outline: 3px solid var(--ink); outline-offset: 1px; }`);

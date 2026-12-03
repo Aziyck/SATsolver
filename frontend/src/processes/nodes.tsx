@@ -8,11 +8,14 @@ const isStatus = (text: string) => (RUN_STATUS_ORDER as readonly string[]).inclu
 
 /** A pill a scenario puts on a part; a run status takes the app's status colour, anything else is neutral. */
 function Badge({ id }: { id: string }) {
-  const text = useStep().badges.get(id);
+  const step = useStep();
+  const text = step.badges.get(id);
+  const fail = step.fails.has(id);
   const scheme = useMedia("(prefers-color-scheme: dark)") ? "dark" : "light";
   if (!text) return null;
+  const status = isStatus(text) && !fail;
   return (
-    <span className={`badge${isStatus(text) ? " badge-status" : ""}`} style={isStatus(text) ? { background: runStatusColor(text, scheme) } : undefined}>
+    <span className={`badge${status ? " badge-status" : ""}${fail ? " badge-fail" : ""}`} style={status ? { background: runStatusColor(text, scheme) } : undefined}>
       {text}
     </span>
   );

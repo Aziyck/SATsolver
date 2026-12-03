@@ -109,6 +109,29 @@ test("a scenario draws only its own parts", async ({ page }) => {
   expect(drawn.sort()).toEqual([...scenario.parts].sort());
 });
 
+// Scenarios 8 and 9 draw their process twice: as built, and without something (MUST 4).
+for (const scenario of SCENARIOS.filter((s) => s.twin)) {
+  test(`"${scenario.id}" draws its process twice and ends with a red failure on the broken copy`, async ({ page }) => {
+    const total = scenario.steps.length;
+    const ids = (copy: string) => page.locator(`.picture[data-copy="${copy}"] .react-flow__node`).evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-id")!).sort());
+    await page.goto(`${PAGE}#/${scenario.id}/1`);
+    expect(await ids("built")).toEqual([...scenario.parts].sort());
+    expect(await ids("without")).toEqual([...(scenario.twin!.withoutParts ?? scenario.parts)].sort());
+    await expect(page.getByTestId("failure")).toHaveCount(0);
+
+    await page.goto(`${PAGE}#/${scenario.id}/${total}`);
+    const failure = page.getByTestId("failure");
+    await expect(failure).toContainText(scenario.twin!.explanation);
+    // The red badge is on the broken copy only.
+    await expect(page.locator('.picture[data-copy="without"] .badge-fail')).toHaveCount(1);
+    await expect(page.locator('.picture[data-copy="built"] .badge-fail')).toHaveCount(0);
+    await expect(page.locator('.picture[data-copy="without"] .badge-fail')).toBeVisible();
+    // The two pictures, the explanation and the narration all fit the 1366x768 page.
+    const box = await failure.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(768);
+  });
+}
+
 test("below 1366x768 the page says it is best viewed full screen and keeps its layout", async ({ page }) => {
   await page.goto(`${PAGE}#/${SCENARIOS[0].id}/1`);
   await expect(page.locator(".small-note")).toBeHidden();
@@ -130,6 +153,16 @@ test("with reduced motion a message rests; otherwise it travels", async ({ page 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(`${PAGE}#/${scenario.id}/${moving}`);
   await expect(page.locator(".message animateMotion").first()).toBeAttached();
+});
+
+test("with reduced motion a what-if's messages rest in both copies, and its narration is text", async ({ page }) => {
+  const scenario = SCENARIOS.find((s) => s.id === "no-pipe-threads")!;
+  const moving = scenario.steps.findIndex((step) => step.move?.length && step.without?.move?.length) + 1;
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${PAGE}#/${scenario.id}/${moving}`);
+  for (const copy of ["built", "without"]) await expect(page.locator(`.picture[data-copy="${copy}"] .message`).first()).toBeAttached();
+  await expect(page.locator(".message animateMotion")).toHaveCount(0);
+  await expect(page.getByTestId("what")).toHaveText(scenario.steps[moving - 1].what);
 });
 
 test("the colour scheme follows the system", async ({ page }) => {

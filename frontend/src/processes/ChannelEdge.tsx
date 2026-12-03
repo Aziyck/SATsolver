@@ -83,7 +83,7 @@ export default function ChannelEdge(props: EdgeProps) {
   const fillable = thick || data.kind === "buffer";
   return (
     <g className={`channel channel-${data.kind}`}>
-      <BaseEdge id={props.id} path={path} className="channel-base" markerEnd="url(#pm-arrow)" markerStart={data.both ? "url(#pm-arrow-start)" : undefined} interactionWidth={props.interactionWidth} />
+      <BaseEdge path={path} className="channel-base" markerEnd="url(#pm-arrow)" markerStart={data.both ? "url(#pm-arrow-start)" : undefined} interactionWidth={props.interactionWidth} />
       {grip && Math.abs(grip.y2 - grip.y1) > 8 ? (
         <path d={`M${grip.x},${grip.y1} V${grip.y2}`} className="route-grip nodrag nopan" {...handlers}>
           <title>Drag sideways to move this line</title>

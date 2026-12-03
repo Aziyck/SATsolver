@@ -14,6 +14,7 @@
   --on-kind: #ffffff;
   --lit: #f2b705;
   --lit-strong: #c98f00;
+  --fail: #c62828;
   --k-browser: #5b6b82;
   --k-server: #7353d6;
   --k-job: #0b7f81;
@@ -121,6 +122,57 @@ body {
 .canvas {
   position: relative;
   min-height: 0;
+}
+/* One picture: the whole canvas of a scenario, or one copy of a what-if's two. */
+.picture {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+/* A what-if draws its process twice: as built, and without something. */
+.twin {
+  display: grid;
+  height: 100%;
+}
+.twin-stack {
+  grid-template-rows: 1fr 1fr;
+}
+.twin-side {
+  grid-template-columns: 1fr 1fr;
+}
+.twin-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.twin-pane + .twin-pane {
+  border-top: 2px solid var(--border);
+}
+.twin-side .twin-pane + .twin-pane {
+  border-top: none;
+  border-left: 2px solid var(--border);
+}
+.twin-pane h3 {
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 13px;
+  background: var(--soft);
+  border-bottom: 1px solid var(--border);
+}
+.twin-pane .picture {
+  flex: 1;
+}
+.failure {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-top: 2px solid var(--fail);
+  background: color-mix(in srgb, var(--fail) 12%, var(--panel));
+}
+.failure strong {
+  color: color-mix(in srgb, var(--fail) 65%, var(--text));
 }
 
 /* ---- a scenario: picture, narration panel, controls ---- */
@@ -337,6 +389,12 @@ body {
 }
 .badge-status {
   border: none;
+  color: #fff;
+}
+/* The end of a what-if's broken copy: red, and it names the failure. Not a run status, so no status colour. */
+.badge-fail {
+  border: none;
+  background: var(--fail);
   color: #fff;
 }
 .thread-note {

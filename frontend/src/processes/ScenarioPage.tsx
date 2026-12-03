@@ -4,7 +4,7 @@ import { REPOSITORY_URL } from "../lib/learn";
 import ChannelEdge from "./ChannelEdge";
 import { graphOf } from "./graph";
 import { DiskNode, ProcessNode, RowNode } from "./nodes";
-import { computeState, lastGoodStep, scenarioGraph, stepCss, type Scenario, type StepState } from "./player";
+import { computeState, emptyState, lastGoodStep, scenarioGraph, stepCss, type Copy, type Scenario, type StepState } from "./player";
 import { StepContext, type StepView } from "./stepContext";
 
 const nodeTypes = { process: ProcessNode, row: RowNode, disk: DiskNode };
@@ -37,10 +37,54 @@ function Where({ refs }: { refs: string[] }) {
   );
 }
 
+/** The picture of one copy: the scenario's parts as the state after the shown step has them. */
+function Picture({ scenario, copy, state, stepKey }: { scenario: Scenario; copy: Copy; state: StepState; stepKey: string }) {
+  const { parts, channels, layout } = useMemo(() => scenarioGraph(scenario, copy), [scenario, copy]);
+  const graph = useMemo(() => graphOf(parts, channels, layout), [parts, channels, layout]);
+  const view = useMemo<StepView>(() => {
+    const moves = new Map<string, { item: string; back?: boolean }[]>();
+    for (const m of state.moves) moves.set(m.on, [...(moves.get(m.on) ?? []), m]);
+    const notes = new Map<string, string>();
+    if (state.lock) {
+      const waiting = state.lock.waiting?.length ? `; waiting: ${state.lock.waiting.map((id) => labelOf(scenario, id)).join(", ")}` : "";
+      notes.set("lock", `held by ${labelOf(scenario, state.lock.holder)}${waiting}`);
+    }
+    return { key: `${scenario.id}-${copy}-${stepKey}`, moves, badges: state.badges, fails: state.fails, notes };
+  }, [state, scenario, copy, stepKey]);
+  // Scoped to this picture: a twin scenario has two pictures with the same part ids.
+  const css = useMemo(() => stepCss(state, parts, channels, `.picture[data-copy="${copy}"]`), [state, parts, channels, copy]);
+  const heading = scenario.twin ? `, ${copy === "built" ? scenario.twin.built : scenario.twin.without}` : "";
+  return (
+    <div className="picture" data-copy={copy}>
+      <style>{css}</style>
+      <StepContext.Provider value={view}>
+        <ReactFlow
+          id={`flow-${copy}`}
+          nodes={graph.nodes}
+          edges={graph.edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          connectionMode={ConnectionMode.Loose}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          fitView
+          // Left room for lines that loop out of a card's left side (the server's lock and database lines).
+          fitViewOptions={{ padding: { top: "24px", left: "72px", right: "24px", bottom: "24px" } }}
+          minZoom={0.15}
+          maxZoom={2.5}
+          proOptions={{ hideAttribution: true }}
+          aria-label={`Picture of the scenario "${scenario.title}"${heading}`}
+        >
+          <Background gap={28} />
+        </ReactFlow>
+      </StepContext.Provider>
+    </div>
+  );
+}
+
 /** One scenario: its own picture, the narration cards and the controls. */
 export default function ScenarioPage({ scenario, step, onStep }: { scenario: Scenario; step: number; onStep: (step: number) => void }) {
-  const { parts, channels, layout } = useMemo(() => scenarioGraph(scenario), [scenario]);
-  const graph = useMemo(() => graphOf(parts, channels, layout), [parts, channels, layout]);
   const total = scenario.steps.length;
 
   // A bad step shows its error and the page stays on the last good step: the error stays
@@ -58,7 +102,7 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
   }, [checked, onStep]);
   // Nothing alive when even the start is bad: an empty picture with the error, never a half-drawn one.
   const state = useMemo<StepState>(
-    () => (shown >= 0 ? computeState(scenario, shown) : { alive: new Set(), lit: new Set(), fill: new Map(), moves: [], lock: null, badges: new Map() }),
+    () => (shown >= 0 ? computeState(scenario, shown) : emptyState(scenario)),
     [scenario, shown],
   );
 
@@ -136,24 +180,11 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  const view = useMemo<StepView>(() => {
-    const moves = new Map<string, { item: string; back?: boolean }[]>();
-    for (const m of state.moves) moves.set(m.on, [...(moves.get(m.on) ?? []), m]);
-    const notes = new Map<string, string>();
-    if (state.lock) {
-      const waiting = state.lock.waiting?.length ? `; waiting: ${state.lock.waiting.map((id) => labelOf(scenario, id)).join(", ")}` : "";
-      notes.set("lock", `held by ${labelOf(scenario, state.lock.holder)}${waiting}`);
-    }
-    return { key: `${scenario.id}-${shown}`, moves, badges: state.badges, notes };
-  }, [state, scenario, shown]);
-  const css = useMemo(() => stepCss(state, parts, channels), [state, parts, channels]);
-
   const current = scenario.steps[Math.max(shown, 0)];
   const last = shown === total - 1;
   return (
     <div className="scenario">
       <main className="canvas">
-        <style>{css}</style>
         <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
           <defs>
             <marker id="pm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
@@ -164,27 +195,25 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
             </marker>
           </defs>
         </svg>
-        <StepContext.Provider value={view}>
-          <ReactFlow
-            nodes={graph.nodes}
-            edges={graph.edges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            connectionMode={ConnectionMode.Loose}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            fitView
-            // Left room for lines that loop out of a card's left side (the server's lock and database lines).
-            fitViewOptions={{ padding: { top: "24px", left: "72px", right: "24px", bottom: "24px" } }}
-            minZoom={0.15}
-            maxZoom={2.5}
-            proOptions={{ hideAttribution: true }}
-            aria-label={`Picture of the scenario "${scenario.title}"`}
-          >
-            <Background gap={28} />
-          </ReactFlow>
-        </StepContext.Provider>
+        {scenario.twin && state.without ? (
+          <div className={`twin twin-${scenario.twin.arrange}`}>
+            <section className="twin-pane">
+              <h3>{scenario.twin.built}</h3>
+              <Picture scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
+            </section>
+            <section className="twin-pane">
+              <h3>{scenario.twin.without}</h3>
+              <Picture scenario={scenario} copy="without" state={state.without} stepKey={String(shown)} />
+              {state.without.fails.size ? (
+                <p className="failure" data-testid="failure">
+                  <strong>{[...state.without.fails].map((id) => state.without!.badges.get(id)).join(", ")}.</strong> {scenario.twin.explanation}
+                </p>
+              ) : null}
+            </section>
+          </div>
+        ) : (
+          <Picture scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
+        )}
       </main>
 
       <aside className="panel" aria-label="Narration">

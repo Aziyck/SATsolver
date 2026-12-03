@@ -10,10 +10,12 @@ export type StepView = {
   key: string;
   moves: Map<string, { item: string; back?: boolean }[]>;
   badges: Map<string, string>;
+  /** The parts whose badge is a failure: red. */
+  fails: Set<string>;
   notes: Map<string, string>;
 };
 
-export const EMPTY_STEP: StepView = { key: "", moves: new Map(), badges: new Map(), notes: new Map() };
+export const EMPTY_STEP: StepView = { key: "", moves: new Map(), badges: new Map(), fails: new Set(), notes: new Map() };
 
 export const StepContext = createContext<StepView>(EMPTY_STEP);
 

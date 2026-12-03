@@ -55,3 +55,31 @@ describe("ScenarioPage keys (#205)", () => {
     expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
   });
 });
+
+describe("ScenarioPage of a what-if scenario", () => {
+  const twin = SCENARIOS.find((s) => s.id === "no-lock")!;
+  const last = twin.steps.length - 1;
+
+  it("shows the process twice, under their own headings", () => {
+    renderWithApp(<ScenarioPage scenario={twin} step={0} onStep={() => {}} />);
+    expect(screen.getByRole("heading", { name: twin.twin!.built })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: twin.twin!.without })).toBeTruthy();
+    expect(document.querySelectorAll(".picture")).toHaveLength(2);
+  });
+
+  it("shows the failure and its explanation only at the end, under the broken copy", () => {
+    const { rerender } = renderWithApp(<ScenarioPage scenario={twin} step={last - 1} onStep={() => {}} />);
+    expect(screen.queryByTestId("failure")).toBeNull();
+    rerender(<ScenarioPage scenario={twin} step={last} onStep={() => {}} />);
+    const failure = screen.getByTestId("failure");
+    expect(failure.textContent).toContain(twin.twin!.explanation);
+    expect(failure.textContent).toMatch(/done shown as cancelled/);
+    expect(failure.closest(".twin-pane")?.querySelector("h3")?.textContent).toBe(twin.twin!.without);
+  });
+
+  it("draws a scenario that is not a twin once", () => {
+    renderWithApp(<ScenarioPage scenario={SCENARIOS[0]} step={0} onStep={() => {}} />);
+    expect(document.querySelectorAll(".picture")).toHaveLength(1);
+    expect(screen.queryByTestId("failure")).toBeNull();
+  });
+});

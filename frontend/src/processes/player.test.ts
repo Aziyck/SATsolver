@@ -138,3 +138,77 @@ describe("the address", () => {
     expect(addressOf({ view: "scenario", index: 0, step: 2 }, scenarios)).toBe("#/tiny/3");
   });
 });
+
+// A what-if scenario draws its card twice: as built, and without something. The plain keys of a
+// step are the as-built copy's; `without` holds the other copy's own effects for the same step.
+describe("a what-if scenario (twin)", () => {
+  const twin: Scenario = {
+    id: "twin",
+    title: "A twin",
+    parts: ["job", "job-main", "job-writer", "child-job", "cj-main"],
+    layout: { job: [0, 0], "child-job": [500, 0] },
+    start: ["job", "job-main", "child-job", "cj-main"],
+    twin: {
+      built: "As built",
+      without: "Without the writer",
+      withoutParts: ["job", "job-main", "child-job", "cj-main"],
+      rewire: { "pipe-stdin-job": { from: ["job-main", "r"] } },
+      explanation: "Both wait.",
+      arrange: "stack",
+    },
+    steps: [
+      { what: "Start.", where: ["sat_core/solver_process.py:run_in_child"], spawn: ["job-writer", "pipe-stdin-job"], without: { spawn: ["pipe-stdin-job"] } },
+      { what: "Fill.", where: ["sat_core/solver_process.py:run_in_child"], fill: { "pipe-stdin-job": 0.5 }, without: { fill: { "pipe-stdin-job": 1 }, badge: { on: "job", text: "stuck", fail: true } } },
+    ],
+    questions: [{ q: "Why?", a: "Because." }],
+  };
+
+  it("replays each copy with its own effects", () => {
+    const state = computeState(twin, 1);
+    expect(state.fill.get("pipe-stdin-job")).toBe(0.5);
+    expect(state.alive.has("job-writer")).toBe(true);
+    expect(state.badges.size).toBe(0);
+    expect(state.without?.fill.get("pipe-stdin-job")).toBe(1);
+    expect(state.without?.alive.has("job-writer")).toBe(false);
+    expect(state.without?.badges.get("job")).toBe("stuck");
+    expect(state.without?.fails.has("job")).toBe(true);
+    expect(state.fails.size).toBe(0);
+  });
+
+  it("has no second copy in a scenario that is not a twin", () => {
+    expect(computeState(scenario, 1).without).toBeUndefined();
+  });
+
+  it("draws the broken copy with its own parts and its channels rewired", () => {
+    const built = scenarioGraph(twin, "built");
+    const broken = scenarioGraph(twin, "without");
+    expect(built.parts.map((p) => p.id)).toContain("job-writer");
+    expect(broken.parts.map((p) => p.id)).not.toContain("job-writer");
+    expect(built.channels.find((c) => c.id === "pipe-stdin-job")?.from[0]).toBe("job-writer");
+    expect(broken.channels.find((c) => c.id === "pipe-stdin-job")?.from).toEqual(["job-main", "r"]);
+  });
+
+  it("names the step and the copy when a step names a part that copy does not draw", () => {
+    const bad = (without: object) => ({ ...twin, steps: [twin.steps[0], { what: "x", where: [], without }] }) as Scenario;
+    expect(() => computeState(bad({ light: ["job-writer"] }), 1)).toThrow('Scenario "twin", step 2: "job-writer" in light is not drawn in the copy without');
+    // The as-built copy may name it.
+    expect(() => computeState({ ...twin, steps: [twin.steps[0], { what: "x", where: [], light: ["job-writer"] }] }, 1)).not.toThrow();
+  });
+
+  it("refuses a without key in a scenario that has no twin", () => {
+    const bad = { ...scenario, steps: [{ what: "x", where: [], without: { light: ["page"] } }] } as Scenario;
+    expect(() => computeState(bad, 0)).toThrow("has no twin");
+  });
+
+  it("checks the broken copy too when asking for the last good step", () => {
+    const bad = { ...twin, steps: [twin.steps[0], { what: "x", where: [], without: { light: ["job-writer"] } }] } as Scenario;
+    expect(lastGoodStep(bad, 1).good).toBe(0);
+  });
+
+  it("scopes a style sheet to one copy, so two copies of a part do not share rules", () => {
+    const { parts, channels } = scenarioGraph(twin, "without");
+    const css = stepCss(computeState(twin, 1).without!, parts, channels, ".picture-b");
+    expect(css).toContain('.picture-b .react-flow__edge[data-id="spawn-child-job"]');
+    for (const rule of css.split("\n")) for (const selector of rule.split("{")[0].split(",")) expect(selector.trim().startsWith(".picture-b ")).toBe(true);
+  });
+});

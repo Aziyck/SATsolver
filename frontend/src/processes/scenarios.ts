@@ -543,4 +543,197 @@ export const SCENARIOS: Scenario[] = [
       },
     ],
   },
+  {
+    id: "no-pipe-threads",
+    title: "What if: no pipe threads",
+    parts: ["job", "job-main", "job-writer", "job-reader-out", "job-reader-err", "child-job", "cj-main"],
+    layout: { job: [0, 0], "child-job": [640, 0] },
+    start: ["job", "job-main"],
+    twin: {
+      built: "As built: a thread for each pipe",
+      without: "Without the pipe threads: the main thread does it all",
+      withoutParts: ["job", "job-main", "child-job", "cj-main"],
+      // The three pipes end on the main thread, which reads and writes them itself.
+      rewire: {
+        "pipe-stdin-job": { from: ["job-main", "r"] },
+        "pipe-stdout-job": { to: ["job-main", "r"] },
+        "pipe-stderr-job": { to: ["job-main", "r"] },
+      },
+      explanation:
+        "The parent waits for the child to read stdin, and the child waits for the parent to read stderr. A write into a full pipe blocks until someone reads, and each side is the only reader the other has, so neither goes on. Stop and the timeout are checked by the main thread, which is stuck, so only the manager's force stop, three seconds after a Stop, can end the job.",
+      arrange: "stack",
+    },
+    steps: [
+      {
+        what: "run_in_child starts the solver child; its stdin, stdout and stderr are three pipes to this process. As built, it starts a thread for each pipe at once: a writer for stdin and a reader each for stdout and stderr. In the second picture the main thread alone has to serve all three.",
+        where: ["sat_core/solver_process.py:run_in_child"],
+        why: {
+          text: "A pipe has a small buffer, and a process that writes into a full pipe waits until someone reads. A thread per pipe lets each one wait alone, and leaves the main thread free to check Stop and the deadline.",
+          link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
+        },
+        clock: "0.05 s: child start",
+        spawn: ["spawn-child-job", "child-job", "cj-main", "job-writer", "job-reader-out", "job-reader-err", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lines-job", "stderr-tail-job"],
+        light: ["job-writer", "job-reader-out", "job-reader-err"],
+        without: { spawn: ["spawn-child-job", "child-job", "cj-main", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"], light: ["job-main"] },
+      },
+      {
+        what: "The request is one line with the whole formula, a large one (30 MB, say), far more than a pipe holds: a few KB up to 64 KB. As built, the writer thread writes it into stdin and waits for the child to read; the main thread is not involved. Without the writer, the main thread writes it itself.",
+        where: ["sat_core/solver_process.py:_write_request"],
+        light: ["job-writer", "pipe-stdin-job"],
+        fill: { "pipe-stdin-job": 1 },
+        move: [{ on: "pipe-stdin-job", item: "request" }],
+        badge: { on: "job-writer", text: "waits: pipe full" },
+        without: {
+          light: ["job-main", "pipe-stdin-job"],
+          fill: { "pipe-stdin-job": 1 },
+          move: [{ on: "pipe-stdin-job", item: "request" }],
+          badge: { on: "job-main", text: "waits in write(): pipe full" },
+        },
+      },
+      {
+        what: "Meanwhile the child fails early, an import error say, and starts writing a long traceback to stderr, before it has read the request.",
+        where: ["sat_core/solver_process.py:main"],
+        light: ["cj-main", "pipe-stderr-job"],
+        fill: { "pipe-stderr-job": 0.8 },
+        move: [{ on: "pipe-stderr-job", item: "traceback" }],
+        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 0.8 }, move: [{ on: "pipe-stderr-job", item: "traceback" }] },
+      },
+      {
+        what: "As built, the stderr reader takes the text off the pipe as fast as it comes and keeps only the last 20 lines in a tail buffer. Without that thread nobody reads stderr: its buffer fills up and the child's write blocks.",
+        where: ["sat_core/solver_process.py:_read_lines", "sat_core/solver_process.py:STDERR_TAIL_LINES"],
+        light: ["job-reader-err", "pipe-stderr-job", "stderr-tail-job"],
+        fill: { "pipe-stderr-job": 0, "stderr-tail-job": 0.6 },
+        move: [{ on: "stderr-tail-job", item: "line" }],
+        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 1 }, badge: { on: "cj-main", text: "waits in write(): pipe full" } },
+      },
+      {
+        what: "As built, the child is free again: it reads the request, the stdin buffer empties and the writer finishes. Without the threads, each side now waits for the other: the main thread for the child to read stdin, the child for the main thread to read stderr.",
+        where: ["sat_core/solver_process.py:main", "sat_core/solver_process.py:_write_request"],
+        light: ["cj-main", "pipe-stdin-job", "job-writer"],
+        fill: { "pipe-stdin-job": 0 },
+        move: [{ on: "pipe-stdin-job", item: "request" }],
+        badge: { on: "job-writer", text: "" },
+        without: { light: ["job-main", "cj-main"] },
+      },
+      {
+        what: "As built, the run goes ahead. The child sends log lines on stdout, the stdout reader puts them in the lines queue, and the main thread takes them with a short timeout, so between lines it can still check Stop and the deadline. Without the threads nothing moves: the main thread is inside write(), and it checks neither.",
+        where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:POLL_SECONDS"],
+        why: {
+          text: "The main thread never waits on a pipe: it waits on an in-memory queue with a short timeout. Waiting on a pipe is what can block it for good, and then nothing could check Stop.",
+          link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
+        },
+        clock: "0.05 s: POLL_SECONDS",
+        light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
+        fill: { "lines-job": 0.3 },
+        move: [
+          { on: "pipe-stdout-job", item: "log line" },
+          { on: "lines-job", item: "log line" },
+        ],
+        without: { light: ["job-main", "cj-main"] },
+      },
+      {
+        what: "As built, the child sends its result line and exits. The main thread takes it from the queue, closes stdin, waits for the child and the three threads, and run_in_child returns the result. Without the threads the job process stays stuck for good.",
+        where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
+        light: ["pipe-stdout-job", "lines-job", "job-main"],
+        fill: { "lines-job": 0 },
+        move: [
+          { on: "pipe-stdout-job", item: "result" },
+          { on: "lines-job", item: "result" },
+        ],
+        badge: { on: "job-main", text: "SAT" },
+        without: { light: ["job-main", "cj-main"], badge: { on: "job-main", text: "both waiting for good", fail: true } },
+      },
+    ],
+    questions: [
+      {
+        q: "Why does every pipe need its own thread?",
+        a: "A pipe's buffer is small, and a process that writes into a full pipe stops until someone reads. With one thread in the parent, a big request can fill stdin while the child fills stderr, and each then waits for the other for good. A thread per pipe lets each wait alone.",
+      },
+      {
+        q: "Is this the problem JobManager.lock solves?",
+        a: "No. A lock keeps threads of one process from changing the same data at once; a pipe carries data between processes and blocks when it is full. Both can end in two parties waiting for each other, which is why the lock is never held while waiting on a process.",
+      },
+      {
+        q: "Why is the request written on a thread, when the readers are what keep the child going?",
+        a: "Writing blocks as well: a full stdin pipe stops the writer until the child reads. A big request takes seconds to go through the pipe, and on its own thread the main thread stays free to check Stop and the deadline meanwhile.",
+      },
+    ],
+  },
+  {
+    id: "no-lock",
+    title: "What if: no JobManager.lock",
+    parts: ["server", "event-loop", "reader", "lock"],
+    layout: { server: [0, 0] },
+    start: ["server", "event-loop", "reader", "lock", "lock-loop", "lock-reader"],
+    twin: {
+      built: "As built: under JobManager.lock",
+      without: "Without JobManager.lock",
+      explanation:
+        "The Stop read the status, running, before the done event was applied, and wrote cancelling after it, over done. The job had finished, but its status said it was being cancelled, and when its process ended the rule turned that into cancelled. The GIL does not prevent it: a thread switch can fall between reading the status and writing the new one.",
+      arrange: "side",
+    },
+    steps: [
+      {
+        what: "A job has finished its work. Its done event is in the queue, and the reader thread, job-N, is about to apply it. The job's status is still running.",
+        where: ["sat_web/manager.py:JobManager._reader"],
+        light: ["reader"],
+        badge: { on: "lock", text: "J1: running" },
+        without: { light: ["reader"], badge: { on: "lock", text: "J1: running" } },
+      },
+      {
+        what: "At that moment the user presses Stop. The cancel endpoint runs on the event loop and calls JobManager.cancel. As built, cancel takes the lock first, and the reader thread, which wants it too, waits in line. Without the lock both go on at once: cancel reads the status, running, and works out the next one, cancelling.",
+        where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:JobManager._transition"],
+        why: {
+          text: "The GIL lets one thread run at a time, but a switch can come between any two steps, for example after a status is read and before the new one is written. The lock makes a change of several steps one step for everyone else.",
+          link: "docs/guide/how-it-works.md#locks-and-threads",
+        },
+        light: ["event-loop", "lock-loop", "lock"],
+        lock: { holder: "event-loop", waiting: ["reader"] },
+        without: { light: ["event-loop"], badge: { on: "event-loop", text: "read: running" } },
+      },
+      {
+        what: "As built, still under the lock, cancel changes the status to cancelling, sets the cancel flag, logs and publishes, in one step nobody can look into. Without the lock, the reader thread applies done while the event loop is between reading and writing: it reads running, works out done and writes it.",
+        where: ["sat_web/manager.py:JobManager._transition", "sat_web/manager.py:JobManager._apply"],
+        light: ["event-loop", "lock"],
+        lock: { holder: "event-loop", waiting: ["reader"] },
+        badge: { on: "lock", text: "J1: cancelling" },
+        without: { light: ["reader", "lock-reader"], badge: [{ on: "lock", text: "J1: done" }, { on: "reader", text: "wrote: done" }] },
+      },
+      {
+        what: "As built, cancel releases the lock and the reader gets it. The status rule gives done for a done event while cancelling: the Stop came after the work was finished. Without the lock, the event loop now writes what it worked out before, cancelling, over the done that was already there.",
+        where: ["sat_web/lifecycle.py:next_status", "sat_web/manager.py:JobManager._apply"],
+        light: ["reader", "lock-reader", "lock"],
+        lock: { holder: "reader" },
+        badge: { on: "lock", text: "J1: done" },
+        without: { light: ["event-loop", "lock-loop"], badge: [{ on: "lock", text: "J1: cancelling" }, { on: "event-loop", text: "wrote: cancelling" }] },
+      },
+      {
+        what: "The job process ends and the reader thread calls _finalize. As built, a finished status stays: done. Without the lock the status is cancelling, and for cancelling the rule says the Stop decides: cancelled.",
+        where: ["sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
+        light: ["reader", "lock-reader", "lock"],
+        lock: { holder: "reader" },
+        without: { light: ["reader", "lock-reader"], badge: { on: "lock", text: "J1: cancelled" } },
+      },
+      {
+        what: "The job is saved and published with its final status. As built, the page shows done, with the result. Without the lock the page shows cancelled, although the job finished and its result is saved: the done event was applied and then overwritten.",
+        where: ["sat_web/manager.py:JobManager.publish_job", "sat_web/manager.py:JobManager._persist"],
+        light: ["lock"],
+        without: { light: ["lock"], badge: { on: "lock", text: "done shown as cancelled", fail: true } },
+      },
+    ],
+    questions: [
+      {
+        q: "The GIL lets only one thread run at a time. Why is the lock still needed?",
+        a: "Because the GIL can switch threads between any two steps, for example after the reader thread has read the status and before it writes the new one. The lock makes a change of several steps one step for every other thread.",
+      },
+      {
+        q: "What if the reader thread had taken the lock first?",
+        a: "Then the done event is applied first and the Stop finds a finished job, whose status the rule leaves as it is. Either order ends in done: the lock decides who goes first, and never lets their steps mix.",
+      },
+      {
+        q: "Can the manager's lock and the store's lock deadlock?",
+        a: "No. The manager calls the store while it holds its lock, and the store never calls the manager, so the order is always manager, then store. The manager's lock is also never held while waiting on a process: the Stop timer ends the process after it has released it.",
+      },
+    ],
+  },
 ];

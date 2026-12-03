@@ -72,15 +72,116 @@ describe("scenarios 2 and 3", () => {
   });
 });
 
+// Scenarios 4 to 6 (VIS-3): a solve on PyPy, a parallel benchmark with Skip, the full picture.
+describe("scenarios 4, 5 and 6", () => {
+  const byId = (id: string) => SCENARIOS.find((s) => s.id === id)!;
+  const idsOf = (id: string) => scenarioGraph(byId(id)).parts.map((p) => p.id);
+  const channelsOf = (id: string) => scenarioGraph(byId(id)).channels.map((c) => c.id);
+  const text = (id: string) => byId(id).steps.map((step) => step.what).join("\n");
+  const whereOf = (id: string) => byId(id).steps.flatMap((step) => step.where);
+
+  it("come after scenarios 1 to 3, in the plan's order", () => {
+    expect(SCENARIOS.slice(0, 6).map((s) => s.id)).toEqual(["solve-cpython", "benchmark-sequential", "stop", "solve-pypy", "benchmark-parallel", "full-picture"]);
+  });
+
+  it("every step names its code, and a decision's why links an ADR or a guide section", () => {
+    for (const id of ["solve-pypy", "benchmark-parallel", "full-picture"]) {
+      for (const [i, step] of byId(id).steps.entries()) {
+        expect(step.where.length, `${id} step ${i + 1}`).toBeGreaterThan(0);
+        if (step.why) expect(step.why.link, `${id} step ${i + 1}`).toMatch(/^docs\/(adr|guide)\/[\w.-]+\.md(#[\w-]+)?$/);
+      }
+    }
+  });
+
+  it("the PyPy solve draws the child, its three pipe threads, the lines queue and the lifeline, and no pool", () => {
+    const ids = idsOf("solve-pypy");
+    for (const wanted of ["job", "job-main", "job-writer", "job-reader-out", "job-reader-err", "child-job", "cj-main", "cj-lifeline"]) expect(ids, wanted).toContain(wanted);
+    for (const unwanted of ["job-pool", "job-mirror", "worker-1", "child-1"]) expect(ids, unwanted).not.toContain(unwanted);
+    expect(channelsOf("solve-pypy")).toEqual(expect.arrayContaining(["pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lines-job", "stderr-tail-job", "lifeline-job"]));
+    expect(whereOf("solve-pypy")).toEqual(expect.arrayContaining(["sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:exit_when_stdin_closes"]));
+  });
+
+  it("the PyPy solve starts the three threads before the request is written, and the lifeline after it is read", () => {
+    const s = byId("solve-pypy");
+    const threads = s.steps.findIndex((step) => ["job-writer", "job-reader-out", "job-reader-err"].every((id) => step.spawn?.includes(id as never)));
+    const request = s.steps.findIndex((step) => step.move?.some((m) => m.on === "pipe-stdin-job"));
+    const lifeline = s.steps.findIndex((step) => step.spawn?.includes("cj-lifeline"));
+    expect(threads).toBeGreaterThanOrEqual(0);
+    expect(request).toBeGreaterThan(threads);
+    expect(lifeline).toBeGreaterThan(request);
+    // The child ends with the run: the picture shows it gone at the end, with the job process still there.
+    const end = computeState(s, s.steps.length - 1);
+    expect(end.alive.has("child-job")).toBe(false);
+    expect(computeState(s, lifeline).alive.has("child-job")).toBe(true);
+    expect(s.steps.some((step) => step.why?.link.includes("0006"))).toBe(true);
+  });
+
+  it("the parallel benchmark draws the pool, the mirror and the skip counter, and no solver child", () => {
+    const ids = idsOf("benchmark-parallel");
+    for (const wanted of ["job-pool", "job-mirror", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main"]) expect(ids, wanted).toContain(wanted);
+    for (const unwanted of ["child-job", "child-1", "child-2", "job-writer"]) expect(ids, unwanted).not.toContain(unwanted);
+    expect(channelsOf("benchmark-parallel")).toEqual(expect.arrayContaining(["tasks-1", "results-1", "cancel-event-1", "skip-counter-1", "token", "watch-worker-1"]));
+  });
+
+  it("the pool is sent case numbers, never formulas", () => {
+    for (const id of ["benchmark-parallel", "full-picture"]) {
+      const sent = byId(id).steps.flatMap((step) => step.move ?? []).filter((m) => /^tasks-/.test(m.on));
+      expect(sent.length, id).toBeGreaterThan(0);
+      for (const m of sent) expect(m.item, id).toMatch(/^case \d+$/);
+      expect(text(id)).toMatch(/case numbers?/i);
+    }
+  });
+
+  it("Skip goes through the mirror's counter and Stop two ways, with no line on the map for the second", () => {
+    for (const id of ["benchmark-parallel", "full-picture"]) {
+      const s = byId(id);
+      const skip = s.steps.findIndex((step) => step.move?.some((m) => m.on === "skip-counter-1"));
+      expect(skip, id).toBeGreaterThan(0);
+      expect(s.steps[skip].light, id).toContain("job-mirror");
+      expect(s.steps[skip].what, id).toMatch(/counter/);
+      // The mirror sets the pool's cancel event every 0.1 s; the main thread sets it too, every 0.2 s and when a worker fails.
+      const stop = s.steps.filter((step) => /benchmark-mirror/.test(step.what) && /0\.1 s/.test(step.what) && /0\.2 s/.test(step.what) && /fails|failed/.test(step.what));
+      expect(stop.length, id).toBe(1);
+      expect(stop[0].where, id).toEqual(expect.arrayContaining(["sat_core/parallel.py:run_cases_in_pool"]));
+      expect(stop[0].what, id).toMatch(/Skip/);
+      // No line was added for the main thread's own way: the only cancel lines are the flag and the
+      // catalogue's cancel events, and the Stop step moves only along those events.
+      expect(channelsOf(id).filter((c) => /cancel/.test(c)).sort(), id).toEqual(["cancel-event-1", "cancel-event-2", "cancel-flag"]);
+      for (const m of stop[0].move ?? []) expect(m.on, id).toMatch(/^cancel-event-\d$/);
+      for (const lit of stop[0].light ?? []) expect(["job-mirror", "job-main", "token", "cancel-event-1", "cancel-event-2"], id).toContain(lit);
+    }
+  });
+
+  it("the full picture has two workers with one child each, says 'and so on', and has every level alive at once", () => {
+    const s = byId("full-picture");
+    const ids = idsOf("full-picture");
+    for (const wanted of ["server", "job", "worker-1", "worker-2", "child-1", "child-2", "job-pool", "job-mirror"]) expect(ids, wanted).toContain(wanted);
+    for (const unwanted of ["worker-3", "child-job", "job-writer", "browser"]) expect(ids, unwanted).not.toContain(unwanted);
+    expect(text("full-picture")).toMatch(/and so on/);
+    const together = s.steps.findIndex((_, i) => ["server", "job", "worker-1", "worker-2", "child-1", "child-2"].every((id) => computeState(s, i).alive.has(id)));
+    expect(together).toBeGreaterThanOrEqual(0);
+  });
+
+  it("the full picture fits a 1366x768 window: its picture is zoomed to at least 0.55", () => {
+    // The picture's pane is the window less the 360 px narration panel; the header and controls take about 180 px.
+    const { parts } = scenarioGraph(byId("full-picture"));
+    const boxes = parts.filter((p) => p.type !== "row");
+    const width = Math.max(...boxes.map((p) => p.x + p.w)) - Math.min(...boxes.map((p) => p.x));
+    const height = Math.max(...boxes.map((p) => p.y + p.h)) - Math.min(...boxes.map((p) => p.y));
+    const zoom = Math.min((1366 - 360 - 48) / width, (768 - 180 - 48) / height);
+    expect(zoom).toBeGreaterThanOrEqual(0.55);
+  });
+});
+
 // Scenario 7 (docs/plans/process-visualiser.md, MUST 3): the server dies and the watchdogs end
 // the job, then the pool workers, then each solver child; the next start marks the job interrupted.
 describe("scenario 7, the server dies", () => {
   const s = SCENARIOS.find((x) => x.id === "server-dies")!;
   const firstLighting = (id: string) => s.steps.findIndex((step) => step.light?.includes(id as never));
 
-  it("comes after Stop, in the plan's order", () => {
+  it("comes after the full picture, in the plan's order", () => {
     expect(s).toBeDefined();
-    expect(SCENARIOS.findIndex((x) => x.id === "server-dies")).toBeGreaterThan(SCENARIOS.findIndex((x) => x.id === "stop"));
+    expect(SCENARIOS.findIndex((x) => x.id === "server-dies")).toBeGreaterThan(SCENARIOS.findIndex((x) => x.id === "full-picture"));
   });
 
   it("shows the order: job watchdog (1 s), pool worker watchdogs, solver child lifelines, then the next start", () => {

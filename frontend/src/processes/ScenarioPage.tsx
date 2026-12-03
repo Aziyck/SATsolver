@@ -69,7 +69,8 @@ function Picture({ scenario, copy, state, stepKey }: { scenario: Scenario; copy:
           nodesConnectable={false}
           elementsSelectable={false}
           fitView
-          fitViewOptions={{ padding: { top: "24px", left: "24px", right: "24px", bottom: "24px" } }}
+          // Left room for lines that loop out of a card's left side (the server's lock and database lines).
+          fitViewOptions={{ padding: { top: "24px", left: "72px", right: "24px", bottom: "24px" } }}
           minZoom={0.15}
           maxZoom={2.5}
           proOptions={{ hideAttribution: true }}

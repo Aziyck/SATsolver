@@ -1,3 +1,7 @@
 # Runtime dependencies of the web app (the solvers and encoders are pure Python).
 fastapi>=0.110
 uvicorn[standard]>=0.29
+# opentelemetry-api 1.46.0 (a FastAPI dependency) makes every FastAPI request
+# raise "TypeError: get_logger() takes 1 positional argument". Drop this cap
+# once a FastAPI or OpenTelemetry release works with 1.46+.
+opentelemetry-api<1.46

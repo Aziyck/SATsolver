@@ -32,7 +32,8 @@
 - To check a UI change by eye: start the server on a temp data dir, create
   jobs with `curl -X POST localhost:<port>/api/jobs` (same body as the UI),
   and take the screenshots with `frontend/e2e/screenshot.mjs`
-  (`frontend/AGENTS.md`). Mantine's SegmentedControl
+  (`frontend/AGENTS.md`). A flow that needs clicks first starts from a copy
+  of that script, which imports the pinned Playwright. Mantine's SegmentedControl
   and Switch hide their inputs: click `label[for$="-<value>"]`, or the
   switch role with `{ force: true }`.
 - A push to `main` starts two workflows: "CI" (the tests) and "pages build

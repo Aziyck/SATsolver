@@ -86,3 +86,10 @@ say in, at most three; the rest stay in the pull request. One line each:
 ```
 
 A choice the owner overturns becomes a new item.
+
+**Done when** the report reads to a cold reader (`AGENTS.md`,
+"Conventions"): read it once as the owner who saw none of the session.
+Each name in it (a function, a label, a field, an item ID) is one the
+owner already knows or comes with a few plain words, each point says what
+the owner will notice and why it matters, and each value in it is one the
+owner has seen or is the current one.

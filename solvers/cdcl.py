@@ -18,6 +18,7 @@ import random
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from solvers.formula import normalise_formula
 
 
 # Asking the cancel token whether to stop is cheap but not free (it reads a
@@ -59,47 +60,6 @@ class Clause:
     lbd: int | None = None
     last_used: int = 0
     deleted: bool = False
-
-
-def _normalise_formula(clauses):
-    """
-    Remove duplicate literals and skip tautologies like (x OR not x).
-
-    A tautological clause is always true, so it does not constrain the solver.
-    If an empty clause remains, the formula is immediately UNSAT.
-    """
-    clean_clauses = []
-    variables = set()
-    has_empty_clause = False
-
-    for clause in clauses:
-        seen = set()
-        clean = []
-        tautology = False
-
-        for lit in clause:
-            lit = int(lit)
-            if lit == 0:
-                continue
-            # Every variable of the input gets a value in the model, even one
-            # that only appears in a dropped tautology.
-            variables.add(abs(lit))
-            if -lit in seen:
-                tautology = True
-                continue
-            if lit not in seen:
-                seen.add(lit)
-                clean.append(lit)
-
-        if tautology:
-            continue
-        if not clean:
-            has_empty_clause = True
-        else:
-            clean_clauses.append(clean)
-
-    max_var = max(variables) if variables else 0
-    return clean_clauses, sorted(variables), max_var, has_empty_clause
 
 
 def _dedupe_clause(lits):
@@ -356,7 +316,7 @@ def cdcl(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    normalised, variables, max_var, has_empty_clause = _normalise_formula(clauses)
+    normalised, variables, has_empty_clause = normalise_formula(clauses)
     stored_literals = sum(len(lits) for lits in normalised)
     stored_literals_peak = stored_literals
 
@@ -369,6 +329,7 @@ def cdcl(
 
     # Per-variable arrays, indexed by variable number. reasons[var] is the
     # clause that forced var; None means it was a decision (or is unassigned).
+    max_var = variables[-1]
     assignment = [None] * (max_var + 1)   # None, True, or False
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation

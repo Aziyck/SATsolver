@@ -51,6 +51,10 @@ recursive version (archived in `legacy/dpll_recursive.py`): on clean formulas,
 which is everything the app's encoders produce, both make exactly the same
 decisions and reach the same conflicts. The inside is different.
 
+DPLL uses the [shared input normalisation](cdcl.md#cnf-in-one-paragraph)
+before building its clause counters. It returns UNSAT if any clause is empty
+after normalisation.
+
 ### Clause counters instead of copying the formula
 
 The recursive version built a new, simplified formula for every branch:

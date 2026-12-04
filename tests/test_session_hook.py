@@ -44,6 +44,8 @@ class SessionStartHookTest(unittest.TestCase):
         stubs.mkdir()
         for name, body in STUBS.items():
             (stubs / name).write_text("#!/bin/sh\n" + body, newline="\n")
+            # PATH lookup skips a file without the execute bit and finds the real tool.
+            (stubs / name).chmod(0o755)
         env = dict(
             os.environ,
             CLAUDE_CODE_REMOTE="true",

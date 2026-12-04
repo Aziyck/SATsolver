@@ -16,7 +16,7 @@
   [ADR 0006](../../adr/0006-the-solver-child-ends-with-its-stdin.md) (the
   lifeline), [ADR 0012](../../adr/0012-the-process-visualiser-is-a-react-flow-page.md)
   (React Flow), the existing visualisers in `docs/visualisations/`,
-  [memory-measurement.md](../memory-measurement.md) (Measure memory, #144)
+  [memory-measurement.md](memory-measurement.md) (Measure memory, #144)
 - **Issues:** #184
 
 ## Problem statement

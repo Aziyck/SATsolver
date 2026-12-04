@@ -6,7 +6,7 @@
   task notes.
 - **Written:** 2026-11-16, from the architecture review of commit `8b567ef`
 - **Related:** [run metadata](run-metadata.md), [PyPy solver runner](pypy-solver-runner.md),
-  [memory measurement](../memory-measurement.md) (all three add fields and
+  [memory measurement](memory-measurement.md) (all three add fields and
   statistics to the code below), [architecture guide](../../guide/architecture.md),
   [audit](../../reviews/2026-10-16-audit.md) A7, A10, A15, A16, A22
 - Item format, difficulty and closing rule: [README.md](../README.md)
@@ -168,7 +168,7 @@ way.
     a built-in measure, it is not a solver statistic). An unknown key still
     falls back to its own name. Update the rule in `AGENTS.md` ("Every new
     stat key gets a label...") to name the catalog, and the "Where the
-    numbers live" part of [memory-measurement.md](../memory-measurement.md).
+    numbers live" part of [memory-measurement.md](memory-measurement.md).
 
     Built as written, with details the plan left open. `statLabel` and
     `statHelp` take the catalog's list as a second argument; components get it

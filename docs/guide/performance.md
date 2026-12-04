@@ -441,7 +441,7 @@ of the rest is encoding and parsing the JSON (0.9 s and 1.4 s).
 
 ## Memory
 
-Two numbers per run, from [the memory plan](../plans/memory-measurement.md);
+Two numbers per run, from [the memory plan](../plans/done/memory-measurement.md);
 how to switch them on and read them is in
 [Benchmarking](benchmarking.md#measuring-memory).
 

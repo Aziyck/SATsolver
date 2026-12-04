@@ -3,7 +3,7 @@
 - **Written:** 2026-11-30
 - **Related:** [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md)
   (the hash rule), [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)
-  (one stored entry per formula), [memory-measurement.md](memory-measurement.md)
+  (one stored entry per formula), [memory-measurement.md](done/memory-measurement.md)
   (`peak_memory_mb`), issue #104 (A6, rows kept in server memory), issue #127
   (A24, size recounted per case), [Benchmarking](../guide/benchmarking.md),
   [encodings](../algorithms/encodings.md)

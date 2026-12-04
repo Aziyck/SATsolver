@@ -171,11 +171,14 @@ def canonical_dimacs_lines(clauses: list[list[int]]):
     hash fed from them holds only the sorted copy, not the whole text.
     """
 
-    max_var, clause_count = clause_stats(clauses)
-    ordered = sorted(sorted(clause, key=lambda lit: (abs(lit), lit > 0)) for clause in clauses)
-    yield f"p cnf {max_var} {clause_count}\n"
+    # A plain sort puts -v before v; the stable sort by abs then orders by variable and keeps that
+    # (the order of the key (abs(lit), lit > 0), without a Python function call per literal).
+    ordered = sorted([sorted(sorted(clause), key=abs) for clause in clauses])
+    # Sorted by variable, so a clause's last literal holds its largest variable.
+    max_var = max((abs(clause[-1]) for clause in ordered if clause), default=0)
+    yield f"p cnf {max_var} {len(ordered)}\n"
     for clause in ordered:
-        yield " ".join(map(str, (*clause, 0))) + "\n"
+        yield (" ".join(map(str, clause)) + " 0\n") if clause else "0\n"
 
 
 def canonical_dimacs(clauses: list[list[int]]) -> str:

@@ -26,8 +26,9 @@
 - Playwright is pinned in `frontend/package.json`, and each Playwright version
   runs only its own Chromium build. After changing the pin, run
   `npx playwright install chromium` (the session hook does it in cloud
-  sessions); the pin stays at a version whose Chromium installs on the CI's
-  `ubuntu-latest`.
+  sessions; the cloud environment must allow the host `cdn.playwright.dev`,
+  or the hook warns and the install is retried next session); the pin stays
+  at a version whose Chromium installs on the CI's `ubuntu-latest`.
 - To check a UI change by eye: start the server on a temp data dir, create
   jobs with `curl -X POST localhost:<port>/api/jobs` (same body as the UI),
   and screenshot with a small Playwright script that imports

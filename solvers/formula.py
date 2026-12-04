@@ -40,6 +40,19 @@ def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]]
     return clean_clauses, sorted(variables), has_empty_clause
 
 
+def occurrence_lists(formula, max_var):
+    """occurs[max_var + lit] = indices of the clauses that contain lit.
+
+    The offset keeps negative literals at non-negative positions. Built once
+    per solve, so the plain loops are fine.
+    """
+    occurs = [[] for _ in range(2 * max_var + 1)]
+    for index, clause in enumerate(formula):
+        for lit in clause:
+            occurs[max_var + lit].append(index)
+    return occurs
+
+
 def positive_int(value, default):
     """An int of at least 1; `default` when the value is not a number."""
     try:

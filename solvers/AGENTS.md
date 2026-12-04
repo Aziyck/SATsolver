@@ -17,7 +17,8 @@ Solvers know nothing about problems, files or the web. They take
   above 1,000,000 and mostly unused.
 - Option parsing, the seeded generator and the debug-line limit are shared in
   `solvers/formula.py` (`positive_int`, `flag`, `make_rng`, `log_settings`,
-  `DebugLog`, `solver_result`); a solver does not parse them itself. The
+  `DebugLog`, `solver_result`); a solver does not parse them itself. DPLL and
+  WalkSAT build their occurrence lists with `occurrence_lists` there. The
   per-flip debug guards in `walksat()` check `log_mode` and `log_debug.emitted`
   first on purpose, to skip building the message on every flip.
 - Every solver is in `tests/test_solver_agreement.py`: complete solvers must

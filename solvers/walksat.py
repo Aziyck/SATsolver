@@ -28,7 +28,16 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, flag, log_settings, make_rng, normalise_formula, positive_int, solver_result
+from solvers.formula import (
+    DebugLog,
+    flag,
+    log_settings,
+    make_rng,
+    normalise_formula,
+    occurrence_lists,
+    positive_int,
+    solver_result,
+)
 
 
 # Cancel/timeout checks happen every CHECK_EVERY flips (see cdcl.py).
@@ -85,10 +94,7 @@ class LocalSearchState:
         max_var = max(variables) if variables else 0
         self.offset = max_var
         self.values = values  # list indexed by variable: True / False
-        self.occurs = [[] for _ in range(2 * max_var + 1)]
-        for index, clause in enumerate(clauses):
-            for lit in clause:
-                self.occurs[max_var + lit].append(index)
+        self.occurs = occurrence_lists(clauses, max_var)
         count = len(clauses)
         self.true_count = [0] * count
         self.true_sum = [0] * count

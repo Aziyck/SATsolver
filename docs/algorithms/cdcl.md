@@ -23,6 +23,12 @@ means "variable x is true" and `-x` means "x is false":
 A clause is satisfied when one of its literals is true; the formula when all
 clauses are.
 
+All solvers use `solvers/formula.py` to remove zeros, repeated literals and
+tautological clauses before search. The helper keeps the input order of the
+surviving clauses and literals, collects all variables for the model, and
+flags empty clauses. CDCL returns UNSAT for an empty clause and takes the
+largest variable number from the sorted list when it allocates its arrays.
+
 ## The main loop
 
 ```text

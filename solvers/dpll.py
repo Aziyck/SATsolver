@@ -27,39 +27,11 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from solvers.formula import normalise_formula
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
 CHECK_EVERY = 2048
-
-
-def _normalise_formula(clauses):
-    """Drop zeros, repeated literals and tautologies; collect the variables."""
-    clean_clauses = []
-    variables = set()
-    has_empty_clause = False
-    for clause in clauses:
-        seen = set()
-        clean = []
-        tautology = False
-        for lit in clause:
-            lit = int(lit)
-            if lit == 0:
-                continue
-            variables.add(abs(lit))
-            if -lit in seen:
-                tautology = True
-                continue
-            if lit not in seen:
-                seen.add(lit)
-                clean.append(lit)
-        if tautology:
-            continue
-        if clean:
-            clean_clauses.append(clean)
-        else:
-            has_empty_clause = True
-    return clean_clauses, sorted(variables), has_empty_clause
 
 
 def dpll(
@@ -147,7 +119,7 @@ def dpll(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    formula, variables, has_empty_clause = _normalise_formula(clauses)
+    formula, variables, has_empty_clause = normalise_formula(clauses)
     # DPLL learns nothing, so its stored literals are the formula's, the same
     # count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)

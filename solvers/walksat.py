@@ -29,6 +29,7 @@ import random
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from solvers.formula import normalise_formula
 
 
 # Cancel/timeout checks happen every CHECK_EVERY flips (see cdcl.py).
@@ -44,45 +45,6 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-
-
-def _normalise_formula(clauses):
-    """
-    Prepare a CNF formula for local search.
-
-    Duplicate literals are removed and tautological clauses are skipped because
-    they are already satisfied by every assignment. An empty clause is recorded
-    because no complete assignment can satisfy it. Every variable of the input
-    is collected, so the model gives each one a value.
-    """
-    clean_clauses = []
-    variables = set()
-    has_empty_clause = False
-
-    for clause in clauses:
-        seen = set()
-        clean = []
-        tautology = False
-
-        for lit in clause:
-            lit = int(lit)
-            if lit == 0:
-                continue
-            variables.add(abs(lit))
-            if -lit in seen:
-                tautology = True
-            elif lit not in seen:
-                clean.append(lit)
-                seen.add(lit)
-
-        if tautology:
-            continue
-        if clean:
-            clean_clauses.append(clean)
-        else:
-            has_empty_clause = True
-
-    return clean_clauses, sorted(variables), has_empty_clause
 
 
 def probsat_weights(max_clause_length, max_break, cb=None):
@@ -396,7 +358,7 @@ def walksat(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    formula, variables, has_empty_clause = _normalise_formula(clauses)
+    formula, variables, has_empty_clause = normalise_formula(clauses)
     # Local search learns nothing, so its stored literals are the formula's,
     # the same count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)

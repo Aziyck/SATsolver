@@ -18,6 +18,10 @@ differ only in how they pick the variable to flip. The version that mixed the
 two ideas (ProbSAT with a noise option and a make/break weight) is archived in
 `legacy/walksat_original.py`.
 
+Both use the [shared input normalisation](cdcl.md#cnf-in-one-paragraph)
+before assigning compact variable numbers. An empty clause ends the run with
+UNKNOWN.
+
 ## The loop
 
 ```text

@@ -213,11 +213,17 @@ mention in an issue or pull request from a user with write access.
 
 ## Conventions
 
-- Replies, progress updates, commit messages and pull requests: shortest
-  form that stays clear. Grammar may go for concision (fragments, no
-  articles). Commits and pull requests are read later without the
-  session's context: each claim names its file, test or term instead of
-  leaning on the session. Docs: full sentences.
+- Commit messages and pull requests: shortest form that stays clear.
+  Grammar may go for concision (fragments, no articles). They are read
+  later without the session's context: each claim names its file, test or
+  term instead of leaning on the session.
+- Replies, progress updates and reports to the owner: plain full sentences
+  for a **cold reader**, someone who saw none of the session. Lead with what
+  the owner will notice (on a page, in a number, in a job's status) and why
+  it matters; a function or file name comes last, as where to change it.
+  Give each term the owner has not met a few plain words. State the current
+  fact on its own; a value or option comes in only when the owner saw it.
+  Docs: full sentences.
 - **Skills.** A new skill must replace an existing one, or do a job already
   done by hand three times. A skill is refined only after three uses since
   its last change. Before writing or changing a skill, `AGENTS.md` or

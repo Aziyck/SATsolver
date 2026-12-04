@@ -221,8 +221,9 @@ mention in an issue or pull request from a user with write access.
   done by hand three times. A skill is refined only after three uses since
   its last change. Before writing or changing a skill, `AGENTS.md` or
   `CLAUDE.md`, read the `writing-for-agents` skill.
-- Python 3.10+, standard library `unittest`, solvers pure Python. A package that
-  would much simplify or fix a problem: say so, owner decides. A runtime one needs a good reason.
+- Python 3.10+, standard library `unittest`, solvers pure Python. When a
+  dependency (dev or runtime) would much simplify or fix a problem, say so and
+  let the owner decide; a runtime one still needs a good reason.
 - Use ASCII in Python source and docs. The UI may use typographic symbols
   where it helps (for example `µs`).
 - Comments explain why, especially around SAT and CDCL logic.

@@ -149,15 +149,20 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
 
-    uvicorn.run(
-        "sat_web.api:create_app",
-        factory=True,
-        host=args.host,
-        port=port,
-        reload=args.dev,
-        reload_dirs=[str(ROOT / name) for name in ("sat_web", "sat_core", "problems", "solvers")] if args.dev else None,
-        log_level="warning",
-    )
+    try:
+        uvicorn.run(
+            "sat_web.api:create_app",
+            factory=True,
+            host=args.host,
+            port=port,
+            reload=args.dev,
+            reload_dirs=[str(ROOT / name) for name in ("sat_web", "sat_core", "problems", "solvers")] if args.dev else None,
+            log_level="warning",
+        )
+    except KeyboardInterrupt:
+        # Some Uvicorn versions re-raise SIGINT after the lifespan has shut down.
+        pass
+    print("[wizsat] Stopped.")
 
 
 if __name__ == "__main__":

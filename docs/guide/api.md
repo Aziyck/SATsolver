@@ -380,9 +380,11 @@ and then batches of events:
 | `{"type": "numbering_reset"}` | job numbers restart at 1; drop anything cached by job id |
 | `{"type": "resync"}` | this client fell behind and events were dropped; fetch the state again |
 
-The socket is read-only; actions go through the REST endpoints. After a
-reconnect, refetch what you display, since events sent while you were
-disconnected are not replayed.
+The socket is read-only. The server ignores client messages and actions go
+through the REST endpoints. The subscription ends when the client disconnects
+or the server shuts down, even if the socket is idle. After a reconnect,
+refetch what you display, since events sent while you were disconnected are
+not replayed.
 
 An event can arrive while a `GET` for the same job is in flight, and the
 `GET` reply can be older than the event. The web UI handles this with `rev`

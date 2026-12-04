@@ -8,12 +8,16 @@ A skipped module looks like a pass ("OK (skipped=1)"), so CI and agent
 sessions set WIZSAT_REQUIRE_API_TESTS=1, which turns the skip into a failure.
 """
 
+import asyncio
 import csv
 import io
 import json
 import os
 import platform
+import signal
+import socket
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -25,8 +29,9 @@ try:
     from fastapi.testclient import TestClient
     import starlette.testclient
     from starlette.websockets import WebSocketDisconnect
+    from websockets import connect
 except ImportError as exc:  # pragma: no cover
-    install_hint = "fastapi/httpx not installed; run: python -m pip install -r requirements-dev.txt"
+    install_hint = "web dependencies not installed; run: python -m pip install -r requirements-dev.txt"
     if os.environ.get("WIZSAT_REQUIRE_API_TESTS", "").lower() not in ("", "0", "false"):
         raise ImportError(f"WIZSAT_REQUIRE_API_TESTS is set, but {install_hint}") from exc
     raise unittest.SkipTest(install_hint) from None
@@ -50,6 +55,65 @@ LOCAL = "localhost:8000"
 
 def local_client(settings: Settings) -> TestClient:
     return TestClient(create_app(settings), base_url=f"http://{LOCAL}")
+
+
+@unittest.skipIf(os.name == "nt", "Sending Ctrl+C to a subprocess requires a shared Windows console")
+class ServerShutdownTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_sigint_stops_server_with_idle_websocket(self):
+        # Observe the real lifespan cleanup in the child and avoid probing the local PyPy.
+        script = """
+from sat_web import api
+from sat_web.__main__ import main
+from sat_web.manager import JobManager
+
+shutdown = JobManager.shutdown
+def report_shutdown(manager):
+    shutdown(manager)
+    print('JobManager.shutdown completed')
+
+JobManager.shutdown = report_shutdown
+api.find_pypy = lambda: None
+main()
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            with subprocess.Popen(
+                [sys.executable, "-c", script, "--no-browser", "--skip-build", "--strict-port", "--port", str(port)],
+                cwd=Path(__file__).resolve().parents[1],
+                env={**os.environ, "WIZSAT_DATA_DIR": folder, "WEB_CONCURRENCY": "1"},
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ) as server:
+                try:
+                    client = await asyncio.wait_for(self.connect_to_server(server, port), timeout=10)
+                    self.addAsyncCleanup(client.close)
+                    self.assertEqual(json.loads(await asyncio.wait_for(client.recv(), timeout=3))["type"], "hello")
+                    server.send_signal(signal.SIGINT)
+                    try:
+                        output, _ = await asyncio.to_thread(server.communicate, timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.fail("Server stayed up after one SIGINT with an idle WebSocket")
+                    self.assertEqual(server.returncode, 0, output)
+                    self.assertIn("JobManager.shutdown completed", output)
+                    self.assertIn("[wizsat] Stopped.", output)
+                    self.assertNotIn("Traceback", output)
+                    self.assertNotIn("timeout graceful shutdown exceeded", output)
+                finally:
+                    if server.poll() is None:
+                        server.kill()
+                        server.communicate()
+
+    async def connect_to_server(self, server, port):
+        # Newer WebSocket clients honor system proxies, even in tests.
+        with mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1"}):
+            while server.poll() is None:
+                try:
+                    return await connect(f"ws://127.0.0.1:{port}/api/ws")
+                except ConnectionRefusedError:
+                    await asyncio.sleep(0.05)
+        output, _ = server.communicate()
+        self.fail(f"Server exited before the WebSocket could connect:\n{output}")
 
 
 class ApiTestCase(unittest.TestCase):
@@ -411,6 +475,7 @@ class JobTests(ApiTestCase):
         with self.client.websocket_connect(f"ws://{LOCAL}/api/ws") as socket:
             hello = socket.receive_json()
             self.assertEqual(hello["type"], "hello")
+            socket.send_text("ignored by the read-only socket")
             job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
             seen = set()
             revs = []

@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Collection, Literal
 from urllib.parse import urlsplit
 
+from anyio import create_task_group
+from anyio.abc import TaskGroup
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -548,16 +550,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await websocket.accept()
         manager = manager_of(websocket)
         subscriber = manager.subscribe()
+
+        async def send_events(tasks: TaskGroup) -> None:
+            try:
+                await websocket.send_json({"type": "hello", "version": VERSION, "jobs": manager.summaries()})
+                while True:
+                    message = await subscriber.get()
+                    batch = [message]
+                    while not subscriber.empty() and len(batch) < 500:
+                        batch.append(subscriber.get_nowait())
+                    await websocket.send_json({"type": "batch", "events": batch})
+            except (WebSocketDisconnect, RuntimeError):
+                # A send can notice the close before the receive loop does.
+                tasks.cancel_scope.cancel()
+
         try:
-            await websocket.send_json({"type": "hello", "version": VERSION, "jobs": manager.summaries()})
-            while True:
-                message = await subscriber.get()
-                batch = [message]
-                while not subscriber.empty() and len(batch) < 500:
-                    batch.append(subscriber.get_nowait())
-                await websocket.send_json({"type": "batch", "events": batch})
-        except (WebSocketDisconnect, RuntimeError):
-            pass
+            async with create_task_group() as tasks:
+                tasks.start_soon(send_events, tasks)
+                # A browser close or server shutdown must wake an idle subscriber.
+                while (await websocket.receive())["type"] != "websocket.disconnect":
+                    pass
+                tasks.cancel_scope.cancel()
         finally:
             manager.unsubscribe(subscriber)
 

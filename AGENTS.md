@@ -41,6 +41,8 @@ missing dependency fails the run instead.
 
 The e2e tests start `python -m sat_web --skip-build --strict-port --port 8799`
 with a temporary `WIZSAT_DATA_DIR`. Set `WIZSAT_PYTHON` to pick the interpreter.
+On POSIX, the API suite also sends SIGINT to a real launcher subprocess with
+an idle WebSocket to verify clean shutdown.
 
 ## Layout
 

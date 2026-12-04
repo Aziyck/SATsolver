@@ -363,7 +363,12 @@ jobs that were running when the server stopped are marked *interrupted*.
   linked. The "What if" scenarios (no pipe threads, no `JobManager.lock`)
   show the process they concern twice on their page, as built and without,
   and play both step for step; the broken copy ends with a red badge that
-  names the failure, and a short explanation under it. The page is part of the app at `/processes/`; the Learn page opens
+  names the failure, and a short explanation under it. The two benchmark
+  scenarios (the sequential one and the full picture) have a **Measure
+  memory** checkbox under the picture: switched on, they show a solver child
+  for every run on CPython too, as a benchmark with that option has, and the
+  address names the variant (`#/benchmark-sequential-memory/9`). The page is
+  part of the app at `/processes/`; the Learn page opens
   it in its own tab, and it wants a screen of at least 1366 x 768.
 
 ## Files you can import and export

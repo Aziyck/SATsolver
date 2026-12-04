@@ -358,7 +358,7 @@ solver, so the GIL costs them nothing: they sleep almost all the time.
 | server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; the pool threads of slow endpoints | the job's event queue; `CANCEL_GRACE_SECONDS`; requests |
 | job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop and Skip to pass on |
 | pool worker (`workers` > 1) | one benchmark | `parent-watchdog` | the job process ending |
-| solver child (PyPy jobs only) | one run | `stdin-lifeline` | its stdin reaching its end |
+| solver child (PyPy jobs, and benchmarks with Measure memory) | one run | `stdin-lifeline` | its stdin reaching its end |
 
 The process that starts a solver child (the job process, or a pool worker)
 adds three threads for that run: one writes the request to the child's

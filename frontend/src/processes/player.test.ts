@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressOf, computeState, lastGoodStep, parseAddress, scenarioGraph, stepCss, StepError, type Scenario } from "./player";
+import { addressOf, baseScenarios, computeState, lastGoodStep, parseAddress, scenarioGraph, stepCss, StepError, switchVariant, variantPair, type Scenario } from "./player";
 
 const scenario: Scenario = {
   id: "tiny",
@@ -215,5 +215,49 @@ describe("a what-if scenario (twin)", () => {
     const css = stepCss(computeState(twin, 1).without!, parts, channels, ".picture-b");
     expect(css).toContain('.picture-b .react-flow__edge[data-id="spawn-child-job"]');
     for (const rule of css.split("\n")) for (const selector of rule.split("{")[0].split(",")) expect(selector.trim().startsWith(".picture-b ")).toBe(true);
+  });
+});
+
+// A variant is a scenario of its own (own id, own steps) that a toggle on its base reaches (VIS-6).
+describe("variants", () => {
+  const variant: Scenario = { ...scenario, id: "tiny-memory", title: "A tiny scenario, with memory", variant: { of: "tiny", label: "Measure memory" }, steps: [...scenario.steps, { what: "More.", where: ["sat_core/jobs.py:execute_job"] }] };
+  const other: Scenario = { ...scenario, id: "other", title: "Another" };
+  const all = [scenario, other, variant];
+
+  it("the picker lists the scenarios that are not variants", () => {
+    expect(baseScenarios(all).map((s) => s.id)).toEqual(["tiny", "other"]);
+  });
+
+  it("pairs a scenario with its variant from either side, and a scenario without one with none", () => {
+    expect(variantPair(all, scenario)).toEqual({ base: scenario, variant });
+    expect(variantPair(all, variant)).toEqual({ base: scenario, variant });
+    expect(variantPair(all, other)).toEqual({ base: other, variant: null });
+  });
+
+  it("an address names a variant by its own id", () => {
+    expect(parseAddress("#/tiny-memory/5", all)).toEqual({ view: "scenario", index: 2, step: 4 });
+    expect(addressOf({ view: "scenario", index: 2, step: 4 }, all)).toBe("#/tiny-memory/5");
+    // The base has four steps and the variant five: a step the base lacks is not found there.
+    expect(parseAddress("#/tiny/5", all)).toMatchObject({ step: 0, notice: expect.any(String) });
+  });
+
+  it("switching goes to the other scenario of the pair at the same step, or at its last one when it has fewer", () => {
+    expect(switchVariant(all, scenario, 2)).toEqual({ view: "scenario", index: 2, step: 2 });
+    expect(switchVariant(all, variant, 2)).toEqual({ view: "scenario", index: 0, step: 2 });
+    expect(switchVariant(all, variant, 4)).toEqual({ view: "scenario", index: 0, step: 3 });
+  });
+
+  it("switching uses the variant's align to stay at the same moment", () => {
+    // Variant steps 2 to 4 (0-based 1..3) all belong to base step 2 (0-based 1); the variant has two more steps than the base.
+    const aligned: Scenario = { ...variant, variant: { of: "tiny", label: "Measure memory", align: [0, 1, 1, 1, 2, 3] }, steps: [...variant.steps, { what: "Again.", where: ["sat_core/jobs.py:execute_job"] }] };
+    const list = [scenario, other, aligned];
+    expect(switchVariant(list, scenario, 1)).toEqual({ view: "scenario", index: 2, step: 1 });
+    expect(switchVariant(list, scenario, 3)).toEqual({ view: "scenario", index: 2, step: 5 });
+    expect(switchVariant(list, aligned, 3)).toEqual({ view: "scenario", index: 0, step: 1 });
+    expect(switchVariant(list, aligned, 5)).toEqual({ view: "scenario", index: 0, step: 3 });
+  });
+
+  it("switching a scenario with no variant stays where it is", () => {
+    expect(switchVariant(all, other, 1)).toEqual({ view: "scenario", index: 1, step: 1 });
   });
 });

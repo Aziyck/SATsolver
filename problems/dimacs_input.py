@@ -8,6 +8,8 @@ use to reopen the formula as the problem it was generated from.
 
 from __future__ import annotations
 
+import copy
+from functools import lru_cache
 from typing import Any
 
 from problems.assignment import assignment_bits
@@ -23,6 +25,17 @@ p cnf 3 3
 -1 2 0
 -2 3 0
 """
+
+
+@lru_cache(maxsize=2)
+def _parse_formula(text: str):
+    """Parse once per text: validate, size check, encode and preview all read the same file.
+
+    A 21 MB file takes seconds to parse. Errors are not cached (an exception
+    leaves no entry). Two entries cover the file being edited plus the one
+    before it; a big formula stays in memory until it is pushed out.
+    """
+    return parse_dimacs(text)
 
 
 @register_problem
@@ -49,8 +62,9 @@ class DimacsInput(ProblemSpec):
     )
 
     def parse_formula(self, params: dict[str, Any]):
+        # The result is shared by every caller with this text: read it, never change it.
         try:
-            return parse_dimacs(params["cnf"]["text"])
+            return _parse_formula(params["cnf"]["text"])
         except DimacsError as exc:
             raise ParamError({"cnf": str(exc)}) from None
 
@@ -75,13 +89,15 @@ class DimacsInput(ProblemSpec):
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=formula.clauses,
+            # Copies: the parsed formula is shared, and a solver or benchmark
+            # may change its instance. Copying is far cheaper than parsing.
+            clauses=[list(clause) for clause in formula.clauses],
             metadata={
                 "variables": variables,
                 "declared_clauses": formula.declared_clauses,
                 "source": params["cnf"].get("name") or "",
-                "warnings": formula.warnings,
-                "app_header": formula.app_header,
+                "warnings": list(formula.warnings),
+                "app_header": copy.deepcopy(formula.app_header),
             },
             decoder=lambda solution: assignment_bits(solution, variables),
         )
@@ -109,7 +125,7 @@ class DimacsInput(ProblemSpec):
         return {
             "variables": formula.variables,
             "clauses": len(formula.clauses),
-            "sample": formula.clauses[:12],
-            "warnings": formula.warnings,
-            "app_header": formula.app_header,
+            "sample": [list(clause) for clause in formula.clauses[:12]],
+            "warnings": list(formula.warnings),
+            "app_header": copy.deepcopy(formula.app_header),
         }

@@ -161,8 +161,9 @@ entry per hash and `version`, and answers with the highest `version` stored;
 `404` when none is. An entry stays when its jobs are deleted. The server
 stores the features a job sends (in a `cnf_features` event, or as
 `cnf_features` inside its `instance` event); the job's own `instance` keeps
-only the hash. Solve, encode and benchmark jobs start sending them in later
-items of the [CNF features plan](../plans/cnf-features.md).
+only the hash. Solve and encode jobs send them in their `instance` event;
+benchmarks start sending them in a later item of the
+[CNF features plan](../plans/cnf-features.md).
 
 ## Jobs
 
@@ -283,7 +284,7 @@ The summary plus:
 | Key | Content |
 |---|---|
 | `request` | the normalized request |
-| `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file` |
+| `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file`, `cnf_sha256` (the CNF hash, the key of [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256); `null` when the features failed or were stopped; absent on jobs stored before it) |
 | `result` | the solver result (solve jobs): `solver`, `solver_label`, `options`, `status`, `elapsed`, `stats` (besides the solver's own statistics, `baseline_memory_mb` and `peak_memory_mb` in MiB: the peak of the process that ran the solver before and after it ran, that is the job's process, or the solver child for a job whose `interpreter` is `pypy`; absent when the platform cannot report memory), `decoded`, `verified`, `check_errors`, `expected`, `timeout`, `error`, `model_file` |
 | `errors` | field errors if the job failed validation inside the worker |
 | `environment` | the machine and software the worker ran on, from `sat_core/environment.py`: `python_implementation`, `python_version`, `os`, `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `ram_total_gb`, `wizsat_version`, `git_commit`, `git_dirty`. The first two and `wizsat_version` are always set (the first two are `"unknown"` and `""` when the `WIZSAT_SOLVER_PYTHON` interpreter does not answer); any other fact that could not be read is `null`. The whole value is `null` before the worker starts and for jobs stored before it was recorded. Not in the summary; it arrives as its own `environment` live event when the worker reports it. See [The `environment` value](#the-environment-value) |
@@ -374,7 +375,7 @@ Cancel, skip and rerun return a job summary.
 | `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000) |
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `run` column tells them apart) |
-| `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked |
+| `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256` and `instance.cnf_features` are `null`) |
 | `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
 
 Only `instance.cnf` and `model.txt` can be downloaded from a job folder. The

@@ -1,24 +1,29 @@
+import hashlib
 import json
 import os
 import platform
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from fake_python import write_fake_python
 from sat_core.benchmark import parse_request
-from sat_core.dimacs import parse_dimacs
+from sat_core.dimacs import canonical_dimacs, parse_dimacs
 from sat_core.environment import run_environment
+from sat_core import jobs as jobs_module
 from sat_core.jobs import execute_job, parse_solve_request, recorded_interpreter, solve_job
 from sat_core.params import ParamError
+from sat_core.solver_registry import run_solver
 from sat_core.runtime import (
     EVENT_CANCELLED,
     EVENT_DONE,
     EVENT_ENVIRONMENT,
     EVENT_ERROR,
     EVENT_INSTANCE,
+    EVENT_LOG,
     EVENT_PROGRESS,
     EVENT_RESULT,
     EVENT_ROW,
@@ -388,10 +393,23 @@ class PayloadShapeTests(unittest.TestCase):
 
         # Timings and memory are the only values that differ between runs; they must still be there.
         stats = payloads["result"]["stats"]
-        measured = ((payloads["instance"], "encode_seconds"), (payloads["result"], "elapsed"), (stats, "elapsed"))
+        measured = (
+            (payloads["instance"], "encode_seconds"),
+            (payloads["instance"]["cnf_features"], "cnf_seconds"),
+            # The zlib size can differ between the zlib builds of CI's platforms.
+            (payloads["instance"]["cnf_features"], "cnf_compression_ratio"),
+            (payloads["result"], "elapsed"),
+            (stats, "elapsed"),
+        )
         for container, key in measured + ((stats, "baseline_memory_mb"), (stats, "peak_memory_mb")):
             self.assertIsInstance(container[key], float)
             container[key] = 0.0
+        # sum() of floats rounds differently before Python 3.12 (compensated since), so the last digits of a
+        # feature's mean or deviation depend on the interpreter; 12 significant digits are the same on all.
+        features = payloads["instance"]["cnf_features"]
+        for key, value in features.items():
+            if isinstance(value, float):
+                features[key] = float(f"{value:.12g}")
 
         recorded = json.dumps(payloads, indent=1) + "\n"
         if os.environ.get("WIZSAT_RECORD_GOLDEN") == "1":
@@ -414,7 +432,10 @@ class PayloadTypeTests(unittest.TestCase):
 
         self.assertEqual(
             list(summary.to_dict()),
-            ["name", "problem", "params", "variables", "clauses", "size_variables", "max_variable", "facts", "visual", "expected", "encode_seconds", "cnf_file"],
+            [
+                "name", "problem", "params", "variables", "clauses", "size_variables", "max_variable", "facts", "visual",
+                "expected", "encode_seconds", "cnf_file", "cnf_sha256", "cnf_features",
+            ],
         )
         self.assertEqual(summary.to_dict()["params"], {"a": 1})
         with self.assertRaises(FrozenInstanceError):
@@ -442,6 +463,117 @@ class PayloadTypeTests(unittest.TestCase):
 
         for key in ("encode_seconds", "options_summary", "model_file", "size_variables"):
             self.assertFalse(f'"{key}":' in source, f"sat_core/jobs.py still builds a payload dict with the key {key!r}")
+
+
+class CnfFeatureJobTests(unittest.TestCase):
+    """Solve and encode jobs carry the CNF hash and send the features (CNF-4, plan cnf-features MUST 2, 5-8)."""
+
+    request = {"problem": "n_queens", "params": {"size": 6}, "solver": "cdcl"}
+
+    def encoded_clauses(self):
+        from problems import get_problem
+
+        spec = get_problem("n_queens")
+        return spec.build(spec.resolve_seed(spec.parse({"size": 6}))).clauses
+
+    def test_the_instance_of_a_solve_job_carries_the_hash_and_the_features_before_the_solve(self):
+        events = run("solve", self.request)
+
+        instance_at = next(i for i, event in enumerate(events) if event.type == EVENT_INSTANCE)
+        solving_at = next(i for i, event in enumerate(events) if event.type == EVENT_PROGRESS and event.message.startswith("Solving"))
+        self.assertLess(instance_at, solving_at)
+        instance = events[instance_at].payload
+        expected = hashlib.sha256(canonical_dimacs(self.encoded_clauses()).encode("ascii")).hexdigest()
+        self.assertEqual(instance["cnf_sha256"], expected)
+        features = instance["cnf_features"]
+        self.assertEqual((features["cnf_sha256"], features["error"]), (expected, None))
+        self.assertEqual(features["cnf_clauses"], instance["clauses"])
+        self.assertIsInstance(features["cnf_seconds"], float)
+
+    def test_the_instance_of_an_encode_job_carries_the_hash_and_the_features(self):
+        events = run("generate", {"problem": "n_queens", "params": {"size": 6}})
+
+        instance = of_type(events, EVENT_INSTANCE)[0].payload
+        self.assertEqual(len(instance["cnf_sha256"]), 64)
+        self.assertEqual(instance["cnf_features"]["cnf_sha256"], instance["cnf_sha256"])
+        self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_the_solver_gets_the_clauses_in_the_order_the_encoder_built_them(self):
+        seen = []
+
+        def spy(clauses, *args, **kwargs):
+            seen.append([list(clause) for clause in clauses])
+            return run_solver(clauses, *args, **kwargs)
+
+        with mock.patch("sat_core.jobs.run_solver", side_effect=spy):
+            run("solve", self.request)
+
+        self.assertEqual(seen, [self.encoded_clauses()])
+
+    def test_a_cancel_while_the_features_are_computed_ends_the_solve_cancelled_and_stops_them(self):
+        # The Stop lands once encoding is done, so inside the features, before the solve.
+        events = stop_on("solve", self.request, lambda event: event.type == EVENT_LOG and event.message.startswith("Encoded"))
+
+        features = of_type(events, EVENT_INSTANCE)[0].payload["cnf_features"]
+        self.assertEqual(features["error"], "Stopped before the features were computed")
+        self.assertIsNone(features["cnf_sha256"])
+        self.assertEqual(of_type(events, EVENT_RESULT), [])
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_a_cancel_while_the_features_are_computed_ends_an_encode_job_cancelled(self):
+        events = stop_on("generate", {"problem": "n_queens", "params": {"size": 6}},
+                         lambda event: event.type == EVENT_LOG and event.message.startswith("Encoded"))
+
+        self.assertEqual(of_type(events, EVENT_INSTANCE)[0].payload["cnf_features"]["error"], "Stopped before the features were computed")
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_features_that_fail_leave_the_run_as_it_is_without_them(self):
+        with mock.patch("sat_core.cnf_features._compute", side_effect=MemoryError("no room")):
+            events = run("solve", self.request)
+
+        instance = of_type(events, EVENT_INSTANCE)[0].payload
+        self.assertEqual(instance["cnf_features"]["error"], "MemoryError: no room")
+        self.assertIsNone(instance["cnf_sha256"])
+        result = of_type(events, EVENT_RESULT)[0].payload
+        baseline = of_type(run("solve", self.request), EVENT_RESULT)[0].payload
+        self.assertEqual((result["status"], result["verified"]), ("SAT", True))
+        self.assertEqual(set(result["stats"]), set(baseline["stats"]))
+        self.assertEqual(result["stats"]["conflicts"], baseline["stats"]["conflicts"])
+        self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_the_memory_baseline_is_read_before_the_features(self):
+        # The features' temporary copy raises the high-water mark; a baseline read after them would hide
+        # part of the solver's own memory (MUST 8).
+        features_done = []
+        real = jobs_module.cnf_features
+
+        def features(*args, **kwargs):
+            features_done.append(True)
+            return real(*args, **kwargs)
+
+        with mock.patch("sat_core.jobs.cnf_features", side_effect=features), \
+                mock.patch("sat_core.jobs.peak_memory_mb", side_effect=lambda: 30.0 if features_done else 10.0):
+            stats = of_type(run("solve", self.request), EVENT_RESULT)[0].payload["stats"]
+
+        self.assertEqual((stats["baseline_memory_mb"], stats["peak_memory_mb"]), (10.0, 30.0))
+
+    def test_time_on_features_is_neither_in_elapsed_nor_against_the_timeout(self):
+        from sat_core import cnf_features as module
+
+        real_compute = module._compute
+
+        def slow(instance, token):
+            time.sleep(1.2)
+            return real_compute(instance, token)
+
+        # The features alone take longer than the timeout; a 6-queens solve takes milliseconds.
+        with mock.patch("sat_core.cnf_features._compute", side_effect=slow):
+            events = run("solve", {**self.request, "timeout": 1.0})
+
+        result = of_type(events, EVENT_RESULT)[0].payload
+        self.assertEqual(result["status"], "SAT")
+        self.assertLess(result["elapsed"], 1.0)
+        self.assertGreater(of_type(events, EVENT_INSTANCE)[0].payload["cnf_features"]["cnf_seconds"], 1.0)
 
 
 def stop_on(kind, request, should_stop):

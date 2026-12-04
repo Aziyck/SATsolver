@@ -190,8 +190,10 @@ export interface InstanceInfo {
   expected: RunStatus | null;
   encode_seconds: number;
   cnf_file: string | null;
-  /** Only in the live instance event; the job's stored instance keeps the hash alone. */
-  cnf_features?: CnfFeatures;
+  /** The CNF hash: null when the features failed or were stopped, or for a rebuilt benchmark case; absent on older jobs. */
+  cnf_sha256?: string | null;
+  /** Only in the live instance event; the job's stored instance keeps the hash alone. Null for a rebuilt benchmark case. */
+  cnf_features?: CnfFeatures | null;
 }
 
 export type Stats = Record<string, number | string | boolean | null>;

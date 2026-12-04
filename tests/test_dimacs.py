@@ -5,6 +5,7 @@ from pathlib import Path
 from sat_core.dimacs import (
     DimacsError,
     app_header_comment,
+    canonical_dimacs,
     clauses_to_dimacs,
     load_dimacs,
     parse_dimacs,
@@ -70,6 +71,48 @@ class DimacsParserTests(unittest.TestCase):
     def test_example_files_load(self):
         self.assertEqual(len(load_dimacs("input/examples/sudoku_4x4.cnf")) > 0, True)
         self.assertEqual(len(load_dimacs("input/examples/graph_coloring/gc_n10_p10_k2.cnf")) > 0, True)
+
+
+
+
+class CanonicalDimacsTests(unittest.TestCase):
+    """The text the CNF hash is taken of (ADR 0009)."""
+
+    def test_literals_sorted_by_variable_negative_first_then_clauses_as_integer_sequences(self):
+        clauses = [[3], [2, -1], [1], [-1, 2], [3, -1, -3], [2, -2], [1, 2]]
+
+        self.assertEqual(
+            canonical_dimacs(clauses),
+            "p cnf 3 7\n-2 2 0\n-1 -3 3 0\n-1 2 0\n-1 2 0\n1 0\n1 2 0\n3 0\n",
+        )
+
+    def test_order_of_input_does_not_matter_but_a_changed_literal_does(self):
+        clauses = [[1, -2, 3], [-1, 2], [4]]
+
+        self.assertEqual(canonical_dimacs(clauses), canonical_dimacs([[4], [2, -1], [3, 1, -2]]))
+        self.assertNotEqual(canonical_dimacs(clauses), canonical_dimacs([[1, -2, 3], [-1, 2], [-4]]))
+
+    def test_header_uses_the_largest_variable_and_nothing_is_normalised(self):
+        self.assertEqual(canonical_dimacs([[5, 5]]), "p cnf 5 1\n5 5 0\n")
+        self.assertEqual(canonical_dimacs([[1], [1]]), "p cnf 1 2\n1 0\n1 0\n")
+
+    def test_empty_formula_and_empty_clause(self):
+        self.assertEqual(canonical_dimacs([]), "p cnf 0 0\n")
+        self.assertEqual(canonical_dimacs([[], [1]]), "p cnf 1 2\n0\n1 0\n")
+
+    def test_input_is_not_changed(self):
+        clauses = [[3, -1], [2]]
+        inner = clauses[0]
+
+        canonical_dimacs(clauses)
+
+        self.assertEqual(clauses, [[3, -1], [2]])
+        self.assertIs(clauses[0], inner)
+
+    def test_text_parses_back_to_the_same_clause_set(self):
+        text = canonical_dimacs([[3, -1], [2], [-2, 1]])
+
+        self.assertEqual(sorted(parse_dimacs(text).clauses), sorted([[-1, 3], [2], [1, -2]]))
 
 
 if __name__ == "__main__":

@@ -282,7 +282,7 @@ flowchart TD
     engine["sat_core engine<br/>answers, jobs, benchmark, export, solver_registry, solver_process, solver_protocol, parallel, presets"]
     problems["problems/"]
     solvers["solvers/"]
-    base["sat_core base<br/>models, params, seeds, dimacs, runtime, verify, environment, memory"]
+    base["sat_core base<br/>models, params, seeds, dimacs, runtime, verify, environment, memory, cnf_features"]
 
     frontend -. "JSON API only" .-> web
     web --> engine

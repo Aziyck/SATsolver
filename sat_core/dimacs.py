@@ -158,6 +158,32 @@ def clauses_to_dimacs(clauses: list[list[int]], comments: list[str] | None = Non
     return "\n".join(dimacs_lines(clauses, comments, variables)) + "\n"
 
 
+def canonical_dimacs_lines(clauses: list[list[int]]):
+    """
+    Yield the lines of the canonical DIMACS text the CNF hash is taken of (ADR 0009),
+    each ending in "\\n".
+
+    Literals sorted by variable, negative before positive; clauses sorted as
+    integer sequences; header "p cnf <largest variable> <clauses>"; no comments.
+    Nothing else is normalised. An empty clause is the line "0". Works on a
+    sorted copy: `clauses` and its order stay as the encoder built them,
+    because that order steers the solvers. Lines are made one at a time, so a
+    hash fed from them holds only the sorted copy, not the whole text.
+    """
+
+    max_var, clause_count = clause_stats(clauses)
+    ordered = sorted(sorted(clause, key=lambda lit: (abs(lit), lit > 0)) for clause in clauses)
+    yield f"p cnf {max_var} {clause_count}\n"
+    for clause in ordered:
+        yield " ".join(map(str, (*clause, 0))) + "\n"
+
+
+def canonical_dimacs(clauses: list[list[int]]) -> str:
+    """The canonical DIMACS text as one string (canonical_dimacs_lines)."""
+
+    return "".join(canonical_dimacs_lines(clauses))
+
+
 def save_dimacs(path: str | Path, clauses: list[list[int]], comments: list[str] | None = None, variables: int | None = None) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)

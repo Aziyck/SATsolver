@@ -60,7 +60,8 @@ sat_core/
   presets.py       benchmark presets (plain request dicts)
   jobs.py          job bodies run in worker processes (solve, generate, benchmark)
   runtime.py       RunEvent protocol, RunToken (cancel / skip / timeout)
-  dimacs.py        DIMACS parser and writer (with line-numbered errors)
+  dimacs.py        DIMACS parser and writer (with line-numbered errors), canonical_dimacs (the CNF hash's text)
+  cnf_features.py  CNF_FEATURE_SPECS (the catalogue) and cnf_features(): hash and structural measures of a formula
   solver_process.py  one solver run in a child process (JSON over pipes), used by a job that runs on PyPy ("interpreter": "pypy")
   solver_protocol.py the child protocol as pure code: message shapes, parse_line
   verify.py        check a model against the clauses

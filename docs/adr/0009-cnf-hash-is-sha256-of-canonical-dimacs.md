@@ -21,7 +21,8 @@ an encoder changed to emit clauses in another order).
 - the clauses sorted as integer sequences;
 - the header `p cnf <max variable> <clause count>`;
 - one clause per line, literals separated by one space, ending in ` 0`,
-  lines ending in `\n`, encoded as ASCII, no comments.
+  lines ending in `\n`, encoded as ASCII, no comments. An empty clause is
+  the line `0`.
 
 Nothing else is normalised: duplicate clauses, duplicate literals inside a
 clause and tautologies are kept, and variables are not renumbered. The export

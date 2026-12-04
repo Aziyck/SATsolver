@@ -1,6 +1,11 @@
-"""Input formula preparation shared by the SAT solvers."""
+"""Input formula preparation and option/log setup shared by the SAT solvers."""
 
 from collections.abc import Iterable
+import random
+
+from sat_core.runtime import EVENT_LOG, emit
+
+LOG_MODES = ("normal", "periodic", "debug")
 
 
 def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]], list[int], bool]:
@@ -33,3 +38,59 @@ def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]]
             has_empty_clause = True
 
     return clean_clauses, sorted(variables), has_empty_clause
+
+
+def positive_int(value, default):
+    """An int of at least 1; `default` when the value is not a number."""
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+def flag(value, default=False):
+    """A boolean option: booleans, numbers or strings such as "yes" and "enabled"."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on", "enabled")
+    return bool(value)
+
+
+def make_rng(seed):
+    """A seeded generator; an unseeded one for None or an empty string (0 is a seed)."""
+    return random.Random(seed) if seed not in (None, "") else random.Random()
+
+
+def log_settings(options, default_interval):
+    """(mode, progress interval, debug line limit) from a solver's options."""
+    mode = options.get("mode", "normal")
+    if mode not in LOG_MODES:
+        mode = "normal"
+    return (
+        mode,
+        positive_int(options.get("progress_interval"), default_interval),
+        positive_int(options.get("verbose_limit"), 120),
+    )
+
+
+class DebugLog:
+    """Debug lines of one run: only in debug mode, at most `limit` of them."""
+
+    def __init__(self, prefix, mode, limit, event_callback):
+        self.prefix = prefix
+        self.mode = mode
+        self.limit = limit
+        self.event_callback = event_callback
+        self.emitted = 0
+
+    def __call__(self, message):
+        if self.mode != "debug" or self.emitted >= self.limit:
+            return
+        self.emitted += 1
+        emit(self.event_callback, EVENT_LOG, f"      {self.prefix} debug: {message}")
+
+
+def solver_result(solution, stats, return_stats):
+    """The public result shape: the model alone, or (model, stats)."""
+    return (solution, stats) if return_stats else solution

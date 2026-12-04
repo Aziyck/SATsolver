@@ -54,6 +54,8 @@ decisions and reach the same conflicts. The inside is different.
 DPLL uses the [shared input normalisation](cdcl.md#cnf-in-one-paragraph)
 before building its clause counters. It returns UNSAT if any clause is empty
 after normalisation.
+Its options, seed and debug-line limit are parsed by the
+[shared option helpers](cdcl.md#cnf-in-one-paragraph).
 
 ### Clause counters instead of copying the formula
 

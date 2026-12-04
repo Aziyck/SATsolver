@@ -29,6 +29,12 @@ surviving clauses and literals, collects all variables for the model, and
 flags empty clauses. CDCL returns UNSAT for an empty clause and takes the
 largest variable number from the sorted list when it allocates its arrays.
 
+The same module parses the options all three solvers read: `positive_int`
+and `flag` (a boolean option may be `true`, `1`, `yes`, `on` or `enabled`,
+in any letter case), `make_rng` (a seeded `random.Random` unless the seed is
+`None` or empty), `log_settings` (mode, progress interval, debug line limit)
+and `DebugLog`, which prints at most the debug-line limit in debug mode.
+
 ## The main loop
 
 ```text

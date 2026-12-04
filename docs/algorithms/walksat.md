@@ -21,6 +21,8 @@ two ideas (ProbSAT with a noise option and a make/break weight) is archived in
 Both use the [shared input normalisation](cdcl.md#cnf-in-one-paragraph)
 before assigning compact variable numbers. An empty clause ends the run with
 UNKNOWN.
+Its options, seed and debug-line limit are parsed by the
+[shared option helpers](cdcl.md#cnf-in-one-paragraph).
 
 ## The loop
 

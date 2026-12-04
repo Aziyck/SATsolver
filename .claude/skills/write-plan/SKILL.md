@@ -40,7 +40,13 @@ limits:
 
 - **Look facts up yourself** with Grep and Read. Send a subagent only for a
   search across many folders, and one at a time.
-- **No prototype** unless the owner asks for one.
+- **No prototype** unless the owner asks for one, or the plan rests on an
+  approach not tried yet in this repository (a new library, a way of drawing
+  or rendering). Then the doc names a **spike** as its first delivery
+  slice: its "Done when" includes the owner looking at it, and every other
+  task is blocked by it. A plan whose approach the repository already uses
+  has no spike. (Why: the process-visualiser plan built a hand-drawn SVG
+  page in full before the owner saw it, and the owner rejected it; ADR 0012.)
 - **Theory the owner cannot settle** (correctness of an encoding, complexity,
   how the custom algorithm should behave, what the thesis needs to show)
   is not guessed. Collect it as open questions for the thesis partner.

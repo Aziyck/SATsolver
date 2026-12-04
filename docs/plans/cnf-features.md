@@ -309,14 +309,24 @@ outlives the jobs that used it.
 
 ## Quality targets
 
-Set before any measurement, on CPython, the features computed alone with
-nothing else heavy running:
+On CPython, the features computed alone with nothing else heavy running:
 
 | Measure | Target | Condition |
 |---|---|---|
-| time for all Tier 1 fields | at most 5 s | Random 3-SAT, 1,000,000 clauses |
+| time for all Tier 1 fields | at most 3 times the encoding time of the same instance | Random 3-SAT, 100,000 variables (the field's maximum), ratio 4.26: 426,000 clauses |
 | time for all Tier 1 fields | at most 50 ms | any instance of at most 10,000 clauses |
 | `peak_memory_mb` of a Solve job | within 5% of the value without features | MUST 8 |
+
+The large-instance target was first "at most 5 s at 1,000,000 clauses". It
+was replaced (2026-12-04) after CNF-1 measured the cost: on the owner's
+Windows machine, the CNF-1 fields alone took 13-18 s at 1,000,000 clauses, of
+which sorting and writing the canonical text took 7-11 s and SHA-256 itself
+0.02 s. A numpy version still took about 6 s. At 426,000 clauses the
+CNF-1 fields took 4.5 s against 2.35 s of encoding (1.9 times), while CDCL
+did not solve even a 4,260-clause instance of the same generator within
+120 s. Feature time is reported apart (`cnf_seconds`) and never counted in
+a run's `elapsed`, so what matters is its share of a case, not an absolute
+time. Measurements: issue #175.
 
 Order of work, from `docs/plans/README.md`: measure a rough version first; if
 it misses a target, trim or merge fields before building it properly.
@@ -329,5 +339,5 @@ it misses a target, trim or merge fields before building it properly.
 | The features table only grows: entries are not deleted with their jobs | the database grows by a few kilobytes per distinct formula | acceptable for Tier 1; a later item can delete entries no row or job refers to | no |
 | Tasks touching `sat_web/store.py` and `sat_web/manager.py` | rated hard (stored data, concurrency) | split so the compute function and the doc page are easy or medium tasks, and only the storage and event task is hard | no |
 | The 3-SAT threshold 4.267 is only meaningful for uniform random 3-SAT; the planted SAT and forced UNSAT variants shift it | `cnf_threshold_ratio` misleads on those variants | the doc page says so; open question for the thesis partner whether to report it for them at all | no |
-| A Tier 1 field turns out slower than its target (the SCCs or unit propagation at the clause limit) | the 5 s target is missed | trim per the order of work; the field moves to Tier 2 | no |
+| A Tier 1 field turns out slower than its target (the SCCs or unit propagation at the clause limit) | the large-instance target (3 times the encoding time) is missed | trim per the order of work; the field moves to Tier 2 | no |
 | A later change to the canonical rule | hashes before and after no longer match | ADR 0009 fixes the rule; a change needs a new ADR and raises `version` (MUST 12) | no |

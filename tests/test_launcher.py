@@ -60,7 +60,7 @@ class FrontendIsStaleTests(unittest.TestCase):
 # Top-level entries of frontend/ that `vite build` does not read: dependencies, its own output,
 # the e2e suite, and files the .gitignore names (test reports, tsc's build info).
 NOT_BUILD_INPUTS = (
-    "node_modules", "dist", "e2e", "playwright.config.ts", "AGENTS.md", "CLAUDE.md",
+    "node_modules", "dist", "e2e", "playwright.config.ts", "eslint.config.js", "AGENTS.md", "CLAUDE.md",
     "test-results", "playwright-report", "*.tsbuildinfo",
 )
 

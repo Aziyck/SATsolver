@@ -30,6 +30,7 @@ python scripts/mutation_sample.py <file.py ...>  # do the tests catch small bugs
 
 cd frontend
 npm run typecheck                        # tsc
+npm run lint                             # ESLint: React hook rules
 npm test                                 # vitest unit tests
 npm run build                            # production build into frontend/dist
 npm run test:e2e                         # Playwright against the real server (build first)
@@ -182,8 +183,8 @@ needs a routine edit.
    (`WIZSAT_REQUIRE_API_TESTS=1` enforces it).
 3. For solver, DIMACS or example changes: `python scripts/benchmark_cdcl.py`,
    and `python scripts/solver_timings.py` when speed may have changed.
-4. For frontend changes: `npm run typecheck`, `npm test`, `npm run build`,
-   and `npm run test:e2e` when a user flow changed.
+4. For frontend changes: `npm run typecheck`, `npm run lint`, `npm test`,
+   `npm run build`, and `npm run test:e2e` when a user flow changed.
 5. The docs for the area are updated (table above).
 6. The pull request body starts with `Fixes #N` (a documentation-only
    change pushed straight to `main`: its commit body), and the commit

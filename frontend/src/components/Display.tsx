@@ -108,11 +108,10 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
   const live = useLive((state) => state.logs[jobId]);
   const [full, setFull] = useState<LogLine[] | null>(null);
   const [query, setQuery] = useState("");
-  const lines = full ?? live ?? initial ?? [];
-  const filtered = useMemo(
-    () => (query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines),
-    [lines, query],
-  );
+  const filtered = useMemo(() => {
+    const lines = full ?? live ?? initial ?? [];
+    return query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines;
+  }, [full, live, initial, query]);
   return (
     <Stack gap={6}>
       <Group gap="xs">
@@ -154,6 +153,7 @@ export function CnfViewer({ jobId, height = 360 }: { jobId: number; height?: num
   const loading = useRef(new Set<number>());
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- page 0 comes from React Query; later pages are fetched into the same state
     if (first.data) setPages((current) => ({ ...current, 0: first.data.lines }));
   }, [first.data]);
 

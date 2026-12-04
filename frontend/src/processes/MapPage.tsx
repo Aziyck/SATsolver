@@ -63,6 +63,7 @@ export default function MapPage() {
 
   // The nodes are kept here while a drag runs; a drop commits the layout and the graph is rebuilt from it.
   const [nodes, setNodes] = useState<Node[]>(graph.nodes);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- a rebuilt graph replaces the nodes a drag was moving
   useEffect(() => setNodes(graph.nodes), [graph]);
   const rowX = useMemo(() => new Map(graph.parts.filter((p) => p.type === "row").map((p) => [p.id, p.x])), [graph]);
   const onNodesChange: OnNodesChange = useCallback(

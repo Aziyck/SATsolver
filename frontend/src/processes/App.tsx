@@ -20,6 +20,7 @@ export default function App() {
   // The first address, and one typed by hand (replaceState does not fire hashchange),
   // are written back as what is shown: #/nowhere becomes #/map, a step past the end #/<id>/1.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is read at start and on hashchange, then written back as shown
     go(parseAddress(window.location.hash, SCENARIOS));
     const changed = () => go(parseAddress(window.location.hash, SCENARIOS));
     window.addEventListener("hashchange", changed);

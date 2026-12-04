@@ -63,6 +63,13 @@ anyway, so nothing is flipped by hand:
 - **Two solutions at the same depth.** The second is a real candidate with a
   cost, not a strawman. The decision names the deciding reason and what the
   chosen one costs.
+- **A new approach starts with a spike.** A plan that rests on an approach
+  not tried yet in this repository (a new library, a way of drawing or
+  rendering) says in "Main flow and failures" or "Solutions and decision"
+  that its first delivery slice is a spike, with "the owner looks at it" in
+  its "Done when", and that every other task is blocked by it. `to-issues`
+  slices from the doc, so the spike becomes the first issue and the others
+  list it in `blocked_by`.
 - **Names, not line numbers.** Files, functions, settings, behaviour.
 - **Snippets only for interfaces:** a setting, a JSON shape, a function
   signature, a command. No implementation code.

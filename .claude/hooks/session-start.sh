@@ -24,8 +24,14 @@ if ! sha256sum --check --status "$hashes" 2>/dev/null; then
   (cd frontend && npm install --no-audit --no-fund)
   # The e2e tests need the Chromium build of the pinned Playwright, which the
   # preinstalled browsers may not include. Skips the download when present.
-  (cd frontend && npx playwright install chromium)
-  sha256sum .claude/hooks/session-start.sh frontend/package.json frontend/package-lock.json > "$hashes" || rm -f "$hashes"
+  # A failed download (the environment's network blocks cdn.playwright.dev)
+  # warns and writes no marker, so the next session tries again.
+  if (cd frontend && npx playwright install chromium); then
+    sha256sum .claude/hooks/session-start.sh frontend/package.json frontend/package-lock.json > "$hashes" || rm -f "$hashes"
+  else
+    echo "WARNING: 'npx playwright install chromium' failed; the e2e tests may have no matching Chromium." >&2
+    echo "Allow the host cdn.playwright.dev in this environment's network settings." >&2
+  fi
 fi
 
 # Make a missing FastAPI fail the API tests instead of skipping them.

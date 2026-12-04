@@ -4,7 +4,15 @@ import random
 import unittest
 
 from sat_core.runtime import EVENT_LOG
-from solvers.formula import DebugLog, flag, log_settings, make_rng, positive_int, solver_result
+from solvers.formula import (
+    DebugLog,
+    flag,
+    log_settings,
+    make_rng,
+    occurrence_lists,
+    positive_int,
+    solver_result,
+)
 
 
 class OptionParsingTests(unittest.TestCase):
@@ -79,3 +87,28 @@ class SolverResultTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OccurrenceListsTests(unittest.TestCase):
+    def test_lists_are_indexed_by_offset_plus_literal(self):
+        formula = [[1, -2], [2, 3], [-1, -2, 3]]
+        occurs = occurrence_lists(formula, 3)
+        self.assertEqual(len(occurs), 7)
+        # Position max_var + lit holds the indices of the clauses with lit.
+        self.assertEqual(occurs[3 + 1], [0])
+        self.assertEqual(occurs[3 - 1], [2])
+        self.assertEqual(occurs[3 - 2], [0, 2])
+        self.assertEqual(occurs[3 + 2], [1])
+        self.assertEqual(occurs[3 + 3], [1, 2])
+        self.assertEqual(occurs[3 - 3], [])
+        # Position max_var itself (literal 0) is never used.
+        self.assertEqual(occurs[3], [])
+
+    def test_max_var_above_the_largest_variable_gives_empty_lists(self):
+        occurs = occurrence_lists([[1]], 4)
+        self.assertEqual(len(occurs), 9)
+        self.assertEqual(occurs[4 + 1], [0])
+        self.assertEqual(sum(len(lst) for lst in occurs), 1)
+
+    def test_no_clauses(self):
+        self.assertEqual(occurrence_lists([], 0), [[]])

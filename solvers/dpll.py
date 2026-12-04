@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, log_settings, normalise_formula, solver_result
+from solvers.formula import DebugLog, log_settings, normalise_formula, occurrence_lists, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -119,10 +119,7 @@ def dpll(
     values = [None] * (max_var + 1)
     # Occurrence lists: occurs[offset + lit] = indices of clauses containing lit.
     offset = max_var
-    occurs = [[] for _ in range(2 * max_var + 1)]
-    for index, clause in enumerate(formula):
-        for lit in clause:
-            occurs[offset + lit].append(index)
+    occurs = occurrence_lists(formula, max_var)
     lengths = [len(clause) for clause in formula]
     true_count = [0] * len(formula)
     false_count = [0] * len(formula)

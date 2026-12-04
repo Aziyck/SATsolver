@@ -25,11 +25,10 @@ docs/algorithms/walksat.md walks through an example.
 
 from __future__ import annotations
 
-import random
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import normalise_formula
+from solvers.formula import DebugLog, flag, log_settings, make_rng, normalise_formula, positive_int, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY flips (see cdcl.py).
@@ -206,12 +205,6 @@ def walksat(
     started = time.perf_counter()
     logging_options = logging_options or {}
 
-    def positive_int(value, default):
-        try:
-            return max(1, int(value))
-        except (TypeError, ValueError):
-            return default
-
     def probability(value, default):
         try:
             parsed = float(value)
@@ -226,15 +219,6 @@ def walksat(
             return None
         return parsed if parsed > 0 else None
 
-    def bool_option(value, default=False):
-        if value is None:
-            return default
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, str):
-            return value.strip().lower() in ("1", "true", "yes", "on", "enabled")
-        return bool(value)
-
     def normalise_selection_mode(value):
         key = str(value or "walksat").strip().lower().replace(" ", "_").replace("-", "_")
         if key in ("probsat", "prob_sat", "probabilistic"):
@@ -246,15 +230,12 @@ def walksat(
     noise = probability(logging_options.get("noise", noise), DEFAULT_NOISE)
     selection_mode = normalise_selection_mode(logging_options.get("selection_mode"))
     probsat = selection_mode == "probsat"
-    adaptive_noise = bool_option(logging_options.get("adaptive_noise"), False) and not probsat
+    adaptive_noise = flag(logging_options.get("adaptive_noise"), False) and not probsat
     cb_option = positive_float_or_none(logging_options.get("cb"))
     random_seed = logging_options.get("random_seed")
-    rng = random.Random(random_seed) if random_seed not in (None, "") else random.Random()
-    log_mode = logging_options.get("mode", "normal")
-    if log_mode not in ("normal", "periodic", "debug"):
-        log_mode = "normal"
-    progress_interval = positive_int(logging_options.get("progress_interval"), 10_000)
-    verbose_limit = positive_int(logging_options.get("verbose_limit"), 120)
+    rng = make_rng(random_seed)
+    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 10_000)
+    log_debug = DebugLog("WalkSAT", log_mode, verbose_limit, event_callback)
     current_noise = noise
     stagnation_limit = max(100, max_flips // 20)
     flips_since_global_best = 0
@@ -286,7 +267,6 @@ def walksat(
                 "final_noise": noise,
             }
         )
-    verbose_emitted = 0
     last_progress_flips = 0
 
     def strategy_text():
@@ -323,16 +303,7 @@ def walksat(
         if not probsat:
             stats["final_noise"] = current_noise
         stats["elapsed"] = time.perf_counter() - started
-        if return_stats:
-            return solution, stats
-        return solution
-
-    def log_debug(message):
-        nonlocal verbose_emitted
-        if log_mode != "debug" or verbose_emitted >= verbose_limit:
-            return
-        verbose_emitted += 1
-        emit(event_callback, EVENT_LOG, f"      WalkSAT debug: {message}")
+        return solver_result(solution, stats, return_stats)
 
     def log_progress(force=False):
         nonlocal last_progress_flips
@@ -465,7 +436,7 @@ def walksat(
                     if running >= target:
                         variable = abs(lit)
                         break
-                if log_mode == "debug" and verbose_emitted < verbose_limit:
+                if log_mode == "debug" and log_debug.emitted < log_debug.limit:
                     log_debug(
                         f"probsat flip variable {original[variable - 1]} break={breaks[variable]} "
                         f"weight={weights[breaks[variable]]:.4g} of {sum(clause_weights):.4g}"
@@ -493,7 +464,7 @@ def walksat(
                     variable = abs(candidates[rng.randrange(len(candidates))])
                     greedy_flips += 1
                     kind = "greedy"
-                if log_mode == "debug" and verbose_emitted < verbose_limit:
+                if log_mode == "debug" and log_debug.emitted < log_debug.limit:
                     log_debug(f"{kind} flip variable {original[variable - 1]} break={breaks[variable]}")
 
             last_break = breaks[variable]

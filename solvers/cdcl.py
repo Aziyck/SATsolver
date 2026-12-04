@@ -14,11 +14,10 @@ at the matching section.
 
 from collections import defaultdict
 from dataclasses import dataclass
-import random
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import normalise_formula
+from solvers.formula import DebugLog, flag, log_settings, make_rng, normalise_formula, positive_int, solver_result
 
 
 # Asking the cancel token whether to stop is cheap but not free (it reads a
@@ -183,9 +182,8 @@ def cdcl(
         "elapsed": 0.0,
     }
     logging_options = logging_options or {}
-    log_mode = logging_options.get("mode", "normal")
-    if log_mode not in ("normal", "periodic", "debug"):
-        log_mode = "normal"
+    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 100)
+    log_debug = DebugLog("CDCL", log_mode, verbose_limit, event_callback)
 
     def normalise_choice(value, allowed, default):
         if value is None:
@@ -196,12 +194,6 @@ def cdcl(
                 return option
         return default
 
-    def positive_int(value, default):
-        try:
-            return max(1, int(value))
-        except (TypeError, ValueError):
-            return default
-
     def optional_positive_int(value):
         try:
             parsed = int(value)
@@ -209,15 +201,6 @@ def cdcl(
             return None
         return parsed if parsed > 0 else None
 
-    def flag(value, default):
-        if value is None:
-            return default
-        if isinstance(value, str):
-            return value.strip().lower() in ("1", "true", "yes", "on")
-        return bool(value)
-
-    progress_interval = positive_int(logging_options.get("progress_interval"), 100)
-    verbose_limit = positive_int(logging_options.get("verbose_limit"), 120)
     branching_mode = normalise_choice(
         logging_options.get("branching"),
         ("VSIDS", "Most frequent", "MOMS", "DLIS", "Random"),
@@ -235,8 +218,7 @@ def cdcl(
     # A fixed limit replaces the automatic schedule.
     auto_cleanup = flag(logging_options.get("clause_deletion"), True) and learned_clause_limit is None
     random_seed = logging_options.get("random_seed")
-    rng = random.Random(random_seed) if random_seed not in (None, "") else random.Random()
-    verbose_emitted = 0
+    rng = make_rng(random_seed)
     last_progress_work = 0
     learned_sequence = 0
 
@@ -271,13 +253,6 @@ def cdcl(
         if stored_literals_peak is not None:
             stats["peak_stored_literals"] = stored_literals_peak
 
-    def log_debug(message):
-        nonlocal verbose_emitted
-        if log_mode != "debug" or verbose_emitted >= verbose_limit:
-            return
-        verbose_emitted += 1
-        emit(event_callback, EVENT_LOG, f"      CDCL debug: {message}")
-
     def log_progress(force=False):
         nonlocal last_progress_work
         if log_mode not in ("periodic", "debug"):
@@ -309,9 +284,7 @@ def cdcl(
         stats["status"] = status
         stats["elapsed"] = time.perf_counter() - started
         refresh_learned_stats()
-        if return_stats:
-            return solution, stats
-        return solution
+        return solver_result(solution, stats, return_stats)
 
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))

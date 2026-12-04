@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import normalise_formula
+from solvers.formula import DebugLog, log_settings, normalise_formula, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -67,34 +67,19 @@ def dpll(
     }
 
     logging_options = logging_options or {}
-    log_mode = logging_options.get("mode", "normal")
-    if log_mode not in ("normal", "periodic", "debug"):
-        log_mode = "normal"
-
-    def positive_int(value, default):
-        try:
-            return max(1, int(value))
-        except (TypeError, ValueError):
-            return default
-
-    progress_interval = positive_int(logging_options.get("progress_interval"), 100)
-    verbose_limit = positive_int(logging_options.get("verbose_limit"), 120)
-    verbose_emitted = 0
+    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 100)
+    debug = DebugLog("DPLL", log_mode, verbose_limit, event_callback)
     last_progress_work = 0
 
     def finish(solution, status):
         stats["status"] = status
         stats["elapsed"] = time.perf_counter() - started
-        if return_stats:
-            return solution, stats
-        return solution
+        return solver_result(solution, stats, return_stats)
 
     def log_debug(message):
-        nonlocal verbose_emitted
-        if log_mode != "debug" or verbose_emitted >= verbose_limit:
-            return
-        verbose_emitted += 1
-        emit(event_callback, EVENT_LOG, f"      DPLL debug: level {len(decisions)}: {message}")
+        # Check before formatting the level: this runs on every decision.
+        if log_mode == "debug" and debug.emitted < debug.limit:
+            debug(f"level {len(decisions)}: {message}")
 
     def log_progress():
         nonlocal last_progress_work

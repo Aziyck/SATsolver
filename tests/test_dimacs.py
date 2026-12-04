@@ -1,3 +1,4 @@
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,6 +100,22 @@ class CanonicalDimacsTests(unittest.TestCase):
     def test_empty_formula_and_empty_clause(self):
         self.assertEqual(canonical_dimacs([]), "p cnf 0 0\n")
         self.assertEqual(canonical_dimacs([[], [1]]), "p cnf 1 2\n0\n1 0\n")
+
+    def test_text_equals_the_rule_written_out_on_random_formulas(self):
+        # The rule of ADR 0009 as plainly as it can be written, with duplicates, tautologies and empty clauses.
+        rng = random.Random(5)
+        for _ in range(300):
+            clauses = [
+                [rng.choice((-1, 1)) * rng.randint(1, 6) for _ in range(rng.choice((0, 1, 2, 3, 4)))]
+                for _ in range(rng.randint(0, 10))
+            ]
+            ordered = sorted(sorted(clause, key=lambda lit: (abs(lit), lit > 0)) for clause in clauses)
+            largest = max((abs(lit) for clause in clauses for lit in clause), default=0)
+            expected = f"p cnf {largest} {len(clauses)}\n" + "".join(
+                " ".join(map(str, (*clause, 0))) + "\n" for clause in ordered
+            )
+
+            self.assertEqual(canonical_dimacs(clauses), expected, clauses)
 
     def test_input_is_not_changed(self):
         clauses = [[3, -1], [2]]

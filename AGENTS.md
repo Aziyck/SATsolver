@@ -131,8 +131,8 @@ finding, `type: feature` for a task of a plan (a design doc in
 `docs/plans/`). Read [`docs/plans/README.md`](docs/plans/README.md) before
 taking one: it gives the order of work, the difficulty levels and how to
 close an item; the issue format is in
-[`ISSUE-FORMAT.md`](.claude/skills/to-issues/ISSUE-FORMAT.md). The skill
-`/do-item` walks through one item (`/do-item-hard` for a hard one).
+[`ISSUE-FORMAT.md`](.claude/skills/to-issues/ISSUE-FORMAT.md). Use `/do-item`
+in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
 `docs/reviews/` is a closed archive.
 
 - **Test first.** Turn the item's "done when" into a failing test before

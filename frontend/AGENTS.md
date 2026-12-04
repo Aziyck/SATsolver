@@ -18,3 +18,8 @@
   and use Testing Library queries.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
+- An e2e test that depends on timing (playback, animation, polling,
+  debounce) is new or changed: before the pull request, run it with
+  `npx playwright test <spec> -g "<name>" --repeat-each 20` and give the
+  result in the pull request body. Three passes of a flaky test prove
+  nothing (#191 passed three runs, then failed on `main`).

@@ -25,10 +25,16 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    - **Was it seen?** When the diff also closes an item (`- [x]`) whose "done
      when" is a CI run, that run must already have happened; closing it in
      the change that adds the check: finding.
-4. Return `code-review`'s findings unchanged: every finding with its
+4. When the diff touches `frontend/src`, look in it for an event listener
+   (`addEventListener`, on `window` or `document`) added in a `useEffect` with
+   no dependency list, or removed and re-added on every render: a key press or
+   event during the re-render is lost (#212). No lint rule catches it, so
+   `code-review` may not either. Each one is a finding.
+5. Return `code-review`'s findings unchanged: every finding with its
    severity, file, line, summary and failure scenario, leaving out nothing it
    reported. Add only step 3's findings, under the heading `CI and test-setup
-   checks`; when the diff touches none of those files, the heading is absent.
+   checks`, and step 4's, under `Frontend checks`; a heading is absent when
+   the diff touches none of its files.
 
 You review only: the working tree and the index stay exactly as you found
 them. If no level was named, the review cannot run, or it runs without

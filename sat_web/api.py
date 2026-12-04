@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Collection, Literal
 from urllib.parse import urlsplit
@@ -28,6 +29,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from problems import all_problems, get_problem
 from problems.base import MAX_CLAUSES
 from sat_core.benchmark import DEFAULT_TIMEOUT, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
+from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
 from sat_core.export import rows_to_csv
@@ -285,6 +287,7 @@ def catalog() -> dict[str, Any]:
         "problems": [spec.to_dict() for spec in all_problems()],
         "solvers": [spec.to_dict() for spec in all_solvers()],
         "stats": [spec.to_dict() for spec in STAT_SPECS],
+        "cnf_features": [asdict(spec) for spec in CNF_FEATURE_SPECS],
         "presets": [preset.to_dict() for preset in all_presets()],
         "log_levels": list(LOG_LEVELS),
         # Availability and version only: the path names a folder of the owner's disk (INTERP-1).
@@ -356,6 +359,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/catalog")
     async def get_catalog() -> dict[str, Any]:
         return catalog_cache
+
+    @app.get("/api/cnf-features/{sha256}")
+    async def get_cnf_features(request: Request, sha256: str) -> dict[str, Any]:
+        # The highest features version stored for the formula (ADR 0011); none yet is a 404.
+        entry = await run_in_threadpool(manager_of(request).cnf_features, sha256)
+        if entry is None:
+            raise HTTPException(404, "No CNF features are stored for this hash")
+        return entry
 
     @app.post("/api/problems/{key}/preview")
     async def preview(key: str, body: ParamsBody) -> dict[str, Any]:

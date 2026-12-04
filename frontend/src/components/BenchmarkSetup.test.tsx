@@ -19,6 +19,7 @@ const CATALOG: Catalog = {
   problems: [],
   solvers: [CDCL],
   stats: [],
+  cnf_features: [],
   presets: [],
   log_levels: ["normal"],
   interpreters: { pypy: { available: false, version: null } },

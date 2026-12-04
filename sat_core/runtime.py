@@ -12,6 +12,7 @@ EVENT_ENVIRONMENT = "environment"  # the machine and software the job runs on, s
 EVENT_LOG = "log"            # a log line
 EVENT_PROGRESS = "progress"  # current/total progress
 EVENT_INSTANCE = "instance"  # an encoded instance is ready (solve/generate jobs)
+EVENT_CNF_FEATURES = "cnf_features"  # the CNF features of one benchmark case, for the server to store
 EVENT_RESULT = "result"      # a solver result (solve jobs)
 EVENT_PLAN = "plan"          # benchmark size, sent before the first run
 EVENT_ROW = "row"            # one finished benchmark run

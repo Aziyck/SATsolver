@@ -93,6 +93,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 | The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
 | What the page shows | Nothing: the React Query cache only holds copies of the server's replies and events | the cache, which never decides |
 | The interpreter and machine a job ran on | The environment event the job sends first, saved with the job | the server's own interpreter |
+| The CNF features of a formula | The `cnf_features` table, one entry per hash and version; the first entry stored stays, unless it holds an error | the copy in a live `instance` event; a later computation of the same formula |
 | A random instance | Its parameters and seed: the same seed gives the same formula (`sat_core/seeds.py`) | the time of day |
 
 ### Inside the server
@@ -452,7 +453,7 @@ reach a solver in
 ## The database
 
 `sat_web/store.py` keeps everything in one SQLite file, `output/wizsat.db`
-(`WIZSAT_DATA_DIR` moves it). There are two tables:
+(`WIZSAT_DATA_DIR` moves it). There are three tables:
 
 ```mermaid
 erDiagram
@@ -480,7 +481,16 @@ erDiagram
         INTEGER idx PK
         TEXT data "JSON"
     }
+    cnf_features {
+        TEXT sha256 PK
+        INTEGER version PK
+        TEXT data "JSON"
+        TEXT created_at
+    }
 ```
+
+`cnf_features` has no link to the other two: a row or a job's `instance`
+names a formula by its `cnf_sha256`, and readers join on that hash.
 
 **`jobs`**: one row per job, of every kind.
 
@@ -501,6 +511,17 @@ erDiagram
 **`rows`**: one row per benchmark run, keyed by the job and the row index.
 `data` is the whole `BenchmarkRow` as JSON: case, parameters, solver, status,
 time, formula size and statistics. The CSV export is built from these rows.
+
+**`cnf_features`**: one entry per formula and features version
+([ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)), keyed
+by the CNF hash (`cnf_sha256`) and the `version` of the feature set. `data`
+is the whole `cnf_features` object as JSON (the fields are in
+`CNF_FEATURE_SPECS`, `sat_core/cnf_features.py`); `created_at` is when the
+server stored it. A job process cannot write the database, so the features
+arrive in the job's events and the manager stores them (`Store.add_cnf_features`).
+An entry that exists stays, unless it holds an `error` and the new one does
+not; then the new one replaces it. Deleting a job leaves the entries, since
+other jobs may share them.
 
 Large files are not in the database. Each job's folder holds `instance.cnf`
 and `model.txt`, which can be downloaded or read in pieces.

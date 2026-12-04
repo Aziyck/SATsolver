@@ -12,6 +12,7 @@ export function catalog(partial: Partial<Catalog> = {}): Catalog {
     problems: [],
     solvers: [],
     stats: [],
+    cnf_features: [],
     presets: [],
     log_levels: ["normal"],
     interpreters: { pypy: { available: false, version: null } },

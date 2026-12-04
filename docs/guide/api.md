@@ -61,6 +61,7 @@ Everything the UI needs to draw its forms:
   "problems": [ProblemSpec, ...],
   "solvers": [SolverSpec, ...],
   "stats": [StatSpec, ...],
+  "cnf_features": [CnfFeatureSpec, ...],
   "presets": [Preset, ...],
   "log_levels": ["normal", "periodic", "debug"],
   "interpreters": {"pypy": {"available": true, "version": "3.12.15"}},
@@ -87,7 +88,10 @@ A `ProblemSpec` has `key`, `title`, `summary`, `description`, `category`,
 solver reports: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the
-log summary and the CSV columns. Each field:
+log summary and the CSV columns. A `CnfFeatureSpec` declares one CNF
+feature: `key` (starts with `cnf_`), `label`, `unit`, `group` and `meaning`
+(one line), in the order the features are listed (`CNF_FEATURE_SPECS` in
+`sat_core/cnf_features.py`). Each field:
 
 ```json
 {
@@ -135,6 +139,30 @@ Body: `{"request": BenchmarkRequest}`. Expands the plan without running it:
   "measure_memory": false
 }
 ```
+
+### `GET /api/cnf-features/{sha256}`
+
+The stored CNF features of one formula, by its CNF hash (`cnf_sha256`):
+
+```json
+{
+  "version": 1,
+  "cnf_sha256": "3f2a...",
+  "cnf_variables": 64, "cnf_clauses": 1024, "...": "...",
+  "cnf_seconds": 0.004,
+  "error": null
+}
+```
+
+The keys are `version`, every key of the catalog's `cnf_features`,
+`cnf_seconds` and `error`. When the computation failed, `error` holds the
+message and every other key is `null` except `version`. The server keeps one
+entry per hash and `version`, and answers with the highest `version` stored;
+`404` when none is. An entry stays when its jobs are deleted. The server
+stores the features a job sends (in a `cnf_features` event, or as
+`cnf_features` inside its `instance` event); the job's own `instance` keeps
+only the hash. Solve, encode and benchmark jobs start sending them in later
+items of the [CNF features plan](../plans/cnf-features.md).
 
 ## Jobs
 
@@ -373,7 +401,7 @@ and then batches of events:
 | `{"type": "job", "job": JobSummary}` | a job is created, starts, finishes, or its progress changes (throttled to about 5 per second) |
 | `{"type": "log", "job_id", "line": [time, text]}` | a log line; at most 60 per second per job are streamed, the rest are summarised in a synthetic line and kept in the job log |
 | `{"type": "environment", "job_id", "environment": {...}}` | the worker of a job started and reported the machine and software it runs on; sent once per job, as the first event the worker itself emits |
-| `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding |
+| `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash) |
 | `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer |
 | `{"type": "row", "job_id", "row": BenchmarkRow}` | a benchmark run finished |
 | `{"type": "deleted", "job_id"}` | a job was deleted |

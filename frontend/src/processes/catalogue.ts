@@ -129,7 +129,7 @@ addProcess({ id: "job", kind: "job", zone: "job", label: "Job process", lifetime
 function solverChild(n: string, parent: string, p: string, childId: string, c: string, x: number, y: number, lanes: number[]) {
   const [trunk, eof, spawn] = lanes;
   const bundle = `std-${n}`;
-  addProcess({ id: childId, kind: "child", zone: "job", label: "Solver child", lifetime: "PyPy only, one per run", x, y, w: 250 }, [
+  addProcess({ id: childId, kind: "child", zone: "job", label: "Solver child", lifetime: "PyPy or memory, per run", x, y, w: 250 }, [
     [`${c}-main`, "main thread", "main", "main"],
     [`${c}-lifeline`, "stdin-lifeline", "helper", "daemon"],
   ]);

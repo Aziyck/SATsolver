@@ -84,7 +84,18 @@ function Picture({ scenario, copy, state, stepKey }: { scenario: Scenario; copy:
 }
 
 /** One scenario: its own picture, the narration cards and the controls. */
-export default function ScenarioPage({ scenario, step, onStep }: { scenario: Scenario; step: number; onStep: (step: number) => void }) {
+export default function ScenarioPage({
+  scenario,
+  step,
+  onStep,
+  variant,
+}: {
+  scenario: Scenario;
+  step: number;
+  onStep: (step: number) => void;
+  /** The toggle of a scenario that has a variant (Measure memory): on when this is the variant; a click switches to the other. */
+  variant?: { label: string; on: boolean; onToggle: () => void };
+}) {
   const total = scenario.steps.length;
 
   // A bad step shows its error and the page stays on the last good step: the error stays
@@ -199,11 +210,11 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
           <div className={`twin twin-${scenario.twin.arrange}`}>
             <section className="twin-pane">
               <h3>{scenario.twin.built}</h3>
-              <Picture scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
+              <Picture key={scenario.id} scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
             </section>
             <section className="twin-pane">
               <h3>{scenario.twin.without}</h3>
-              <Picture scenario={scenario} copy="without" state={state.without} stepKey={String(shown)} />
+              <Picture key={scenario.id} scenario={scenario} copy="without" state={state.without} stepKey={String(shown)} />
               {state.without.fails.size ? (
                 <p className="failure" data-testid="failure">
                   <strong>{[...state.without.fails].map((id) => state.without!.badges.get(id)).join(", ")}.</strong> {scenario.twin.explanation}
@@ -212,7 +223,8 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
             </section>
           </div>
         ) : (
-          <Picture scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
+          // Keyed by the scenario: a variant is another picture, which React Flow must fit again.
+          <Picture key={scenario.id} scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
         )}
       </main>
 
@@ -291,6 +303,12 @@ export default function ScenarioPage({ scenario, step, onStep }: { scenario: Sce
               ))}
             </select>
           </label>
+          {variant ? (
+            <label className="variant-toggle">
+              <input type="checkbox" checked={variant.on} onChange={variant.onToggle} />
+              {variant.label}
+            </label>
+          ) : null}
           <span className="hint">arrow keys step, space plays; diamonds mark design decisions</span>
         </div>
         <div className="track" role="group" aria-label="Steps">

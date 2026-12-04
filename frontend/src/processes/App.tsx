@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import MapPage from "./MapPage";
-import { addressOf, parseAddress, type Address } from "./player";
+import { addressOf, baseScenarios, parseAddress, switchVariant, variantPair, type Address } from "./player";
 import ScenarioPage from "./ScenarioPage";
 import { SCENARIOS } from "./scenarios";
 
@@ -29,6 +29,9 @@ export default function App() {
   const index = address.view === "scenario" ? address.index : -1;
   const onStep = useCallback((step: number) => go({ view: "scenario", index, step }), [go, index]);
   const current = index >= 0 ? SCENARIOS[index] : null;
+  // The picker lists the scenarios, numbered as in the plan; a variant shows under its base.
+  const listed = baseScenarios(SCENARIOS);
+  const pair = current ? variantPair(SCENARIOS, current) : null;
   return (
     <div className="page">
       <header className="page-head">
@@ -50,10 +53,18 @@ export default function App() {
               <option value="" disabled>
                 choose one
               </option>
-              {SCENARIOS.map((s, i) => (
-                <option key={s.id} value={s.id}>
-                  {i + 1}. {s.title}
-                </option>
+              {listed.map((s, i) => (
+                <Fragment key={s.id}>
+                  <option value={s.id}>
+                    {i + 1}. {s.title}
+                  </option>
+                  {/* While a variant is shown it has its own entry, so picking its base is a change that goes back to it. */}
+                  {current && current !== s && current.variant?.of === s.id ? (
+                    <option value={current.id}>
+                      {i + 1}. {current.title}
+                    </option>
+                  ) : null}
+                </Fragment>
               ))}
             </select>
           </label>
@@ -68,7 +79,17 @@ export default function App() {
       {address.view === "map" ? (
         <MapPage />
       ) : (
-        <ScenarioPage key={SCENARIOS[address.index].id} scenario={SCENARIOS[address.index]} step={address.step} onStep={onStep} />
+        <ScenarioPage
+          key={pair?.base.id}
+          scenario={SCENARIOS[address.index]}
+          step={address.step}
+          onStep={onStep}
+          variant={
+            pair?.variant
+              ? { label: pair.variant.variant!.label, on: current === pair.variant, onToggle: () => go(switchVariant(SCENARIOS, current!, address.step)) }
+              : undefined
+          }
+        />
       )}
     </div>
   );

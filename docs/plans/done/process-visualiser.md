@@ -1,5 +1,7 @@
 # Plan: How WizSAT runs (process visualiser)
 
+- **Status:** done (2026-12-04). Every task is closed; VIS-6, the Measure
+  memory toggle, was the last. No change to the design.
 - **Written:** 2026-12-01
 - **Revised:** 2026-12-02 (after the first build, VIS-1, was rejected: see
   "Solutions and decision"); 2026-12-02 again, after the owner's review of
@@ -7,14 +9,14 @@
   apart, threads that talk inside a process, label chips, hover; and once
   more for map v2 (#196): zones, stores, the pipe bundle, a saved layout and
   the helper threads switch
-- **Related:** [How it works](../guide/how-it-works.md#jobs) (the facts the
+- **Related:** [How it works](../../guide/how-it-works.md#jobs) (the facts the
   page animates: "Every process and its threads", "Why every pipe has its own
   thread", "Daemons and the watchdog", "Locks and threads"),
-  [Architecture](../guide/architecture.md),
-  [ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md) (the
-  lifeline), [ADR 0012](../adr/0012-the-process-visualiser-is-a-react-flow-page.md)
+  [Architecture](../../guide/architecture.md),
+  [ADR 0006](../../adr/0006-the-solver-child-ends-with-its-stdin.md) (the
+  lifeline), [ADR 0012](../../adr/0012-the-process-visualiser-is-a-react-flow-page.md)
   (React Flow), the existing visualisers in `docs/visualisations/`,
-  [memory-measurement.md](memory-measurement.md) (Measure memory, #144)
+  [memory-measurement.md](../memory-measurement.md) (Measure memory, #144)
 - **Issues:** #184
 
 ## Problem statement
@@ -204,7 +206,13 @@ fails when the code a step names is renamed or removed.
 ### SHOULD
 
 1. A Measure memory toggle on scenarios 2 and 6 that shows a solver child
-   per run on CPython, once #144 (MEM-4) is merged.
+   per run on CPython, once #144 (MEM-4) is merged. Built in VIS-6 (#190)
+   as two more scenarios, `benchmark-sequential-memory` and
+   `full-picture-memory`, each with its own address and listed under its
+   base; a checkbox on the base switches to it at the same step. The full
+   picture's variant is a CPython job: on PyPy every run already has a
+   child, so the option there only decides whether the rows keep the
+   numbers.
 2. Below 1366x768 the page shows one line, "best viewed full screen (F11)",
    and keeps its layout rather than reflowing.
 
@@ -323,7 +331,7 @@ Failure paths:
    custom edge carries a moving message. One new dependency, bundled, so it
    works offline. Cost: a dependency to keep up to date, and the animated
    message and fill level are our code on top of an edge. See
-   [ADR 0012](../adr/0012-the-process-visualiser-is-a-react-flow-page.md).
+   [ADR 0012](../../adr/0012-the-process-visualiser-is-a-react-flow-page.md).
 2. **Hand-drawn SVG map, plain JavaScript, no library (tried and
    rejected).** Built as VIS-1 on 2026-12-01. Every pipe was a hand-typed
    list of coordinates with fixed offsets and missed its thread, threads were

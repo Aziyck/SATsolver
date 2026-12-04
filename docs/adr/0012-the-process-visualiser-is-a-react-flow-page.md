@@ -5,7 +5,7 @@
 
 ## Context
 
-The plan [process-visualiser](../plans/process-visualiser.md) needs one big
+The plan [process-visualiser](../plans/done/process-visualiser.md) needs one big
 map of the runtime (processes with their threads, channels, the database) and
 a page per scenario. The first build (VIS-1, hand-drawn SVG, no library, as
 the other visualisers in `docs/visualisations/`) was rejected: every pipe was

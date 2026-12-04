@@ -53,7 +53,7 @@ flowchart LR
     subgraph perjob["Exists only while a job runs"]
         job["Job process<br/>one per job"]
         workers["Pool workers<br/>only with workers > 1"]
-        child["Solver child<br/>PyPy only, one per run"]
+        child["Solver child<br/>PyPy or Measure memory, one per run"]
     end
     user -->|"Uses"| browser
     browser -->|"HTTP requests; WebSocket for live events"| server

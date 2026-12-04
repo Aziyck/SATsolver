@@ -186,3 +186,54 @@ test("the Learn page lists the page and opens it full screen in a new tab, not f
   const tab = await popup;
   await expect(tab.locator('.react-flow__node[data-id="db"]')).toBeVisible();
 });
+
+// The Measure memory toggle of scenarios 2 and 6 (VIS-6). Each variant is a scenario with its own
+// address; the loop above already plays both to their last step.
+test("the Measure memory toggle switches between a scenario and its variant at the same step", async ({ page }) => {
+  const base = SCENARIOS.find((s) => s.id === "benchmark-sequential")!;
+  const variant = SCENARIOS.find((s) => s.id === "benchmark-sequential-memory")!;
+  await page.goto(`${PAGE}#/${base.id}/6`);
+  const toggle = page.getByRole("checkbox", { name: "Measure memory" });
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator('.react-flow__node[data-id="child-job"]')).toHaveCount(0);
+
+  await toggle.check();
+  await expect(page).toHaveURL(new RegExp(`#/${variant.id}/6$`));
+  await expect(page.getByTestId("step-label")).toHaveText(`Step 6 of ${variant.steps.length}`);
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).toBeChecked();
+  await expect(page.locator('.react-flow__node[data-id="child-job"]')).toHaveCount(1);
+
+  // The step with the child alive shows it; the address of that moment opens with the toggle on.
+  const alive = variant.steps.findIndex((step) => step.spawn?.includes("child-job")) + 1;
+  await page.goto(`${PAGE}#/${variant.id}/${alive}`);
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).toBeChecked();
+  await expect(page.locator('.react-flow__node[data-id="child-job"]')).toBeVisible();
+  await expect(page.getByTestId("what")).toHaveText(variant.steps[alive - 1].what);
+
+  // The toggle keeps the moment, not the number: the variant's extra steps all go back to the base step they belong to.
+  await page.getByRole("checkbox", { name: "Measure memory" }).uncheck();
+  const moment = variant.variant!.align![alive - 1] + 1;
+  await expect(page).toHaveURL(new RegExp(`#/${base.id}/${moment}$`));
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).toBeFocused();
+  await expect(page.getByTestId("what")).toHaveText(base.steps[moment - 1].what);
+  // And forward again: the first variant step of that base step.
+  await page.getByRole("checkbox", { name: "Measure memory" }).check();
+  await expect(page).toHaveURL(new RegExp(`#/${variant.id}/${variant.variant!.align!.indexOf(moment - 1) + 1}$`));
+});
+
+test("only the scenarios with a variant have the toggle, and the picker lists the nine, a variant under its base", async ({ page }) => {
+  await page.goto(`${PAGE}#/full-picture/1`);
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).toBeVisible();
+  await page.goto(`${PAGE}#/solve-cpython/1`);
+  await expect(page.getByRole("checkbox", { name: "Measure memory" })).toHaveCount(0);
+  const options = page.getByRole("combobox", { name: "Scenario" }).locator("option:not([disabled])");
+  await expect(options).toHaveCount(SCENARIOS.filter((s) => !s.variant).length);
+  // While a variant is shown the picker has its entry, and picking the base goes back to it.
+  await page.goto(`${PAGE}#/full-picture-memory/2`);
+  const picker = page.getByRole("combobox", { name: "Scenario" });
+  await expect(picker).toHaveValue("full-picture-memory");
+  await expect(options).toHaveCount(SCENARIOS.filter((s) => !s.variant).length + 1);
+  await picker.selectOption("full-picture");
+  await expect(page).toHaveURL(/#\/full-picture\/1$/);
+});

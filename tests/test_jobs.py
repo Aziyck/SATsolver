@@ -404,6 +404,12 @@ class PayloadShapeTests(unittest.TestCase):
         for container, key in measured + ((stats, "baseline_memory_mb"), (stats, "peak_memory_mb")):
             self.assertIsInstance(container[key], float)
             container[key] = 0.0
+        # sum() of floats rounds differently before Python 3.12 (compensated since), so the last digits of a
+        # feature's mean or deviation depend on the interpreter; 12 significant digits are the same on all.
+        features = payloads["instance"]["cnf_features"]
+        for key, value in features.items():
+            if isinstance(value, float):
+                features[key] = float(f"{value:.12g}")
 
         recorded = json.dumps(payloads, indent=1) + "\n"
         if os.environ.get("WIZSAT_RECORD_GOLDEN") == "1":

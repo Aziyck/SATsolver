@@ -75,15 +75,19 @@ Write the commit message to `commit.txt` and the body to `pr.md` in the
 scratchpad, for `git commit -F` and
 `gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=main -F body=@pr.md`
 unchanged.
-The owner report is short: the pull request link, the door, the choices the
+The owner report is short: the pull request link, the door (whether a
+revert of the pull request undoes everything), the choices the
 owner may want to change, review findings left and why, new findings filed
 (`#N`), and which item can start next.
 
 **Choices the owner may want to change:** the rulings the owner would want a
-say in, at most three; the rest stay in the pull request. One line each:
+say in, at most three; the rest stay in the pull request. A short
+paragraph each, in this order:
 
 ```text
-- <choice>. Why: <reason>. Alternatives: <A>; <B>. To change: <file, function or constant>.
+**<the situation, as the owner would meet it>.** <What happens now>, because <reason>.
+The other option: <A>, which would <what the owner would see instead>.
+If this is wrong: <cost>. To change: <file, function or constant>.
 ```
 
 A choice the owner overturns becomes a new item.

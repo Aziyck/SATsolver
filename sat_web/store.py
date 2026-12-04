@@ -1,9 +1,9 @@
 """
-SQLite persistence for jobs and benchmark rows.
+SQLite persistence for jobs, benchmark rows and CNF features.
 
 Jobs survive a server restart: the job list, requests, encoded-instance
 summaries, results, the tail of each log and every benchmark row are kept in
-output/wizsat.db. Large files (the CNF, the model) live in the job's folder.
+output/wizsat.db, with the CNF features of each formula met (ADR 0011). Large files (the CNF, the model) live in the job's folder.
 The store is used from several threads, so one connection is shared behind a
 lock.
 """
@@ -84,6 +84,19 @@ class Store:
                 )
                 """
             )
+            # One entry per formula and features version, shared by every job that met the
+            # formula, so deleting a job leaves it (ADR 0011). `data` is the cnf_features JSON.
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS cnf_features (
+                    sha256 TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    data TEXT NOT NULL,
+                    created_at TEXT,
+                    PRIMARY KEY (sha256, version)
+                )
+                """
+            )
 
     def _job_columns(self) -> set[str]:
         return {record["name"] for record in self._db.execute("PRAGMA table_info(jobs)")}
@@ -142,6 +155,51 @@ class Store:
             "INSERT OR REPLACE INTO rows (job_id, idx, data) VALUES (?, ?, ?)",
             (job_id, index, json.dumps(data)),
         )
+
+    def add_cnf_features(self, features: dict[str, Any], created_at: str) -> bool:
+        """
+        Keep one entry per hash and version; True when this call wrote it.
+
+        A stored entry stays, unless it holds an error and the new one does not:
+        then the new one replaces it (plan cnf-features, MUST 13). The read and
+        the write are one IMMEDIATE transaction, so a second server on the same
+        file cannot write between them; the store's lock does that for threads.
+        """
+
+        key = (features["cnf_sha256"], features["version"])
+        with self._lock:
+            if self._closed:
+                return False
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                stored = self._db.execute(
+                    "SELECT data FROM cnf_features WHERE sha256 = ? AND version = ?", key
+                ).fetchone()
+                write = stored is None or (
+                    json.loads(stored["data"]).get("error") is not None and features.get("error") is None
+                )
+                if write:
+                    self._db.execute(
+                        "INSERT OR REPLACE INTO cnf_features (sha256, version, data, created_at) VALUES (?, ?, ?, ?)",
+                        (*key, json.dumps(features), created_at),
+                    )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+        return write
+
+    def load_cnf_features(self, sha256: str) -> dict[str, Any] | None:
+        """The entry of the highest features version stored for the hash, or None."""
+
+        with self._lock:
+            if self._closed:  # a read racing the server's shutdown answers "none", not a 500
+                return None
+            record = self._db.execute(
+                "SELECT data FROM cnf_features WHERE sha256 = ? ORDER BY version DESC LIMIT 1", (sha256,)
+            ).fetchone()
+        return json.loads(record["data"]) if record else None
 
     def load_jobs(self) -> list[dict[str, Any]]:
         with self._lock:

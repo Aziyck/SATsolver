@@ -29,6 +29,7 @@ from sat_core.environment import machine_facts
 from sat_core.jobs import recorded_interpreter, run_job
 from sat_core.runtime import (
     EVENT_CANCELLED,
+    EVENT_CNF_FEATURES,
     EVENT_DONE,
     EVENT_ENVIRONMENT,
     EVENT_ERROR,
@@ -285,6 +286,11 @@ class JobManager:
                 job.row_count = len(job.rows)
             return list(job.rows)
 
+    def cnf_features(self, sha256: str) -> dict[str, Any] | None:
+        # Under the lock like every Store call of the manager (the process map draws it so).
+        with self.lock:
+            return self.store.load_cnf_features(sha256)
+
     # -- lifecycle ------------------------------------------------------------
 
     def submit(self, kind: str, request: dict[str, Any], title: str) -> Job:
@@ -413,10 +419,20 @@ class JobManager:
                 self.store.update_job(job.id, environment=job.environment)
                 self.publish({"type": "environment", "job_id": job.id, "environment": job.environment})
                 return
+            if kind == EVENT_CNF_FEATURES:
+                self._store_cnf_features(job, event.payload)
+                return
             if kind == EVENT_INSTANCE:
-                job.instance = event.payload
+                # The live event carries the features for an open Solve page; the job keeps
+                # only the hash, and the features live once per formula (ADR 0011).
+                features = event.payload.get("cnf_features")
+                job.instance = {key: value for key, value in event.payload.items() if key != "cnf_features"}
+                if features is not None:
+                    self._store_cnf_features(job, features)
+                    # The hash is the job's only way back to its features.
+                    job.instance.setdefault("cnf_sha256", features.get("cnf_sha256"))
                 self.store.update_job(job.id, instance=job.instance)
-                self.publish({"type": "instance", "job_id": job.id, "instance": job.instance})
+                self.publish({"type": "instance", "job_id": job.id, "instance": event.payload})
                 return
             if kind == EVENT_RESULT:
                 job.result = event.payload
@@ -455,6 +471,16 @@ class JobManager:
                 job.terminal_seen = True
                 self._transition(job, "done_event")
                 return
+
+    def _store_cnf_features(self, job: Job, features: dict[str, Any]) -> None:
+        # Features with no hash (the computation failed or stopped before it) have no key.
+        if not features.get("cnf_sha256"):
+            return
+        try:
+            self.store.add_cnf_features(features, now_iso())
+        except Exception as exc:  # noqa: BLE001 - a full disk or a locked database must not stop the job
+            # The job keeps the hash; a later job with the same formula can store the entry.
+            self._log(job, f"CNF features not stored: {type(exc).__name__}: {exc}")
 
     def _finalize(self, job: Job, exitcode: int | None) -> None:
         with self.lock:

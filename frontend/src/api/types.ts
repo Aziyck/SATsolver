@@ -104,11 +104,27 @@ export interface StatSpec {
   chart: boolean;
 }
 
+/** One CNF feature, from CNF_FEATURE_SPECS in sat_core/cnf_features.py. */
+export interface CnfFeatureSpec {
+  key: string;
+  label: string;
+  unit: string;
+  group: string;
+  meaning: string;
+}
+
+/**
+ * The CNF features of one formula: `version`, `error` and one value per catalog key
+ * (all null except `version` when `error` is set). GET /api/cnf-features/{sha256}.
+ */
+export type CnfFeatures = Record<string, number | string | boolean | null> & { version: number; error: string | null };
+
 export interface Catalog {
   version: string;
   problems: ProblemSpec[];
   solvers: SolverSpec[];
   stats: StatSpec[];
+  cnf_features: CnfFeatureSpec[];
   presets: Preset[];
   log_levels: string[];
   interpreters: { pypy: { available: boolean; version: string | null } };
@@ -174,6 +190,8 @@ export interface InstanceInfo {
   expected: RunStatus | null;
   encode_seconds: number;
   cnf_file: string | null;
+  /** Only in the live instance event; the job's stored instance keeps the hash alone. */
+  cnf_features?: CnfFeatures;
 }
 
 export type Stats = Record<string, number | string | boolean | null>;

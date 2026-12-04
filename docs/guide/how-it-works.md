@@ -691,11 +691,11 @@ exactly the cases running when it is pressed, never later ones.
 
 ### Persistence
 
-`sat_web/store.py` keeps jobs and benchmark rows in SQLite, a database in a
+`sat_web/store.py` keeps jobs, benchmark rows and CNF features in SQLite, a database in a
 single file (`output/wizsat.db`) that the server process reads and writes
 directly.
 
-The two tables and what each column holds are under
+The three tables and what each column holds are under
 [The database](architecture.md#the-database) in Architecture. This section
 explains how the store works.
 
@@ -712,6 +712,14 @@ normally belongs to the thread that created it, and the server has many
 threads. The store opens one connection with that check turned off and
 takes its own lock around every statement, so one thread at a time uses the
 database. Inside the server the lock, not WAL, decides who goes next.
+
+A CNF features entry is written by reading the stored entry and then
+writing, and the rule between the two (keep it, unless it holds an error
+and the new one does not) must not be split by another writer. The store
+runs both in one `BEGIN IMMEDIATE` transaction under its lock: the lock
+orders the server's threads, and the transaction a second server opened on
+the same file. The primary key `(sha256, version)` makes a second entry
+impossible either way.
 
 On startup, jobs saved as `queued` or `running` are marked `interrupted`
 (a `cancelling` job is saved as `running`) (see [Statuses](#statuses)).
@@ -736,7 +744,12 @@ The worker never talks to the browser. Events flow:
    saved when the job ends. The environment is not part of the summary, but
    it is published as its own `environment` event: a page opened while the
    job was queued fetched the detail before the worker reported it and never
-   fetches it again. Every message is handed to the asyncio loop with
+   fetches it again. CNF features a job sends (a `cnf_features` event, or
+   `cnf_features` inside an `instance` event) go to the
+   `cnf_features` table, one entry per formula; the job's own `instance`
+   keeps only the hash, and only the live `instance` event carries the
+   features. A failed write of the features is logged in the job and the job
+   goes on. Every message is handed to the asyncio loop with
    `call_soon_threadsafe`, because the WebSocket side belongs to the loop's
    own thread and the reader is a different one;
 3. each WebSocket subscriber (one per open tab) has a bounded queue of

@@ -38,6 +38,8 @@ except ImportError as exc:  # pragma: no cover
 
 import process_table
 from fake_python import write_fake_python
+from sat_core.cnf_features import CNF_FEATURE_SPECS, cnf_features
+from sat_core.models import ProblemInstance
 from sat_web.api import create_app
 from sat_web.config import Settings
 
@@ -213,6 +215,25 @@ class CatalogTests(ApiTestCase):
             },
         )
         self.assertFalse(stats["flip_break_total"]["csv"])
+
+    def test_catalog_declares_the_cnf_features(self):
+        features = self.client.get("/api/catalog").json()["cnf_features"]
+
+        self.assertEqual([entry["key"] for entry in features], [spec.key for spec in CNF_FEATURE_SPECS])
+        self.assertEqual(set(features[0]), {"key", "label", "unit", "group", "meaning"})
+
+    def test_cnf_features_are_read_by_hash(self):
+        features = cnf_features(ProblemInstance(name="t", problem_type="test", clauses=[[1, 2], [-1]]))
+        sha = features["cnf_sha256"]
+        self.assertEqual(self.client.get(f"/api/cnf-features/{sha}").status_code, 404)
+
+        store = self.client.app.state.manager.store
+        store.add_cnf_features(features, "2026-12-04T00:00:00")
+        store.add_cnf_features({**features, "version": features["version"] + 1, "cnf_seconds": 7.0}, "2026-12-04T00:00:01")
+        response = self.client.get(f"/api/cnf-features/{sha}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {**features, "version": features["version"] + 1, "cnf_seconds": 7.0})
 
     def test_preview_and_field_errors(self):
         response = self.client.post("/api/problems/graph_coloring/preview", json={"params": {"nodes": 5, "probability": 1}})

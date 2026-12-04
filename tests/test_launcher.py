@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import tempfile
 import unittest
@@ -54,6 +55,38 @@ class FrontendIsStaleTests(unittest.TestCase):
                 finally:
                     # A failed subtest must not leave a newer file for the next one.
                     os.utime(path, (1_000, 1_000))
+
+
+# Top-level entries of frontend/ that `vite build` does not read: dependencies, its own output,
+# the e2e suite, and files the .gitignore names (test reports, tsc's build info).
+NOT_BUILD_INPUTS = (
+    "node_modules", "dist", "e2e", "playwright.config.ts", "AGENTS.md", "CLAUDE.md",
+    "test-results", "playwright-report", "*.tsbuildinfo",
+)
+
+
+def unlisted_entries(names) -> list[str]:
+    return sorted(
+        name for name in names
+        if name not in launcher.SOURCE_PATHS and not any(fnmatch.fnmatch(name, p) for p in NOT_BUILD_INPUTS)
+    )
+
+
+class SourcePathsCoverFrontendTests(unittest.TestCase):
+    """SOURCE_PATHS is hand-kept; #194 (processes/) and #197 (postcss.config.cjs) each missed it."""
+
+    def test_every_top_level_entry_of_frontend_is_a_source_or_named_as_not_one(self):
+        names = [entry.name for entry in (Path(launcher.__file__).resolve().parents[1] / "frontend").iterdir()]
+        missing = unlisted_entries(names)
+        self.assertEqual(
+            missing, [],
+            f"frontend/ entries {missing} are in neither SOURCE_PATHS (sat_web/__main__.py: inputs of "
+            f"`vite build`, so a change rebuilds) nor NOT_BUILD_INPUTS (tests/test_launcher.py: not read "
+            f"by the build). Add each to the list it belongs to.",
+        )
+
+    def test_a_new_unlisted_entry_is_reported_and_known_ones_are_not(self):
+        self.assertEqual(unlisted_entries(["src", "node_modules", "app.tsbuildinfo", "tailwind.config.js"]), ["tailwind.config.js"])
 
 
 if __name__ == "__main__":

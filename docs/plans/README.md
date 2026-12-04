@@ -33,8 +33,7 @@ label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
 1. **Features:** [memory-measurement.md](memory-measurement.md), parent
-   [#100](https://github.com/Aziyck/SATsolver/issues/100) (its memory limit,
-   MEM-8, last).
+   [#100](https://github.com/Aziyck/SATsolver/issues/100).
 2. **Features:** [cnf-features.md](cnf-features.md) (its issues are made by
    the "Plan issues" workflow).
    The export and the benchmark view plans build on it.

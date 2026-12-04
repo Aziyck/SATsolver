@@ -1,6 +1,6 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 and MEM-7 2026-12-02)
+- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 and MEM-7 2026-12-02; MEM-8 dropped 2026-12-04)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
 - **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
@@ -119,7 +119,12 @@ after each run. For the child, run the same code with `subprocess.run([sys.execu
 - **Rows without the measurement** (option off, or older benchmarks): show
   "not measured", never 0.
 
-## Optional later: a memory limit and status MEMOUT
+## Dropped: a memory limit and status MEMOUT
+
+Dropped 2026-12-04 (MEM-8, [#148](https://github.com/Aziyck/SATsolver/issues/148),
+closed as not planned): a new status in every table and chart, process limits
+that work only on Linux and macOS, and timeouts already stop runaway runs. The
+design stays as a record.
 
 SAT competitions report runs that exceed a memory limit as their own status.
 With every run in its own child, a per-run limit becomes possible:
@@ -144,7 +149,7 @@ With every run in its own child, a per-run limit becomes possible:
 
 ## Tasks
 
-The open task, MEM-8, are the sub-issues of
+The tasks are the sub-issues of
 [#100](https://github.com/Aziyck/SATsolver/issues/100). The done ones stay
 here as a record.
 

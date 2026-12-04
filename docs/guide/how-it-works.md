@@ -263,8 +263,8 @@ server process directly, on a worker thread.
 
 | Kind | Body (`sat_core/jobs.py`) | Produces |
 |---|---|---|
-| `generate` | build the instance | instance event, `instance.cnf` |
-| `solve` | build, run the solver, judge the answer (`sat_core/answers.py`) | instance and result events, `instance.cnf`, `model.txt` |
+| `generate` | build the instance, compute its CNF features | instance event (with the features), `instance.cnf` |
+| `solve` | build, compute the CNF features, run the solver, judge the answer (`sat_core/answers.py`) | instance (with the features) and result events, `instance.cnf`, `model.txt` |
 | `benchmark` | expand the plan, run every case with every solver | one row event per run |
 
 Before the body runs, `execute_job` sends one environment event: the machine
@@ -429,6 +429,7 @@ When the token is asked:
 | CDCL (`solvers/cdcl.py`) | every 2,048 clauses while loading the formula, and every 2,048 steps of propagation and of the main search loop |
 | DPLL (`solvers/dpll.py`) | every 2,048 steps of propagation |
 | WalkSAT, ProbSAT (`solvers/walksat.py`) | at the start of every try, and every 1,024 steps while flipping |
+| CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |
 
@@ -628,9 +629,10 @@ checks the diagram, so keep it in step by hand.
   was finished. A job body returns whether it did all its work, and
   `execute_job` (`sat_core/jobs.py`) sends `done` or `cancelled` from that,
   not from the cancel flag. A solve that has its result, an encode that has
-  its instance, or a benchmark that has every row ends `done`; a solve whose
-  solver returned `CANCELLED`, or a benchmark with rows missing, ends
-  `cancelled`.
+  its instance and its CNF features, or a benchmark that has every row ends
+  `done`; a solve or an encode stopped before or during its CNF features, a
+  solve whose solver returned `CANCELLED`, or a benchmark with rows missing,
+  ends `cancelled`.
 - `interrupted` is reached by two routes. On a normal shutdown the manager
   marks the jobs it stops. After a crash, the next start finds jobs saved as
   `queued` or `running` (a Stop is not saved, so a `cancelling` job is

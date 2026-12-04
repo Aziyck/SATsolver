@@ -15,6 +15,7 @@ can be reopened) and model.txt (the satisfying assignment, if any).
 
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 from pathlib import Path
 import time
@@ -25,6 +26,7 @@ from problems import get_problem
 from problems.base import ProblemSpec
 from sat_core.answers import judge_answer
 from sat_core.benchmark import display_params, parse_request, parse_timeout, run_benchmark
+from sat_core.cnf_features import cnf_features
 from sat_core.dimacs import app_header_comment, save_dimacs
 from sat_core.environment import UNKNOWN_INTERPRETER, pypy_path, run_environment
 from sat_core.models import STATUS_CANCELLED, InstanceSummary, ProblemInstance, SolveOutcome
@@ -170,7 +172,15 @@ def write_model(workdir: str | None, solution: dict[int, bool]) -> str | None:
     return path.name
 
 
-def _build_instance(spec: ProblemSpec, params: dict[str, Any], workdir: str | None, emit_event: Emit) -> ProblemInstance:
+def _build_instance(
+    spec: ProblemSpec, params: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken
+) -> tuple[ProblemInstance, float | None]:
+    """Encode, write the CNF, compute the features and send the instance event.
+
+    Also returns the peak memory of the process once encoded and summarised, before the features: their
+    temporary copy must not show in a solve's baseline_memory_mb (plan cnf-features, MUST 8).
+    """
+
     emit_event(RunEvent(EVENT_LOG, f"Encoding {spec.title}: {spec.case_label(params) or 'default parameters'}"))
     started = time.perf_counter()
     instance = spec.build(params)
@@ -181,15 +191,22 @@ def _build_instance(spec: ProblemSpec, params: dict[str, Any], workdir: str | No
             f"Encoded {instance.variable_count} variables and {instance.clause_count} clauses in {encode_seconds:.3f}s",
         )
     )
-    cnf_file = write_cnf(workdir, spec, instance)
-    emit_event(RunEvent(EVENT_INSTANCE, payload=instance_summary(spec, instance, encode_seconds, cnf_file).to_dict()))
-    return instance
+    summary = instance_summary(spec, instance, encode_seconds, write_cnf(workdir, spec, instance))
+    encoded_peak_mb = peak_memory_mb()
+    # Before the solve and outside it: their time is cnf_seconds, never part of a run's elapsed or
+    # timeout. A cancel stops them between passes; the job then ends cancelled.
+    features = cnf_features(instance, token, emit_event)
+    summary = replace(summary, cnf_sha256=features["cnf_sha256"], cnf_features=features)
+    emit_event(RunEvent(EVENT_INSTANCE, payload=summary.to_dict()))
+    return instance, encoded_peak_mb
 
 
 def generate_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken) -> bool:
     spec, params, _ = parse_problem_request(request)
     emit_event(RunEvent(EVENT_PROGRESS, "Encoding", current=0, total=1))
-    _build_instance(spec, params, workdir, emit_event)
+    _build_instance(spec, params, workdir, emit_event, token)
+    if token.is_cancelled():
+        return False  # stopped before the features were complete: the job's work was cut short
     emit_event(RunEvent(EVENT_PROGRESS, "Encoded", current=1, total=1))
     return True
 
@@ -199,7 +216,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     options, timeout, log_level = parsed["options"], parsed["timeout"], parsed["log_level"]
 
     emit_event(RunEvent(EVENT_PROGRESS, "Encoding", current=0, total=2))
-    instance = _build_instance(spec, params, workdir, emit_event)
+    instance, encoded_peak_mb = _build_instance(spec, params, workdir, emit_event, token)
     if token.is_cancelled():
         return False
     emit_event(RunEvent(EVENT_PROGRESS, f"Solving with {solver.title}", current=1, total=2))
@@ -208,7 +225,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     # With the solver child (WIZSAT_SOLVER_PYTHON) the solver is not in this process: the child
     # measures its own and sends them with its stats (MEM-3).
     in_process = not os.environ.get(SOLVER_PYTHON_ENV, "").strip()
-    baseline_mb = peak_memory_mb() if in_process else None
+    baseline_mb = encoded_peak_mb if in_process else None
 
     result = run_solver(
         instance.clauses,

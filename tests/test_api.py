@@ -289,6 +289,20 @@ class JobTests(ApiTestCase):
         self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").status_code, 404)
 
+    def test_solve_and_encode_jobs_keep_the_hash_and_store_the_features_once(self):
+        # CNF-4: the instance event carries the features, the job keeps the hash, the store keeps the entry.
+        solve = self.wait(self.submit("solve", {"problem": "n_queens", "params": {"size": 6}, "solver": "cdcl"})["id"])
+        encode = self.wait(self.submit("generate", {"problem": "n_queens", "params": {"size": 6}})["id"])
+
+        sha = solve["instance"]["cnf_sha256"]
+        self.assertEqual(len(sha), 64)
+        self.assertEqual(encode["instance"]["cnf_sha256"], sha)
+        self.assertNotIn("cnf_features", solve["instance"])
+        entry = self.client.get(f"/api/cnf-features/{sha}")
+        self.assertEqual(entry.status_code, 200)
+        self.assertEqual((entry.json()["cnf_sha256"], entry.json()["error"]), (sha, None))
+        self.assertEqual(entry.json()["cnf_clauses"], solve["instance"]["clauses"])
+
     def test_a_finished_solve_job_reports_its_peak_memory_and_the_catalog_explains_it(self):
         # Measured in the worker process, which runs this one solve (MEM-2).
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})

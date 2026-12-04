@@ -85,7 +85,8 @@ def build_samples() -> dict[str, tuple[str, Any]]:
 
     request = parse_solve_request({"problem": "sudoku", "params": {"size": 9}, "solver": "cdcl"})
     events = run_events("solve", request)
-    instance = payload_of(events, EVENT_INSTANCE)
+    # The job keeps its instance without the features, as JobManager stores it (ADR 0011).
+    instance = {key: value for key, value in payload_of(events, EVENT_INSTANCE).items() if key != "cnf_features"}
     result = payload_of(events, EVENT_RESULT)
     zero_timings(instance)
     zero_timings(result)

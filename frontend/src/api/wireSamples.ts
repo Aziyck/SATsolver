@@ -409,7 +409,8 @@ export const jobDetail = {
     },
     "expected": null,
     "encode_seconds": 0.0,
-    "cnf_file": null
+    "cnf_file": null,
+    "cnf_sha256": "773eaf7f5f05407f07f5a1cb2abf0562d4ebe16f8fcc04ab96e589a9d0f58605"
   },
   "result": {
     "solver": "cdcl",

@@ -143,8 +143,8 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "solve_job encodes the problem, writes instance.cnf into the job's folder and sends the instance summary. Every event takes the path of the last three steps: queue, reader thread and lock, WebSocket, cache.",
-        where: ["sat_core/jobs.py:solve_job", "sat_core/jobs.py:_build_instance"],
+        what: "solve_job encodes the problem, writes instance.cnf into the job's folder, computes the CNF features and sends the instance summary with them; the reader thread stores the features once per formula and the job keeps the hash. Every event takes the path of the last three steps: queue, reader thread and lock, WebSocket, cache.",
+        where: ["sat_core/jobs.py:solve_job", "sat_core/jobs.py:_build_instance", "sat_core/cnf_features.py:cnf_features"],
         light: ["job-main", "write-files", "job-folder"],
         fill: { "event-queue": 0.5 },
         move: [

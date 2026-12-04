@@ -122,6 +122,11 @@ class InstanceSummary:
     expected: str | None
     encode_seconds: float
     cnf_file: str | None
+    # None when the features failed, were stopped or not computed (a rebuilt benchmark case). The
+    # full features ride along in the event only: the server stores them once per hash and the job
+    # keeps the hash (ADR 0011).
+    cnf_sha256: str | None = None
+    cnf_features: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _to_dict(self)

@@ -84,9 +84,10 @@ python -m pip install -r requirements.txt
 python -m sat_web
 ```
 
-The browser opens at `http://localhost:8000` (or the next free port). Stop the
-server with `Ctrl+C`. Next time, activate the environment and run
-`python -m sat_web` again.
+The browser opens at `http://localhost:8000` (or the next free port). Press
+`Ctrl+C` once to stop the server, even with a tab open. The launcher prints
+`[wizsat] Stopped.` after shutdown. Next time, activate the environment and
+run `python -m sat_web` again.
 
 ### Launcher options
 

@@ -744,6 +744,11 @@ The worker never talks to the browser. Events flow:
    falls too far behind has its queue replaced by a single `resync`, and
    `live.ts` answers that by refetching everything.
 
+The WebSocket handler waits for a disconnect alongside its event sender.
+When either side sees a close, the handler cancels the other side and drops
+the subscription. An idle socket can therefore close immediately, whether
+the browser disconnects or the server shuts down.
+
 Throttling keeps a chatty solver from flooding the browser: progress changes
 only mark the job dirty and a flusher publishes dirty summaries every 0.2 s;
 log lines are capped at 60 per second per job (the rest are counted and kept
@@ -894,6 +899,11 @@ usually a real error.
    connection to the app, with the app factory `sat_web.api:create_app`. A
    factory is a function that builds a new app: tests get a fresh app with
    their own settings, and `--dev` can rebuild it after every change.
+
+Ctrl+C starts Uvicorn's graceful shutdown. Uvicorn asks connections to close
+and waits for pending requests to finish. The app's lifespan then calls
+`JobManager.shutdown()` and closes SQLite. The launcher prints
+`[wizsat] Stopped.` when Uvicorn exits.
 
 The app serves:
 

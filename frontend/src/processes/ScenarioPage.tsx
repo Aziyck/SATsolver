@@ -107,6 +107,7 @@ export default function ScenarioPage({
   const shown = checked.error ? checked.good : step;
   useEffect(() => {
     if (!checked.error) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a bad step found by the check shows its error and stops playback
     setError(checked.error);
     setPlaying(false);
     if (checked.good >= 0) onStep(checked.good);
@@ -118,12 +119,14 @@ export default function ScenarioPage({
   );
 
   const [whyOpen, setWhyOpen] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the why panel closes when the shown step changes
   useEffect(() => setWhyOpen(false), [shown]);
 
   // Playing steps from the address's step; it stops at the last one, or at a bad one.
   useEffect(() => {
     if (!playing) return;
     if (step >= total - 1) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- playback stops at the last step
       setPlaying(false);
       return;
     }
@@ -134,6 +137,7 @@ export default function ScenarioPage({
   // Keys and buttons step from the address's step, read through a ref: two quick presses
   // must not both start from a step that has not been drawn yet.
   const asked = useRef(step);
+  // eslint-disable-next-line react-hooks/refs -- written in render on purpose: a press right after must see this step, not wait for an effect
   asked.current = step;
   const move = (to: number) => {
     setError(null);

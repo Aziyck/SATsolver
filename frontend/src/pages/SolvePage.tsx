@@ -76,10 +76,12 @@ export default function SolvePage() {
     const state = location.state as { params?: Record<string, unknown> } | null;
     if (!problem || !state?.params) return;
     setAllValues((current) => ({ ...current, [problem.key]: { ...(current[problem.key] ?? {}), ...state.params } }));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- router state from "Open in Solve" is applied once, then cleared
     setView("preview");
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state, location.pathname, problem, setAllValues, navigate]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a job id in the address switches to its result
     if (jobParam) setView("result");
   }, [jobParam]);
 
@@ -156,6 +158,7 @@ export default function SolvePage() {
   const editJob = useJob(editJobId);
   useEffect(() => {
     if (!editJobId || !editJob.data) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the job to edit arrives through a query; applied once, then cleared
     editFromJob(editJob.data);
     navigate(location.pathname, { replace: true, state: null });
   }, [editJobId, editJob.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -314,6 +317,7 @@ function InputPreview({
   problem: ProblemSpec;
   values: Values;
   setValue: (name: string, value: unknown) => void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   preview: any;
   loading: boolean;
   failed: boolean;

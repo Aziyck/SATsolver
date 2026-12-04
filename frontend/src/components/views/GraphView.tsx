@@ -1,7 +1,7 @@
 import { ActionIcon, Badge, Group, Stack, Text, Tooltip, useComputedColorScheme } from "@mantine/core";
 import { IconArrowsMaximize, IconRefresh } from "@tabler/icons-react";
 import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CATEGORICAL, CHROME } from "../../lib/palette";
 
 export interface GraphViewProps {
@@ -29,7 +29,10 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
   const [pendingNode, setPendingNode] = useState<string | null>(null);
   const scheme = useComputedColorScheme("light");
   const chrome = CHROME[scheme];
-  toggleRef.current = onToggleEdge;
+  // The tap handlers are bound once, at creation; they call the latest callback.
+  useLayoutEffect(() => {
+    toggleRef.current = onToggleEdge;
+  });
 
   const pathEdges = useMemo(() => {
     const set = new Set<string>();

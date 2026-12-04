@@ -16,6 +16,10 @@
 - Pure logic lives in `lib/` with vitest tests; components stay thin.
   Component tests render through `renderWithApp()` (`src/test/render.tsx`)
   and use Testing Library queries.
+- `npm run lint` (ESLint: React's hook rules, typescript-eslint recommended)
+  fails on warnings too. Mark a deliberate exception on its line,
+  `// eslint-disable-next-line <rule> -- <why>`; the rules turned off in
+  `eslint.config.js` say why there.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
 - An e2e test that depends on timing (playback, animation, polling,

@@ -12,7 +12,9 @@ export function AnswerView({
   decoded,
 }: {
   view: ResultView;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   visual: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   decoded: any;
 }) {
   if (!visual) return null;

@@ -66,6 +66,12 @@ import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { DRAFT_KEY } from "./BenchmarkBuilder";
 
+// Module level: React Query reruns a combine whose reference is stable only when a result
+// changes, and shares the structure of its output, so `rows` below is rebuilt only then.
+function loadedRuns(results: { data?: { job_id: number; label: string; rows: BenchmarkRow[] } }[]) {
+  return results.flatMap((query) => (query.data ? [{ jobId: query.data.job_id, label: query.data.label, rows: query.data.rows }] : []));
+}
+
 export default function BenchmarkResults() {
   const { id } = useParams();
   const jobId = Number(id);
@@ -83,8 +89,9 @@ export default function BenchmarkResults() {
     () => sortedJobs(liveJobs).filter((item) => item.kind === "benchmark" && item.id !== jobId),
     [liveJobs, jobId],
   );
-  const compareQueries = useQueries({
+  const compareRuns = useQueries({
     queries: compare.map((compareId) => rowsOptions(Number(compareId))),
+    combine: loadedRuns,
   });
 
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
@@ -94,9 +101,9 @@ export default function BenchmarkResults() {
     () =>
       mergeRuns(
         { jobId, label: job?.label ?? "", rows: ownRows },
-        compareQueries.flatMap((query) => (query.data ? [{ jobId: query.data.job_id, label: query.data.label, rows: query.data.rows }] : [])),
+        compareRuns,
       ),
-    [jobId, job?.label, ownRows, compare, compareQueries.map((query) => query.dataUpdatedAt).join(",")],
+    [jobId, job?.label, ownRows, compareRuns],
   );
 
   if (isLoading) return <Loader />;
@@ -280,6 +287,7 @@ function ChartsPanel({ rows, comparing }: { rows: BenchmarkRow[]; comparing: boo
 
   useEffect(() => {
     // Rows stream in live: adopt sensible defaults until the chosen axis exists.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- rows stream in: defaults are adopted until the chosen axis exists
     setSettings((current) =>
       current.x !== CASE_X && varying.some((item) => item.name === current.x) ? current : { ...current, x: defaultX, facet: defaultFacet },
     );

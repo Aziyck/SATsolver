@@ -50,7 +50,7 @@ results are kept in a small SQLite database under `output/`.
 | Tool | Version | Why |
 |---|---|---|
 | Python | 3.10 or newer | server, encoders and solvers |
-| Node.js | 20 or newer (includes `npm`) | builds the web interface once |
+| Node.js | 20.19+, or 22.13 or newer (includes `npm`) | builds the web interface once |
 | PyPy | 3.10 or newer, optional | runs the solvers faster on long runs ([below](#running-the-solvers-under-pypy)) |
 
 The solvers and encoders are pure Python; the only Python dependencies are
@@ -199,9 +199,10 @@ python -m pip install -r requirements-dev.txt   # FastAPI, httpx and ruff
 python -m ruff check .
 python -m unittest discover -s tests
 
-# Frontend: type check, unit tests, production build
+# Frontend: type check, lint, unit tests, production build
 cd frontend
 npm run typecheck
+npm run lint
 npm test
 npm run build
 

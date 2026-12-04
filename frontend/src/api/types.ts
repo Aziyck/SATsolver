@@ -169,6 +169,7 @@ export interface InstanceInfo {
   size_variables: number;
   max_variable: number;
   facts: Fact[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   visual: any;
   expected: RunStatus | null;
   encode_seconds: number;
@@ -185,6 +186,7 @@ export interface SolveResult {
   status: RunStatus;
   elapsed: number;
   stats: Stats;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   decoded: any;
   verified: boolean | null;
   check_errors: string[];
@@ -252,6 +254,7 @@ export interface BenchmarkRow {
   timeout: number | null;
   rule: string | null;
   error: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   decoded: any;
   /** Set on the client when rows of several runs are shown together (lib/benchmark.ts, mergeRuns). */
   run_label?: string;
@@ -275,6 +278,7 @@ export interface PreviewResponse {
   label: string;
   estimate: Estimate | null;
   too_large: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   preview: any;
 }
 

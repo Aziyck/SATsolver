@@ -1,16 +1,16 @@
 # Plan: memory use in the results
 
-- **Status:** in progress (MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 and MEM-7 2026-12-02; MEM-8 dropped 2026-12-04)
+- **Status:** done (2026-12-04; MEM-1 to MEM-3 done 2026-11-23, MEM-4 2026-12-01, MEM-5 2026-12-03, MEM-6 and MEM-7 2026-12-02; MEM-8 dropped 2026-12-04)
 - **Written:** 2026-10-19; tasks rewritten 2026-11-13
 - **Issues:** #100
-- **Depends on:** the solver runner ([pypy-solver-runner.md](done/pypy-solver-runner.md),
-  RUNNER-1 to RUNNER-5) and the run metadata ([run-metadata.md](done/run-metadata.md)).
+- **Depends on:** the solver runner ([pypy-solver-runner.md](pypy-solver-runner.md),
+  RUNNER-1 to RUNNER-5) and the run metadata ([run-metadata.md](run-metadata.md)).
   MEM-1, MEM-2 and MEM-5 can start before the runner exists.
-- **Related:** [Benchmarking](../guide/benchmarking.md),
-  [audit A2](../reviews/2026-10-16-audit.md) (one huge variable number can
+- **Related:** [Benchmarking](../../guide/benchmarking.md),
+  [audit A2](../../reviews/2026-10-16-audit.md) (one huge variable number can
   exhaust memory), `docs/report/table-templates.md` (Table 8 lists "benchmarks
   do not measure memory" as a limitation)
-- Difficulty and the rules for an item: [README.md](README.md)
+- Difficulty and the rules for an item: [README.md](../README.md)
 
 ## Goal
 
@@ -106,7 +106,7 @@ after each run. For the child, run the same code with `subprocess.run([sys.execu
     as `StatSpec` entries in `STAT_SPECS` (`sat_core/solver_registry.py`):
     label, one-line explanation, `csv=True` for the CSV column, and
     `chart=True` for the two that are chart measures. ARCH-2 and ARCH-3
-    ([architecture plan](done/architecture.md)) made that the only list: the CSV,
+    ([architecture plan](architecture.md)) made that the only list: the CSV,
     the log line, the labels, the chart measures and the Runs table columns
     all derive from it.
 - **UI:**
@@ -167,7 +167,7 @@ here as a record.
     with `getrusage` as the fallback, because `ru_maxrss` in a child reports
     its parent's peak (measured, see "Why the obvious ways mislead").
   - **Built as:** `peak_memory_mb()` in `sat_core/memory.py` (base layer).
-    [F9](../reviews/findings.md) verified the macOS `ru_maxrss` path with a
+    [F9](../../reviews/findings.md) verified the macOS `ru_maxrss` path with a
     large parent allocation.
     The unit is MiB (1024**2 bytes), like `ram_total_gb` in GiB; the stats
     keep the `_mb` names. The growth test allocates 50 MB in a fresh
@@ -218,7 +218,7 @@ here as a record.
     Measured (`ChildMemoryTests`): a small case, then 300,000 clauses, then
     the small case again; the second small peak is within 5 MiB of the
     first, and the large one over 20 MiB above. The same test passed on macOS
-    in [F9](../reviews/findings.md).
+    in [F9](../../reviews/findings.md).
     Since INTERP-2 a job uses the child when its request names `pypy`;
     `solve_job` still decides from `WIZSAT_SOLVER_PYTHON`, which
     `choose_solver_python` sets or clears before the job runs.

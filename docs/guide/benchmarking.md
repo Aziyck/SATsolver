@@ -111,7 +111,7 @@ by default) records how much memory each run needed:
   interpreter, even on CPython. A process's peak only ever grows, so the
   number of one run exists only in a process that ran just that run; in the
   shared job process every row after a big case would report that case's peak
-  ([the measurement](../plans/memory-measurement.md#why-the-obvious-ways-mislead-measured-2026-10-19)).
+  ([the measurement](../plans/done/memory-measurement.md#why-the-obvious-ways-mislead-measured-2026-10-19)).
 - Each row's `stats` gets `peak_memory_mb` and `baseline_memory_mb` (MiB; the
   baseline is read in the child after the interpreter, the imports and the
   clauses, before the solver starts). A platform that cannot report memory

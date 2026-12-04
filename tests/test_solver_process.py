@@ -162,7 +162,7 @@ class ChildMatchesInProcessTests(unittest.TestCase):
 
 
 class ChildMemoryTests(unittest.TestCase):
-    """Each run measures its own memory in its own child (MEM-3, docs/plans/memory-measurement.md)."""
+    """Each run measures its own memory in its own child (MEM-3, docs/plans/done/memory-measurement.md)."""
 
     SMALL = [[1, 2], [-1, 2]]
     # 300,000 clauses: tens of MiB more in the child; a tiny WalkSAT budget keeps it at about a second.

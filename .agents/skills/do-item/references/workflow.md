@@ -1,0 +1,37 @@
+# Work one WizSAT item
+
+Read the root `AGENTS.md`, the [queue and difficulty rules](../../../../docs/plans/README.md), and area guidance for each affected directory. Use GitHub CLI REST endpoints and the repository's configured `origin`. Retrieve the actual issue state before editing.
+
+## Select and rate
+
+- **Issue number.** Read `gh api repos/{owner}/{repo}/issues/N`, paginated `issues/N/comments`, and paginated `issues/N/dependencies/blocked_by`. If the dependency endpoint is unavailable, check the body's `Blocked by: #N` lines. Read each dependency's current state. If GitHub issue access fails, report the blocker.
+- **Old ID.** List open issues with `gh api --paginate 'repos/{owner}/{repo}/issues?state=open&per_page=100'`. Exclude pull requests and match the beginning of the title, such as `F11. `. Read the matched issue as above. If there is no open match, report that and stop.
+- **Plan.** Read `docs/plans/<name>.md`. An `Issues: #N` header leads to `issues/N/sub_issues`, in the parent's order. Pick the first item that can start. With `Issues: none yet`, report the pending issue creation and name `$write-plan issues <name>` as the fallback. Read the full plan for a chosen task, including its non-goals and rejected alternatives.
+- **No selector.** Follow the queue's order, including the rules for plan tasks and lowest-numbered standalone fixes. Report accepted plans encountered whose issues are still pending.
+- **Bug report.** Reproduce the exact symptom. Use [issue creation](../../to-issues/SKILL.md) to draft a standalone finding and file it with the owner's authorization. Continue from the resulting issue.
+
+An item starts when it is open, its blockers are closed, and it has no `needs-decision` label. For a blocker, name the waiting item and its open dependency. For `needs-decision`, present the recorded question, choices and recommendation. Leave the worktree untouched while the decision is open.
+
+Compare the intended files against the hard triggers. Respect a valid `Not hard:` line. When the item needs re-rating, update its GitHub difficulty label and record the trigger when authorized. On `$do-item`, hand a hard item over with `$do-item-hard <ID>` before editing. On `$do-item-hard`, check for any unsettled choice that needs an ADR. Give the owner two or three options and their costs before proceeding. For process or message flow decisions, include a small Mermaid diagram.
+
+Tell the owner which item was selected, the difficulty, the acceptance criteria and the expected files before changing the tree. Use a branch or an isolated worktree for code, test, CI and dependency changes. Preserve other work in the checkout.
+
+## Reproduce and implement
+
+Run a focused test that fails for the exact reported reason before changing the implementation. For a plan task, take one acceptance criterion at a time. For a pure refactor or a measured change, save the specified baseline. Prefer a reproducible regression test and use a focused script when the test harness cannot reach the symptom.
+
+Confirm the cause from the code that the test exercised. If it differs from the issue, tell the owner before implementing. Make the smallest change that satisfies the item, respecting the plan's interfaces. Record reversible choices for the PR. Stop for a required owner decision or an irreversible operation. Draft unrelated findings through [issue creation](../../to-issues/SKILL.md) under `Found while #N`, in keeping with the repository's one-item rule.
+
+After three different attempts to make the focused check pass, leave the issue open and explain the attempts and observed failures. For optimisation items, apply the issue's performance target to the measurements before deciding whether to keep the change.
+
+## Review and verify
+
+Compare the full scoped diff with the hard triggers again before review. If ordinary work became hard, re-rate as authorized and hand it over with the changes in place.
+
+For medium and hard items, spawn `wizsat_reviewer` in a fresh context at review level `medium` or `high`, respectively. Give it the issue, exact worktree and base commit, acceptance criteria, and test evidence. Let it choose its configured model. Keep the working tree unchanged during review. Verify findings against the code, fix those within scope, and document the disposition of the rest. If the Astra reviewer is unavailable, report that and ask the owner to approve a substitute or supply an Astra review. A prior approval covering this work is enough.
+
+Run every applicable check in `AGENTS.md` after the last edit and update the area's docs. Compare measured work such as conflict counts to the saved baseline where required.
+
+## Close
+
+Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Check whether this is the last sub-issue of a plan and follow the queue's rules for moving a finished plan and closing the parent. Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions.

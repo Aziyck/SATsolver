@@ -7,7 +7,7 @@
 - **Related:** [2026-10-16 audit](../../reviews/2026-10-16-audit.md),
   [solver optimisations](../solver-optimisations.md),
   [PyPy solver runner](pypy-solver-runner.md), [run metadata](run-metadata.md),
-  [memory measurement](../memory-measurement.md)
+  [memory measurement](memory-measurement.md)
 
 This file is kept as the record of the research and of what was decided. The
 sections up to "What was done" describe the state on 2026-10-23, before the

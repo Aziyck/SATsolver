@@ -4,7 +4,7 @@
 - **Written:** 2026-10-19, against commit `9e11958`; tasks rewritten 2026-11-13
 - **Issues:** #101
 - **Related:** [PyPy solver runner](done/pypy-solver-runner.md),
-  [memory measurement](memory-measurement.md),
+  [memory measurement](done/memory-measurement.md),
   [2026-10-16 audit](../reviews/2026-10-16-audit.md) (A2, B6-B9),
   [Solver performance](../guide/performance.md)
 - Difficulty and the rules for an item: [README.md](README.md)

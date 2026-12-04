@@ -354,7 +354,7 @@ class ParallelTests(unittest.TestCase):
 
 
 class MeasureMemoryTests(unittest.TestCase):
-    """The "measure_memory" option (MEM-4, docs/plans/memory-measurement.md)."""
+    """The "measure_memory" option (MEM-4, docs/plans/done/memory-measurement.md)."""
 
     MEMORY_KEYS = {"baseline_memory_mb", "peak_memory_mb"}
 

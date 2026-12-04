@@ -2,7 +2,7 @@
 Peak memory of this process, from the standard library only (MEM-1).
 
 The peak is the highest the process has been, so it only ever grows: read it in
-a process that runs one solver run (docs/plans/memory-measurement.md).
+a process that runs one solver run (docs/plans/done/memory-measurement.md).
 """
 
 import sys

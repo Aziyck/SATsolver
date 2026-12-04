@@ -1,8 +1,9 @@
 import copy
 import json
 import unittest
+from unittest import mock
 
-from problems import all_problems, build_problem, get_problem
+from problems import all_problems, build_problem, dimacs_input, get_problem
 from problems.base import MAX_CLAUSES, ProblemSpec
 from problems.graph import build_graph
 from problems.sudoku import generated_puzzle, givens_conflicts, units
@@ -274,6 +275,77 @@ class DimacsInputTests(unittest.TestCase):
         self.assertEqual(instance.name, "f.cnf")
         self.assertEqual(decoded["variables"], 5)
         self.assertEqual(len(decoded["bits"]), 5)
+
+
+class DimacsParseCacheTests(unittest.TestCase):
+    """A big file used to be parsed by validate, estimate and encode, each in turn (A5)."""
+
+    TEXT = "p cnf 3 3\n1 2 0\n-1 2 0\n-2 3 0\n"
+    CLAUSES = [[1, 2], [-1, 2], [-2, 3]]
+
+    def setUp(self):
+        dimacs_input._parse_formula.cache_clear()
+        self.addCleanup(dimacs_input._parse_formula.cache_clear)
+        self.spec = get_problem("dimacs")
+
+    def params(self, text):
+        return {"cnf": {"name": "f.cnf", "text": text}}
+
+    def count_parses(self):
+        return mock.patch.object(dimacs_input, "parse_dimacs", wraps=dimacs_input.parse_dimacs)
+
+    def test_build_parses_the_text_once(self):
+        with self.count_parses() as parse:
+            # parse() validates, build() validates again, checks the size and encodes.
+            self.spec.build(self.spec.parse(self.params(self.TEXT)))
+        self.assertEqual(parse.call_count, 1)
+
+    def test_preview_parses_the_text_once(self):
+        params = self.params(self.TEXT)  # not spec.parse(): that would parse (and cache) first
+        with self.count_parses() as parse:
+            self.spec.estimate(params)
+            preview = self.spec.preview(params)
+        self.assertEqual(parse.call_count, 1)
+        self.assertEqual(preview["clauses"], 3)
+
+    def test_a_changed_text_is_parsed_again(self):
+        other = "p cnf 2 1\n1 -2 0\n"
+        with self.count_parses() as parse:
+            self.spec.build(self.spec.parse(self.params(self.TEXT)))
+            self.spec.build(self.spec.parse(self.params(other)))
+            self.assertEqual(parse.call_count, 2)
+            instance = self.spec.build(self.spec.parse(self.params(other)))
+            self.assertEqual(parse.call_count, 2)
+        self.assertEqual(instance.clauses, [[1, -2]])
+
+    def test_a_bad_text_is_rejected_every_time(self):
+        params = {"cnf": {"name": "bad.cnf", "text": "p cnf 2 1\n1 two 0\n"}}
+        for _ in range(2):
+            with self.assertRaises(ParamError) as context:
+                self.spec.validate(params)
+            self.assertIn("line 2", context.exception.errors["cnf"])
+
+    def test_builds_do_not_share_their_clause_lists(self):
+        text = self.TEXT.rstrip("\n").rsplit("\n", 1)[0] + "\n-2 3"  # last clause has no 0: a warning
+        first = self.spec.build(self.spec.parse(self.params(text)))
+        warnings = list(first.metadata["warnings"])
+        self.assertTrue(warnings)
+        # What a caller (a solver, a benchmark) might do to its formula.
+        first.clauses[0].append(99)
+        first.clauses.pop()
+        first.metadata["warnings"].append("extra")
+        second = self.spec.build(self.spec.parse(self.params(text)))
+        self.assertEqual(second.clauses, self.CLAUSES)
+        self.assertEqual(second.metadata["warnings"], warnings)
+
+    def test_a_repeat_solve_gives_the_same_verified_answer(self):
+        params = self.params(self.TEXT)
+        statuses = []
+        for _ in range(2):
+            _, instance, result, _ = solve_and_decode("dimacs", params)
+            self.assertTrue(check_assignment(instance.clauses, result.solution))
+            statuses.append(result.status)
+        self.assertEqual(statuses, ["SAT", "SAT"])
 
 
 if __name__ == "__main__":

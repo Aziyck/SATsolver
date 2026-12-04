@@ -18,6 +18,15 @@
   and use Testing Library queries.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
+- To check a UI change by eye, start the server on a temp data dir
+  (`--skip-build --no-browser --strict-port`, after `npm run build`), then
+  run from `frontend/`:
+  `node e2e/screenshot.mjs [--dark] <base-url> <out-dir> <path>...`. It waits
+  for the server, writes one 1440x900 PNG per path (`/`, `/jobs`; the app
+  routes by path, not hash) and prints the files; open them to look. Git
+  Bash rewrites an argument that starts with `/`: set `MSYS_NO_PATHCONV=1`
+  there. To click through a flow first, copy the script: it shows how to
+  import the pinned Playwright (`@playwright/test`, run from `frontend/`).
 - An e2e test that depends on timing (playback, animation, polling,
   debounce) is new or changed: before the pull request, run it with
   `npx playwright test <spec> -g "<name>" --repeat-each 20` and give the

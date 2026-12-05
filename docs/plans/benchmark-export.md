@@ -1,7 +1,7 @@
 # Plan: extended export of benchmarks
 
 - **Written:** 2026-12-01
-- **Related:** [cnf-features.md](cnf-features.md)
+- **Related:** [cnf-features.md](done/cnf-features.md)
   (the features and the CNF hash this export carries),
   [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md) (the hash
   rule), [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)

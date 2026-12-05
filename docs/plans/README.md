@@ -53,12 +53,9 @@ every issue it is blocked by is closed, and it has no `needs-decision`
 label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
-1. **Features:** [cnf-features.md](cnf-features.md) (its issues are made by
-   the "Plan issues" workflow).
-   The export and the benchmark view plans build on it.
-2. **Features:** [benchmark-export.md](benchmark-export.md), after
-   cnf-features, whose features it exports (read by `cnf_sha256` from the
-   features table).
+1. **Features:** [benchmark-export.md](benchmark-export.md), which exports
+   the CNF features of [cnf-features](done/cnf-features.md) (read by
+   `cnf_sha256` from the features table).
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

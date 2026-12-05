@@ -43,7 +43,7 @@ the presets do.
 - **Same formula for every solver.** Each case is encoded once and every
   solver runs on that exact CNF.
 - **CNF features once per case.** After encoding, the case's
-  [CNF features](../plans/cnf-features.md) are computed once, before the
+  [CNF features](../algorithms/cnf-features.md) are computed once, before the
   first run. Their time is the features' `cnf_seconds`, never part of a run's
   `elapsed` or of its time limit. The server stores them once per formula;
   every row of the case, skipped rows included, carries only the formula's

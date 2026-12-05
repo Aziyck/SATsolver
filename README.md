@@ -287,6 +287,7 @@ legacy/         the original Tkinter app and Romanian documents, kept for refere
 | [Adding a problem or solver](docs/guide/adding-a-problem.md) | step-by-step extension guide |
 | [Encodings](docs/algorithms/encodings.md) | how each problem becomes CNF, with sizes |
 | [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md), [WalkSAT](docs/algorithms/walksat.md) | the solver algorithms |
+| [CNF features](docs/algorithms/cnf-features.md) | the CNF hash and every structural measure of a formula |
 | [Report material](docs/report/README.md) | English, updated versions of the thesis documents |
 | [AGENTS.md](AGENTS.md) | conventions for contributors and coding agents |
 | [GLOSSARY.md](GLOSSARY.md) | what the project's words mean (case, run, row, glue clause, ...) |

@@ -28,3 +28,5 @@ Algorithms:
 - [DPLL](algorithms/dpll.md), [CDCL](algorithms/cdcl.md),
   [WalkSAT and ProbSAT](algorithms/walksat.md)
 - [Encodings](algorithms/encodings.md): each problem as CNF.
+- [CNF features](algorithms/cnf-features.md): the CNF hash and each
+  structural measure of a formula.

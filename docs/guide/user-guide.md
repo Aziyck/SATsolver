@@ -153,7 +153,9 @@ The **Result** tab shows:
     instance (sizes, density, seed, encoding time). Below them,
     **CNF features**, closed until you click it, lists the structural
     measures of the formula (clause lengths, polarity, variable degree,
-    components, ...), each with its unit; hover a name for its meaning. If the
+    components, ...), each with its unit; hover a name for its meaning, and
+    [CNF features](../algorithms/cnf-features.md) (also on the Learn page)
+    defines every one. If the
     computation failed, one line says so instead, with its error while the
     job is still on screen (a finished job reopened later keeps only the
     fact that they were not computed); if the server could not store them,

@@ -6,7 +6,9 @@ against values worked out by hand and against brute-force references.
 import copy
 import hashlib
 import math
+from pathlib import Path
 import random
+import re
 import unittest
 import zlib
 from unittest import mock
@@ -62,6 +64,13 @@ class CatalogueTests(unittest.TestCase):
             self.assertIsInstance(spec.unit, str, spec.key)
         self.assertNotIn("version", KEYS)
         self.assertNotIn("error", KEYS)
+
+    def test_the_doc_page_has_one_entry_per_catalogue_key(self):
+        # MUST 9: each key is a "### `cnf_...`" heading, and no heading names a key the catalogue lost.
+        page = Path(__file__).resolve().parents[1] / "docs" / "algorithms" / "cnf-features.md"
+        headings = re.findall(r"^### `(cnf_[a-z0-9_]+)`", page.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertEqual(len(headings), len(set(headings)), "a key has two entries")
+        self.assertEqual(set(headings), set(KEYS))
 
     def test_result_has_version_then_every_catalogue_key_then_error(self):
         result = cnf_features(instance([[1, 2], [-1]]))

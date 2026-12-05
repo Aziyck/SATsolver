@@ -295,7 +295,7 @@ the JSON dict by one `to_dict()` each, so the field list is written once in
 Python. A new field goes there and in `frontend/src/api/types.ts`
 (`InstanceInfo`, `SolveResult`) and `docs/guide/api.md`.
 `tests/test_wire_samples.py` keeps the first two together: it records a real
-job summary, job detail (with its instance, result and environment) and benchmark row in
+job summary, a solve and a benchmark job detail (with the instance, result and environment) and a benchmark row in
 `frontend/src/api/wireSamples.ts`, each declared `satisfies` its type, so the
 test fails when a Python payload changes and `npm run typecheck` fails when a
 type misses a field or has none that the payload sends. Values typed `any` or

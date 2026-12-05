@@ -27,8 +27,10 @@ function summary(partial: Partial<JobSummary>): JobSummary {
   };
 }
 
-function detail(partial: Partial<JobDetail>): JobDetail {
-  return { ...summary(partial), request: {} as JobDetail["request"], instance: null, result: null, errors: null, environment: null, logs: [], log_count: 0, ...partial };
+type SolveJob = Extract<JobDetail, { kind: "solve" | "generate" }>;
+
+function detail(partial: Partial<SolveJob>): SolveJob {
+  return { ...summary(partial), kind: "solve", request: { problem: "", params: {} }, instance: null, result: null, errors: null, environment: null, logs: [], log_count: 0, ...partial };
 }
 
 const RESULT = { status: "SAT" } as SolveResult;

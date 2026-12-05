@@ -90,12 +90,18 @@ function takePending(id: number): Pending | undefined {
   return entry;
 }
 
+/** Copy a newer summary over a job detail. A job never changes kind, so the detail keeps its own: its request matches it. */
+function withSummary(job: JobDetail, summary: JobSummary): JobDetail {
+  const { kind, ...fields } = summary;
+  return { ...job, ...fields };
+}
+
 /** Bring a freshly fetched job up to date with events that raced the request. */
 export function mergeJobSnapshot(job: JobDetail): JobDetail {
   const extra = takePending(job.id);
   const summary = useLive.getState().jobs[job.id];
   let merged = job;
-  if (summary && (summary.rev ?? 0) > (job.rev ?? 0)) merged = { ...merged, ...summary };
+  if (summary && (summary.rev ?? 0) > (job.rev ?? 0)) merged = withSummary(merged, summary);
   if (extra) {
     merged = {
       ...merged,
@@ -134,7 +140,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
       case "job": {
         live.upsertJob(event.job);
         queryClient.setQueryData<JobDetail>(["job", event.job.id], (old) =>
-          old && isNewer(event.job, old) ? { ...old, ...event.job } : old,
+          old && isNewer(event.job, old) ? withSummary(old, event.job) : old,
         );
         break;
       }

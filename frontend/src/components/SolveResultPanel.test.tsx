@@ -27,8 +27,10 @@ const CATALOG: Catalog = {
   defaults: { solve_timeout: 60, benchmark_timeout: 10, benchmark_rules: [] },
 };
 
+type SolveJob = Extract<JobDetail, { kind: "solve" | "generate" }>;
+
 /** A solve job as GET /api/jobs/7 returns it; each test changes what it is about. */
-function job(partial: Partial<JobDetail>): JobDetail {
+function job(partial: Partial<SolveJob>): SolveJob {
   const solved = partial.result && "status" in partial.result ? partial.result : undefined;
   return {
     id: 7,
@@ -46,7 +48,7 @@ function job(partial: Partial<JobDetail>): JobDetail {
     solver: "cdcl",
     interpreter: "python",
     error: null,
-    request: { problem: "sudoku", params: {}, solver: "cdcl", options: {} } as JobDetail["request"],
+    request: { problem: "sudoku", params: {}, solver: "cdcl", options: {} },
     instance: null,
     result: null,
     errors: null,
@@ -161,7 +163,7 @@ describe("SolveResultPanel", () => {
     unmount();
 
     // The same solve job, only without a solver.
-    renderJob(job({ solver: null, request: { problem: "sudoku", params: {} } as JobDetail["request"] }));
+    renderJob(job({ solver: null, request: { problem: "sudoku", params: {} } }));
     expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Log" })).toBeTruthy();
   });

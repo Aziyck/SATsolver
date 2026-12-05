@@ -247,9 +247,7 @@ export interface RunEnvironment {
   git_dirty: boolean | null;
 }
 
-export interface JobDetail extends JobSummary {
-  /** A CNF value here (in `params`, or a benchmark's `segments`) is `{name, text_length}`, without its text: `api.jobRequest` returns the request in full. */
-  request: SolveRequest & BenchmarkRequest;
+interface JobDetailFields extends Omit<JobSummary, "kind"> {
   instance: InstanceInfo | null;
   result: SolveResult | BenchmarkResult | null;
   errors: Record<string, string> | null;
@@ -258,6 +256,14 @@ export interface JobDetail extends JobSummary {
   logs: LogLine[];
   log_count: number;
 }
+
+/**
+ * A solve and an encode (generate) job keep a SolveRequest, a benchmark a BenchmarkRequest: narrow on `kind`.
+ * A CNF value in the request (in `params`, or a benchmark's `segments`) is `{name, text_length}`, without its text: `api.jobRequest` returns the request in full.
+ */
+export type JobDetail =
+  | (JobDetailFields & { kind: "solve" | "generate"; request: SolveRequest })
+  | (JobDetailFields & { kind: "benchmark"; request: BenchmarkRequest });
 
 export interface BenchmarkRow {
   index: number;

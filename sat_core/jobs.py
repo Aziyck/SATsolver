@@ -55,7 +55,6 @@ from sat_core.solver_registry import (
 )
 
 
-JOB_KINDS = ("solve", "generate", "benchmark")
 DEFAULT_SOLVE_TIMEOUT = 60.0
 
 Emit = Callable[[RunEvent], None]

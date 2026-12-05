@@ -491,13 +491,6 @@ def parse_params(fields: Iterable[ParamField], raw: dict[str, Any] | None) -> di
     return expand_params(fields, raw, allow_sweep=False)[0]
 
 
-def product_size(lists: Iterable[list[Any]]) -> int:
-    total = 1
-    for values in lists:
-        total *= len(values)
-    return total
-
-
 def format_value(value: Any) -> str:
     """Short human-readable form of a parameter value (for labels)."""
 
@@ -522,5 +515,4 @@ __all__ = [
     "parse_number_list",
     "parse_params",
     "parse_sudoku_grid",
-    "product_size",
 ]

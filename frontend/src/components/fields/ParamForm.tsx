@@ -527,11 +527,3 @@ function SweepInput({ field, value, onChange, error }: { field: Field; value: un
     />
   );
 }
-
-/** Initial benchmark-form value for a field: numbers become editable text. */
-export function sweepDefault(field: Field): unknown {
-  if (field.kind === "choice") return field.sweepable ? [String(field.default)] : field.default;
-  if (field.kind === "cnf") return field.sweepable ? [field.default] : field.default;
-  if (isNumericKind(field) && field.sweepable) return field.default === null || field.default === undefined ? "" : String(field.default);
-  return field.default;
-}

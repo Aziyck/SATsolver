@@ -87,7 +87,6 @@ class SolveResult:
     status: str
     elapsed: float
     solution: dict[int, bool] | None
-    decoded: Any = None
     stats: dict[str, Any] = field(default_factory=dict)
     clauses: int = 0
     variables: int = 0

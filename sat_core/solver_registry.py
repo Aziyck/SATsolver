@@ -261,9 +261,6 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
     _LOCAL_SEARCH_SEED,
 )
 
-# Kept for code that imported the old shared schema.
-LOCAL_SEARCH_FIELDS = WALKSAT_FIELDS
-
 for _fields in (CDCL_FIELDS, WALKSAT_FIELDS, PROBSAT_FIELDS):
     check_field_order(_fields)
 

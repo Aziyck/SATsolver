@@ -939,12 +939,3 @@ def cdcl(
         log_debug(f"decision {stats['decisions']} at level {current_level()}: {decision_var}={value}")
         log_progress()
         enqueue(decision_var if value else -decision_var, reason=None)
-
-
-def cdcl_debug(clauses, max_steps=5000):
-    """
-    Compatibility wrapper for older experiments.
-
-    max_steps maps to max_conflicts because the new solver is conflict-driven.
-    """
-    return cdcl(clauses, max_conflicts=max_steps)

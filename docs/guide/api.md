@@ -391,8 +391,8 @@ Cancel, skip and rerun return a job summary.
 | `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256` and `instance.cnf_features` are `null`) |
 | `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
 
-The two row endpoints rebuild the case from the saved request; for a DIMACS
-benchmark whose formula file is missing they return 409.
+The two row endpoints rebuild the case from the saved request, reading and
+parsing only that row's formula; when that file is missing they return 409.
 
 Only `instance.cnf` and `model.txt` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both

@@ -1154,6 +1154,29 @@ class StoredFormulaTests(ApiTestCase):
         self.assertEqual(case.json()["params"]["cnf"], files[0])
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/1/cnf").status_code, 200)
 
+    def test_opening_a_benchmark_row_reads_and_parses_only_its_own_formula(self):
+        # #260: the row view rebuilt every case, so it parsed (and since #255 read) every file of the benchmark.
+        files = [{"name": f"f{n}.cnf", "text": f"c file {n}\np cnf 2 1\n{n % 2 + 1} 2 0\n"} for n in range(3)]
+        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": files}], "solvers": ["cdcl"]})
+        self.assertEqual(self.wait(job["id"])["row_count"], 3)
+        before = self.client.get(f"/api/jobs/{job['id']}/rows/1/cnf").text
+
+        inputs = self.client.app.state.manager.get(job["id"]).workdir / "inputs"
+        stored = sorted(inputs.iterdir())
+        for path in stored[:1] + stored[2:]:  # keep only row 1's file
+            path.unlink()
+        import problems.dimacs_input as dimacs_input
+
+        with mock.patch.object(dimacs_input, "_parse_formula", wraps=dimacs_input._parse_formula) as parse:
+            case = self.client.get(f"/api/jobs/{job['id']}/rows/1/case")
+            download = self.client.get(f"/api/jobs/{job['id']}/rows/1/cnf")
+        self.assertEqual(case.status_code, 200, case.text)
+        self.assertEqual(case.json()["params"]["cnf"], files[1])
+        self.assertEqual(download.text, before)
+        self.assertEqual({call.args[0] for call in parse.call_args_list}, {files[1]["text"]})
+        # A row whose own file is gone still says so.
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 409)
+
     def test_a_benchmark_given_plain_dimacs_strings_stores_them_in_its_folder(self):
         # API callers may send a segment's formulas as bare strings; the stored request must not keep them.
         text = big_dimacs_text()

@@ -57,10 +57,11 @@ class ProblemSpec:
         self.validate(params)
         return params
 
-    def expand(self, raw: dict[str, Any] | None) -> list[dict[str, Any]]:
+    def expand(self, raw: dict[str, Any] | None, validate: bool = True) -> list[dict[str, Any]]:
         cases = expand_params(self.fields, raw, allow_sweep=True)
-        for params in cases:
-            self.validate(params)
+        if validate:
+            for params in cases:
+                self.validate(params)
         return cases
 
     def validate(self, params: dict[str, Any]) -> None:

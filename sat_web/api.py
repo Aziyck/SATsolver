@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Collection, Literal
 from urllib.parse import urlsplit
@@ -38,7 +38,7 @@ from sat_core.params import ParamError
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
-from sat_web.manager import Job, JobManager, MissingFormula
+from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
 
 
@@ -406,15 +406,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def get_job(request: Request, job_id: int) -> dict[str, Any]:
         return manager_of(request).detail(job_or_404(request, job_id))
 
-    async def saved_request(request: Request, job: Job) -> dict[str, Any]:
-        """The job's request with its CNF texts, read from the database and the job's folder (#255)."""
+    def formula_missing(request: Request, job: Job, exc: MissingFormula) -> HTTPException:
+        # A delete that ran meanwhile removed the folder: that is a 404, not a hand-edited folder.
+        job_or_404(request, job.id)
+        return HTTPException(409, f"This job's formula file is missing ({exc}): its folder was changed by hand.")
 
+    async def saved_request(request: Request, job: Job, read_files: bool = True) -> dict[str, Any]:
+        """The job's request, its CNF texts read from the job's folder (#255) unless `read_files` is False."""
+
+        manager = manager_of(request)
         try:
-            stored = await run_in_threadpool(manager_of(request).full_request, job)
+            stored = await run_in_threadpool(manager.full_request if read_files else manager.stored_request, job)
         except MissingFormula as exc:
-            # A delete that ran meanwhile removed the folder: that is a 404, not a hand-edited folder.
-            job_or_404(request, job.id)
-            raise HTTPException(409, f"This job's formula file is missing ({exc}): its folder was changed by hand.") from None
+            raise formula_missing(request, job, exc) from None
         if stored is None:
             raise HTTPException(404, "Job not found")
         return stored
@@ -528,17 +532,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return _csv_response(rows_to_csv(combined), f"benchmark_{'_'.join(labels) or 'empty'}.csv")
 
     def benchmark_or_400(job: Job) -> Job:
-        # Before saved_request, which reads the job's formula files.
+        # Before the job's request is loaded: a solve job gets this answer, not one about its formula.
         if job.kind != "benchmark":
             raise HTTPException(400, "Only benchmark rows can be rebuilt")
         return job
 
-    def _rebuild_case(saved: dict[str, Any], index: int, rows: list[dict[str, Any]]):
+    def _rebuild_case(request: Request, job: Job, stored: dict[str, Any], index: int, rows: list[dict[str, Any]]):
         row = next((row for row in rows if row["index"] == index), None)
         if row is None:
             raise HTTPException(404, "Row not found")
-        # Cases do not depend on solvers: options a solver has since lost cannot fail this.
-        case = parse_cases(saved)[row["case_index"]]
+        # Cases do not depend on solvers: options a solver has since lost cannot fail this. Validating
+        # every case would parse every formula of the benchmark (#260): list them unchecked, then read
+        # and build only this row's.
+        case = parse_cases(with_file_marks(stored), validate=False)[row["case_index"]]
+        try:
+            case = replace(case, params=with_case_text(case.params, job.workdir))
+        except MissingFormula as exc:
+            raise formula_missing(request, job, exc) from None
         spec = get_problem(case.problem)
         instance = spec.build(case.params)
         return row, case, spec, instance
@@ -547,10 +557,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def row_case(request: Request, job_id: int, index: int) -> dict[str, Any]:
         job = benchmark_or_400(job_or_404(request, job_id))
         rows = await run_in_threadpool(manager_of(request).rows, job)
-        saved = await saved_request(request, job)
+        stored = await saved_request(request, job, read_files=False)
 
         def work() -> dict[str, Any]:
-            row, case, spec, instance = _rebuild_case(saved, index, rows)
+            row, case, spec, instance = _rebuild_case(request, job, stored, index, rows)
             return {
                 "row": row,
                 "problem": spec.key,
@@ -564,10 +574,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def row_cnf(request: Request, job_id: int, index: int) -> PlainTextResponse:
         job = benchmark_or_400(job_or_404(request, job_id))
         rows = await run_in_threadpool(manager_of(request).rows, job)
-        saved = await saved_request(request, job)
+        stored = await saved_request(request, job, read_files=False)
 
         def work() -> str:
-            _row, case, spec, instance = _rebuild_case(saved, index, rows)
+            _row, case, spec, instance = _rebuild_case(request, job, stored, index, rows)
             comments = [instance.name]
             if spec.key != "dimacs":
                 comments.append(app_header_comment(spec.key, visible_params(spec, case.params)))

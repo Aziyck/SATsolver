@@ -10,7 +10,6 @@ import type {
   PlanSummary,
   PreviewResponse,
   RowCase,
-  SolveRequest,
 } from "./types";
 
 /** An API failure. `errors` maps field names (e.g. "nodes", "segments.0.ratio") to messages. */
@@ -67,7 +66,8 @@ export const api = {
   plan: (benchmark: BenchmarkRequest) => post<PlanSummary>("/api/benchmarks/plan", { request: benchmark }),
   jobs: () => request<{ jobs: JobSummary[] }>("/api/jobs").then((data) => data.jobs),
   job: (id: number) => request<JobDetail>(`/api/jobs/${id}`),
-  jobRequest: (id: number) => request<SolveRequest & BenchmarkRequest>(`/api/jobs/${id}/request`),
+  /** The job's request in full; its type follows the job's kind, so pass a job already narrowed on `kind`. */
+  jobRequest: <J extends JobDetail>(job: J) => request<J["request"]>(`/api/jobs/${job.id}/request`),
   rows: (id: number) => request<{ job_id: number; label: string; rows: BenchmarkRow[] }>(`/api/jobs/${id}/rows`),
   logs: (id: number) => request<{ logs: LogLine[] }>(`/api/jobs/${id}/logs`).then((data) => data.logs),
   createJob: (kind: JobKind, body: unknown, title?: string) =>

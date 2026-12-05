@@ -133,11 +133,11 @@ export default function SolvePage() {
 
   const editFromJob = async (job: JobDetail) => {
     const key = job.problems[0];
-    if (!key) return;
+    if (!key || job.kind === "benchmark") return;
     // The job detail carries a CNF text's length only (A4): the full request comes from its own endpoint.
     let request: SolveRequest;
     try {
-      request = await api.jobRequest(job.id);
+      request = await api.jobRequest(job);
     } catch (error) {
       notifications.show({ color: "red", title: `Could not load ${job.label} for editing`, message: error instanceof Error ? error.message : String(error) });
       return;

@@ -352,6 +352,13 @@ job numbers will then match the new jobs with those numbers. To keep the old
 runs and still start at J1, start the app with a fresh data folder instead
 (`WIZSAT_DATA_DIR=output/thesis-final python -m sat_web`).
 
+Deleting a job does not make `output/wizsat.db` smaller by itself: the file
+keeps the freed space for later jobs. **Restart numbering** gives it back to
+the disk, so the file shrinks to what is left. To shrink it at another time,
+for example after deleting a few large jobs, stop the app and run
+`python scripts/compact_db.py`. It prints the size before and after, keeps
+every remaining job, and refuses while the app is running.
+
 Jobs and benchmark rows are stored in `output/wizsat.db` (SQLite) and job
 files (the CNF and the model) in `output/jobs/<id>/`. They survive restarts;
 jobs that were running when the server stopped are marked *interrupted*.

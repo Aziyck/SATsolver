@@ -729,6 +729,30 @@ orders the server's threads, and the transaction a second server opened on
 the same file. The primary key `(sha256, version)` makes a second entry
 impossible either way.
 
+**The file does not shrink when jobs are deleted.** SQLite keeps the
+space of deleted data inside the file as free pages, reused by later writes.
+Compacting (`VACUUM`, the function `vacuum` in `store.py`) rewrites the file
+without them; it changes only the layout, never what is stored. It runs in
+two places:
+
+- `JobManager.reset_numbering`, after the job list is empty and
+  `numbering_reset` is published, through `Store.compact`. It runs under the
+  store's own lock, outside `JobManager.lock`; every other store call waits
+  for it, and so does any thread that holds `JobManager.lock` meanwhile. On
+  an empty job list this is short, since only CNF features are left. In WAL
+  mode the rewritten pages go to the `-wal` file first; a
+  `wal_checkpoint(TRUNCATE)` copies them back, truncates the main file and
+  empties the `-wal` file. It is best effort: a failure (a full disk, or a
+  second program holding the file open so the checkpoint cannot finish) is
+  logged, and the numbering stays reset. With nothing to free it does
+  nothing.
+- `scripts/compact_db.py`, for any other time, with the server stopped. It
+  takes an exclusive lock first. Every connection in WAL mode, the server's
+  included, keeps a shared lock on the file while it is open, so the lock is
+  refused while a server runs, and the script stops before changing
+  anything. It keeps the lock until it is done, so a server started
+  meanwhile cannot open the file.
+
 On startup, jobs saved as `queued` or `running` are marked `interrupted`
 (a `cancelling` job is saved as `running`) (see [Statuses](#statuses)).
 

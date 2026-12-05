@@ -969,6 +969,25 @@ class PersistenceTests(unittest.TestCase):
                 restored = client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
                 self.assertEqual(len(restored), 2)
 
+    def test_restarting_numbering_gives_the_space_of_deleted_jobs_back_to_the_disk(self):
+        # A job saved before #255 kept its pasted formula in the database (#259).
+        big = {"problem": "dimacs", "params": {"cnf": "c " + "x" * 2**20 + "\np cnf 1 1\n1 0\n"}, "solver": "cdcl"}
+        with tempfile.TemporaryDirectory() as folder:
+            settings = make_settings(folder)
+            from sat_web.store import Store
+
+            store = Store(settings.db_path)
+            store.insert_job({"kind": "solve", "title": "old big", "status": "done", "request": big})
+            store.close()
+            self.assertGreater(settings.db_path.stat().st_size, 2**20)
+
+            with local_client(make_settings(folder)) as client:
+                [job] = client.get("/api/jobs").json()["jobs"]
+                self.assertEqual(client.delete(f"/api/jobs/{job['id']}").status_code, 204)
+                self.assertEqual(client.post("/api/jobs/reset-numbering").status_code, 204)
+                on_disk = sum(path.stat().st_size for path in Path(folder).glob("wizsat.db*"))
+                self.assertLess(on_disk, 2**20)
+
     def test_the_csv_of_a_benchmark_stored_without_an_environment_has_empty_machine_cells(self):
         # A benchmark finished before META-2 has rows but no environment (META-4).
         request = {"problems": ["n_queens"], "segments": [{"size": "4,5"}], "solvers": ["cdcl"]}

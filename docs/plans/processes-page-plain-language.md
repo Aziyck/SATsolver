@@ -7,7 +7,7 @@
   (React Flow), [How it works](../guide/how-it-works.md#jobs) (the facts the
   page shows), issue #267 (the lock box's text runs out of its box; separate,
   either can go first)
-- **Issues:** none yet
+- **Issues:** #269
 
 ## Problem statement
 

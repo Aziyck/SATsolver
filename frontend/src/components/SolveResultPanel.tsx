@@ -89,8 +89,9 @@ export function SolveResultPanel({
   const instance = job.instance;
   const elapsed = duration(job.started_at, job.finished_at);
   const status = result?.status;
-  const solverSpec = catalog?.solvers.find((solver) => solver.key === (result?.solver ?? job.request.solver));
-  const timeLimit = result ? result.timeout : (job.request.timeout ?? null);
+  const request = job.kind === "benchmark" ? undefined : job.request;
+  const solverSpec = catalog?.solvers.find((solver) => solver.key === (result?.solver ?? request?.solver));
+  const timeLimit = result ? result.timeout : (request?.timeout ?? null);
   const appHeader = instance?.visual?.app_header as { problem?: string; params?: Record<string, unknown> } | undefined;
 
   return (
@@ -312,7 +313,7 @@ export function SolveResultPanel({
               <Stack gap="lg">
                 <SolverSettingsTable
                   spec={solverSpec}
-                  options={result?.options ?? job.request.options}
+                  options={result?.options ?? request?.options}
                   extra={[
                     {
                       label: "Time limit",
@@ -323,7 +324,7 @@ export function SolveResultPanel({
                     {
                       label: "Log level",
                       help: "How much the solver wrote to the Log tab; more logging is slower.",
-                      value: job.request.log_level ?? "normal",
+                      value: request?.log_level ?? "normal",
                       default: "normal",
                     },
                   ]}

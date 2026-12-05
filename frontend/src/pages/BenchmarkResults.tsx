@@ -42,7 +42,7 @@ import { notifications } from "@mantine/notifications";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, urls } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
@@ -109,6 +109,7 @@ export default function BenchmarkResults() {
   );
 
   if (isLoading) return <Loader />;
+  if (job && job.kind !== "benchmark") return <Navigate to={`/jobs/${job.id}`} replace />;
   if (isError || !job) {
     return (
       <Alert color="gray" title="Benchmark not found">

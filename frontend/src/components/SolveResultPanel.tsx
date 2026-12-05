@@ -21,6 +21,7 @@ import { useCatalog, useJob, useJobActions, useProblem } from "../api/queries";
 import type { JobDetail } from "../api/types";
 import { duration, formatSeconds } from "../lib/format";
 import { isActive, JobStatusBadge, RUN_STATUS, RunStatusBadge } from "../lib/status";
+import { CnfFeaturesSection } from "./CnfFeaturesSection";
 import { CnfViewer, FactsList, LogViewer } from "./Display";
 import { AnswerView } from "./views/ProblemViews";
 import { MachineBlock, SolverSettingsTable, StatsTable } from "./SolverSettingsTable";
@@ -290,6 +291,7 @@ export function SolveResultPanel({
                     { label: "Encoding time", value: formatSeconds(instance.encode_seconds) },
                   ]}
                 />
+                <CnfFeaturesSection instance={instance} />
                 {result?.model_file ? (
                   <Button component="a" href={urls.file(job.id, result.model_file)} variant="subtle" size="xs" leftSection={<IconDownload size={14} />} style={{ alignSelf: "flex-start" }}>
                     Download the model (DIMACS "v" lines)

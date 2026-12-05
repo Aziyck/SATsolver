@@ -55,6 +55,7 @@ import {
 } from "../components/charts/BenchmarkCharts";
 import { MeasureSelect } from "../components/charts/MeasureSelect";
 import { BenchmarkSetup, entryForRow } from "../components/BenchmarkSetup";
+import { CnfFeaturesSection } from "../components/CnfFeaturesSection";
 import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
@@ -584,6 +585,7 @@ function RowDrawer({ row, jobId, request, catalog, onClose }: { row: BenchmarkRo
               { label: "Time limit", value: row.timeout === null ? "none" : formatSeconds(row.timeout) },
             ]}
           />
+          <CnfFeaturesSection instance={row} />
           {Object.keys(row.stats).length ? <StatsTable stats={row.stats} /> : null}
           {solverSpec ? (
             <Paper withBorder p="md" radius="md">

@@ -129,7 +129,7 @@ export default function BenchmarkResults() {
     // The job detail carries each CNF file's length only (#255): the copy needs the full request.
     let request: BenchmarkRequest;
     try {
-      request = await api.jobRequest(job.id);
+      request = await api.jobRequest(job);
     } catch (error) {
       notifications.show({ color: "red", title: `Could not copy ${job.label}`, message: error instanceof Error ? error.message : String(error) });
       return;

@@ -1,4 +1,4 @@
-import { Button, Stack, Table, Text } from "@mantine/core";
+import { Button, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
@@ -59,7 +59,12 @@ function FeaturesBody({ sha256, live }: { sha256: string | null; live: CnfFeatur
       <Table.Tbody>
         {specs.map((spec) => (
           <Table.Tr key={spec.key}>
-            <Table.Td title={spec.meaning}>{spec.label}</Table.Td>
+            <Table.Td>
+              {/* The same hover explanation as the Statistics tab (StatsTable). */}
+              <Tooltip label={spec.meaning} disabled={!spec.meaning} multiline maw={320} position="top-start">
+                <span className={spec.meaning ? "wz-explained" : undefined}>{spec.label}</span>
+              </Tooltip>
+            </Table.Td>
             <Table.Td className="wz-num" style={{ wordBreak: "break-all" }}>
               {formatValue(features[spec.key])}
             </Table.Td>

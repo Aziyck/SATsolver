@@ -41,6 +41,13 @@ describe("CnfFeaturesSection", () => {
     expect(screen.getByText("fraction")).toBeTruthy();
   });
 
+  it("explains a feature when its name is hovered", async () => {
+    renderSection({ cnf_sha256: SHA, cnf_features: features({}) });
+    open();
+    fireEvent.mouseEnter(screen.getByText("Unit clauses"));
+    expect(await screen.findByText("Share of unit clauses.")).toBeTruthy();
+  });
+
   it("shows an error as one line instead of the table", () => {
     // As _failed() in sat_core/cnf_features.py builds it: every value null, the hash too.
     renderSection({ cnf_sha256: null, cnf_features: features({ error: "MemoryError: out of memory", cnf_sha256: null, cnf_clauses: null, cnf_unit_share: null }) });

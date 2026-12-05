@@ -46,6 +46,20 @@ test("open a DIMACS file", async ({ page }) => {
   await expect(page.getByText("SAT", { exact: true }).first()).toBeVisible();
 });
 
+test("Edit puts a DIMACS job's exact text back in the form", async ({ page }) => {
+  // The job detail carries only the text's length (A4): Edit fetches the stored request, comments included.
+  const text = "c keep this comment\np cnf 2 1\n1 2 0\n";
+  await page.goto("/solve/dimacs");
+  const box = page.getByLabel("DIMACS text");
+  await box.fill(text);
+  await page.getByRole("button", { name: "Solve", exact: true }).click();
+  await expect(page.getByText("SAT", { exact: true }).first()).toBeVisible();
+
+  await box.fill("p cnf 1 1\n1 0\n");
+  await page.getByRole("button", { name: "Edit" }).click();
+  await expect(box).toHaveValue(text);
+});
+
 test("invalid input shows a field error instead of starting a job", async ({ page }) => {
   await page.goto("/solve/dimacs");
   await page.getByLabel("DIMACS text").fill("p cnf 2 1\n1 x 0\n");

@@ -406,6 +406,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def get_job(request: Request, job_id: int) -> dict[str, Any]:
         return manager_of(request).detail(job_or_404(request, job_id))
 
+    @app.get("/api/jobs/{job_id}/request")
+    async def get_job_request(request: Request, job_id: int) -> dict[str, Any]:
+        # The detail above carries a CNF text's length only (A4); Edit reads the text here.
+        job = job_or_404(request, job_id)
+        stored = await run_in_threadpool(manager_of(request).full_request, job)
+        if stored is None:
+            raise HTTPException(404, "Job not found")
+        return stored
+
     @app.get("/api/jobs/{job_id}/rows")
     async def get_rows(request: Request, job_id: int) -> dict[str, Any]:
         job = job_or_404(request, job_id)
@@ -434,7 +443,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/jobs/{job_id}/rerun", status_code=201)
     async def rerun_job(request: Request, job_id: int) -> dict[str, Any]:
         job = job_or_404(request, job_id)
-        saved = with_recorded_interpreter(job, without_removed_options(job.kind, job.request))
+        stored = await run_in_threadpool(manager_of(request).full_request, job)
+        if stored is None:
+            raise HTTPException(404, "Job not found")
+        saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))
         normalized, title = await run_in_threadpool(validate_job, job.kind, saved, job.title, pypy_available())
         manager = manager_of(request)
         return manager.summary(manager.submit(job.kind, normalized, title))

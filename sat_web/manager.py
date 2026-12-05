@@ -56,6 +56,24 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
+def without_cnf_text(request: dict[str, Any]) -> dict[str, Any]:
+    """`request` with each CNF parameter's text replaced by its length; `request` itself when it has none.
+
+    A pasted formula can be tens of MB (A4): job details and the jobs loaded at startup
+    carry only its length, and GET /api/jobs/{id}/request reads the text from the store.
+    """
+
+    params = request.get("params")
+    if not isinstance(params, dict):
+        return request
+    trimmed = {
+        name: {key: item for key, item in value.items() if key != "text"} | {"text_length": len(value["text"])}
+        for name, value in params.items()
+        if isinstance(value, dict) and isinstance(value.get("text"), str)
+    }
+    return {**request, "params": {**params, **trimmed}} if trimmed else request
+
+
 @dataclass
 class Job:
     id: int
@@ -75,6 +93,8 @@ class Job:
     # sat_core.environment.run_environment() as the worker reported it; None
     # for jobs that never started and for jobs stored before it was recorded.
     environment: dict[str, Any] | None = None
+    # True when `request` is the without_cnf_text() copy: full_request() then reads the store.
+    request_trimmed: bool = False
     logs: deque = field(default_factory=lambda: deque(maxlen=5000))
     rows: list[dict[str, Any]] | None = None
     row_count: int = 0
@@ -126,7 +146,7 @@ class Job:
         data = self.summary()
         data.update(
             {
-                "request": self.request,
+                "request": without_cnf_text(self.request),
                 "instance": self.instance,
                 "result": self.result,
                 "errors": self.errors,
@@ -165,12 +185,15 @@ class JobManager:
                 status = next_status(status, "found_at_startup")
                 error = "The server stopped while this job was running."
                 self.store.update_job(record["id"], status=status, error=error)
+            request = record.get("request") or {}
+            trimmed = without_cnf_text(request)
             job = Job(
                 id=record["id"],
                 kind=record["kind"],
                 title=record["title"],
                 status=status,
-                request=record.get("request") or {},
+                request=trimmed,
+                request_trimmed=trimmed is not request,
                 created_at=record.get("created_at") or "",
                 workdir=Path(record.get("workdir") or self.settings.jobs_dir / str(record["id"])),
                 started_at=record.get("started_at"),
@@ -278,6 +301,15 @@ class JobManager:
         # deque is not mutated while it is copied.
         with self.lock:
             return job.detail()
+
+    def full_request(self, job: Job) -> dict[str, Any] | None:
+        """The request as submitted, CNF text included (Edit and rerun need it); None once the job is deleted."""
+
+        if not job.request_trimmed:
+            return job.request
+        # Outside self.lock, unlike the other Store calls: parsing a text of tens of MB would hold up
+        # every detail and event for that long. request_trimmed never changes, and the Store has its own lock.
+        return self.store.load_request(job.id)
 
     def rows(self, job: Job) -> list[dict[str, Any]]:
         with self.lock:

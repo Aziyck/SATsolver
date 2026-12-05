@@ -63,7 +63,7 @@ documents; this file only pins the meaning.
 | forced UNSAT | A random formula with a small contradictory core added, so it is unsatisfiable by construction. |
 | preview | The picture and size estimate shown while the form is edited, before any job. |
 | estimate | The CNF size computed from the parameters without building the formula. Used for the size guard. |
-| CNF features | Measures of an instance's formula (size, clause lengths, polarity, variable degree, structure), computed once when it is encoded. Not the encoder's `metadata`. See [the plan](docs/plans/cnf-features.md). |
+| CNF features | Measures of an instance's formula (size, clause lengths, polarity, variable degree, structure), computed once when it is encoded. Not the encoder's `metadata`. Every field is defined in [CNF features](docs/algorithms/cnf-features.md). |
 | canonical DIMACS | The DIMACS text of a formula with literals sorted inside each clause and the clauses sorted; nothing else changed. See [ADR 0009](docs/adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md). |
 | CNF hash | `cnf_sha256`: the SHA-256 of the canonical DIMACS text. Equal hashes mean the same clauses. |
 

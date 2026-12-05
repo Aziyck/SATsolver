@@ -3,8 +3,8 @@ CNF features: a stable identity and cheap structural measures of a formula.
 
 `cnf_features(instance)` is the one entry point; `CNF_FEATURE_SPECS` is the
 one description of every field (key, label, unit, group, meaning), so labels
-and units are read from it and never hard-coded elsewhere. Plan:
-docs/plans/cnf-features.md.
+and units are read from it and never hard-coded elsewhere. Every field is
+defined in docs/algorithms/cnf-features.md.
 
 Terms used in the definitions below: a *literal occurrence* is one literal in
 one clause, so duplicates inside a clause count each time (nothing is

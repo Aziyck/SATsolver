@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-11-30, when the plan's pull request merges)
 - **Decided by:** the repository owner
-- **Plan:** [cnf-features.md](../plans/cnf-features.md)
+- **Plan:** [cnf-features.md](../plans/done/cnf-features.md)
 
 ## Context
 

@@ -8,8 +8,8 @@ import { learnLink } from "../lib/learn";
 // The algorithm notes live in docs/algorithms and are bundled at build time.
 const documents = import.meta.glob("../../../docs/algorithms/*.md", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
-const ORDER = ["dpll", "cdcl", "walksat", "encodings"];
-const TITLES: Record<string, string> = { dpll: "DPLL", cdcl: "CDCL", walksat: "WalkSAT & ProbSAT", encodings: "Problem encodings" };
+const ORDER = ["dpll", "cdcl", "walksat", "encodings", "cnf-features"];
+const TITLES: Record<string, string> = { dpll: "DPLL", cdcl: "CDCL", walksat: "WalkSAT & ProbSAT", encodings: "Problem encodings", "cnf-features": "CNF features" };
 
 // Each one is a standalone page: the algorithm pages are under /visualisations/<key>/
 // and framed here; "How WizSAT runs" is the app's second build entry (/processes/),

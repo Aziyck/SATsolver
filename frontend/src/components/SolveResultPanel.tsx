@@ -83,7 +83,8 @@ export function SolveResultPanel({
     );
   }
 
-  const result = job.result;
+  // A benchmark job's result holds only its CNF features version; this panel shows solve and encode jobs.
+  const result = job.result && "status" in job.result ? job.result : null;
   const instance = job.instance;
   const elapsed = duration(job.started_at, job.finished_at);
   const status = result?.status;

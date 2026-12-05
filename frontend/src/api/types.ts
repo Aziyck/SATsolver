@@ -198,6 +198,11 @@ export interface InstanceInfo {
 
 export type Stats = Record<string, number | string | boolean | null>;
 
+/** A benchmark job's result: the CNF features version its rows' hashes point to. `result` is null on a benchmark run before the features. */
+export interface BenchmarkResult {
+  cnf_features_version: number;
+}
+
 export interface SolveResult {
   solver: string;
   solver_label: string;
@@ -245,7 +250,7 @@ export interface RunEnvironment {
 export interface JobDetail extends JobSummary {
   request: SolveRequest & BenchmarkRequest;
   instance: InstanceInfo | null;
-  result: SolveResult | null;
+  result: SolveResult | BenchmarkResult | null;
   errors: Record<string, string> | null;
   /** Null until the worker has started, and for jobs stored before it was recorded. */
   environment: RunEnvironment | null;
@@ -276,6 +281,8 @@ export interface BenchmarkRow {
   error: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   decoded: any;
+  /** The case's formula, whose features are read with GET /api/cnf-features/{sha256}; null when encoding failed, absent on rows stored before the features. */
+  cnf_sha256?: string | null;
   /** Set on the client when rows of several runs are shown together (lib/benchmark.ts, mergeRuns). */
   run_label?: string;
   job_id?: number;
@@ -314,7 +321,7 @@ export type LiveEvent =
   | { type: "log"; job_id: number; line: LogLine; synthetic?: boolean }
   | { type: "environment"; job_id: number; environment: RunEnvironment }
   | { type: "instance"; job_id: number; instance: InstanceInfo }
-  | { type: "result"; job_id: number; result: SolveResult }
+  | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult }
   | { type: "row"; job_id: number; row: BenchmarkRow }
   | { type: "deleted"; job_id: number }
   | { type: "numbering_reset" }

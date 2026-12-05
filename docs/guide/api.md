@@ -161,9 +161,9 @@ entry per hash and `version`, and answers with the highest `version` stored;
 `404` when none is. An entry stays when its jobs are deleted. The server
 stores the features a job sends (in a `cnf_features` event, or as
 `cnf_features` inside its `instance` event); the job's own `instance` keeps
-only the hash. Solve and encode jobs send them in their `instance` event;
-benchmarks start sending them in a later item of the
-[CNF features plan](../plans/cnf-features.md).
+only the hash. Solve and encode jobs send them in their `instance` event; a
+benchmark sends them once per case, in a `cnf_features` event before the
+case's first row, and its rows carry only the hash.
 
 ## Jobs
 
@@ -285,7 +285,7 @@ The summary plus:
 |---|---|
 | `request` | the normalized request |
 | `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file`, `cnf_sha256` (the CNF hash, the key of [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256); `null` when the features failed or were stopped; absent on jobs stored before it) |
-| `result` | the solver result (solve jobs): `solver`, `solver_label`, `options`, `status`, `elapsed`, `stats` (besides the solver's own statistics, `baseline_memory_mb` and `peak_memory_mb` in MiB: the peak of the process that ran the solver before and after it ran, that is the job's process, or the solver child for a job whose `interpreter` is `pypy`; absent when the platform cannot report memory), `decoded`, `verified`, `check_errors`, `expected`, `timeout`, `error`, `model_file` |
+| `result` | for a benchmark job, `{"cnf_features_version": 1}`: the CNF features version its rows' hashes point to (`null` on a benchmark run before the features); for a solve job, the solver result: `solver`, `solver_label`, `options`, `status`, `elapsed`, `stats` (besides the solver's own statistics, `baseline_memory_mb` and `peak_memory_mb` in MiB: the peak of the process that ran the solver before and after it ran, that is the job's process, or the solver child for a job whose `interpreter` is `pypy`; absent when the platform cannot report memory), `decoded`, `verified`, `check_errors`, `expected`, `timeout`, `error`, `model_file` |
 | `errors` | field errors if the job failed validation inside the worker |
 | `environment` | the machine and software the worker ran on, from `sat_core/environment.py`: `python_implementation`, `python_version`, `os`, `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `ram_total_gb`, `wizsat_version`, `git_commit`, `git_dirty`. The first two and `wizsat_version` are always set (the first two are `"unknown"` and `""` when the `WIZSAT_SOLVER_PYTHON` interpreter does not answer); any other fact that could not be read is `null`. The whole value is `null` before the worker starts and for jobs stored before it was recorded. Not in the summary; it arrives as its own `environment` live event when the worker reports it. See [The `environment` value](#the-environment-value) |
 | `logs` | the last 400 log lines as `[time, text]` pairs |
@@ -343,7 +343,12 @@ Benchmark rows: `{"job_id", "label", "rows": [BenchmarkRow, ...]}`. A row has
 `index`, `case_index`, `problem`, `case_label`, `params`, `repeat`, `solver`,
 `solver_label`, `status`, `elapsed`, `variables`, `clauses`,
 `size_variables`, `expected`, `verified`, `check_errors`, `stats`, `timeout`,
-`rule`, `error` and `decoded`. A run of a benchmark whose `measure_memory` is
+`rule`, `error`, `decoded` and `cnf_sha256`. `cnf_sha256` is the CNF hash of
+the case's formula, the same on every row of a case, skipped rows included;
+its features are read with
+[`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256). It is `null`
+when the case's encoding failed or its features failed, and absent on rows
+stored before the features. A run of a benchmark whose `measure_memory` is
 `true` goes through the solver child and has `baseline_memory_mb` and
 `peak_memory_mb` in its `stats`, measured in that child (absent when the
 platform cannot report memory); the rows of any other benchmark have no memory
@@ -403,7 +408,7 @@ and then batches of events:
 | `{"type": "log", "job_id", "line": [time, text]}` | a log line; at most 60 per second per job are streamed, the rest are summarised in a synthetic line and kept in the job log |
 | `{"type": "environment", "job_id", "environment": {...}}` | the worker of a job started and reported the machine and software it runs on; sent once per job, as the first event the worker itself emits |
 | `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash) |
-| `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer |
+| `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer; a benchmark job sends its `{"cnf_features_version"}` when it starts |
 | `{"type": "row", "job_id", "row": BenchmarkRow}` | a benchmark run finished |
 | `{"type": "deleted", "job_id"}` | a job was deleted |
 | `{"type": "numbering_reset"}` | job numbers restart at 1; drop anything cached by job id |

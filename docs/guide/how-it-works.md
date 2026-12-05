@@ -265,7 +265,7 @@ server process directly, on a worker thread.
 |---|---|---|
 | `generate` | build the instance, compute its CNF features | instance event (with the features), `instance.cnf` |
 | `solve` | build, compute the CNF features, run the solver, judge the answer (`sat_core/answers.py`) | instance (with the features) and result events, `instance.cnf`, `model.txt` |
-| `benchmark` | expand the plan, run every case with every solver | one row event per run |
+| `benchmark` | expand the plan; per case, encode, compute the CNF features once, run every solver | a result event with `cnf_features_version`, one `cnf_features` event per case, one row event per run |
 
 Before the body runs, `execute_job` sends one environment event: the machine
 and software the worker runs on (`run_environment()` in

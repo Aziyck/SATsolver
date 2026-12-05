@@ -38,7 +38,7 @@ except ImportError as exc:  # pragma: no cover
 
 import process_table
 from fake_python import write_fake_python
-from sat_core.cnf_features import CNF_FEATURE_SPECS, cnf_features
+from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.models import ProblemInstance
 from sat_web.api import create_app
 from sat_web.config import Settings
@@ -302,6 +302,21 @@ class JobTests(ApiTestCase):
         self.assertEqual(entry.status_code, 200)
         self.assertEqual((entry.json()["cnf_sha256"], entry.json()["error"]), (sha, None))
         self.assertEqual(entry.json()["cnf_clauses"], solve["instance"]["clauses"])
+
+    def test_a_parallel_benchmark_stores_the_features_of_each_case_and_its_rows_carry_the_hash(self):
+        # CNF-5: the pool workers' features events reach the store; the job's result names the version.
+        job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": "4, 5"}], "solvers": ["cdcl", "dpll"], "workers": 2})
+        detail = self.wait(job["id"])
+
+        self.assertEqual(detail["result"], {"cnf_features_version": CNF_FEATURES_VERSION})
+        rows = sorted(self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"], key=lambda row: row["index"])
+        hashes = [row["cnf_sha256"] for row in rows]
+        self.assertEqual((hashes[0], hashes[2]), (hashes[1], hashes[3]))
+        self.assertNotEqual(hashes[0], hashes[2])
+        for row in rows[::2]:
+            entry = self.client.get(f"/api/cnf-features/{row['cnf_sha256']}")
+            self.assertEqual(entry.status_code, 200)
+            self.assertEqual(entry.json()["cnf_clauses"], row["clauses"])
 
     def test_a_finished_solve_job_reports_its_peak_memory_and_the_catalog_explains_it(self):
         # Measured in the worker process, which runs this one solve (MEM-2).

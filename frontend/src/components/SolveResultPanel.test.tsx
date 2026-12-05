@@ -29,6 +29,7 @@ const CATALOG: Catalog = {
 
 /** A solve job as GET /api/jobs/7 returns it; each test changes what it is about. */
 function job(partial: Partial<JobDetail>): JobDetail {
+  const solved = partial.result && "status" in partial.result ? partial.result : undefined;
   return {
     id: 7,
     rev: 1,
@@ -54,9 +55,9 @@ function job(partial: Partial<JobDetail>): JobDetail {
     log_count: 0,
     ...partial,
     // The summary fields mirror the result, as in a real reply.
-    result_status: partial.result?.status ?? null,
-    verified: partial.result?.verified ?? null,
-    elapsed: partial.result?.elapsed ?? null,
+    result_status: solved?.status ?? null,
+    verified: solved?.verified ?? null,
+    elapsed: solved?.elapsed ?? null,
   };
 }
 

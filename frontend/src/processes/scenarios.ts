@@ -734,20 +734,20 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's main thread runs _solve_case: it checks the label, then run_case, the function the sequential loop uses: encode the case once and run each solver on that CNF. The case's token is a CaseToken: it reads the shared cancel event and remembers the skip counter's value at the start of the case.",
+        what: "Each worker's main thread runs _solve_case: it checks the label, then run_case, the function the sequential loop uses: encode the case once, compute its CNF features once, and run each solver on that CNF. The case's token is a CaseToken: it reads the shared cancel event and remembers the skip counter's value at the start of the case.",
         where: ["sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case", "sat_core/parallel.py:CaseToken"],
         light: ["w1-main", "w2-main"],
         fill: { "tasks-1": 0.25, "tasks-2": 0.25 },
       },
       {
-        what: "Worker 2 finishes case 2 first. _solve_case returns the case's rows and log lines as one result, which travels back through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
+        what: "Worker 2 finishes case 2 first. _solve_case returns the case's rows, log lines and CNF features event as one result, which travels back through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
         where: ["sat_core/parallel.py:_solve_case"],
         light: ["w2-main", "results-2"],
         fill: { "results-2": 0.5 },
         move: [{ on: "results-2", item: "rows of case 2" }],
       },
       {
-        what: "The job's main thread, waiting in wait with a timeout of 0.2 s, wakes as soon as a result is ready. It emits the case's log lines, calls add for each row, which puts a row event and a progress event on the queue, and tops the task queue up with case 5. Rows carry their final index (case index times the number of solvers plus the solver's position), so rows of case 2 may arrive before those of case 1 and the table is right either way.",
+        what: "The job's main thread, waiting in wait with a timeout of 0.2 s, wakes as soon as a result is ready. It emits the case's log lines and its CNF features event (the reader thread hands the features to the store), calls add for each row, which puts a row event and a progress event on the queue, and tops the task queue up with case 5. Rows carry their final index (case index times the number of solvers plus the solver's position), so rows of case 2 may arrive before those of case 1 and the table is right either way.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark"],
         clock: "0.2 s: result wait",
         light: ["job-main", "job-pool", "tasks-2", "put", "job-feeder", "event-queue", "reader", "event-loop"],

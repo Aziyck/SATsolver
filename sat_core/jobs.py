@@ -26,7 +26,7 @@ from problems import get_problem
 from problems.base import ProblemSpec
 from sat_core.answers import judge_answer
 from sat_core.benchmark import display_params, parse_request, parse_timeout, run_benchmark
-from sat_core.cnf_features import cnf_features
+from sat_core.cnf_features import CNF_FEATURES_VERSION, cnf_features
 from sat_core.dimacs import app_header_comment, save_dimacs
 from sat_core.environment import UNKNOWN_INTERPRETER, pypy_path, run_environment
 from sat_core.models import STATUS_CANCELLED, InstanceSummary, ProblemInstance, SolveOutcome
@@ -287,6 +287,9 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
 
 def benchmark_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken) -> bool:
     plan = parse_request(request)
+    # The job's stored result: which feature set its rows' hashes point to. A benchmark run before the
+    # features has no result, so an export can tell without reading its rows (plan cnf-features, MUST 12).
+    emit_event(RunEvent(EVENT_RESULT, payload={"cnf_features_version": CNF_FEATURES_VERSION}))
     # run_benchmark returns normally after a Stop, with the rows it finished.
     return len(run_benchmark(plan, event_callback=emit_event, cancel_token=token)) == plan.total_runs
 

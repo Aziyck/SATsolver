@@ -42,6 +42,14 @@ the presets do.
 
 - **Same formula for every solver.** Each case is encoded once and every
   solver runs on that exact CNF.
+- **CNF features once per case.** After encoding, the case's
+  [CNF features](../plans/cnf-features.md) are computed once, before the
+  first run. Their time is the features' `cnf_seconds`, never part of a run's
+  `elapsed` or of its time limit. The server stores them once per formula;
+  every row of the case, skipped rows included, carries only the formula's
+  hash (`cnf_sha256`), which is not a CSV column. A Stop during the features
+  ends the benchmark as a Stop during encoding does, with no row of that case;
+  a Skip applies to the case's runs, which become SKIPPED with the hash.
 - **Same graphs across problems.** Selecting several graph problems (a graph
   suite) builds each graph once from the graph fields and encodes every
   problem on it. Clique and Independent Set, for example, are compared on

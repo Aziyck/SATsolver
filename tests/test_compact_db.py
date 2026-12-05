@@ -16,6 +16,18 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "compact_db.py"
 BIG_REQUEST = {"problem": "dimacs", "params": {"cnf": "c " + "x" * 2**20 + "\np cnf 1 1\n1 0\n"}, "solver": "cdcl"}
 
 
+# Opens the database as the server does, prints the job titles, and holds it open until stdin closes.
+SERVER = """
+import sys
+from pathlib import Path
+from sat_web.store import Store
+store = Store(Path(sys.argv[1]))
+print(*(job["title"] for job in store.load_jobs()), flush=True)
+sys.stdin.read()
+store.close()
+"""
+
+
 def run_script(folder: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(SCRIPT)],
@@ -58,8 +70,18 @@ class CompactScriptTests(unittest.TestCase):
         self.assertEqual([(job["id"], job["title"]) for job in store.load_jobs()], [(self.kept, "kept")])
 
     def test_it_refuses_while_the_server_has_the_database_open(self):
-        server = Store(self.db_path)
-        self.addCleanup(server.close)
+        # The server is its own process, as in real use: on POSIX, reading the file here
+        # (files_of) would drop every SQLite lock this process holds on it.
+        server = subprocess.Popen(
+            [sys.executable, "-c", SERVER, str(self.db_path)],
+            cwd=Path(__file__).resolve().parent.parent,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        self.addCleanup(server.wait, 10)
+        self.addCleanup(server.stdin.close)
+        self.assertEqual(server.stdout.readline().strip(), "kept")
         files = files_of(self.db_path)
 
         result = run_script(self.folder.name)
@@ -67,7 +89,6 @@ class CompactScriptTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Stop the server", result.stderr)
         self.assertEqual(files_of(self.db_path), files)
-        self.assertEqual([job["title"] for job in server.load_jobs()], ["kept"])
 
     def test_it_refuses_a_missing_database_without_creating_one(self):
         with tempfile.TemporaryDirectory() as empty:

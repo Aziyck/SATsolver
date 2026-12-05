@@ -1114,6 +1114,98 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(client.post(f"/api/jobs/{job['id']}/rerun").status_code, 404)
 
 
+class StoredFormulaTests(ApiTestCase):
+    """#255: a pasted or dropped formula lives in the job's folder; the database keeps a pointer."""
+
+    def stored_request_size(self, job_id):
+        db = sqlite3.connect(str(self.client.app.state.settings.db_path))
+        try:
+            return len(db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
+        finally:
+            db.close()
+
+    def full_request(self, job_id):
+        response = self.client.get(f"/api/jobs/{job_id}/request")
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_a_solve_job_stores_its_formula_in_its_folder_byte_for_byte(self):
+        # CRLF line ends and comments must come back unchanged: Edit puts this text in the form.
+        text = big_dimacs_text().replace("2 3 0\n", "2 3 0\r\nc last\r\n")
+        job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "big.cnf", "text": text}}, "solver": "cdcl"})
+        self.assertEqual(self.wait(job["id"])["result"]["status"], "SAT")
+        self.assertLess(self.stored_request_size(job["id"]), 20_000)
+        self.assertEqual(self.full_request(job["id"])["params"]["cnf"], {"name": "big.cnf", "text": text})
+
+    def test_a_dimacs_benchmark_stores_each_file_in_its_folder(self):
+        files = [{"name": "a.cnf", "text": big_dimacs_text()}, {"name": "b.cnf", "text": "p cnf 2 1\n1 2 0\n"}]
+        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": files}], "solvers": ["cdcl"]})
+        self.assertEqual(self.wait(job["id"])["row_count"], 2)
+        self.assertLess(self.stored_request_size(job["id"]), 20_000)
+        # #256: the detail leaves the texts out too.
+        detail = self.client.get(f"/api/jobs/{job['id']}")
+        self.assertLess(len(detail.content), 20_000)
+        self.assertEqual(detail.json()["request"]["segments"][0]["cnf"][1], {"name": "b.cnf", "text_length": len(files[1]["text"])})
+
+        self.assertEqual(self.full_request(job["id"])["segments"][0]["cnf"], files)
+        # The row view and Open in Solve rebuild a case from the stored file.
+        case = self.client.get(f"/api/jobs/{job['id']}/rows/0/case")
+        self.assertEqual(case.status_code, 200, case.text)
+        self.assertEqual(case.json()["params"]["cnf"], files[0])
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/1/cnf").status_code, 200)
+
+    def test_a_benchmark_given_plain_dimacs_strings_stores_them_in_its_folder(self):
+        # API callers may send a segment's formulas as bare strings; the stored request must not keep them.
+        text = big_dimacs_text()
+        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": [text]}], "solvers": ["cdcl"]})
+        self.assertEqual(self.wait(job["id"])["row_count"], 1)
+        self.assertLess(self.stored_request_size(job["id"]), 20_000)
+        self.assertLess(len(self.client.get(f"/api/jobs/{job['id']}").content), 20_000)
+        self.assertEqual(self.full_request(job["id"])["segments"][0]["cnf"], [{"name": "", "text": text}])
+
+    def test_a_job_whose_formula_file_was_deleted_says_so(self):
+        job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}, "solver": "cdcl"})
+        self.wait(job["id"])
+        for path in self.client.app.state.manager.get(job["id"]).workdir.rglob("*"):
+            if path.is_file() and path.name not in ("instance.cnf", "model.txt"):
+                path.unlink()
+        for response in (self.client.get(f"/api/jobs/{job['id']}/request"), self.client.post(f"/api/jobs/{job['id']}/rerun")):
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn("formula file is missing", response.json()["detail"])
+        # The job itself still opens, and a row endpoint refuses a solve job before it looks for files.
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 400)
+
+    def test_when_the_folder_cannot_be_written_the_text_stays_in_the_database(self):
+        text = "p cnf 1 1\n1 0\n"
+        with mock.patch("sat_web.manager.write_inputs", side_effect=OSError("disk full")):
+            job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": text}}, "solver": "cdcl"})
+        self.wait(job["id"])
+        self.assertEqual(self.full_request(job["id"])["params"]["cnf"]["text"], text)
+
+    def test_a_text_utf8_cannot_encode_stays_in_the_database(self):
+        # A lone surrogate passes JSON and the DIMACS parser but cannot be written as UTF-8.
+        text = "c " + chr(0xD800) + "\np cnf 1 1\n1 0\n"
+        body = {"kind": "solve", "request": {"problem": "dimacs", "params": {"cnf": {"name": "odd.cnf", "text": text}}, "solver": "cdcl"}}
+        # json.dumps escapes the surrogate as \ud800; httpx's own encoder cannot send it.
+        response = self.client.post("/api/jobs", content=json.dumps(body), headers={"content-type": "application/json"})
+        self.assertEqual(response.status_code, 201, response.text)
+        job = response.json()
+        self.assertGreater(self.stored_request_size(job["id"]), len(text))
+
+    def test_a_job_saved_with_its_text_in_the_database_still_edits_and_reruns(self):
+        # Jobs saved before #255 keep their text in the request; nothing moves them.
+        text = "c old layout\np cnf 2 1\n1 2 0\n"
+        request = {"problem": "dimacs", "params": {"cnf": {"name": "old.cnf", "text": text}}, "solver": "cdcl"}
+        store = self.client.app.state.manager.store
+        job_id = store.insert_job({"kind": "solve", "title": "old", "status": "done", "request": request})
+        self.client.app.state.manager._load()
+        self.assertEqual(self.full_request(job_id)["params"]["cnf"]["text"], text)
+        rerun = self.client.post(f"/api/jobs/{job_id}/rerun")
+        self.assertEqual(rerun.status_code, 201, rerun.text)
+        self.assertEqual(self.full_request(rerun.json()["id"])["params"]["cnf"]["text"], text)
+
+
 def big_dimacs_text() -> str:
     padding = "c " + "x" * 98 + "\n"
     return "p cnf 3 2\n" + padding * 10_000 + "1 -2 0\n2 3 0\n"

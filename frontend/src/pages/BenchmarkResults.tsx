@@ -38,6 +38,7 @@ import {
   IconTrash,
   IconWand,
 } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -123,9 +124,17 @@ export default function BenchmarkResults() {
   const suspicious = suspiciousRows(ownRows);
   const solverTime = ownRows.reduce((sum, row) => sum + row.elapsed, 0);
 
-  const editAsNew = () => {
+  const editAsNew = async () => {
+    // The job detail carries each CNF file's length only (#255): the copy needs the full request.
+    let request: BenchmarkRequest;
     try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draftFromRequest(catalog, job.request), title: `${job.title} (copy)` }));
+      request = await api.jobRequest(job.id);
+    } catch (error) {
+      notifications.show({ color: "red", title: `Could not copy ${job.label}`, message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    try {
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draftFromRequest(catalog, request), title: `${job.title} (copy)` }));
     } catch {
       // ignore storage errors
     }

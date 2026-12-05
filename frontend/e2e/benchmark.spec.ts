@@ -67,3 +67,20 @@ test("Measure memory is off until switched on, shows in the plan and puts memory
   await page.getByRole("tab", { name: /Setup/ }).click();
   await expect(page.getByText("Measure memory", { exact: true })).toBeVisible();
 });
+
+test("Edit as new on a DIMACS benchmark copies each file's text into the builder", async ({ page }) => {
+  // The job detail carries only each file's length (#255, #256): the copy fetches the full request.
+  const text = "c kept in the copy\np cnf 2 1\n1 2 0\n";
+  const created = await page.request.post("/api/jobs", {
+    data: { kind: "benchmark", request: { problems: ["dimacs"], segments: [{ cnf: [{ name: "kept.cnf", text }] }], solvers: ["cdcl"] } },
+  });
+  const { id } = await created.json();
+  await page.goto(`/benchmarks/${id}`);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole("button", { name: "Edit as new" }).click();
+  await expect(page).toHaveURL(/\/benchmarks\/new$/);
+  await expect
+    .poll(async () => page.evaluate(() => window.localStorage.getItem("wizsat.benchmark.draft") ?? ""))
+    .toContain(JSON.stringify(text).slice(1, -1));
+});

@@ -283,7 +283,7 @@ The summary plus:
 
 | Key | Content |
 |---|---|
-| `request` | the normalized request, except that in a solve or generate job a CNF parameter is `{"name", "text_length"}` without its text; [`GET /api/jobs/{id}/request`](#get-apijobsidrequest) returns it in full |
+| `request` | the normalized request, except that each CNF value (a parameter, or a file in a benchmark's `segments`) is `{"name", "text_length"}` without its text; [`GET /api/jobs/{id}/request`](#get-apijobsidrequest) returns it in full |
 | `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file`, `cnf_sha256` (the CNF hash, the key of [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256); `null` when the features failed or were stopped; absent on jobs stored before it) |
 | `result` | for a benchmark job, `{"cnf_features_version": 1}`: the CNF features version its rows' hashes point to (`null` on a benchmark run before the features); for a solve job, the solver result: `solver`, `solver_label`, `options`, `status`, `elapsed`, `stats` (besides the solver's own statistics, `baseline_memory_mb` and `peak_memory_mb` in MiB: the peak of the process that ran the solver before and after it ran, that is the job's process, or the solver child for a job whose `interpreter` is `pypy`; absent when the platform cannot report memory), `decoded`, `verified`, `check_errors`, `expected`, `timeout`, `error`, `model_file` |
 | `errors` | field errors if the job failed validation inside the worker |
@@ -339,8 +339,11 @@ DIMACS, `{"variables": n, "true_count": k, "bits": "0110..."}`.
 
 ### `GET /api/jobs/{id}/request`
 
-The job's normalized request as it was submitted, CNF text included: what
-Edit on the Solve page puts back in the form. 404 for an unknown job.
+The job's normalized request as it was submitted, CNF texts included: what
+Edit on the Solve page and "Edit as new" on a benchmark put back in the form.
+The texts are read from the job's folder (`inputs/`, [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)),
+or from the database for a job saved before. 404 for an unknown job; 409 when
+a formula file is missing (the job's folder was changed by hand).
 
 ### `GET /api/jobs/{id}/rows`
 
@@ -369,7 +372,7 @@ numbers, on PyPy too.
 |---|---|
 | `POST /api/jobs/{id}/cancel` | stop a queued or running job (cooperative first, forced after 3 s) |
 | `POST /api/jobs/{id}/skip` | benchmarks: mark the current run SKIPPED and continue |
-| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first |
+| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first |
 | `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs) |
 | `POST /api/jobs/clear` | body `{"kinds": ["solve", ...]}` or `{}`: delete all finished jobs of those kinds; returns `{"deleted": [ids]}` |
 | `POST /api/jobs/reset-numbering` -> 204 | make the next job J1 again; 409 while any job exists (ids are otherwise never reused) |
@@ -387,6 +390,9 @@ Cancel, skip and rerun return a job summary.
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `run` column tells them apart) |
 | `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256` and `instance.cnf_features` are `null`) |
 | `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
+
+The two row endpoints rebuild the case from the saved request; for a DIMACS
+benchmark whose formula file is missing they return 409.
 
 Only `instance.cnf` and `model.txt` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both

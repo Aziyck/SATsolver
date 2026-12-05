@@ -196,9 +196,10 @@ channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 })
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
-// The manager calls the Store while it holds its lock; the Store never calls back. One read skips
+// The manager calls the Store while it holds its lock; the Store never calls back. Two calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
-// folder; stored_request loads it without them (the row view then reads only its row's file).
+// folder (stored_request loads it without them: the row view then reads only its row's file);
+// compact, after Restart numbering, rewrites the file under the Store's own lock only.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.

@@ -25,6 +25,7 @@ python -m unittest discover -s tests     # Python tests
 python scripts/benchmark_cdcl.py         # smoke-run every solver
 python scripts/solver_timings.py         # time the solvers on a fixed set (docs/guide/performance.md)
 python scripts/child_cost.py [PYTHON]    # what the solver child process costs per run
+python scripts/compact_db.py             # shrink output/wizsat.db after deleting jobs (server stopped)
 WIZSAT_SOLVER_PYTHON=<pypy>              # tell the server where PyPy is; a job runs on it with "interpreter": "pypy" (README)
 python scripts/mutation_sample.py <file.py ...>  # do the tests catch small bugs? (minutes; run alone)
 

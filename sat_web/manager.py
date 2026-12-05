@@ -735,7 +735,12 @@ class JobManager:
                         shutil.rmtree(child, ignore_errors=True)
             if not self.store.reset_numbering():
                 raise RuntimeError("A job was started meanwhile; numbers were not reset.")
+        # Published first: a job submitted during the compaction must reach the browsers after
+        # the reset, or their numbering_reset handler would drop it from their caches.
         self.publish({"type": "numbering_reset"})
+        # The deleted jobs' space goes back to the disk (#259). Outside self.lock, but every
+        # Store call waits for it, and with them the threads that hold self.lock meanwhile.
+        self.store.compact()
 
     def clear_finished(self, kinds: list[str] | None = None) -> list[int]:
         with self.lock:

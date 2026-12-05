@@ -11,11 +11,14 @@ lock.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 import sqlite3
 import threading
 from typing import Any
 
+
+log = logging.getLogger(__name__)
 
 JSON_COLUMNS = ("request", "progress", "instance", "result", "errors", "logs", "environment")
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an
@@ -40,6 +43,25 @@ COLUMNS = (
     "workdir",
     "environment",
 )
+
+
+def vacuum(db: sqlite3.Connection) -> bool:
+    """
+    Give the space of deleted data back to the disk; what is stored stays the same.
+
+    SQLite keeps deleted pages inside the file as free pages, so the file never
+    shrinks on its own (#259). VACUUM rewrites it without them. In WAL mode the
+    rewritten pages go to the WAL first; the checkpoint copies them back,
+    truncates the database file and empties the WAL. False when another
+    connection (a second server, a database browser) kept the checkpoint from
+    finishing: the copy then stays in the -wal file until it lets go.
+    """
+
+    if db.execute("PRAGMA freelist_count").fetchone()[0] == 0:
+        return True  # nothing to free; VACUUM would rewrite the whole file for no gain
+    db.execute("VACUUM")
+    busy, _, _ = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    return not busy
 
 
 class Store:
@@ -249,3 +271,20 @@ class Store:
             self._db.execute("DELETE FROM rows")
             self._db.execute("DELETE FROM sqlite_sequence WHERE name = 'jobs'")
             return True
+
+    def compact(self) -> None:
+        """
+        Shrink the file to what is stored (vacuum); other store calls wait meanwhile.
+
+        Best effort: a failure (a full disk, another connection's lock) leaves the
+        file as large as it was, which is logged, never raised.
+        """
+
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                if not vacuum(self._db):
+                    log.warning("Database compacted, but another connection holds it open: the space comes back once it closes.")
+            except sqlite3.Error as exc:
+                log.warning("Could not compact the database: %s", exc)

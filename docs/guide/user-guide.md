@@ -314,7 +314,8 @@ benchmark and keeps the rows so far.
   statistic, including **Peak memory** and **Stored literals**; a run without
   the number shows "not measured", never 0), with search, status and solver
   filters. Click a row (or press Enter on it) for details: parameters,
-  statistics, the solver's settings for that run, checks, and buttons to
+  the **CNF features** of the case's formula (as on the Solve page; a run
+  of a benchmark from before the features has none), statistics, the solver's settings for that run, checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
   **Download CNF**.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,

@@ -15,7 +15,8 @@ import { formatStat } from "../lib/format";
  * error shows; a finished job keeps no error, only that none was computed.
  * Older jobs have no `cnf_sha256` key at all and show nothing.
  */
-export function CnfFeaturesSection({ instance }: { instance: InstanceInfo }) {
+/** `instance` is a Solve job's instance or a benchmark row: both carry the hash, only the live instance the features. */
+export function CnfFeaturesSection({ instance }: { instance: Pick<InstanceInfo, "cnf_sha256" | "cnf_features"> }) {
   const [opened, setOpened] = useState(false);
   if (instance.cnf_sha256 === undefined) return null;
   return (

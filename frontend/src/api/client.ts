@@ -2,6 +2,7 @@ import type {
   BenchmarkRequest,
   BenchmarkRow,
   Catalog,
+  CnfFeatures,
   JobDetail,
   JobKind,
   JobSummary,
@@ -78,6 +79,7 @@ export const api = {
   cnf: (id: number, offset: number, limit: number) =>
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
+  cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
 };
 
 export const urls = {

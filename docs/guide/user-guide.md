@@ -150,7 +150,15 @@ The **Result** tab shows:
   result (planted SAT formulas, forced UNSAT formulas, N-Queens for n = 2, 3);
 - four tabs:
   - **Answer**: the solution drawn on the problem, plus facts about the
-    instance (sizes, density, seed, encoding time);
+    instance (sizes, density, seed, encoding time). Below them,
+    **CNF features**, closed until you click it, lists the structural
+    measures of the formula (clause lengths, polarity, variable degree,
+    components, ...), each with its unit; hover a name for its meaning. If the
+    computation failed, one line says so instead, with its error while the
+    job is still on screen (a finished job reopened later keeps only the
+    fact that they were not computed); if the server could not store them,
+    one line says so once the job has finished. A job saved by an older version
+    has no such section;
   - **CNF**: the DIMACS text, paged, with a download button;
   - **Settings**: every option the solver ran with, one row each. A row
     shows what the option means, the value used and the default. Changed

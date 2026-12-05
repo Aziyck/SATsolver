@@ -53,7 +53,10 @@ every issue it is blocked by is closed, and it has no `needs-decision`
 label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
-1. **Features:** [benchmark-export.md](benchmark-export.md), which exports
+1. **Features:** [processes-page-plain-language.md](processes-page-plain-language.md),
+   which rewrites the "How WizSAT runs" page for a developer new to the
+   project (plain step text, code behind "In the code", box explanations).
+2. **Features:** [benchmark-export.md](benchmark-export.md), which exports
    the CNF features of [cnf-features](done/cnf-features.md) (read by
    `cnf_sha256` from the features table).
 

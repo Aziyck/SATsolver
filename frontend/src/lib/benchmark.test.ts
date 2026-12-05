@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import type { Catalog } from "../api/types";
+import { field } from "../test/fields";
+import { EDGES, MODE, P } from "../test/graphFields";
+import { row } from "../test/rows";
+import { draftFromRequest, isGraphSuite, isVisibleSweep, mergeRuns, requestFromDraft, sweepValue } from "./benchmark";
+
+describe("field visibility", () => {
+  it("treats swept choices as any-of", () => {
+    expect(isVisibleSweep(P, { mode: ["manual", "gnp"] })).toBe(true);
+    expect(isVisibleSweep(P, { mode: ["manual"] })).toBe(false);
+  });
+
+  it("converts values for the benchmark form", () => {
+    expect(sweepValue(P, 0.3)).toBe("0.3");
+    expect(sweepValue(P, [0.1, 0.2])).toBe("0.1, 0.2");
+    expect(sweepValue(MODE, "gnp, manual")).toEqual(["gnp", "manual"]);
+  });
+});
+
+describe("benchmark drafts", () => {
+  const catalog = {
+    problems: [{ key: "g", title: "G", fields: [MODE, P, EDGES], graph_based: true }],
+    solvers: [{ key: "cdcl", title: "CDCL", fields: [field({ name: "restarts", kind: "bool", default: false })] }],
+    defaults: { benchmark_timeout: 30, benchmark_rules: [] },
+  } as unknown as Catalog;
+
+  it("round-trips a request and drops hidden fields", () => {
+    const draft = draftFromRequest(catalog, {
+      problems: ["g"],
+      segments: [{ mode: "gnp", p: "0.1, 0.2", edges: "1-2" }],
+      solvers: [{ solver: "cdcl", options: { restarts: true } }],
+      repeats: 2,
+      timeout: null,
+      rules: [{ solver: "dpll", action: "cap", min_variables: 200, seconds: 10 }],
+      seed: 7,
+      workers: 3,
+    });
+    const request = requestFromDraft(catalog, draft);
+    expect(request.segments).toEqual([{ mode: ["gnp"], p: "0.1, 0.2" }]);
+    expect(request.solvers).toEqual([{ solver: "cdcl", options: { restarts: true }, label: undefined }]);
+    expect(request.timeout).toBeNull();
+    expect(request.repeats).toBe(2);
+    expect(request.seed).toBe(7);
+    expect(request.workers).toBe(3);
+    // Drafts stored before the setting existed run one case at a time.
+    expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
+  });
+
+  it("sends measure_memory only when the draft asks for it, and copies it back from a request", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
+    const draft = draftFromRequest(catalog, base);
+
+    expect(requestFromDraft(catalog, draft).measure_memory).toBe(false);
+    expect(requestFromDraft(catalog, { ...draft, measureMemory: true }).measure_memory).toBe(true);
+    // Drafts stored before the setting existed, and requests of benchmarks that ran before it, do not measure.
+    expect(requestFromDraft(catalog, { ...draft, measureMemory: undefined }).measure_memory).toBe(false);
+    expect(draftFromRequest(catalog, { ...base, measure_memory: true }).measureMemory).toBe(true);
+    expect(draftFromRequest(catalog, base).measureMemory).toBe(false);
+  });
+
+  it("carries the interpreter the form chose, and runs on Python when none is given", () => {
+    const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] });
+
+    expect(requestFromDraft(catalog, draft).interpreter).toBe("python");
+    expect(requestFromDraft(catalog, draft, "pypy").interpreter).toBe("pypy");
+  });
+});
+
+describe("merging the rows of compared runs", () => {
+  const own = { jobId: 7, label: "My sweep", rows: [row({ index: 0, params: { ratio: 3 } }), row({ index: 1, params: { ratio: 4 } })] };
+  const other = { jobId: 12, label: "J12", rows: [row({ index: 0, params: { ratio: 3 } })] };
+
+  it("labels the rows of one run with its label and job, and adds no parameter", () => {
+    const merged = mergeRuns(own, []);
+
+    expect(merged.map((item) => [item.run_label, item.job_id])).toEqual([["My sweep", 7], ["My sweep", 7]]);
+    expect(merged.map((item) => item.params)).toEqual([{ ratio: 3 }, { ratio: 4 }]);
+  });
+
+  it("puts the own rows first in a comparison and keeps each row's job apart from its label", () => {
+    const merged = mergeRuns(own, [other]);
+
+    expect(merged.map((item) => [item.run_label, item.job_id])).toEqual([["My sweep", 7], ["My sweep", 7], ["J12", 12]]);
+    // The job id is its own field: nothing needs to be read back out of the label.
+    expect(merged[0].job_id).toBe(own.jobId);
+  });
+
+  it("adds the run as a chartable parameter only when comparing", () => {
+    expect(mergeRuns(own, [other]).map((item) => item.params.run)).toEqual(["My sweep", "My sweep", "J12"]);
+    expect(mergeRuns(own, []).every((item) => !("run" in item.params))).toBe(true);
+  });
+
+  it("adds the problem as a chartable parameter for a graph suite, to every row", () => {
+    const suite = { jobId: 3, label: "J3", rows: [row({ problem: "clique", params: { n: 5 } }), row({ problem: "graph_coloring", params: { n: 5 } })] };
+
+    expect(isGraphSuite(suite.rows)).toBe(true);
+    expect(mergeRuns(suite, [other]).map((item) => item.params.problem)).toEqual(["clique", "graph_coloring", "random_3sat"]);
+    expect(mergeRuns(own, []).every((item) => !("problem" in item.params))).toBe(true);
+    expect(isGraphSuite(own.rows)).toBe(false);
+  });
+
+  it("does not change the rows it is given", () => {
+    mergeRuns(own, [other]);
+
+    expect(own.rows[0].run_label).toBeUndefined();
+    expect(own.rows[0].params).toEqual({ ratio: 3 });
+  });
+});

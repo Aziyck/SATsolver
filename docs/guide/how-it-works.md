@@ -888,7 +888,8 @@ usually a real error.
   anything else. The Python server returns `index.html` for any non-API
   path, so deep links work.
 - **Tests**: vitest runs in jsdom. Pure helpers are tested directly
-  (`lib/lib.test.ts`); a component test renders through `renderWithApp()`
+  (`lib/<module>.test.ts` beside `lib/<module>.ts`; shared fixtures such as
+  `field()` and `row()` live in `test/`); a component test renders through `renderWithApp()`
   (`test/render.tsx`), which supplies the Mantine theme, a router and a
   fresh React Query client, a small version of the frame above. Server data
   is stubbed by seeding that client (`queryData: [[["job", 7], job]]`);

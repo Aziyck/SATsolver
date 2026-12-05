@@ -268,6 +268,22 @@ class CatalogTests(ApiTestCase):
 
 
 class JobTests(ApiTestCase):
+    def test_a_large_dimacs_job_detail_leaves_the_text_out_and_the_request_endpoint_returns_it(self):
+        # A4: the comment lines make the text 1 MB; instance.cnf would drop them, the stored request keeps them.
+        text = big_dimacs_text()
+        job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "big.cnf", "text": text}}, "solver": "cdcl"})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+
+        response = self.client.get(f"/api/jobs/{job['id']}")
+        self.assertLess(len(response.content), 20_000)
+        self.assertEqual(response.json()["request"]["params"]["cnf"], {"name": "big.cnf", "text_length": len(text)})
+
+        full = self.client.get(f"/api/jobs/{job['id']}/request")
+        self.assertEqual(full.status_code, 200, full.text)
+        self.assertEqual(full.json()["params"]["cnf"], {"name": "big.cnf", "text": text})
+        self.assertEqual(full.json()["solver"], "cdcl")
+        self.assertEqual(self.client.get("/api/jobs/999999/request").status_code, 404)
+
     def test_solve_job_lifecycle(self):
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 8}, "solver": "cdcl"})
         self.assertEqual(job["label"], f"J{job['id']}")
@@ -1070,6 +1086,37 @@ class PersistenceTests(unittest.TestCase):
                 fresh = client.post("/api/jobs", json={"kind": "solve", "request": {**solve, "options": old_options}})
                 self.assertEqual(fresh.status_code, 422)
                 self.assertIn("options.noise", fresh.json()["errors"])
+
+
+    def test_a_dimacs_job_loaded_at_startup_keeps_only_the_text_length_in_memory(self):
+        text = big_dimacs_text()
+        request = {"problem": "dimacs", "params": {"cnf": {"name": "big.cnf", "text": text}}, "solver": "cdcl"}
+        with tempfile.TemporaryDirectory() as folder:
+            with local_client(make_settings(folder)) as client:
+                job = client.post("/api/jobs", json={"kind": "solve", "request": request}).json()
+                deadline = time.monotonic() + 60
+                while client.get(f"/api/jobs/{job['id']}").json()["status"] != "done" and time.monotonic() < deadline:
+                    time.sleep(0.1)
+
+            with local_client(make_settings(folder)) as client:
+                loaded = client.app.state.manager.get(job["id"])
+                self.assertEqual(loaded.request["params"]["cnf"], {"name": "big.cnf", "text_length": len(text)})
+                self.assertEqual(client.get(f"/api/jobs/{job['id']}/request").json()["params"]["cnf"]["text"], text)
+
+                # Rerun reads the stored text, not the trimmed copy.
+                rerun = client.post(f"/api/jobs/{job['id']}/rerun")
+                self.assertEqual(rerun.status_code, 201, rerun.text)
+                self.assertEqual(client.get(f"/api/jobs/{rerun.json()['id']}/request").json()["params"]["cnf"]["text"], text)
+
+                # Row gone (deleted from another tab mid-request): 404, never the trimmed copy as if it were whole.
+                client.app.state.manager.store.delete_job(job["id"])
+                self.assertEqual(client.get(f"/api/jobs/{job['id']}/request").status_code, 404)
+                self.assertEqual(client.post(f"/api/jobs/{job['id']}/rerun").status_code, 404)
+
+
+def big_dimacs_text() -> str:
+    padding = "c " + "x" * 98 + "\n"
+    return "p cnf 3 2\n" + padding * 10_000 + "1 -2 0\n2 3 0\n"
 
 
 class FrontendServingTests(unittest.TestCase):

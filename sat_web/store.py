@@ -213,6 +213,11 @@ class Store:
             jobs.append(job)
         return jobs
 
+    def load_request(self, job_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            record = self._db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return json.loads(record["request"]) if record and record["request"] is not None else None
+
     def load_rows(self, job_id: int) -> list[dict[str, Any]]:
         with self._lock:
             records = self._db.execute("SELECT data FROM rows WHERE job_id = ? ORDER BY idx", (job_id,)).fetchall()

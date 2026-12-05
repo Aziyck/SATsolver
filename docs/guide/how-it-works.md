@@ -47,7 +47,11 @@ work: killing it loses the work in progress and nothing else.
 **Who writes to SQLite.** The HTTP handlers insert the job (that is how it
 gets its number) and save the status changes they make; the reader thread
 saves the environment, the instance summary, the result and benchmark rows
-as they arrive. At startup the manager loads the saved jobs back.
+as they arrive. At startup the manager loads the saved jobs back. The CNF text
+pasted for a solve or generate job stays only in the database: the loaded
+job keeps its length, and
+Edit and rerun read the text from the store when they need it
+(`JobManager.full_request`).
 
 ## One solve, start to finish
 

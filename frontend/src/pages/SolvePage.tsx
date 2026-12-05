@@ -14,6 +14,7 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue, useElementSize, useHotkeys } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { IconArrowLeft, IconCirclePlus, IconDice5, IconFileCode, IconPlayerPlay } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -21,7 +22,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { api, ApiError } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { useCatalog, useCreateJob, useJob } from "../api/queries";
-import type { Interpreter, JobDetail, ProblemSpec, SolverSpec } from "../api/types";
+import type { Interpreter, JobDetail, ProblemSpec, SolveRequest, SolverSpec } from "../api/types";
 import { EstimateBadge } from "../components/Display";
 import { CompactHelp, ParamForm } from "../components/fields/ParamForm";
 import { JobCard } from "../components/JobsDrawer";
@@ -130,18 +131,27 @@ export default function SolvePage() {
     );
   };
 
-  const editFromJob = (job: JobDetail) => {
+  const editFromJob = async (job: JobDetail) => {
     const key = job.problems[0];
     if (!key) return;
-    setAllValues((current) => ({ ...current, [key]: { ...(current[key] ?? {}), ...job.request.params } }));
+    // The job detail carries a CNF text's length only (A4): the full request comes from its own endpoint.
+    let request: SolveRequest;
+    try {
+      request = await api.jobRequest(job.id);
+    } catch (error) {
+      notifications.show({ color: "red", title: `Could not load ${job.label} for editing`, message: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    setAllValues((current) => ({ ...current, [key]: { ...(current[key] ?? {}), ...request.params } }));
     setInterpreter(interpreterOf(job));
-    if (job.request.solver) {
+    if (request.solver) {
+      const solver = request.solver;
       setSettings((current) => ({
         ...current,
-        solver: job.request.solver as string,
-        options: { ...current.options, [job.request.solver as string]: { ...(current.options[job.request.solver as string] ?? {}), ...(job.request.options ?? {}) } },
-        timeout: job.request.timeout ?? "",
-        logLevel: job.request.log_level ?? current.logLevel,
+        solver,
+        options: { ...current.options, [solver]: { ...(current.options[solver] ?? {}), ...(request.options ?? {}) } },
+        timeout: request.timeout ?? "",
+        logLevel: request.log_level ?? current.logLevel,
       }));
     }
     setView("preview");
@@ -159,7 +169,7 @@ export default function SolvePage() {
   useEffect(() => {
     if (!editJobId || !editJob.data) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the job to edit arrives through a query; applied once, then cleared
-    editFromJob(editJob.data);
+    void editFromJob(editJob.data);
     navigate(location.pathname, { replace: true, state: null });
   }, [editJobId, editJob.data]); // eslint-disable-line react-hooks/exhaustive-deps
 

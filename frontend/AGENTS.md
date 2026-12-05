@@ -13,7 +13,8 @@
   `components/charts/`: fixed categorical order, one y-axis (use facets
   instead of a second axis), a table view next to every chart, status colors
   only for statuses, text never in series colors.
-- Pure logic lives in `lib/` with vitest tests; components stay thin.
+- Pure logic lives in `lib/` with vitest tests, one `lib/<module>.test.ts`
+  per module, beside it; components stay thin.
   Component tests render through `renderWithApp()` (`src/test/render.tsx`)
   and use Testing Library queries.
 - `npm run lint` (ESLint: React's hook rules, typescript-eslint recommended)

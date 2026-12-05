@@ -526,8 +526,9 @@ other jobs may share them.
 
 Large files are not in the database. Each job's folder holds `instance.cnf`
 and `model.txt`, which can be downloaded or read in pieces, and `inputs/`,
-the formulas the user pasted or dropped, which Edit, rerun and the row view
-read back through `JobManager.full_request`.
+the formulas the user pasted or dropped, which Edit and rerun read back
+through `JobManager.full_request`; the benchmark row view reads only its own
+row's file.
 
 The JSON columns are not split into SQL columns, so a new field in a result
 or a row needs no migration. A new column on `jobs` is added with

@@ -147,19 +147,49 @@ def write_inputs(workdir: Path, files: dict[str, str]) -> None:
             handle.write(text)
 
 
+def _read_formula(workdir: Path, file: str, name: str) -> str:
+    try:
+        with open(workdir / INPUTS_DIR / Path(file).name, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except OSError:
+        raise MissingFormula(name or file) from None
+
+
 def with_cnf_text(stored: dict[str, Any], workdir: Path) -> dict[str, Any]:
     """The stored request with each file name replaced by the file's text; raises MissingFormula."""
 
     def from_file(value: dict[str, Any]) -> dict[str, Any]:
         if "file" not in value:
             return value  # text kept in the request: a job saved before #255, or one whose folder could not be written
-        try:
-            with open(workdir / INPUTS_DIR / Path(value["file"]).name, encoding="utf-8", newline="") as handle:
-                return {"name": value.get("name", ""), "text": handle.read()}
-        except OSError:
-            raise MissingFormula(value.get("name") or value["file"]) from None
+        return {"name": value.get("name", ""), "text": _read_formula(workdir, value["file"], value.get("name", ""))}
 
     return _map_cnf(stored, from_file)
+
+
+# Stands in for a stored formula's text while a benchmark's cases are listed without validation (#260):
+# a NUL never starts a formula that passed the DIMACS parser at submit.
+_FILE_MARK = "\0wizsat-file:"
+
+
+def with_file_marks(stored: dict[str, Any]) -> dict[str, Any]:
+    """The stored request with each formula file as a marked file name in place of its text, for parse_cases(validate=False)."""
+
+    def mark(value: dict[str, Any]) -> dict[str, Any]:
+        return {"name": value.get("name", ""), "text": _FILE_MARK + str(value["file"])} if "file" in value else value
+
+    return _map_cnf(stored, mark)
+
+
+def with_case_text(params: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """One case's params with each marked file name replaced by that file's text; raises MissingFormula."""
+
+    def fill(value: Any) -> Any:
+        text = value.get("text") if isinstance(value, dict) else None
+        if isinstance(text, str) and text.startswith(_FILE_MARK):
+            return {**value, "text": _read_formula(workdir, text[len(_FILE_MARK):], value.get("name", ""))}
+        return value
+
+    return {name: fill(value) for name, value in params.items()}
 
 
 @dataclass
@@ -389,15 +419,20 @@ class JobManager:
             return job.detail()
 
     def full_request(self, job: Job) -> dict[str, Any] | None:
-        """The request as submitted, CNF texts included (Edit, rerun, row rebuild); None once the job is deleted.
+        """The request as submitted, CNF texts included (Edit, rerun); None once the job is deleted.
 
         Raises MissingFormula when a formula file is gone.
         """
 
         # Outside self.lock, unlike the other Store calls: a job saved before #255 can hold a text
         # of tens of MB, and parsing it would hold up every detail and event. The Store has its own lock.
-        stored = self.store.load_request(job.id)
+        stored = self.stored_request(job)
         return None if stored is None else with_cnf_text(stored, job.workdir)
+
+    def stored_request(self, job: Job) -> dict[str, Any] | None:
+        """The request as the database holds it: formula files by name, not read (#260). None once deleted."""
+
+        return self.store.load_request(job.id)
 
     def rows(self, job: Job) -> list[dict[str, Any]]:
         with self.lock:

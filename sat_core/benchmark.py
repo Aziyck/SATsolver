@@ -312,17 +312,17 @@ class _Expansion:
     seed: int
 
 
-def parse_cases(raw: dict[str, Any]) -> list[BenchmarkCase]:
+def parse_cases(raw: dict[str, Any], validate: bool = True) -> list[BenchmarkCase]:
     """The cases of a benchmark request, without looking at its solvers or rules.
 
     The order is part of the contract: it sets every row index. A request
     without a seed gets a fresh one, so a caller that needs the same cases
     again passes a saved (normalized) request, which always carries its seed.
     """
-    return _expand_cases(raw).cases
+    return _expand_cases(raw, validate=validate).cases
 
 
-def _expand_cases(raw: dict[str, Any], solver_count: int = 1) -> _Expansion:
+def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = True) -> _Expansion:
     if not isinstance(raw, dict):
         raise ParamError({"_": "the benchmark request must be an object"})
 
@@ -375,7 +375,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1) -> _Expansion:
         for spec in specs:
             own = {name: value for name, value in segment.items() if any(f.name == name for f in spec.fields)}
             try:
-                expanded.append(spec.expand(own))
+                expanded.append(spec.expand(own, validate))
             except ParamError as exc:
                 raise _prefixed(f"segments.{segment_index}", exc) from None
 

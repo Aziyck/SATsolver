@@ -50,8 +50,9 @@ saves the environment, the instance summary, the result and benchmark rows
 as they arrive. At startup the manager loads the saved jobs back. A pasted or
 dropped CNF text is in the job's folder (`inputs/`), or for a job saved
 before that, in its stored request; the in-memory job keeps only its length,
-and Edit, rerun and the benchmark row view read the text when they need it
-(`JobManager.full_request`).
+and Edit and rerun read the text when they need it
+(`JobManager.full_request`); the benchmark row view reads only its own row's
+file.
 
 ## One solve, start to finish
 

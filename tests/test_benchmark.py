@@ -148,6 +148,16 @@ class ParseCasesTests(unittest.TestCase):
 
         self.assertEqual(parse_cases(saved), parse_request(raw).cases)
 
+    def test_cases_listed_without_validation_keep_their_order(self):
+        # The row view lists cases unchecked so it parses only one formula (#260); row indexes rely on the order.
+        raw = request(problems=["random_3sat"], segments=[{"variables": "20, 30", "ratio": "3, 4", "seed": ""}], repeats=2, seed=7)
+        self.assertEqual(parse_cases(raw, validate=False), parse_cases(raw))
+
+        files = request(problems=["dimacs"], segments=[{"cnf": [{"name": "bad.cnf", "text": "not dimacs"}, {"name": "ok.cnf", "text": "p cnf 1 1\n1 0\n"}]}])
+        with self.assertRaises(ParamError):
+            parse_cases(files)
+        self.assertEqual([case.params["cnf"]["name"] for case in parse_cases(files, validate=False)], ["bad.cnf", "ok.cnf"])
+
     def test_case_errors_are_raised_without_solvers_too(self):
         with self.assertRaises(ParamError) as context:
             parse_cases(request(segments=[{"size": "0"}]))

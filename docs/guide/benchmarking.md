@@ -339,7 +339,11 @@ print(rows_to_csv(rows))
 in row order, and does not look at the solvers or limit rules. The server uses
 it to rebuild the formula of one stored row, so an old job still opens after a
 solver option has been removed. Pass it a saved request: one without a seed
-gets a fresh seed on every call.
+gets a fresh seed on every call. With `validate=False` it skips each case's
+problem check (for DIMACS, parsing the formula) but keeps the same order; the
+row view uses that, with each stored formula file standing in by name, and
+then reads and builds only the row's own case (`_rebuild_case` in
+`sat_web/api.py`).
 
 ## Checklist for report-quality experiments
 

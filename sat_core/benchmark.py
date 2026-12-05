@@ -41,6 +41,7 @@ from typing import Any, Iterator
 from problems import get_problem
 from problems.base import ProblemSpec
 from sat_core.answers import judge_answer
+from sat_core.cnf_features import cnf_features
 from sat_core.models import (
     STATUS_CANCELLED,
     STATUS_ERROR,
@@ -50,6 +51,7 @@ from sat_core.models import (
 from sat_core.params import ParamError
 from sat_core.runtime import (
     EVENT_CANCELLED,
+    EVENT_CNF_FEATURES,
     EVENT_LOG,
     EVENT_PLAN,
     EVENT_PROGRESS,
@@ -637,13 +639,21 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
         EVENT_LOG,
         f"   {instance.variable_count} variables, {instance.clause_count} clauses (encoded in {encode_seconds:.3f}s)",
     )
+    # Once per case, before the first run and outside it: feature time is the features' cnf_seconds,
+    # never part of a run's elapsed or timeout. A cancel stops them between passes; the case then ends
+    # as a cancel during encoding does, with no row. A skip is not checked: skipped rows need the hash.
+    features = cnf_features(instance, cancel_token, event_callback)
+    if cancel_requested(cancel_token):
+        return False
+    emit(event_callback, EVENT_CNF_FEATURES, payload=features)
+    cnf_sha256 = features["cnf_sha256"]
 
     def skip_rest(position: int) -> None:
         remaining = plan.solvers[position:]
         if remaining:
             emit(event_callback, EVENT_LOG, "   skip requested: remaining runs of this case are SKIPPED")
         for offset, skipped in enumerate(remaining):
-            add(_row(case, instance, spec, skipped, first_index + position + offset, status=STATUS_SKIPPED, rule="skipped by user"))
+            add(_row(case, instance, spec, skipped, first_index + position + offset, status=STATUS_SKIPPED, rule="skipped by user", cnf_sha256=cnf_sha256))
         if cancel_token is not None:
             cancel_token.clear_skip()
 
@@ -659,7 +669,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
         skip, timeout, rule_text = limits_for(plan, solver.solver, instance.size_variables)
         if skip:
             emit(event_callback, EVENT_LOG, f"   {solver.label}: skipped ({rule_text})")
-            add(_row(case, instance, spec, solver, index, status=STATUS_SKIPPED, rule=rule_text, timeout=timeout))
+            add(_row(case, instance, spec, solver, index, status=STATUS_SKIPPED, rule=rule_text, timeout=timeout, cnf_sha256=cnf_sha256))
             continue
 
         result = run_solver(
@@ -696,6 +706,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
                 rule="skipped by user" if result.status == STATUS_SKIPPED else rule_text,
                 error=result.error,
                 decoded=_small(verdict.decoded),
+                cnf_sha256=cnf_sha256,
             )
         )
 

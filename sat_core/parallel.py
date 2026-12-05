@@ -9,9 +9,9 @@ Process layout while a parallel benchmark runs:
 
 The unit of work is a case: a worker encodes the case once and runs every
 solver on that CNF, exactly like the sequential loop (run_case), so all
-solvers still see the same formula. Workers return the case's rows and log
-lines; the job process forwards them as the usual events, so the server and
-the browser do not know whether a benchmark ran in parallel.
+solvers still see the same formula. Workers return the case's rows, log
+lines and CNF features; the job process forwards them as the usual events, so
+the server and the browser do not know whether a benchmark ran in parallel.
 
 Workers rebuild the plan from the normalized request instead of receiving
 the (possibly large) plan object; parse_request is deterministic, so every
@@ -37,7 +37,7 @@ import os
 import threading
 from typing import Any, Callable
 
-from sat_core.runtime import EVENT_LOG, RunToken, cancel_requested, emit, skip_requested
+from sat_core.runtime import EVENT_CNF_FEATURES, EVENT_LOG, RunToken, cancel_requested, emit, skip_requested
 
 
 # Cases queued per worker. Keeping the queue short means a cancel does not
@@ -103,7 +103,7 @@ def _init_worker(request: dict[str, Any], cancel_event, skip_generation) -> None
 
 
 def _solve_case(case_index: int, label: str):
-    """Worker task: run one case, return (finished, rows, log messages)."""
+    """Worker task: run one case, return (finished, rows, the log and CNF features events in order)."""
     from sat_core.benchmark import run_case
 
     case = _PLAN.cases[case_index]
@@ -112,8 +112,8 @@ def _solve_case(case_index: int, label: str):
     rows = []
     events = []
     finished = run_case(_PLAN, case, rows.append, events.append, CaseToken(_CANCEL, _SKIP_GENERATION))
-    logs = [event.message for event in events if event.type == EVENT_LOG]
-    return finished, rows, logs
+    forwarded = [event for event in events if event.type in (EVENT_LOG, EVENT_CNF_FEATURES)]
+    return finished, rows, forwarded
 
 
 def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: RunToken | None = None) -> bool:
@@ -171,14 +171,14 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
                 pending.update(still_running)
                 for future in done:
                     try:
-                        case_finished, rows, logs = future.result()
+                        case_finished, rows, forwarded = future.result()
                     except BaseException:
                         # A worker failed (or died): stop the others quickly
                         # instead of waiting for their cases, then report it.
                         cancel_event.set()
                         raise
-                    for message in logs:
-                        emit(event_callback, EVENT_LOG, message)
+                    for event in forwarded:
+                        emit(event_callback, event.type, event.message, payload=event.payload)
                     for row in rows:
                         add(row)
                     if not case_finished:

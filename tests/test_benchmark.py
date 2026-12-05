@@ -3,6 +3,7 @@ import dataclasses
 import io
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,7 +20,18 @@ from sat_core import solver_registry
 from sat_core.params import ParamError
 from sat_core.solver_registry import get_solver
 from sat_core.presets import all_presets, get_preset
-from sat_core.runtime import EVENT_CANCELLED, EVENT_PLAN, EVENT_PROGRESS, EVENT_ROW, RunToken
+from sat_core.cnf_features import CNF_FEATURES_VERSION, cnf_features
+from sat_core.jobs import benchmark_job
+from problems import get_problem
+from sat_core.runtime import (
+    EVENT_CANCELLED,
+    EVENT_CNF_FEATURES,
+    EVENT_PLAN,
+    EVENT_PROGRESS,
+    EVENT_RESULT,
+    EVENT_ROW,
+    RunToken,
+)
 
 
 def request(**overrides):
@@ -295,6 +307,100 @@ class RunTests(unittest.TestCase):
 
         self.assertEqual(rows, [])
         self.assertTrue(any(event.type == EVENT_CANCELLED for event in events))
+
+
+class CnfFeatureTests(unittest.TestCase):
+    """Plan cnf-features, MUST 1, 6, 7: the features of a case are computed and sent once, rows carry the hash."""
+
+    def features_events(self, events):
+        return [event for event in events if event.type == EVENT_CNF_FEATURES]
+
+    def test_every_row_carries_the_hash_and_the_features_are_sent_once_per_case(self):
+        events = []
+        plan = parse_request(request(solvers=["cdcl", "dpll"], rules=[{"solver": "dpll", "action": "skip"}]))
+
+        rows = run_benchmark(plan, event_callback=events.append)
+
+        sent = self.features_events(events)
+        self.assertEqual(len(sent), 2)
+        expected = [cnf_features(get_problem(case.problem).build(case.params))["cnf_sha256"] for case in plan.cases]
+        self.assertEqual([event.payload["cnf_sha256"] for event in sent], expected)
+        self.assertEqual([row.cnf_sha256 for row in rows], [expected[0], expected[0], expected[1], expected[1]])
+        self.assertEqual([row.status for row in rows], ["SAT", "SKIPPED", "SAT", "SKIPPED"])
+        self.assertEqual(sent[0].payload["version"], CNF_FEATURES_VERSION)
+        # Sent before the case's first row, so the server has the entry the row refers to.
+        self.assertLess(events.index(sent[0]), next(i for i, event in enumerate(events) if event.type == EVENT_ROW))
+
+    def test_rows_skipped_by_the_user_carry_the_hash(self):
+        token = RunToken()
+        token.skip()
+
+        rows = run_benchmark(parse_request(request(solvers=["cdcl", "dpll"])), cancel_token=token)
+
+        self.assertEqual([row.status for row in rows[:2]], ["SKIPPED", "SKIPPED"])
+        self.assertIsNotNone(rows[0].cnf_sha256)
+        self.assertEqual(rows[1].cnf_sha256, rows[0].cnf_sha256)
+        self.assertNotEqual(rows[2].cnf_sha256, rows[0].cnf_sha256)
+
+    def test_a_case_whose_encoding_failed_has_no_hash_and_sends_no_features(self):
+        events = []
+        plan = parse_request(request(problems=["clique"], segments=[{"nodes": 3, "target": 3, "seed": 1}]))
+        plan.cases[0].params["target"] = 99
+
+        rows = run_benchmark(plan, event_callback=events.append)
+
+        self.assertIsNone(rows[0].cnf_sha256)
+        self.assertIn("cnf_sha256", rows[0].to_dict())
+        self.assertEqual(self.features_events(events), [])
+
+    def test_a_cancel_during_the_features_ends_the_benchmark_with_no_row_of_that_case(self):
+        token = RunToken()
+        events = []
+
+        def cancel_while_computing(instance, cancel_token=None, event_callback=None):
+            token.cancel()
+            return cnf_features(instance, cancel_token, event_callback)
+
+        with mock.patch("sat_core.benchmark.cnf_features", side_effect=cancel_while_computing):
+            rows = run_benchmark(parse_request(request()), event_callback=events.append, cancel_token=token)
+
+        self.assertEqual(rows, [])
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_feature_time_is_in_no_run_elapsed_nor_its_timeout(self):
+        def slow(instance, cancel_token=None, event_callback=None):
+            time.sleep(0.4)
+            return cnf_features(instance, cancel_token, event_callback)
+
+        with mock.patch("sat_core.benchmark.cnf_features", side_effect=slow):
+            rows = run_benchmark(parse_request(request(segments=[{"size": "4"}], timeout=0.3)))
+
+        self.assertEqual(rows[0].status, "SAT")
+        self.assertLess(rows[0].elapsed, 0.2)  # well below the 0.4 s the features took
+
+    def test_a_parallel_benchmark_sends_the_features_of_each_case_and_hashes_its_rows(self):
+        raw = request(segments=[{"size": "4, 5, 6"}], solvers=["cdcl", "dpll"])
+        sequential = run_benchmark(parse_request(raw))
+        events = []
+
+        parallel = run_benchmark(parse_request({**raw, "workers": 2}), event_callback=events.append)
+
+        self.assertEqual(
+            sorted((row.index, row.cnf_sha256) for row in parallel),
+            sorted((row.index, row.cnf_sha256) for row in sequential),
+        )
+        self.assertEqual(
+            sorted(event.payload["cnf_sha256"] for event in self.features_events(events)),
+            sorted({row.cnf_sha256 for row in sequential}),
+        )
+
+    def test_the_benchmark_job_records_the_features_version_in_its_result(self):
+        events = []
+
+        benchmark_job(request(segments=[{"size": "4"}]), None, events.append, RunToken())
+
+        results = [event.payload for event in events if event.type == EVENT_RESULT]
+        self.assertEqual(results, [{"cnf_features_version": CNF_FEATURES_VERSION}])
 
 
 class ParallelTests(unittest.TestCase):

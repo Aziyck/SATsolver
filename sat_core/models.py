@@ -180,6 +180,8 @@ class BenchmarkRow:
     rule: str | None = None
     error: str | None = None
     decoded: Any = None
+    # The case's formula; its features are stored once per hash on the server (ADR 0011). None when encoding failed.
+    cnf_sha256: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

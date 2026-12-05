@@ -58,7 +58,7 @@ flowchart LR
     user -->|"Uses"| browser
     browser -->|"HTTP requests; WebSocket for live events"| server
     server -->|"Saves and loads jobs and rows"| db
-    server -->|"Serves instance.cnf and model.txt; deletes with the job"| folders
+    server -->|"Writes pasted formulas; serves instance.cnf and model.txt; deletes with the job"| folders
     server -->|"Starts; raises Stop and Skip flags"| job
     job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
     job -->|"Writes instance.cnf and model.txt"| folders
@@ -72,7 +72,7 @@ flowchart LR
 | Browser (`frontend/`) | The pages the user works in. Server data is kept in the React Query cache; pages read only the cache, and live events patch it (`frontend/src/api/live.ts`) | the open tab |
 | Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once), and is the only writer of the database | while the app runs |
 | Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
-| Job folders (`output/jobs/N/`) | The large files of a job: the formula (`instance.cnf`) and the model (`model.txt`) | until the job is deleted |
+| Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`) | until the job is deleted |
 | Job process (`sat_core/jobs.py`) | Runs one solve, encode or benchmark: builds the instance, runs the solver, judges the answer, sends events up its queue. It never touches the database or a socket | one job |
 | Pool workers (`sat_core/parallel.py`) | Run the cases of a benchmark with `workers` above 1, one case at a time each, and send rows back to the job process | one benchmark |
 | Solver child (`sat_core/solver_process.py`) | Runs one solver run under PyPy and answers with log lines and a result, as JSON lines | one run |
@@ -91,6 +91,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 | That a solver's answer is right ("verified") | `judge_answer` (`sat_core/answers.py`): the model against every clause, then the decoded solution against the problem | the solver's own claim of SAT |
 | A benchmark's rows | The `rows` table, each row at index `case x solvers + position`, so a parallel run gives the same rows as a sequential one | the order in which rows arrive |
 | The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
+| A pasted or dropped formula's text | `inputs/<n>.cnf` in the job's folder ([ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)); the request in the database for a job saved before | `instance.cnf`, rewritten from the parsed clauses |
 | What the page shows | Nothing: the React Query cache only holds copies of the server's replies and events | the cache, which never decides |
 | The interpreter and machine a job ran on | The environment event the job sends first, saved with the job | the server's own interpreter |
 | The CNF features of a formula | The `cnf_features` table, one entry per hash and version; the first entry stored stays, unless it holds an error | the copy in a live `instance` event; a later computation of the same formula |
@@ -499,7 +500,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `id` | the job number, J7 is 7 |
 | `kind`, `title`, `status` | `solve`, `generate` or `benchmark`; the name shown in the UI; one of the [statuses](#statuses) |
 | `created_at`, `started_at`, `finished_at` | ISO times |
-| `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job |
+| `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here) |
 | `progress` | the last progress report: current step, total, message |
 | `instance` | the encoded formula's summary: size, facts, the picture to draw (`InstanceSummary` in `sat_core/models.py`) |
 | `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`) |
@@ -524,7 +525,9 @@ not; then the new one replaces it. Deleting a job leaves the entries, since
 other jobs may share them.
 
 Large files are not in the database. Each job's folder holds `instance.cnf`
-and `model.txt`, which can be downloaded or read in pieces.
+and `model.txt`, which can be downloaded or read in pieces, and `inputs/`,
+the formulas the user pasted or dropped, which Edit, rerun and the row view
+read back through `JobManager.full_request`.
 
 The JSON columns are not split into SQL columns, so a new field in a result
 or a row needs no migration. A new column on `jobs` is added with

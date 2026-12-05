@@ -197,7 +197,7 @@ channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
 // The manager calls the Store while it holds its lock; the Store never calls back. One read skips
-// the lock: full_request loads a job's whole request (CNF text included) on the endpoint pool.
+// the lock: full_request loads a job's request on the endpoint pool (its CNF texts come from the folder).
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
@@ -205,12 +205,13 @@ channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "put()
 // The mirror reads the same run token the main thread asks (stop_requested).
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
 // A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder
-// (sat_core/jobs.py). The server makes the folder (JobManager._start), serves the two
-// files for download on the event loop, reads instance.cnf for the CNF viewer and
-// deletes the folder with the job, both on the endpoint pool (sat_web/api.py, manager.py).
+// (sat_core/jobs.py). The server writes a pasted formula to inputs/ when the job is
+// submitted (JobManager.submit, on the event loop), serves the two files for download on
+// the event loop, and on the endpoint pool reads instance.cnf for the CNF viewer, reads
+// inputs/ back (full_request) and deletes the folder with the job (sat_web/api.py, manager.py).
 channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "write", lane: 0.75 });
-channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52, labelAt: 0.75 });
-channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, delete", offset: 62, labelAt: 0.25 });
+channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "inputs, download", offset: 52, labelAt: 0.75 });
+channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, inputs, delete", offset: 62, labelAt: 0.25 });
 
 // -- layout ------------------------------------------------------------------------
 

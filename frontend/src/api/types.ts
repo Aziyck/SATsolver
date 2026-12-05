@@ -248,7 +248,7 @@ export interface RunEnvironment {
 }
 
 export interface JobDetail extends JobSummary {
-  /** A CNF parameter here is `{name, text_length}`, without its text: `api.jobRequest` returns the request in full. */
+  /** A CNF value here (in `params`, or a benchmark's `segments`) is `{name, text_length}`, without its text: `api.jobRequest` returns the request in full. */
   request: SolveRequest & BenchmarkRequest;
   instance: InstanceInfo | null;
   result: SolveResult | BenchmarkResult | null;

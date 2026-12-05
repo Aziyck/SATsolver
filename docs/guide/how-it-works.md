@@ -47,10 +47,10 @@ work: killing it loses the work in progress and nothing else.
 **Who writes to SQLite.** The HTTP handlers insert the job (that is how it
 gets its number) and save the status changes they make; the reader thread
 saves the environment, the instance summary, the result and benchmark rows
-as they arrive. At startup the manager loads the saved jobs back. The CNF text
-pasted for a solve or generate job stays only in the database: the loaded
-job keeps its length, and
-Edit and rerun read the text from the store when they need it
+as they arrive. At startup the manager loads the saved jobs back. A pasted or
+dropped CNF text is in the job's folder (`inputs/`), or for a job saved
+before that, in its stored request; the in-memory job keeps only its length,
+and Edit, rerun and the benchmark row view read the text when they need it
 (`JobManager.full_request`).
 
 ## One solve, start to finish
@@ -98,7 +98,8 @@ sequenceDiagram
    when the job runs, so a script that runs a job without the API is refused
    the same things.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`,
-   creates the in-memory `Job`, publishes it, and calls `_schedule()`.
+   writes any pasted formula to the job folder's `inputs/` (the stored
+   request keeps its name, length and file name), creates the in-memory `Job`, publishes it, and calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, spawns the job process, sets the status to
    `running`, and starts the reader thread that waits on the queue.

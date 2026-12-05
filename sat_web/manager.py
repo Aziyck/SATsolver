@@ -23,8 +23,9 @@ import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
+from problems import get_problem
 from sat_core.environment import machine_facts
 from sat_core.jobs import recorded_interpreter, run_job
 from sat_core.runtime import (
@@ -56,22 +57,109 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
-def without_cnf_text(request: dict[str, Any]) -> dict[str, Any]:
-    """`request` with each CNF parameter's text replaced by its length; `request` itself when it has none.
+# A pasted or dropped formula is kept in its job's folder, not in the database (#255):
+# the stored request holds {name, text_length, file} where the text was.
+INPUTS_DIR = "inputs"
 
-    A pasted formula can be tens of MB (A4): job details and the jobs loaded at startup
-    carry only its length, and GET /api/jobs/{id}/request reads the text from the store.
+
+class MissingFormula(Exception):
+    """A job's formula file is gone (its folder was deleted by hand)."""
+
+
+def _cnf_fields(request: dict[str, Any]) -> set[str]:
+    """Names of the request's `cnf`-kind fields: only their values are formulas."""
+
+    keys = request.get("problems") or ([request["problem"]] if request.get("problem") else [])
+    names: set[str] = set()
+    for key in keys:
+        try:
+            names |= {field.name for field in get_problem(key).fields if field.kind == "cnf"}
+        except ValueError:
+            pass  # a problem removed since the job was saved
+    return names
+
+
+def _map_cnf(request: dict[str, Any], change: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+    """`request` with `change` applied to each CNF value of its params and benchmark segments; `request` itself when it has none.
+
+    A value is a DIMACS string (accepted from API callers in benchmark segments), {name, text}, or the
+    stored {name, text_length, file}; a benchmark field may hold a list of them.
     """
 
-    params = request.get("params")
-    if not isinstance(params, dict):
+    found = False
+
+    def visit(value: Any) -> Any:
+        nonlocal found
+        if isinstance(value, list):
+            return [visit(item) for item in value]
+        if isinstance(value, str):
+            value = {"name": "", "text": value}
+        if isinstance(value, dict) and (isinstance(value.get("text"), str) or "file" in value):
+            found = True
+            return change(value)
+        return value
+
+    names = _cnf_fields(request)
+    if not names:
         return request
-    trimmed = {
-        name: {key: item for key, item in value.items() if key != "text"} | {"text_length": len(value["text"])}
-        for name, value in params.items()
-        if isinstance(value, dict) and isinstance(value.get("text"), str)
-    }
-    return {**request, "params": {**params, **trimmed}} if trimmed else request
+    mapped = dict(request)
+    if isinstance(request.get("params"), dict):
+        mapped["params"] = {name: visit(value) if name in names else value for name, value in request["params"].items()}
+    if isinstance(request.get("segments"), list):
+        mapped["segments"] = [
+            {name: visit(value) if name in names else value for name, value in segment.items()} if isinstance(segment, dict) else segment
+            for segment in request["segments"]
+        ]
+    return mapped if found else request
+
+
+def without_cnf_text(request: dict[str, Any]) -> dict[str, Any]:
+    """`request` with each CNF value as {name, text_length}: what job details and memory hold (A4, #256)."""
+
+    def trim(value: dict[str, Any]) -> dict[str, Any]:
+        text = value.get("text")
+        return {"name": value.get("name", ""), "text_length": len(text) if isinstance(text, str) else value.get("text_length")}
+
+    return _map_cnf(request, trim)
+
+
+def split_cnf_text(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """The request to store (each CNF text replaced by a file name) and the files to write."""
+
+    files: dict[str, str] = {}
+
+    def to_file(value: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(value.get("text"), str):
+            return value
+        name = f"{len(files)}.cnf"
+        files[name] = value["text"]
+        return {"name": value.get("name", ""), "text_length": len(value["text"]), "file": name}
+
+    return _map_cnf(request, to_file), files
+
+
+def write_inputs(workdir: Path, files: dict[str, str]) -> None:
+    folder = workdir / INPUTS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        # newline="": the text comes back byte for byte (CRLF included) when Edit reads it.
+        with open(folder / name, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+
+
+def with_cnf_text(stored: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """The stored request with each file name replaced by the file's text; raises MissingFormula."""
+
+    def from_file(value: dict[str, Any]) -> dict[str, Any]:
+        if "file" not in value:
+            return value  # text kept in the request: a job saved before #255, or one whose folder could not be written
+        try:
+            with open(workdir / INPUTS_DIR / Path(value["file"]).name, encoding="utf-8", newline="") as handle:
+                return {"name": value.get("name", ""), "text": handle.read()}
+        except OSError:
+            raise MissingFormula(value.get("name") or value["file"]) from None
+
+    return _map_cnf(stored, from_file)
 
 
 @dataclass
@@ -93,8 +181,9 @@ class Job:
     # sat_core.environment.run_environment() as the worker reported it; None
     # for jobs that never started and for jobs stored before it was recorded.
     environment: dict[str, Any] | None = None
-    # True when `request` is the without_cnf_text() copy: full_request() then reads the store.
-    request_trimmed: bool = False
+    # The request with its CNF texts, for the worker; dropped once the job starts, so memory keeps
+    # only without_cnf_text(request) (full_request() reads the store and the folder).
+    launch_request: dict[str, Any] | None = None
     logs: deque = field(default_factory=lambda: deque(maxlen=5000))
     rows: list[dict[str, Any]] | None = None
     row_count: int = 0
@@ -146,7 +235,7 @@ class Job:
         data = self.summary()
         data.update(
             {
-                "request": without_cnf_text(self.request),
+                "request": self.request,
                 "instance": self.instance,
                 "result": self.result,
                 "errors": self.errors,
@@ -185,15 +274,12 @@ class JobManager:
                 status = next_status(status, "found_at_startup")
                 error = "The server stopped while this job was running."
                 self.store.update_job(record["id"], status=status, error=error)
-            request = record.get("request") or {}
-            trimmed = without_cnf_text(request)
             job = Job(
                 id=record["id"],
                 kind=record["kind"],
                 title=record["title"],
                 status=status,
-                request=trimmed,
-                request_trimmed=trimmed is not request,
+                request=without_cnf_text(record.get("request") or {}),
                 created_at=record.get("created_at") or "",
                 workdir=Path(record.get("workdir") or self.settings.jobs_dir / str(record["id"])),
                 started_at=record.get("started_at"),
@@ -303,13 +389,15 @@ class JobManager:
             return job.detail()
 
     def full_request(self, job: Job) -> dict[str, Any] | None:
-        """The request as submitted, CNF text included (Edit and rerun need it); None once the job is deleted."""
+        """The request as submitted, CNF texts included (Edit, rerun, row rebuild); None once the job is deleted.
 
-        if not job.request_trimmed:
-            return job.request
-        # Outside self.lock, unlike the other Store calls: parsing a text of tens of MB would hold up
-        # every detail and event for that long. request_trimmed never changes, and the Store has its own lock.
-        return self.store.load_request(job.id)
+        Raises MissingFormula when a formula file is gone.
+        """
+
+        # Outside self.lock, unlike the other Store calls: a job saved before #255 can hold a text
+        # of tens of MB, and parsing it would hold up every detail and event. The Store has its own lock.
+        stored = self.store.load_request(job.id)
+        return None if stored is None else with_cnf_text(stored, job.workdir)
 
     def rows(self, job: Job) -> list[dict[str, Any]]:
         with self.lock:
@@ -327,8 +415,9 @@ class JobManager:
 
     def submit(self, kind: str, request: dict[str, Any], title: str) -> Job:
         created = now_iso()
+        stored, files = split_cnf_text(request)
         job_id = self.store.insert_job(
-            {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": request}
+            {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
         )
         workdir = self.settings.jobs_dir / str(job_id)
         self.store.update_job(job_id, workdir=str(workdir))
@@ -337,7 +426,8 @@ class JobManager:
             kind=kind,
             title=title,
             status="queued",
-            request=request,
+            request=without_cnf_text(request),
+            launch_request=request,
             created_at=created,
             workdir=workdir,
             rows=[],
@@ -345,6 +435,15 @@ class JobManager:
         job.logs = deque(maxlen=self.settings.log_lines_per_job)
         with self.lock:
             self.jobs[job_id] = job
+        # After the job is listed: reset_numbering deletes every folder while the list is empty.
+        # Outside the lock, so a large text does not hold up the other threads while it is written.
+        if files:
+            try:
+                write_inputs(workdir, files)
+            except (OSError, ValueError):
+                # Disk full, or a text UTF-8 cannot encode (a lone surrogate): keep the text in the
+                # database rather than lose it; full_request reads it there.
+                self.store.update_job(job_id, request=request)
         self.publish_job(job)
         self._schedule()
         return job
@@ -366,13 +465,15 @@ class JobManager:
         job.skip_event = self.context.Event()
         job.process = self.context.Process(
             target=run_job,
-            args=(job.kind, job.request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
+            args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
             # Not a daemon: a benchmark job may start its own worker pool,
             # which daemon processes are not allowed to do. Jobs end with the
             # server anyway: shutdown() stops them, and each job watches its
             # parent (sat_core.parallel.exit_when_parent_dies).
             daemon=False,
         )
+        # The Process holds it until start() sends it (and then drops its args).
+        job.launch_request = None
         self._transition(job, "slot_free")
         job.started_at = now_iso()
         self._log(job, "Starting worker process...")
@@ -542,6 +643,7 @@ class JobManager:
             if not self._transition(job, "stop"):
                 return job
             if job.status == "cancelled":
+                job.launch_request = None  # never started: drop its CNF texts from memory too
                 job.finished_at = now_iso()
                 self._log(job, "Cancelled before it started.")
                 self._persist(job)

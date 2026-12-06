@@ -1,7 +1,7 @@
 /* One colour per process kind. The run-status colours of the app (SAT, UNSAT, ...)
    are not used here: they belong to statuses only. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f3f5f9;
   --panel: #ffffff;
   --soft: #eef1f6;
@@ -24,25 +24,25 @@
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151c;
-    --panel: #1b2029;
-    --soft: #232a36;
-    --border: #333b4b;
-    --text: #e6e9f0;
-    --muted: #9ea8ba;
-    --pipe: #4c566b;
-    --lit-strong: #f2b705;
-    --wire: #aeb7c8;
-    --ink: #e6e9f0;
-    --on-kind: #12151c;
-    --k-browser: #93a4bd;
-    --k-server: #a78bfa;
-    --k-job: #3cbcbf;
-    --k-worker: #e06aae;
-    --k-child: #c99a63;
-  }
+/* main.tsx and App.tsx set data-scheme from the saved choice, else the system setting. */
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #12151c;
+  --panel: #1b2029;
+  --soft: #232a36;
+  --border: #333b4b;
+  --text: #e6e9f0;
+  --muted: #9ea8ba;
+  --pipe: #4c566b;
+  --lit-strong: #f2b705;
+  --wire: #aeb7c8;
+  --ink: #e6e9f0;
+  --on-kind: #12151c;
+  --k-browser: #93a4bd;
+  --k-server: #a78bfa;
+  --k-job: #3cbcbf;
+  --k-worker: #e06aae;
+  --k-child: #c99a63;
 }
 
 html,
@@ -109,9 +109,11 @@ body {
 .notice {
   color: var(--k-server);
 }
+.scheme-switch {
+  margin-left: auto;
+}
 .small-note {
   display: none;
-  margin-left: auto;
   color: var(--muted);
 }
 @media (max-width: 1365px), (max-height: 767px) {

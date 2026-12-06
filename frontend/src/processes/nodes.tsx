@@ -2,7 +2,8 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { RUN_STATUS_ORDER, runStatusColor } from "../lib/palette";
 import type { Role, StoreIcon } from "./catalogue";
 import type { Port } from "./graph";
-import { useMedia, useStep } from "./stepContext";
+import { useStep } from "./stepContext";
+import { useScheme } from "./useScheme";
 
 const isStatus = (text: string) => (RUN_STATUS_ORDER as readonly string[]).includes(text);
 
@@ -11,7 +12,7 @@ function Badge({ id }: { id: string }) {
   const step = useStep();
   const text = step.badges.get(id);
   const fail = step.fails.has(id);
-  const scheme = useMedia("(prefers-color-scheme: dark)") ? "dark" : "light";
+  const scheme = useScheme();
   if (!text) return null;
   const status = isStatus(text) && !fail;
   return (

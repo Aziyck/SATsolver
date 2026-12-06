@@ -384,7 +384,10 @@ jobs that were running when the server stopped are marked *interrupted*.
   each part on the first step that involves it. The functions and files of a
   step are under "In the code", at the bottom of the panel; it starts
   closed, and once you open or close it, it stays so for every step and
-  scenario. Step
+  scenario. The theme
+  button in the header switches the page between light and dark. It shares
+  its choice with the theme button of the main app; with no choice saved,
+  the page follows the system setting. Step
   with the arrow keys, play or pause with the space bar; the address
   (`#/solve-cpython/12`) names a scenario and a step, so a moment can be
   linked. The "What if" scenarios (no pipe threads, no `JobManager.lock`)

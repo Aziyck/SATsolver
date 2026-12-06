@@ -554,17 +554,17 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop"],
     steps: [
       {
-        what: "The user chose PyPy in the solve form, so the request says interpreter pypy. validate_job accepted it because the server found PyPy once, when it started. As in scenario 1, _start makes the event queue and the two flags, spawns the job process and starts the reader thread job-N; run_job starts parent-watchdog.",
+        what: "The user picks PyPy in the solve form. The server accepts it because it found PyPy once, when it started. As in \"A solve on CPython\", it makes the event queue and flags and starts the job process and its event reader. The job process starts its own watchdog.",
         where: ["sat_web/api.py:validate_job", "sat_web/manager.py:JobManager._start", "sat_core/jobs.py:run_job"],
         why: {
-          text: "The choice belongs to the request, not to the server: the setting WIZSAT_SOLVER_PYTHON only says where PyPy is. A browser cannot name a program to start (a server with no login would then run anything), so it says pypy and the server finds the program itself, once, at start-up. The whole job runs on one interpreter, never half and half.",
+          text: "The choice belongs to the request, not to the server: the server's setting only says where PyPy is. A browser must not name a program to start, since a server with no login would then run anything. So the browser says \"pypy\", and the server finds the program itself, once, at start-up. The whole job runs on one interpreter, never half and half.",
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "job-watchdog", "watch-job"],
         light: ["event-loop", "spawn-job", "job"],
       },
       {
-        what: "execute_job first calls choose_solver_python: the request says pypy, so the job process puts the PyPy path into its own WIZSAT_SOLVER_PYTHON. The environment event then names PyPy (interpreter_facts starts it once, to ask for its name and version) and goes up the queue; the first put() starts the queue's feeder thread.",
+        what: "The job process sees that the request says PyPy and notes where the PyPy program is. It reports the machine and software, and asks PyPy once for its name and version. The report goes into the event queue; the first add event starts the queue feeder thread.",
         where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/environment.py:interpreter_facts", "sat_core/environment.py:run_environment"],
         spawn: ["job-feeder", "put"],
         light: ["job-main", "put", "job-feeder"],
@@ -572,24 +572,24 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "environment" }],
       },
       {
-        what: "solve_job encodes the problem and calls run_solver. After it has checked the request, run_solver sees the setting and does not run the solver here: it calls run_in_child. The job's main thread is the caller, so it is the one that now waits for the child.",
+        what: "The main thread encodes the problem and calls the solver step. Seeing that this job runs on PyPy, that step does not run the solver in this process. It hands the run to a Solver child instead, and the main thread, which made the call, now waits for it.",
         where: ["sat_core/jobs.py:solve_job", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "In a job process a run is a function call. A child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start an interpreter and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
+          text: "In a job process a run is a function call. A child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start an interpreter and to send the formula through. That is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         fill: { "event-queue": 0 },
         light: ["job-main"],
       },
       {
-        what: "run_in_child starts the child with subprocess.Popen: a fresh PyPy interpreter that runs python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr. WIZSAT_SOLVER_PYTHON is left out of its environment, so the child runs the solver itself and cannot start children of its own.",
+        what: "The main thread starts the Solver child: a fresh PyPy interpreter, with one pipe each for stdin, stdout and stderr. The child is not told where PyPy is, so it runs the solver itself and cannot start children of its own.",
         where: ["sat_core/solver_process.py:run_in_child"],
         clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: ["child-job", "cj-main", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"],
         light: ["job-main", "spawn-child-job", "child-job"],
       },
       {
-        what: "Before anything else, run_in_child starts three daemon threads: a writer for stdin and a reader each for stdout and stderr. The main thread takes lines from the in-memory queue named lines, waiting at most POLL_SECONDS for each, so between lines it can still ask the token about Stop and the deadline. The stderr reader keeps only the last 20 lines, in a tail buffer.",
+        what: "First, the job process starts three helper threads: a writer for stdin, and a reader each for stdout and stderr. The main thread takes lines from the lines queue, waiting briefly each time, so it can still check Stop and the deadline. The stderr reader keeps the last 20 lines.",
         where: [
           "sat_core/solver_process.py:run_in_child",
           "sat_core/solver_process.py:_write_request",
@@ -598,7 +598,7 @@ export const SCENARIOS: Scenario[] = [
           "sat_core/solver_process.py:STDERR_TAIL_LINES",
         ],
         why: {
-          text: "A pipe has a small buffer, and a process that writes into a full pipe stops until someone reads. With one thread, the parent writing a 30 MB formula into stdin and the child writing a long traceback to a stderr that nobody reads would wait for each other for good. So each pipe gets its own thread, started first, and each can wait alone.",
+          text: "A pipe has a small buffer, and a process that writes into a full pipe stops until someone reads. With one thread, the parent writing a 30 MB formula into stdin and the child writing a long error text to a stderr that nobody reads would wait for each other for good. So each pipe gets its own thread, started first, and each can wait alone.",
           link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
         },
         clock: "0.05 s: lines poll",
@@ -606,17 +606,17 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
       },
       {
-        what: "The writer sends the request (the clauses, the solver, its options and the timeout) as one line of JSON on stdin, and leaves stdin open. A big formula takes seconds to go through the pipe, and a Stop must not wait for that, so the main thread is not the one that writes.",
+        what: "The writer sends the request (the clauses, the solver, its options and the timeout) as one line of JSON on stdin, and leaves stdin open. A big formula takes seconds to go through the pipe, and Stop must not wait for that, so the main thread does not write.",
         where: ["sat_core/solver_process.py:_write_request"],
         light: ["job-writer", "pipe-stdin-job"],
         fill: { "pipe-stdin-job": 0.7 },
         move: [{ on: "pipe-stdin-job", item: "request" }],
       },
       {
-        what: "The child interpreter is up. main reads the request line, then starts stdin-lifeline: a daemon thread that blocks reading stdin. It points sys.stdout at stderr, so a stray print cannot spoil the lines, and runs the solver with run_solver, in the child itself.",
+        what: "The child interpreter is up. Its main thread reads the request line, then starts the lifeline: a thread that only waits on stdin. The main thread then sends stray prints to stderr, so they cannot spoil the lines on stdout, and runs the solver itself.",
         where: ["sat_core/solver_process.py:main", "sat_core/solver_process.py:exit_when_stdin_closes", "sat_core/solver_process.py:serve"],
         why: {
-          text: "The parent keeps the write end of the child's stdin open for the whole run, and the child ends itself when its stdin reaches its end. The operating system closes a process's pipes however it ends, so a job process that is terminated or dies tells its child without anyone killing it. A watchdog like the one in the job process does not fit: the child is not started by multiprocessing, so it has no parent_process(), and a launcher in between would make it watch the launcher.",
+          text: "The parent keeps the write end of the child's stdin open for the whole run, and the child ends itself when its stdin reaches its end. The operating system closes a process's pipes however it ends, so a job process that is terminated or dies tells its child without anyone killing it. A watchdog like the one in the job process does not fit: the child is not started by the multiprocessing module, so it cannot ask who its parent is, and a launcher in between would make it watch the launcher.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
         spawn: ["cj-lifeline", "lifeline-job"],
@@ -624,7 +624,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "pipe-stdin-job": 0 },
       },
       {
-        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts the line on lines; the main thread takes it, parse_line checks it, and it becomes a log event on the job's queue, on its way to the page. stderr carries error text and stray prints: its tail is quoted in the message when a run ends without a result.",
+        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts it on the lines queue, the main thread checks it, and it goes up as a log event. stderr carries error text, quoted if a run ends without a result.",
         where: ["sat_core/solver_process.py:_read_lines", "sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main", "put", "job-feeder", "event-queue"],
         fill: { "pipe-stdout-job": 0.3, "lines-job": 0.3, "event-queue": 0.3 },
@@ -635,7 +635,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The solver finishes. The child writes one result line (status, model, statistics, time) and its main thread returns, which ends the process. The parent's main thread takes the result line from lines and leaves its waiting loop.",
+        what: "The solver finishes. The child writes one result line (status, model, statistics, time) and its main thread returns, which ends the child. The parent's main thread takes the result line from the lines queue and stops waiting.",
         where: ["sat_core/solver_process.py:serve", "sat_core/solver_protocol.py:result_message", "sat_core/solver_process.py:run_in_child"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
         fill: { "pipe-stdout-job": 0.4, "lines-job": 0.4, "event-queue": 0 },
@@ -645,21 +645,21 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "run_in_child cleans up: it kills the child if it is somehow still alive, joins the writer, closes stdin, waits for the child and joins the two readers. The child and the three pipe threads are gone; run_solver turns the result line into the usual result. A new run would start a new child.",
+        what: "The main thread cleans up: it kills the child if still alive, waits for the writer, closes stdin, then waits for the child and the two readers. The child and its pipes are gone, and the result line becomes the usual result. A new run would start a new child.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_registry.py:run_solver"],
         fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
         fill: { "pipe-stdout-job": 0, "lines-job": 0 },
         light: ["job-main"],
       },
       {
-        what: "The job goes on as with CPython: solve_job judges the answer with judge_answer, writes model.txt and puts the result and done events on the queue. From here the way up is the one of scenario 1: the feeder thread, the pipe, the reader thread under JobManager.lock, the WebSocket and the cache.",
+        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, Job list's lock, WebSocket, cache.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "put", "job-feeder", "event-queue", "reader", "event-loop"],
         fill: { "event-queue": 0.4 },
         move: [{ on: "event-queue", item: "result, done" }],
       },
       {
-        what: "The job process ends with its threads, and the reader thread calls _finalize: the job is done. The child of the run was gone before the job ended; with PyPy there is one child per run, started and ended inside run_in_child.",
+        what: "The job process ends with its threads, and the event reader finishes the job. The Solver child was gone long before. With PyPy there is one child per run, started and ended inside that run.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader"],
         light: ["event-loop"],
@@ -668,7 +668,7 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does the solver child end when its stdin ends, and not with a watchdog like the pool workers?",
-        a: "A watchdog needs multiprocessing's parent_process(), and the child is started by subprocess, not by multiprocessing; a launcher in between (a venv's python.exe on Windows) would make it watch the launcher. The parent keeps stdin open for the whole run, and the operating system closes it however the parent ends, so the child ends with its parent on every platform (ADR 0006).",
+        a: "A watchdog needs the multiprocessing module to tell the child who its parent is, and the child is started another way. A launcher in between (a virtual environment's Python launcher on Windows) would make it watch the launcher. The parent keeps stdin open for the whole run, and the operating system closes it however the parent ends, so the child ends with its parent on every platform (ADR 0006).",
       },
       {
         q: "Why three threads in the parent for one child?",

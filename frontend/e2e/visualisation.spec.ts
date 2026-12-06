@@ -132,6 +132,47 @@ for (const scenario of SCENARIOS.filter((s) => s.twin)) {
   });
 }
 
+// #267: text must stay inside its box. A row's note, a disk's lines and a card's title are measured in
+// every step of every scenario, in both pictures of a what-if. A badge sits on the box's top edge on
+// purpose, so it is checked sideways only. Light and dark colours do not change a box's size.
+test("no text leaves its box in any step of any scenario", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(PAGE);
+  const outside: string[] = [];
+  for (const scenario of SCENARIOS) {
+    for (let step = 1; step <= scenario.steps.length; step++) {
+      await page.evaluate((hash) => (location.hash = hash), `#/${scenario.id}/${step}`);
+      await expect(page.getByTestId("step-label")).toHaveText(`Step ${step} of ${scenario.steps.length}`);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const found = await page.evaluate(() => {
+        const tolerance = 1;
+        const result: string[] = [];
+        for (const box of document.querySelectorAll<HTMLElement>(".thread, .disk, .process-head")) {
+          const outer = box.getBoundingClientRect();
+          const name = `${box.closest(".picture")?.getAttribute("data-copy")}/${box.closest(".react-flow__node")?.getAttribute("data-id")}`;
+          for (const part of box.querySelectorAll<HTMLElement>("*")) {
+            if (part.closest(".react-flow__handle") || part.closest("svg")) continue;
+            // The element's own box does not grow when its text runs out of it: measure the text too.
+            const text = document.createRange();
+            text.selectNodeContents(part);
+            const own = part.getBoundingClientRect();
+            const run = text.getBoundingClientRect();
+            const inner = run.width ? { left: Math.min(own.left, run.left), right: Math.max(own.right, run.right), top: Math.min(own.top, run.top), bottom: Math.max(own.bottom, run.bottom), width: own.width, height: own.height } : own;
+            if (!own.width && !own.height && !run.width) continue;
+            const badge = part.closest(".badge") !== null;
+            const sideways = inner.left < outer.left - tolerance || inner.right > outer.right + tolerance;
+            const upright = !badge && (inner.top < outer.top - tolerance || inner.bottom > outer.bottom + tolerance);
+            if (sideways || upright) result.push(`${name}: "${(part.textContent ?? "").trim().slice(0, 60)}"`);
+          }
+        }
+        return result;
+      });
+      for (const item of new Set(found)) outside.push(`${scenario.id} step ${step}: ${item}`);
+    }
+  }
+  expect(outside).toEqual([]);
+});
+
 test("below 1366x768 the page says it is best viewed full screen and keeps its layout", async ({ page }) => {
   await page.goto(`${PAGE}#/${SCENARIOS[0].id}/1`);
   await expect(page.locator(".small-note")).toBeHidden();

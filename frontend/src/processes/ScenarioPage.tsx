@@ -44,10 +44,10 @@ function Picture({ scenario, copy, state, stepKey }: { scenario: Scenario; copy:
   const view = useMemo<StepView>(() => {
     const moves = new Map<string, { item: string; back?: boolean }[]>();
     for (const m of state.moves) moves.set(m.on, [...(moves.get(m.on) ?? []), m]);
-    const notes = new Map<string, string>();
+    const notes = new Map<string, string[]>();
     if (state.lock) {
-      const waiting = state.lock.waiting?.length ? `; waiting: ${state.lock.waiting.map((id) => labelOf(scenario, id)).join(", ")}` : "";
-      notes.set("lock", `held by ${labelOf(scenario, state.lock.holder)}${waiting}`);
+      const waiting = state.lock.waiting?.map((id) => labelOf(scenario, id)) ?? [];
+      notes.set("lock", [`held by ${labelOf(scenario, state.lock.holder)}`, ...(waiting.length ? [`waiting: ${waiting.join(", ")}`] : [])]);
     }
     return { key: `${scenario.id}-${copy}-${stepKey}`, moves, badges: state.badges, fails: state.fails, notes };
   }, [state, scenario, copy, stepKey]);

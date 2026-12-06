@@ -77,6 +77,17 @@ describe("ScenarioPage of a what-if scenario", () => {
     expect(failure.closest(".twin-pane")?.querySelector("h3")?.textContent).toBe(twin.twin!.without);
   });
 
+  it("draws who holds the lock and who waits as two lines of the JobManager row (#267)", () => {
+    // One joined line ran out of the row's box; the e2e test measures the boxes, this one the lines.
+    const waiting = twin.steps.findIndex((step) => step.lock?.holder === "event-loop" && step.lock.waiting?.includes("reader"));
+    renderWithApp(<ScenarioPage scenario={twin} step={waiting} onStep={() => {}} />);
+    const built = document.querySelector('.picture[data-copy="built"] .react-flow__node[data-id="lock"]')!;
+    expect([...built.querySelectorAll(".thread-note")].map((line) => line.textContent)).toEqual([
+      "held by event loop",
+      "waiting: job-N (reader thread)",
+    ]);
+  });
+
   it("draws a scenario that is not a twin once", () => {
     renderWithApp(<ScenarioPage scenario={SCENARIOS[0]} step={0} onStep={() => {}} />);
     expect(document.querySelectorAll(".picture")).toHaveLength(1);

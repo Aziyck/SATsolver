@@ -79,7 +79,7 @@ export function RowNode({ id, data }: NodeProps) {
       {icon ? <StoreGlyph icon={icon} /> : null}
       <span className="thread-label">
         {label}
-        {note ?? sub ? <small className={note ? "thread-note" : undefined}>{note ?? sub}</small> : null}
+        {note ? note.map((line) => <small key={line} className="thread-note">{line}</small>) : sub ? <small>{sub}</small> : null}
       </span>
       <Badge id={id} />
       {tag ? <span className="thread-tag">{tag}</span> : null}

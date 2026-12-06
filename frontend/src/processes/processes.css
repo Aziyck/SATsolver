@@ -400,6 +400,9 @@ body {
 .thread-note {
   color: var(--text) !important;
   font-weight: 650 !important;
+  /* A long note wraps inside its row; the row's nowrap would let it run out of the box (#267). */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* React Flow takes its colours from these variables. */

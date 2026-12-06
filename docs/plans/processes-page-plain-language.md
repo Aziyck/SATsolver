@@ -45,7 +45,7 @@ page.
    call with brackets (`cancel()`). The failure names the scenario, the step
    and the word.
 3. **A length limit.** A test fails when one step's *what* is longer than
-   75 words. The "one or two sentences" advice stays in the header of
+   50 words. The "one or two sentences" advice stays in the header of
    `scenarios.ts` as guidance; no test counts sentences.
 4. **Plain labels.** A box or line whose label is a code name gets a plain
    label ("JobManager" becomes, for example, "Job list (one lock)";
@@ -112,7 +112,7 @@ What changes, by file (all in `frontend/src/processes/`):
 | `catalogue.ts` | every part gets `explain: string`; code-name labels become plain |
 | `ScenarioPage.tsx` | "New in this step" card; "Where" becomes the collapsed "In the code" |
 | `nodes.tsx`, `MapPage.tsx` | a box shows its explanation on hover |
-| `scenarios.ts` | the text of every step, why, explanation and question; header rule updated (code names only in `where`, 75 words) |
+| `scenarios.ts` | the text of every step, why, explanation and question; header rule updated (code names only in `where`, 50 words) |
 | `scenarios.test.ts` | the plain-text and length tests; word checks moved to data (MUST 7) |
 | a new pure helper with its test | which boxes are new at a step (first lit or spawned), and the code-name check |
 
@@ -210,7 +210,7 @@ mapping from words to code.
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
 | 1. The tone of the first rewrite does not suit the owner | ten rewrites in the wrong voice | task 2 ends with the owner's reading; the others wait on it | no |
-| 2. 75 words is too long to feel short | steps still read as dense | the limit is one constant; lower it after task 2 if the owner wants | no |
+| 2. 50 words is too short to keep every fact | a step must split into two, or a fact is lost | the limit is one constant; a step that does two things may become two steps; raise the limit after task 2 if the owner wants | no |
 | 3. Plain labels make the picture disagree with `how-it-works.md` | a developer reading both is confused | each box's explanation names the code name; the guide may later adopt the plain labels | no |
 | 4. A rewrite loses a fact only the wording carried | the page teaches less | reviewer compares old and new text per step; the guide link must hold the fact | no |
 | 5. #267 and task 1 both change the narration panel area | merge conflict | whichever lands second rebases; the two touch different elements | no |

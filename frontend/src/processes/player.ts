@@ -212,6 +212,19 @@ function replay(s: Scenario, upto: number, copy: Copy): StepState {
   return state;
 }
 
+const PART_IDS = new Set(layoutParts().map((p) => p.id));
+
+/**
+ * The boxes (not channels) that take part for the first time at a step: lit or spawned
+ * there and in no earlier step, in either copy of a what-if scenario. A box that is only
+ * on the picture, alive from the start, is not new until a step involves it.
+ */
+export function newParts(s: Scenario, step: number): string[] {
+  const involved = (n: number) => [s.steps[n], s.steps[n].without ?? {}].flatMap((e) => [...(e.spawn ?? []), ...(e.light ?? [])]).filter((id) => PART_IDS.has(id));
+  const seen = new Set(Array.from({ length: step }, (_, n) => involved(n)).flat());
+  return [...new Set(involved(step))].filter((id) => !seen.has(id));
+}
+
 /**
  * The CSS that shows a step on the scenario's picture: what is drawn but not
  * alive is hidden, lit parts and channels stand out, pipes show their fill

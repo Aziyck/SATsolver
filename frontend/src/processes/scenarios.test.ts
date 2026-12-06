@@ -7,7 +7,6 @@ import { SCENARIOS } from "./scenarios";
 // The ids of the scenarios whose text is not yet in plain language (plan docs/plans/processes-page-plain-language.md).
 // The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
 const NOT_YET_REWRITTEN: string[] = [
-  "stop",
   "solve-pypy",
   "benchmark-parallel",
   "full-picture",

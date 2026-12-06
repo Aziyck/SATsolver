@@ -1251,27 +1251,27 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: "no-lock",
-    title: "What if: no JobManager.lock",
+    title: "What if: no lock on the Job list",
     parts: ["server", "event-loop", "reader", "lock"],
     layout: { server: [0, 0] },
     start: ["server", "event-loop", "reader", "lock", "lock-loop", "lock-reader"],
     twin: {
-      built: "As built: under JobManager.lock",
-      without: "Without JobManager.lock",
+      built: "As built: under the lock",
+      without: "Without the lock",
       explanation:
         "The Stop read the status, running, before the done event was applied, and wrote cancelling after it, over done. The job had finished, but its status said it was being cancelled, and when its process ended the rule turned that into cancelled. The GIL does not prevent it: a thread switch can fall between reading the status and writing the new one.",
       arrange: "side",
     },
     steps: [
       {
-        what: "A job has finished its work. Its done event is in the queue, and the reader thread, job-N, is about to apply it. The job's status is still running.",
+        what: "A job has finished its work. Its done event is in the event queue, and the job event reader is about to apply it. The job's status is still running.",
         where: ["sat_web/manager.py:JobManager._reader"],
         light: ["reader"],
         badge: { on: "lock", text: "J1: running" },
         without: { light: ["reader"], badge: { on: "lock", text: "J1: running" } },
       },
       {
-        what: "At that moment the user presses Stop. The cancel endpoint runs on the event loop and calls JobManager.cancel. As built, cancel takes the lock first, and the reader thread, which wants it too, waits in line. Without the lock both go on at once: cancel reads the status, running, and works out the next one, cancelling.",
+        what: "Now the user presses Stop, and the event loop starts to cancel the job. As built, it takes the lock first and the job event reader waits in line. Without the lock both go on together: the event loop reads the status, running, and works out the next one, cancelling.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:JobManager._transition"],
         why: {
           text: "The GIL lets one thread run at a time, but a switch can come between any two steps, for example after a status is read and before the new one is written. The lock makes a change of several steps one step for everyone else.",
@@ -1282,7 +1282,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["event-loop"], badge: { on: "event-loop", text: "read: running" } },
       },
       {
-        what: "As built, still under the lock, cancel changes the status to cancelling, sets the cancel flag, logs and publishes, in one step nobody can look into. Without the lock, the reader thread applies done while the event loop is between reading and writing: it reads running, works out done and writes it.",
+        what: "As built, the event loop still holds the lock. In one step nobody can look into, it sets the status to cancelling and raises the cancel flag. Without the lock, the job event reader reads running and writes done in the gap between the event loop's read and write.",
         where: ["sat_web/manager.py:JobManager._transition", "sat_web/manager.py:JobManager._apply"],
         light: ["event-loop", "lock"],
         lock: { holder: "event-loop", waiting: ["reader"] },
@@ -1290,7 +1290,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["reader", "lock-reader"], badge: [{ on: "lock", text: "J1: done" }, { on: "reader", text: "wrote: done" }] },
       },
       {
-        what: "As built, cancel releases the lock and the reader gets it. The status rule gives done for a done event while cancelling: the Stop came after the work was finished. Without the lock, the event loop now writes what it worked out before, cancelling, over the done that was already there.",
+        what: "As built, the event loop releases the lock and the job event reader gets it. For a done event while cancelling, the status rule gives done: the work finished before the Stop. Without the lock, the event loop now writes cancelling, worked out earlier, over the done already there.",
         where: ["sat_web/lifecycle.py:next_status", "sat_web/manager.py:JobManager._apply"],
         light: ["reader", "lock-reader", "lock"],
         lock: { holder: "reader" },
@@ -1298,14 +1298,14 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["event-loop", "lock-loop"], badge: [{ on: "lock", text: "J1: cancelling" }, { on: "event-loop", text: "wrote: cancelling" }] },
       },
       {
-        what: "The job process ends and the reader thread calls _finalize. As built, a finished status stays: done. Without the lock the status is cancelling, and for cancelling the rule says the Stop decides: cancelled.",
+        what: "The Job process ends and the job event reader finishes the job. As built, a finished status stays: done. Without the lock the status is cancelling, and for cancelling the status rule says the Stop decides: cancelled.",
         where: ["sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         light: ["reader", "lock-reader", "lock"],
         lock: { holder: "reader" },
         without: { light: ["reader", "lock-reader"], badge: { on: "lock", text: "J1: cancelled" } },
       },
       {
-        what: "The job is saved and published with its final status. As built, the page shows done, with the result. Without the lock the page shows cancelled, although the job finished and its result is saved: the done event was applied and then overwritten.",
+        what: "The job is saved and sent to the pages with its final status. As built, the page shows done, with the result. Without the lock the page shows cancelled, although the job finished and its result is saved: the done event was applied and then overwritten.",
         where: ["sat_web/manager.py:JobManager.publish_job", "sat_web/manager.py:JobManager._persist"],
         light: ["lock"],
         without: { light: ["lock"], badge: { on: "lock", text: "done shown as cancelled", fail: true } },
@@ -1314,15 +1314,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "The GIL lets only one thread run at a time. Why is the lock still needed?",
-        a: "Because the GIL can switch threads between any two steps, for example after the reader thread has read the status and before it writes the new one. The lock makes a change of several steps one step for every other thread.",
+        a: "Because the GIL can switch threads between any two steps, for example after a thread has read the status and before it writes the new one. The lock makes a change of several steps one step for every other thread.",
       },
       {
-        q: "What if the reader thread had taken the lock first?",
+        q: "What if the job event reader had taken the lock first?",
         a: "Then the done event is applied first and the Stop finds a finished job, whose status the rule leaves as it is. Either order ends in done: the lock decides who goes first, and never lets their steps mix.",
       },
       {
-        q: "Can the manager's lock and the store's lock deadlock?",
-        a: "No. The manager calls the store while it holds its lock, and the store never calls the manager, so the order is always manager, then store. The manager's lock is also never held while waiting on a process: the Stop timer ends the process after it has released it.",
+        q: "Can the Job list's lock and the Database's lock deadlock?",
+        a: "No. The Job list calls the Database while it holds its lock, and the Database never calls back. So the order is always Job list, then Database. The Job list's lock is also never held while waiting on a process: the Stop timer ends the process after it has released the lock.",
       },
     ],
   },

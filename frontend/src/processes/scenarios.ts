@@ -230,19 +230,19 @@ export const SCENARIOS: Scenario[] = [
     start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "threadpool"],
     steps: [
       {
-        what: "The user has set up a benchmark of 3 cases with 2 solvers each (6 runs, one worker) and clicks Run. The page sends POST /api/jobs with kind benchmark and the plan as the request.",
+        what: "The user has set up a benchmark of 3 cases with 2 solvers each, so 6 runs on one worker, and clicks Run. The page asks the server to create a job. The request says the job is a benchmark and carries the whole plan.",
         where: ["frontend/src/api/queries.ts:useCreateJob"],
         light: ["page", "http", "event-loop"],
         move: [{ on: "http", item: "POST" }],
       },
       {
-        what: "As for a solve, create_job hands the check to a thread of the endpoint pool. validate_job calls parse_request, which expands the plan into its cases and checks every value; a bad one is refused with a 422 that names the field. The normalized request is what the job will run.",
+        what: "As in a solve, a thread of the endpoint thread pool checks the request. It expands the plan into its cases and tests every value; a bad one is refused with a 422 error that names the field. The checked request is what the job will run.",
         where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/benchmark.py:parse_request"],
         light: ["event-loop", "endpoint-pool", "threadpool"],
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "submit saves the job as queued in SQLite, adds it under JobManager.lock and publishes it. _schedule finds a free slot, and _start makes the event queue and the two flags, spawns the job process and starts the reader thread job-N. These are steps 4 to 7 of the solve: the manager treats every kind alike, and the kind only travels to run_job as an argument.",
+        what: "As in solve steps 4 to 8, the server saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
         light: ["lock", "lock-loop", "db-save", "db", "spawn-job", "job"],
@@ -251,14 +251,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "The page gets the 201 reply and opens the job's results page. It fetches the job and the rows so far (GET /api/jobs/1/rows, on a pool thread that reads the job's row list under the lock): there are none yet. From now on rows reach the page only through the WebSocket.",
+        what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads the job's row list under the lock. There are none yet. From now on rows reach the page only through the WebSocket.",
         where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows"],
         light: ["http", "page", "cache", "cache-read", "endpoint-pool", "lock-pool", "lock"],
         move: [{ on: "http", item: "201 + job", back: true }],
         lock: { holder: "endpoint-pool" },
       },
       {
-        what: "In the job process, run_job starts parent-watchdog and builds the run token, as for a solve. execute_job puts the environment event first; the queue's feeder thread, started by that first put(), sends it into the pipe.",
+        what: "In the Job process, the main thread starts the parent watchdog and builds the stop token, as in a solve. Then it adds the first event, the environment report. That first event starts the event queue feeder, which sends it through the pipe.",
         where: ["sat_core/jobs.py:run_job", "sat_core/parallel.py:exit_when_parent_dies", "sat_core/jobs.py:execute_job"],
         clock: "1 s: watchdog check",
         spawn: ["job-watchdog", "watch-job", "job-feeder", "put"],
@@ -267,10 +267,10 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "environment" }],
       },
       {
-        what: "execute_job calls benchmark_job, which parses the stored request again (parse_request is deterministic, so the job gets the plan the server checked) and calls run_benchmark. That puts a plan event first: 3 cases x 2 solvers = 6 runs, none done. The reader applies it under the lock. A plan or progress event only marks the job dirty; every 0.2 s the event loop's flusher publishes the dirty summaries, so the progress bar moves in steps and not on every event.",
+        what: "The main thread reads the stored request again, which gives the plan the server checked, and starts the benchmark. Its first event is the plan: 3 cases times 2 solvers, 6 runs, none done. The reader applies it under the lock and marks the job as changed.",
         where: ["sat_core/jobs.py:benchmark_job", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager.flush_summaries"],
         why: {
-          text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job dirty and one flusher publishes dirty summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is published as it arrives.",
+          text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job as changed, and one timer sends the changed summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is sent as it arrives.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
         light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "lock"],
@@ -279,33 +279,33 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "Within 0.2 s, flush_summaries on the event loop finds the job dirty and publishes its summary: 0 of 6 runs. The page draws its progress bar from the cached summary.",
+        what: "Within 0.2 s, the event loop finds the job marked as changed and sends its summary: 0 of 6 runs. Progress news goes out at most every 0.2 s, so the bar moves in steps, not on every event. The page draws the bar from the cache.",
         where: ["sat_web/manager.py:JobManager.flush_summaries", "sat_web/manager.py:JobManager.publish_job"],
         clock: "0.2 s: summary flush",
         light: ["event-loop", "websocket", "live", "cache-patch", "cache"],
         move: [{ on: "websocket", item: "job: 0/6" }],
       },
       {
-        what: "run_case takes case 1. It encodes the formula once, then runs each solver of the plan on that same formula, one after the other. Each run is a function call (run_solver) in the job's main thread: nothing else computes in this process, and without Measure memory no solver child exists.",
+        what: "The main thread takes case 1. It builds the formula once, then runs each solver of the plan on it, one after the other. Each run is a plain function call: nothing else computes in this process, and no solver child exists unless Measure memory is on.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         why: {
-          text: "A benchmark with one worker runs its cases one after another inside its own job process. A run is a function call because a solver child costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same CNF, so their rows compare.",
+          text: "A benchmark with one worker runs its cases one after another inside its own Job process. A run is a function call because a solver child costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same formula, so their rows compare.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         light: ["job-main"],
       },
       {
-        what: "The first run ends. judge_answer checks the answer, run_case builds the row and passes it to add, which puts a row event and a progress event (1/6 runs) on the queue. put() only appends to a buffer; the feeder thread pickles the events into the pipe, so the solver never waits for the server.",
+        what: "The first run ends. Its answer is checked and put in a row, and the main thread adds a row event and a progress event (1 of 6 runs). Adding only fills a buffer; the feeder thread sends it through the pipe, so the solver never waits for the server.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/benchmark.py:run_case", "sat_core/benchmark.py:run_benchmark"],
         light: ["job-main", "put", "job-feeder"],
         fill: { "event-queue": 0.5 },
         move: [{ on: "event-queue", item: "row 1" }],
       },
       {
-        what: "The reader thread takes the row off the pipe. _apply, under the lock, appends it to the job's row list, writes it to SQLite with Store.add_row at once and publishes it; the progress event marks the job dirty.",
+        what: "The job event reader takes the row off the pipe. Under the lock, it adds the row to the job's list, saves it in the Database at once and sends it on. The progress event marks the job as changed.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply", "sat_web/store.py:Store.add_row"],
         why: {
-          text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in SQLite and stay. The job's log is the exception, saved when the job ends.",
+          text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in the Database and stay. The job's log is the exception, saved when the job ends.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
@@ -314,10 +314,10 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "publish hands the row to the event loop with call_soon_threadsafe, and the loop sends it over the WebSocket. In the browser applyEvents appends it to the cached rows by row index, and the results table and charts redraw.",
+        what: "The reader hands the row to the event loop, which sends it over the WebSocket. In the browser, the live updates add it to the cached rows by its index, and the results table and charts redraw.",
         where: ["sat_web/manager.py:JobManager.publish", "frontend/src/api/live.ts:applyEvents", "frontend/src/api/live.ts:appendRows"],
         why: {
-          text: "The fetch of the rows and the stream of row events are two channels with no common order: a row can be in both, or arrive while the fetch is in flight. live.ts keeps rows by index and merges the events that arrive during a fetch, so the table is right in either order.",
+          text: "The fetch of the rows and the stream of row events are two channels with no common order: a row can be in both, or arrive while the fetch is in flight. The browser keeps rows by index and merges the events that arrive during a fetch, so the table is right in either order.",
           link: "docs/guide/how-it-works.md#consistency-between-rest-and-websocket",
         },
         light: ["reader", "event-loop", "websocket", "live", "cache-patch", "cache", "cache-read", "page"],
@@ -325,7 +325,7 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "The loop repeats. The second solver runs on the same formula and sends row 2; then case 2 is encoded and its two runs send rows 3 and 4. A row's index is the case's index times the number of solvers plus the solver's position, so the table sorts in plan order.",
+        what: "The loop repeats. The second solver runs and sends row 2; then case 2 is built and its two runs send rows 3 and 4. A row's index is its case's position times the solver count plus its solver's position, so the table sorts in plan order.",
         where: ["sat_core/benchmark.py:run_case"],
         light: ["job-main", "event-queue", "reader", "db-save", "websocket"],
         fill: { "event-queue": 0.4 },
@@ -336,7 +336,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "page", text: "4/6 runs" },
       },
       {
-        what: "Case 3 follows. Rows 5 and 6 take the path of the last three steps: put, feeder thread, pipe, reader thread, lock, SQLite, WebSocket, cache. The solver only ever waits for its own work, never for the browser.",
+        what: "Case 3 follows. Rows 5 and 6 take the path of the last three steps: add event, feeder, pipe, reader, lock, Database, WebSocket, cache. The solver only ever waits for its own work, never for the browser.",
         where: ["sat_core/benchmark.py:run_case", "sat_web/manager.py:JobManager._apply"],
         light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "db-save"],
         fill: { "event-queue": 0.5 },
@@ -347,14 +347,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "page", text: "6/6 runs" },
       },
       {
-        what: "run_benchmark returns all six rows, so benchmark_job returns True, because its row count equals plan.total_runs, and execute_job puts done. run_job returns; before the process exits, the feeder thread flushes what is still in the buffer.",
+        what: "The benchmark returns all six rows, which matches the plan's total, so it counts as complete and the main thread adds a done event. The Job process then ends; before it does, the feeder sends what is still in the buffer.",
         where: ["sat_core/jobs.py:benchmark_job", "sat_core/jobs.py:execute_job"],
         light: ["job-main", "job-feeder", "event-queue"],
         fill: { "event-queue": 0.3 },
         move: [{ on: "event-queue", item: "done" }],
       },
       {
-        what: "The process is gone with its threads. The reader thread sees it, drains the pipe and calls _finalize: the status becomes done, the progress is set to its total, the log tail is saved and the job is published once more. Then _schedule runs, so a waiting job can take the slot.",
+        what: "The process is gone with its threads. The reader sees this, drains the pipe and finishes the job: status done, progress set to the total, the log's tail saved, and the job sent to the pages once more. Then the server checks whether a waiting job can take the slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db", "event-loop", "websocket"],
@@ -364,7 +364,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: done" },
       },
       {
-        what: "In the browser applyEvents patches the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in SQLite and in the job's list, so a page opened later gets them from GET /rows.",
+        what: "In the browser, the live updates patch the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in the Database and the Job list, so a page opened later gets them from the server.",
         where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/pages/BenchmarkResults.tsx:BenchmarkResults"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["live", "cache-patch", "cache", "cache-read", "page"],
@@ -374,15 +374,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does a benchmark with one worker run all its cases in one process, not one process per case?",
-        a: "A process costs about 0.05 s on Linux and 0.3 s on Windows to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the job process runs its cases one after another as function calls. Parallel runs use a pool, created once and reused, only when workers is above 1 and there is more than one case.",
+        a: "A process costs about 0.05 s on Linux and 0.3 s on Windows to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the Job process runs its cases one after another as function calls. Parallel runs use a pool of processes, made once and reused, only when the benchmark asks for more than one worker and has more than one case.",
       },
       {
         q: "The job process never talks to the browser. How do rows appear while it runs?",
-        a: "Each row is an event: put on the job's queue, sent into the pipe by the feeder thread, read by the server's reader thread, saved to SQLite and published under JobManager.lock, handed to the event loop with call_soon_threadsafe, sent over the WebSocket and appended to the cache by applyEvents. The job only calls put().",
+        a: "Each row is an event: added to the job's event queue, sent into the pipe by the feeder, read by the server's job event reader, saved in the Database and published under the lock, handed to the event loop, sent over the WebSocket and added to the cache by the browser. The job only adds the event to the queue.",
       },
       {
         q: "What happens to the finished rows if the server crashes in the middle of a benchmark?",
-        a: "They are in SQLite, because every row is written when its event is applied. The next start finds the job saved as running and marks it interrupted, and its rows are still there. Nothing replays the run: it has to be rerun.",
+        a: "They are in the Database, because every row is written when its event is applied. The next start finds the job saved as running and marks it interrupted, and its rows are still there. Nothing replays the run: it has to be rerun.",
       },
     ],
   },

@@ -394,14 +394,14 @@ export const SCENARIOS: Scenario[] = [
     start: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-reader", "db-save", "spawn-job", "watch-job", "put", "event-queue", "cancel-flag", "skip-flag"],
     steps: [
       {
-        what: "Benchmark J1 is running (scenario 2): its main thread is inside a run and rows are arriving. The user presses Stop on the results page. The page sends POST /api/jobs/1/cancel.",
+        what: "Benchmark J1 is running (scenario 2): its main thread is in the middle of a run, and rows are arriving. The user presses Stop on the results page. The page sends a cancel request for job 1 to the server over HTTP.",
         where: ["frontend/src/api/queries.ts:useJobActions", "sat_web/api.py:cancel_job"],
         light: ["page", "http", "event-loop"],
         move: [{ on: "http", item: "POST" }],
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "cancel runs on the event loop. Under the lock, _transition asks next_status what a stop does to a running job: it becomes cancelling at once, before the job has noticed anything. cancel sets the cancel flag, logs the request, publishes the new summary and keeps the process object for the timer.",
+        what: "Holding the Job list's lock, the event loop applies the status rule: a Stop turns a running job into cancelling at once, before the job has noticed anything. It sets the cancel flag, logs the request, sends the summary to every page and keeps the process for the timer.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:JobManager._transition", "sat_web/lifecycle.py:next_status"],
         why: {
           text: "Stop is cooperative first: the job gets the chance to end through its own code and report its final event, and the flag is one bit that only says stop, so the server never waits for the job here. The forceful way comes after a grace period, in two steps.",
@@ -416,31 +416,31 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: cancelling" },
       },
       {
-        what: "After releasing the lock, cancel starts a timer thread that will run force_stop after CANCEL_GRACE_SECONDS, 3 s, and returns the summary: the HTTP reply goes back at once.",
+        what: "After releasing the lock, the event loop starts a Stop timer thread that will force the job to stop after a grace period of 3 s. It then returns the summary: the HTTP reply goes back at once.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:CANCEL_GRACE_SECONDS"],
         why: {
-          text: "The flag works only if the job asks it. Encoders never ask the token, and no solver can be made to. So every Stop also starts a timer that ends the process after a grace period. It is one thread per Stop, started by cancel and gone when it has run; nothing waits when nobody pressed Stop. It lives in the server: if the server dies the timer dies with it, and the watchdogs take over.",
+          text: "The flag works only if the job looks at it. Encoders never look, and no solver can be made to. So every Stop also starts a timer that ends the process after a grace period. It is one thread per Stop, started by the Stop and gone when it has run; nothing waits when nobody pressed Stop. It lives in the server: if the server dies the timer dies with it, and the watchdogs take over.",
           link: "docs/guide/how-it-works.md#daemons-and-the-watchdog",
         },
-        clock: "3 s: CANCEL_GRACE_SECONDS",
+        clock: "3 s: grace period",
         spawn: ["stop-timer", "lock-timer"],
         light: ["stop-timer", "http"],
         move: [{ on: "http", item: "200 + job", back: true }],
       },
       {
-        what: "The job's main thread asks the run token at its next checkpoint: every 1,024 or 2,048 steps inside a solver (CHECK_EVERY), and before each solver entry in run_case. The token reads the cancel flag, so stop_requested is true. The solver returns CANCELLED (cancellation_status names the reason) and run_case returns False, without a row for the interrupted run.",
+        what: "At its next checkpoint, the job's main thread reads the cancel flag: every 1,024 or 2,048 operations inside a solver, and before each solver starts. The flag says stop, so the run ends as cancelled, without a row for the interrupted run.",
         where: ["sat_core/runtime.py:stop_requested", "sat_core/runtime.py:cancellation_status", "sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         light: ["job-main", "cancel-flag"],
       },
       {
-        what: "run_benchmark sees that a case did not finish and puts a cancelled event. benchmark_job then returns False, because rows are missing, and execute_job puts a second cancelled event. The feeder thread sends both, and the job process ends.",
+        what: "The benchmark sees that a case did not finish and adds a cancelled event. The job then reports that some runs are missing, and the code that runs every job adds a second cancelled event. The event queue feeder sends both, and the job process ends.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/jobs.py:benchmark_job", "sat_core/jobs.py:execute_job"],
         light: ["job-main", "put", "job-feeder"],
         fill: { "event-queue": 0.4 },
         move: [{ on: "event-queue", item: "cancelled" }],
       },
       {
-        what: "The reader thread applies the cancelled events: they only record that a final event arrived, and the status stays cancelling. It sees that the process is gone, drains the pipe and calls _finalize. cancelling plus process exited gives cancelled; the status is saved, the log tail kept, and the job published.",
+        what: "The job event reader applies the cancelled events; they only record that a final event arrived, so the status stays cancelling. It sees the process gone and drains the pipe. Cancelling plus process exited gives cancelled: the server saves it, keeps the log tail and tells every page.",
         where: ["sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         why: {
           text: "After a Stop the Stop decides the status, not the events: a cancelling job whose process ends is cancelled even when no final event arrived (a cancelled worker often ends without one), and done only when a done event came first because the work was already finished. The force stop below depends on this rule.",
@@ -454,21 +454,21 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: cancelled" },
       },
       {
-        what: "The summary reaches the browser through the WebSocket, and applyEvents patches the cached job. The results page shows cancelled and swaps Stop for Rerun. The rows finished before the Stop stay in the table, because each was saved when it arrived; the interrupted run has no row.",
+        what: "The summary reaches the browser through the WebSocket, and the live updates patch the cached job. The results page shows cancelled and swaps Stop for Rerun. The rows finished before the Stop stay in the table, because each was saved when it arrived; the interrupted run has no row.",
         where: ["frontend/src/api/live.ts:applyEvents"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["event-loop", "websocket", "live", "cache-patch", "cache", "cache-read", "page"],
         move: [{ on: "websocket", item: "job: cancelled" }],
       },
       {
-        what: "Three seconds after the Stop, the timer runs force_stop. It takes the lock, sees that the process is no longer alive and returns: there is nothing to do. This is the usual Stop, over long before the grace period; the timer never mattered.",
+        what: "Three seconds after the Stop, the Stop timer wakes up. It takes the lock, sees that the process is no longer alive and returns: there is nothing to do. This is the usual Stop, over long before the grace period; the timer never mattered.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:CANCEL_GRACE_SECONDS"],
-        clock: "3 s: grace over",
+        clock: "3 s: grace period over",
         light: ["stop-timer", "lock-timer", "lock"],
         lock: { holder: "stop-timer" },
       },
       {
-        what: "The same Stop on a job that does not answer. Benchmark J2 is running, and its main thread is inside spec.build in run_case, encoding a very large formula. Nothing in an encoder asks the token, so this job will not notice a Stop.",
+        what: "The same Stop on a job that does not answer. Benchmark J2 is running, and its main thread is busy encoding a very large formula. Nothing in an encoder reads the cancel flag, so this job will not notice a Stop.",
         where: ["sat_core/benchmark.py:run_case"],
         fade: ["stop-timer", "lock-timer"],
         spawn: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader", "lock-reader"],
@@ -476,9 +476,9 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J2: running" },
       },
       {
-        what: "The user presses Stop. cancel does what it did in steps 2 and 3: the job becomes cancelling, the cancel flag is set, the summary is published, the timer starts and the reply goes back.",
+        what: "The user presses Stop. The server does what it did in steps 2 and 3: the job becomes cancelling, the cancel flag is set, the summary is sent to every open page, the Stop timer starts and the reply goes back.",
         where: ["sat_web/api.py:cancel_job", "sat_web/manager.py:JobManager.cancel"],
-        clock: "3 s: CANCEL_GRACE_SECONDS",
+        clock: "3 s: grace period",
         spawn: ["stop-timer", "lock-timer"],
         light: ["page", "http", "event-loop", "lock", "lock-loop", "cancel-flag", "stop-timer"],
         move: [
@@ -489,31 +489,31 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J2: cancelling" },
       },
       {
-        what: "The flag is set, but the main thread is busy inside spec.build and never reads it. No event comes up the queue, the reader waits, and the page shows cancelling. One second passes, then two.",
+        what: "The flag is set, but the main thread is busy encoding and never reads it. No event comes up the event queue, the job event reader waits, and the page shows cancelling. One second passes, then two.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/runtime.py:stop_requested"],
         light: ["job-main", "cancel-flag"],
       },
       {
-        what: "Three seconds after the Stop, force_stop runs on the timer thread. It takes the lock, finds the process still alive, writes the log line The worker did not stop in time; terminating it., and releases the lock.",
+        what: "Three seconds after the Stop, the Stop timer wakes up. It takes the lock, finds the process still alive, writes the log line \"The worker did not stop in time; terminating it.\", and releases the lock.",
         where: ["sat_web/manager.py:JobManager.cancel", "sat_web/manager.py:CANCEL_GRACE_SECONDS"],
-        clock: "3 s: CANCEL_GRACE_SECONDS",
+        clock: "3 s: grace period",
         light: ["stop-timer", "lock-timer", "lock"],
         lock: { holder: "stop-timer" },
       },
       {
-        what: "With the lock released, force_stop calls process.terminate(), and the operating system ends the job process.",
+        what: "With the lock released, the Stop timer terminates the job process: it asks the operating system to end it.",
         where: ["sat_web/manager.py:JobManager.cancel"],
         why: {
           text: "Python cannot safely kill a thread from outside, but it can terminate a process. That is why a job is a process: an encoder or a solver that ignores Stop can still be ended. The log line is written under the lock and the terminate comes after the lock is released.",
           link: "docs/guide/how-it-works.md#jobs",
         },
-        clock: "3 s: CANCEL_GRACE_SECONDS",
+        clock: "3 s: grace period",
         spawn: ["terminate"],
         light: ["stop-timer", "terminate"],
-        move: [{ on: "terminate", item: "terminate()" }],
+        move: [{ on: "terminate", item: "terminate" }],
       },
       {
-        what: "The job process is gone with its threads. What was still in the feeder's buffer may never reach the pipe, so no cancelled event comes. The reader notices the dead process (it asks every 0.25 s), drains the pipe and calls _finalize. No final event was seen, but cancelling plus process exited is cancelled, not failed. The rows applied so far stay.",
+        what: "Gone with its threads, the job process leaves no cancelled event: what sat in the feeder's buffer may never reach the pipe. The job event reader notices the dead process and drains the pipe. With no final event, cancelling plus process exited still gives cancelled, not failed. Applied rows stay.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         clock: "0.25 s: reader poll",
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
@@ -524,7 +524,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J2: cancelled" },
       },
       {
-        what: "The browser receives cancelled over the WebSocket, as before. Had the job owned a pool or a solver child, terminate would have ended only the job process: each pool worker's parent-watchdog ends it when the job is gone, and a solver child ends when its stdin closes.",
+        what: "The browser receives cancelled over the WebSocket, as before. Had the job owned a pool or a solver child, the terminate would have ended only the job process: each pool worker's parent watchdog ends it when the job is gone, and a solver child ends when its input closes.",
         where: ["frontend/src/api/live.ts:applyEvents", "sat_core/parallel.py:exit_when_parent_dies", "sat_core/solver_process.py:exit_when_stdin_closes"],
         fade: ["reader", "lock-reader", "event-queue", "stop-timer", "lock-timer", "terminate"],
         light: ["event-loop", "websocket", "live", "cache-patch", "cache", "cache-read", "page"],
@@ -534,15 +534,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does Stop not simply kill the job?",
-        a: "Because Stop is cooperative first: the flag lets the job end through its own code, with its final event and every finished row already saved. Killing is the fallback, after CANCEL_GRACE_SECONDS, for a job that does not answer. Python cannot kill a thread safely, which is the reason a job is a process: a process can always be terminated.",
+        a: "Because Stop is cooperative first: the flag lets the job end through its own code, with its final event and every finished row already saved. Killing is the fallback, after the grace period of 3 s, for a job that does not answer. Python cannot kill a thread safely, which is the reason a job is a process: a process can always be terminated.",
       },
       {
-        q: "What if the solver, or the encoder, never checks the token?",
-        a: "Encoders never ask. The Stop sets the flag and starts a timer; three seconds later the timer finds the process alive, logs it and terminates it. The job is then cancelled, not failed, because the status rule says a cancelling job whose process ends is cancelled. Rows already applied stay in SQLite.",
+        q: "What if the solver, or the encoder, never reads the cancel flag?",
+        a: "Encoders never read it. The Stop sets the flag and starts a timer; three seconds later the timer finds the process alive, logs it and terminates it. The job is then cancelled, not failed, because the status rule says a cancelling job whose process ends is cancelled. Rows already applied stay in SQLite.",
       },
       {
         q: "What happens to a pool worker or a solver child when the job process is terminated?",
-        a: "Nothing kills them directly. A pool worker's parent-watchdog sees its parent gone (it checks every second) and ends the worker with os._exit. A solver child reads the end of its stdin, which the operating system closes with the job process, and exits.",
+        a: "Nothing kills them directly. A pool worker's parent watchdog sees its parent gone (it checks every second) and ends the worker at once. A solver child reads the end of its input, which the operating system closes with the job process, and exits.",
       },
     ],
   },

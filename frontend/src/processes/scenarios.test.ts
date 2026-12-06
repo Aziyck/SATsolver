@@ -8,7 +8,6 @@ import { SCENARIOS } from "./scenarios";
 // The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
 const NOT_YET_REWRITTEN: string[] = [
   "benchmark-sequential",
-  "stop",
   "solve-pypy",
   "benchmark-parallel",
   "full-picture",

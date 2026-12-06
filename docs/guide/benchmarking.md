@@ -259,7 +259,7 @@ Every benchmark exports the same format, whatever the problem:
 
 | Column | Meaning |
 |---|---|
-| `run` | the job label (J12); useful when several benchmarks are exported together |
+| `benchmark` | the job label (J12); tells the benchmarks apart when several are exported together. Exports made before 2026-12-06 call this column `run` |
 | `case` | case number, starting at 1 |
 | `problem` | problem key (`random_3sat`, `graph_coloring`, ...) |
 | `case_label` | readable case description |

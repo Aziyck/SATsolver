@@ -406,7 +406,8 @@ class JobTests(ApiTestCase):
 
         table = list(csv.DictReader(io.StringIO(self.client.get(f"/api/jobs/{job['id']}/export.csv").text)))
         self.assertEqual(len(table), 4)
-        self.assertEqual(table[0]["run"], job["label"])
+        self.assertEqual(table[0]["benchmark"], job["label"])
+        self.assertNotIn("run", table[0])  # the column was called run before #290
         # Every row names the machine and software of the job (META-4).
         environment = detail["environment"]
         self.assertIsNotNone(environment)
@@ -429,6 +430,8 @@ class JobTests(ApiTestCase):
         combined_table = list(csv.DictReader(io.StringIO(combined)))
         self.assertEqual({row["python"] for row in combined_table}, {table[0]["python"]})
         self.assertNotIn("", {row["python"] for row in combined_table})
+        # The combined export tells its benchmarks apart by the benchmark column.
+        self.assertEqual([row["benchmark"] for row in combined_table], [job["label"]] * 4 + [rerun["label"]] * 4)
         self.assertEqual(self.client.get("/api/export.csv", params={"jobs": "1,x"}).status_code, 400)
 
     def test_cancel_a_running_job(self):

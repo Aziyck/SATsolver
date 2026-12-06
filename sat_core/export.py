@@ -19,7 +19,7 @@ from sat_core.solver_registry import STAT_SPECS
 
 STAT_COLUMNS = tuple(spec.key for spec in STAT_SPECS if spec.csv)
 BASE_COLUMNS = (
-    "run",
+    "benchmark",
     "case",
     "problem",
     "case_label",
@@ -58,13 +58,14 @@ def csv_columns(rows: Iterable[BenchmarkRow | dict[str, Any]]) -> tuple[list[str
 
 
 def rows_to_csv(
-    rows: list[BenchmarkRow | dict[str, Any]], run_label: str = "", environment: dict[str, Any] | None = None
+    rows: list[BenchmarkRow | dict[str, Any]], benchmark_label: str = "", environment: dict[str, Any] | None = None
 ) -> str:
     """One CSV format for every problem: base columns, one column per parameter, stats, machine.
 
-    `run_label` and `environment` (a job's run_environment()) apply to every row
-    that does not carry its own "run_label" or "environment" key; a combined
-    export of several jobs sets them per row.
+    `benchmark_label` (the job label, J12) and `environment` (a job's
+    run_environment()) apply to every row that does not carry its own
+    "benchmark_label" or "environment" key; a combined export of several jobs
+    sets them per row.
     """
 
     param_names, columns = csv_columns(rows)
@@ -73,7 +74,7 @@ def rows_to_csv(
     writer.writerow(columns)
     for row in rows:
         data = row.to_dict() if isinstance(row, BenchmarkRow) else row
-        label = data.get("run_label", run_label)
+        label = data.get("benchmark_label", benchmark_label)
         params = data.get("params", {})
         stats = data.get("stats", {})
         values = [label, data["case_index"] + 1, data["problem"], data["case_label"]]

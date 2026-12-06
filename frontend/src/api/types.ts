@@ -290,8 +290,8 @@ export interface BenchmarkRow {
   decoded: any;
   /** The case's formula, whose features are read with GET /api/cnf-features/{sha256}; null when encoding failed, absent on rows stored before the features. */
   cnf_sha256?: string | null;
-  /** Set on the client when rows of several runs are shown together (lib/benchmark.ts, mergeRuns). */
-  run_label?: string;
+  /** Set on the client when rows of several benchmarks are shown together (lib/benchmark.ts, mergeBenchmarks). */
+  benchmark_label?: string;
   job_id?: number;
 }
 

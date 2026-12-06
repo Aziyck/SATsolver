@@ -997,9 +997,9 @@ usually a real error.
   request that the API accepts, in both directions. So the builder can open
   an existing benchmark.
 
-  `mergeRuns`, in the same file, combines the rows of a benchmark and of the
-  benchmarks compared with it, for the results page. Each row gets its
-  `run_label` and the `job_id` that it came from. The run drawer builds a
+  `mergeBenchmarks`, in the same file, combines the rows of a benchmark and
+  of the benchmarks compared with it, for the results page. Each row gets its
+  `benchmark_label` and the `job_id` that it came from. The run drawer builds a
   case again from that id. The problem (graph suites) and the compared
   benchmark (when comparing) become parameters that a chart can use.
 

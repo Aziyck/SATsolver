@@ -1,7 +1,42 @@
 import { describe, expect, it } from "vitest";
 import { DISKS, PROCESSES } from "./catalogue";
 import { computeState, scenarioGraph } from "./player";
+import { codeNameProblems, lengthProblems } from "./plainText";
 import { SCENARIOS } from "./scenarios";
+
+// The ids of the scenarios whose text is not yet in plain language (plan docs/plans/processes-page-plain-language.md).
+// The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
+const NOT_YET_REWRITTEN: string[] = [
+  "solve-cpython",
+  "benchmark-sequential",
+  "stop",
+  "solve-pypy",
+  "benchmark-parallel",
+  "full-picture",
+  "server-dies",
+  "no-pipe-threads",
+  "no-lock",
+  "benchmark-sequential-memory",
+  "full-picture-memory",
+];
+
+describe("the plain text of the scenarios", () => {
+  it("skips only scenarios that exist", () => {
+    for (const id of NOT_YET_REWRITTEN) expect(SCENARIOS.map((s) => s.id), id).toContain(id);
+  });
+
+  for (const s of SCENARIOS) {
+    const rewritten = !NOT_YET_REWRITTEN.includes(s.id);
+    // Code names belong in "where"; the text a reader sees outside "In the code" names none.
+    it.skipIf(!rewritten)(`"${s.id}" names no code in its steps, why texts, explanation or questions`, () => {
+      expect(codeNameProblems(s)).toEqual([]);
+    });
+
+    it.skipIf(!rewritten)(`"${s.id}" keeps every step's what within the word limit`, () => {
+      expect(lengthProblems(s)).toEqual([]);
+    });
+  }
+});
 
 describe("the scenarios", () => {
   it("have unique ids that fit in an address", () => {
@@ -77,7 +112,6 @@ describe("scenarios 4, 5 and 6", () => {
   const byId = (id: string) => SCENARIOS.find((s) => s.id === id)!;
   const idsOf = (id: string) => scenarioGraph(byId(id)).parts.map((p) => p.id);
   const channelsOf = (id: string) => scenarioGraph(byId(id)).channels.map((c) => c.id);
-  const text = (id: string) => byId(id).steps.map((step) => step.what).join("\n");
   const whereOf = (id: string) => byId(id).steps.flatMap((step) => step.where);
 
   it("come after scenarios 1 to 3, in the plan's order", () => {
@@ -128,7 +162,6 @@ describe("scenarios 4, 5 and 6", () => {
       const sent = byId(id).steps.flatMap((step) => step.move ?? []).filter((m) => /^tasks-/.test(m.on));
       expect(sent.length, id).toBeGreaterThan(0);
       for (const m of sent) expect(m.item, id).toMatch(/^case \d+$/);
-      expect(text(id)).toMatch(/case numbers?/i);
     }
   });
 
@@ -138,12 +171,19 @@ describe("scenarios 4, 5 and 6", () => {
       const skip = s.steps.findIndex((step) => step.move?.some((m) => m.on === "skip-counter-1"));
       expect(skip, id).toBeGreaterThan(0);
       expect(s.steps[skip].light, id).toContain("job-mirror");
-      expect(s.steps[skip].what, id).toMatch(/counter/);
+      // Skip goes through the mirror's counter, which both workers see, and never along a cancel event.
+      expect(s.steps[skip].move?.some((m) => m.on === "skip-counter-2"), id).toBe(true);
+      expect(s.steps[skip].move?.some((m) => /^cancel-event/.test(m.on)), id).toBe(false);
+      expect(s.steps[skip].clock, id).toMatch(/0\.1 s/);
       // The mirror sets the pool's cancel event every 0.1 s; the main thread sets it too, every 0.2 s and when a worker fails.
-      const stop = s.steps.filter((step) => /benchmark-mirror/.test(step.what) && /0\.1 s/.test(step.what) && /0\.2 s/.test(step.what) && /fails|failed/.test(step.what));
+      const stop = s.steps.filter((step) => step.move?.some((m) => m.on === "cancel-event-1") && /0\.1 s/.test(step.clock ?? "") && /0\.2 s/.test(step.clock ?? ""));
       expect(stop.length, id).toBe(1);
       expect(stop[0].where, id).toEqual(expect.arrayContaining(["sat_core/parallel.py:run_cases_in_pool"]));
-      expect(stop[0].what, id).toMatch(/Skip/);
+      // "A worker fails" has no line of its own on the map: that fact is the wording, and "fail" is a plain word.
+      expect(stop[0].what, id).toMatch(/fail/);
+      // Both ways take part: the mirror and the main thread light, and the event reaches both workers.
+      expect(stop[0].light, id).toEqual(expect.arrayContaining(["job-mirror", "job-main"]));
+      expect((stop[0].move ?? []).map((m) => m.on).sort(), id).toEqual(["cancel-event-1", "cancel-event-2"]);
       // No line was added for the main thread's own way: the only cancel lines are the flag and the
       // catalogue's cancel events, and the Stop step moves only along those events.
       expect(channelsOf(id).filter((c) => /cancel/.test(c)).sort(), id).toEqual(["cancel-event-1", "cancel-event-2", "cancel-flag"]);
@@ -157,7 +197,8 @@ describe("scenarios 4, 5 and 6", () => {
     const ids = idsOf("full-picture");
     for (const wanted of ["server", "job", "worker-1", "worker-2", "child-1", "child-2", "job-pool", "job-mirror"]) expect(ids, wanted).toContain(wanted);
     for (const unwanted of ["worker-3", "child-job", "job-writer", "browser"]) expect(ids, unwanted).not.toContain(unwanted);
-    expect(text("full-picture")).toMatch(/and so on/);
+    // The picture cannot show the workers it leaves out, so the text says so: the fact is the wording, in plain words.
+    expect(s.steps.map((step) => step.what).join("\n")).toMatch(/and so on/);
     const together = s.steps.findIndex((_, i) => ["server", "job", "worker-1", "worker-2", "child-1", "child-2"].every((id) => computeState(s, i).alive.has(id)));
     expect(together).toBeGreaterThanOrEqual(0);
   });
@@ -367,11 +408,10 @@ describe("the Measure memory variants", () => {
     expect(whereOf("benchmark-sequential-memory")).toEqual(
       expect.arrayContaining(["sat_core/benchmark.py:solver_child_for_memory", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:serve", "sat_core/benchmark.py:run_case"]),
     );
-    const text = s.steps.map((step) => step.what).join("\n");
-    expect(text).toMatch(/measure_memory/);
-    expect(text).toMatch(/CPython/);
-    expect(text).toMatch(/peak_memory_mb/);
-    expect(text).toMatch(/one child per run|a child per run|new child/i);
+    // The linked code tells the rest: the request's Measure memory switch, and the child's two readings.
+    expect(whereOf("benchmark-sequential-memory")).toEqual(expect.arrayContaining(["sat_core/benchmark.py:_parse_measure_memory", "sat_core/memory.py:peak_memory_mb"]));
+    // Which interpreter runs the child is in no step's data, so the text says it: the fact is the wording.
+    expect(s.steps.map((step) => step.what).join("\n")).toMatch(/CPython/);
     // The reason is given where the decision is: a peak only grows, so only a process of one run has the run's own.
     expect(s.steps.some((step) => step.why?.link === "docs/guide/benchmarking.md#measuring-memory")).toBe(true);
   });
@@ -386,11 +426,14 @@ describe("the Measure memory variants", () => {
     // The job does not choose PyPy (it clears the setting for CPython): Measure memory points the children at its own interpreter, before the pool exists.
     const where = whereOf("full-picture-memory");
     expect(where).toContain("sat_core/benchmark.py:solver_child_for_memory");
-    expect(v.steps[0].what).toMatch(/cleared WIZSAT_SOLVER_PYTHON/);
+    // Step 1: the job clears the PyPy setting, then Measure memory sets it again; the base, on PyPy, never does the second.
+    expect(v.steps[0].where).toEqual(expect.arrayContaining(["sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:solver_child_for_memory"]));
+    expect(base.steps[0].where).not.toContain("sat_core/benchmark.py:solver_child_for_memory");
+    // The child reads its memory (the result line's peak) in the run's own process.
+    expect(where).toContain("sat_core/solver_process.py:serve");
+    // Which interpreter runs the children is in no step's data, so the text says it: the fact is the wording.
     const text = v.steps.map((step) => step.what).join("\n");
     expect(text).toMatch(/CPython/);
-    expect(text).toMatch(/measure_memory/);
-    expect(text).toMatch(/peak_memory_mb/);
     expect(text).not.toMatch(/interpreter pypy|PyPy path/);
     expect(v.steps.some((step) => step.why?.link === "docs/guide/benchmarking.md#measuring-memory")).toBe(true);
   });

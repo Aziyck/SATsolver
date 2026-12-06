@@ -5,7 +5,10 @@
 //
 // A step, with its keys in this order (tests/test_visualisation_refs.py names a
 // step by counting its "what" lines, so "what" comes before "where"):
-//   what   one or two sentences: what happens; it starts its line or follows "{" directly
+//   what   plain words, no code names (those go in "where"), at most 50 words
+//          (plainText.ts, checked by scenarios.test.ts); one or two sentences as
+//          guidance, not checked. It starts its line or follows "{" directly. The same
+//          rule holds for "why" text, a twin's explanation and the questions.
 //   where  code references, each "<path>:<name>" (a def, class or module-level
 //          name; Class.member for a method or attribute); the test checks them
 //   why    only on a design decision: { text, link } with link = a repo path,

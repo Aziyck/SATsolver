@@ -225,16 +225,10 @@ def walksat(
             return None
         return parsed if parsed > 0 else None
 
-    def normalise_selection_mode(value):
-        key = str(value or "walksat").strip().lower().replace(" ", "_").replace("-", "_")
-        if key in ("probsat", "prob_sat", "probabilistic"):
-            return "probsat"
-        return "walksat"
-
     max_tries = positive_int(logging_options.get("max_tries", max_tries), 10)
     max_flips = positive_int(logging_options.get("max_flips", max_flips), 100_000)
     noise = probability(logging_options.get("noise", noise), DEFAULT_NOISE)
-    selection_mode = normalise_selection_mode(logging_options.get("selection_mode"))
+    selection_mode = "probsat" if logging_options.get("selection_mode") == "probsat" else "walksat"
     probsat = selection_mode == "probsat"
     adaptive_noise = flag(logging_options.get("adaptive_noise"), False) and not probsat
     cb_option = positive_float_or_none(logging_options.get("cb"))

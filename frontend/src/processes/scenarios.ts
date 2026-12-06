@@ -1336,19 +1336,19 @@ export const SCENARIOS: Scenario[] = [
     start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "threadpool"],
     steps: [
       {
-        what: "The user has set up a benchmark of 3 cases with 2 solvers each (6 runs, one worker), switches on Measure memory and clicks Run. The page sends POST /api/jobs with kind benchmark and the plan as the request: measure_memory is true, and the interpreter is the default, CPython.",
+        what: "The user has set up a benchmark of 3 cases with 2 solvers each, so 6 runs on one worker, switches on Measure memory and clicks Run. The page asks the server to create a benchmark job. The request carries the plan, the memory switch and the default interpreter, CPython.",
         where: ["frontend/src/api/queries.ts:useCreateJob"],
         light: ["page", "http", "event-loop"],
         move: [{ on: "http", item: "POST" }],
       },
       {
-        what: "As for a solve, create_job hands the check to a thread of the endpoint pool. validate_job calls parse_request, which expands the plan into its cases and checks every value; a bad one is refused with a 422 that names the field. The normalized request is what the job will run. measure_memory is accepted only as a JSON boolean: the text false or the number 1 is a 422, so a client cannot switch memory on by accident.",
+        what: "As in a solve, a thread of the endpoint thread pool checks the request: it expands the plan into cases and tests every value. The memory switch must be true or false, not the text \"false\" or the number 1, so a client cannot switch it on by accident.",
         where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/benchmark.py:parse_request", "sat_core/benchmark.py:_parse_measure_memory"],
         light: ["event-loop", "endpoint-pool", "threadpool"],
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "submit saves the job as queued in SQLite, adds it under JobManager.lock and publishes it. _schedule finds a free slot, and _start makes the event queue and the two flags, spawns the job process and starts the reader thread job-N. These are steps 4 to 7 of the solve: the manager treats every kind alike, and the kind only travels to run_job as an argument.",
+        what: "As in solve steps 4 to 8, the server saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
         light: ["lock", "lock-loop", "db-save", "db", "spawn-job", "job"],
@@ -1357,14 +1357,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "The page gets the 201 reply and opens the job's results page. It fetches the job and the rows so far (GET /api/jobs/1/rows, on a pool thread that reads the job's row list under the lock): there are none yet. From now on rows reach the page only through the WebSocket.",
+        what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads the job's row list under the lock. There are none yet. From now on rows reach the page only through the WebSocket.",
         where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows"],
         light: ["http", "page", "cache", "cache-read", "endpoint-pool", "lock-pool", "lock"],
         move: [{ on: "http", item: "201 + job", back: true }],
         lock: { holder: "endpoint-pool" },
       },
       {
-        what: "In the job process, run_job starts parent-watchdog and builds the run token, as for a solve. execute_job puts the environment event first; the queue's feeder thread, started by that first put(), sends it into the pipe.",
+        what: "In the Job process, the main thread starts the parent watchdog and builds the stop token, as in a solve. Then it adds the first event, the environment report. That first event starts the event queue feeder, which sends it through the pipe.",
         where: ["sat_core/jobs.py:run_job", "sat_core/parallel.py:exit_when_parent_dies", "sat_core/jobs.py:execute_job"],
         clock: "1 s: watchdog check",
         spawn: ["job-watchdog", "watch-job", "job-feeder", "put"],
@@ -1373,10 +1373,10 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "environment" }],
       },
       {
-        what: "execute_job calls benchmark_job, which parses the stored request again (parse_request is deterministic, so the job gets the plan the server checked) and calls run_benchmark. That puts a plan event first: 3 cases x 2 solvers = 6 runs, none done. The reader applies it under the lock. A plan or progress event only marks the job dirty; every 0.2 s the event loop's flusher publishes the dirty summaries, so the progress bar moves in steps and not on every event.",
+        what: "The main thread reads the stored request again, which gives the plan the server checked, and starts the benchmark. Its first event is the plan: 3 cases times 2 solvers, 6 runs, none done. The reader applies it under the lock and marks the job as changed.",
         where: ["sat_core/jobs.py:benchmark_job", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager.flush_summaries"],
         why: {
-          text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job dirty and one flusher publishes dirty summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is published as it arrives.",
+          text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job as changed, and one timer sends the changed summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is sent as it arrives.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
         light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "lock"],
@@ -1385,26 +1385,26 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "Within 0.2 s, flush_summaries on the event loop finds the job dirty and publishes its summary: 0 of 6 runs. The page draws its progress bar from the cached summary.",
+        what: "Within 0.2 s, the event loop finds the job marked as changed and sends its summary: 0 of 6 runs. Progress news goes out at most every 0.2 s, so the bar moves in steps, not on every event. The page draws the bar from the cache.",
         where: ["sat_web/manager.py:JobManager.flush_summaries", "sat_web/manager.py:JobManager.publish_job"],
         clock: "0.2 s: summary flush",
         light: ["event-loop", "websocket", "live", "cache-patch", "cache"],
         move: [{ on: "websocket", item: "job: 0/6" }],
       },
       {
-        what: "Before the first case, run_benchmark enters solver_child_for_memory. The plan measures memory and WIZSAT_SOLVER_PYTHON is not set (choose_solver_python cleared it, because the request is CPython), so the job process sets it in its own environment to sys.executable: the very interpreter it runs on. It is removed when the benchmark ends. From here run_solver sends every run to a solver child, as it does for a job on PyPy.",
+        what: "Before the first case, the benchmark sends every run to a Solver child, as for a job on PyPy. The request is CPython, so the Job process points the children at its own interpreter, through its own environment, and removes that when the benchmark ends.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/benchmark.py:solver_child_for_memory", "sat_core/jobs.py:choose_solver_python", "sat_core/solver_registry.py:SOLVER_PYTHON_ENV"],
         why: {
-          text: "A process's peak memory only ever grows, so the peak of one run exists only in a process that ran just that run. In the shared job process every row after a big case would report that case's peak. A child per run gives each run its own number. It is switched on here, around the whole benchmark, and not in the job, so a script that calls run_benchmark gets it too.",
+          text: "A process's peak memory only ever grows, so the peak of one run exists only in a process that ran just that run. In the shared Job process, every row after a big case would report that case's peak. A child per run gives each run its own number. It is switched on around the whole benchmark, not in the job, so a script that runs a benchmark directly gets it too.",
           link: "docs/guide/benchmarking.md#measuring-memory",
         },
         light: ["job-main"],
       },
       {
-        what: "run_case takes case 1. It encodes the formula once, then runs the first solver on it. run_solver sees WIZSAT_SOLVER_PYTHON and does not run the solver here: it calls run_in_child, and the job's main thread, the caller, waits for the child. run_in_child starts a fresh CPython with subprocess.Popen, running python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr.",
+        what: "The main thread takes case 1 and builds the formula once. It does not run the first solver here. It starts a fresh CPython as a Solver child, with a pipe each for stdin, stdout and stderr, and waits for it.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "This is the cost that keeps Measure memory off by default: about 0.05 s per run on Linux and 0.3 s on Windows to start a child and send the formula through, nothing for long runs but about 2.8 hours (Linux) or 17 hours (Windows) on a benchmark of 200,000 tiny runs. A run's time is the solver's own, taken in the child, so the start is not in it.",
+          text: "This is the cost that keeps Measure memory off by default: about 0.05 s per run on Linux and 0.3 s on Windows to start a child and send the formula through. That is nothing for long runs, but about 2.8 hours (Linux) or 17 hours (Windows) for 200,000 tiny runs. A run's time is the solver's own, taken in the child, so the start is not in it.",
           link: "docs/guide/benchmarking.md#measuring-memory",
         },
         clock: "0.05 s on Linux, 0.3 s on Windows: child start",
@@ -1412,7 +1412,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main", "spawn-child-job", "child-job"],
       },
       {
-        what: "As in scenario 4, run_in_child starts the three pipe threads before anything else: a writer for stdin and a reader each for stdout and stderr. The writer sends the request (clauses, solver, options, timeout) as one line of JSON. The child's main reads it and starts stdin-lifeline, which ends the child if the job process ever dies. The job's main thread takes lines from the queue named lines, waiting at most POLL_SECONDS, so Stop and Skip still work.",
+        what: "As in a solve on PyPy, the three pipe threads start first. The writer sends the request on stdin as one line. The child reads it and starts its lifeline, which ends the child if the Job process dies. The main thread waits for lines, still seeing Stop and Skip.",
         where: [
           "sat_core/solver_process.py:run_in_child",
           "sat_core/solver_process.py:_write_request",
@@ -1427,7 +1427,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "pipe-stdin-job", item: "request" }],
       },
       {
-        what: "The child takes two readings. serve reads the baseline, peak_memory_mb(), once the request is read and before the solver starts; it runs the solver with run_solver, in the child itself; and it reads the peak after the solver returns. Both go into the result line's stats, as baseline_memory_mb and peak_memory_mb, next to the status, the model and the time. The reading is the process's own high-water mark (VmHWM on Linux, the working set's peak on Windows), so it belongs to this run alone. A platform that cannot report it leaves the two numbers out.",
+        what: "The child reads its own memory twice: a baseline before the solver starts, and the peak after it returns. Both go into the result line with the status, model and time. They belong to this run alone. A platform that cannot report memory leaves them out.",
         where: ["sat_core/solver_process.py:serve", "sat_core/memory.py:peak_memory_mb", "sat_core/solver_protocol.py:result_message"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
         fill: { "pipe-stdout-job": 0.4, "lines-job": 0.4 },
@@ -1437,7 +1437,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The child exits with its result sent, and run_in_child cleans up: the child, its pipe threads and its pipes are gone, and run_solver turns the result line into the usual result. judge_answer checks the answer, and run_case builds the row. It keeps baseline_memory_mb and peak_memory_mb because the plan measures memory (without the option MEMORY_STATS are stripped). It passes the row to add, which puts a row event and a progress event (1/6 runs) on the queue.",
+        what: "The child exits and the Job process removes it, its pipe threads and its pipes. The answer is checked and put in a row, which keeps the two memory numbers because the plan measures memory. The main thread adds a row event and a progress event (1 of 6 runs).",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/answers.py:judge_answer", "sat_core/benchmark.py:run_case", "sat_core/benchmark.py:MEMORY_STATS", "sat_core/benchmark.py:run_benchmark"],
         fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
         light: ["job-main", "put", "job-feeder"],
@@ -1445,10 +1445,10 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "row 1" }],
       },
       {
-        what: "The reader thread takes the row off the pipe. _apply, under the lock, appends it to the job's row list, writes it to SQLite with Store.add_row at once and publishes it; the progress event marks the job dirty.",
+        what: "The job event reader takes the row off the pipe. Under the lock, it adds the row to the job's list, saves it in the Database at once and sends it on. The progress event marks the job as changed.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply", "sat_web/store.py:Store.add_row"],
         why: {
-          text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in SQLite and stay. The job's log is the exception, saved when the job ends.",
+          text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in the Database and stay. The job's log is the exception, saved when the job ends.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
@@ -1457,10 +1457,10 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "publish hands the row to the event loop with call_soon_threadsafe, and the loop sends it over the WebSocket. In the browser applyEvents appends it to the cached rows by row index, and the results table and charts redraw.",
+        what: "The reader hands the row to the event loop, which sends it over the WebSocket. In the browser, the live updates add it to the cached rows by its index, and the results table and charts redraw.",
         where: ["sat_web/manager.py:JobManager.publish", "frontend/src/api/live.ts:applyEvents", "frontend/src/api/live.ts:appendRows"],
         why: {
-          text: "The fetch of the rows and the stream of row events are two channels with no common order: a row can be in both, or arrive while the fetch is in flight. live.ts keeps rows by index and merges the events that arrive during a fetch, so the table is right in either order.",
+          text: "The fetch of the rows and the stream of row events are two channels with no common order: a row can be in both, or arrive while the fetch is in flight. The browser keeps rows by index and merges the events that arrive during a fetch, so the table is right in either order.",
           link: "docs/guide/how-it-works.md#consistency-between-rest-and-websocket",
         },
         light: ["reader", "event-loop", "websocket", "live", "cache-patch", "cache", "cache-read", "page"],
@@ -1468,7 +1468,7 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "The loop repeats, and every run is a new child. The second solver gets a child of its own, started the same way and ended with its run; then case 2 is encoded and each of its two runs starts one. Their rows go up as before. A row's index is the case's index times the number of solvers plus the solver's position, so the table sorts in plan order.",
+        what: "The loop repeats, and every run gets a new Solver child, ended with its run. The second solver, then each run of case 2, starts one. A row's index is its case's position times the solver count plus its solver's position, so the table sorts in plan order.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_process.py:run_in_child"],
         spawn: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
         light: ["job-main", "child-job", "event-queue", "reader", "db-save", "websocket"],
@@ -1480,7 +1480,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "page", text: "4/6 runs" },
       },
       {
-        what: "Case 3 follows, its two runs in a child each, one after the other. Rows 5 and 6 take the path of the last three steps: put, feeder thread, pipe, reader thread, lock, SQLite, WebSocket, cache. The child of run 6 ends with its run, so no child is left. The solver only ever waits for its own work, never for the browser.",
+        what: "Case 3 follows, each run in its own child. Rows 5 and 6 take the path of the last three steps: add event, feeder, pipe, reader, lock, Database, WebSocket, cache. The child of run 6 ends with its run, so none is left. The solver never waits for the browser.",
         where: ["sat_core/benchmark.py:run_case", "sat_web/manager.py:JobManager._apply"],
         fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
         light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "db-save"],
@@ -1492,14 +1492,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "page", text: "6/6 runs" },
       },
       {
-        what: "run_benchmark returns all six rows, so benchmark_job returns True, because its row count equals plan.total_runs, and execute_job puts done. run_job returns; before the process exits, the feeder thread flushes what is still in the buffer.",
+        what: "The benchmark returns all six rows, which matches the plan's total, so it counts as complete and the main thread adds a done event. The Job process then ends; before it does, the feeder sends what is still in the buffer.",
         where: ["sat_core/jobs.py:benchmark_job", "sat_core/jobs.py:execute_job"],
         light: ["job-main", "job-feeder", "event-queue"],
         fill: { "event-queue": 0.3 },
         move: [{ on: "event-queue", item: "done" }],
       },
       {
-        what: "The process is gone with its threads. The reader thread sees it, drains the pipe and calls _finalize: the status becomes done, the progress is set to its total, the log tail is saved and the job is published once more. Then _schedule runs, so a waiting job can take the slot.",
+        what: "The process is gone with its threads. The reader sees this, drains the pipe and finishes the job: status done, progress set to the total, the log's tail saved, and the job sent to the pages once more. Then the server checks whether a waiting job can take the slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db", "event-loop", "websocket"],
@@ -1509,7 +1509,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: done" },
       },
       {
-        what: "In the browser applyEvents patches the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in SQLite and in the job's list, so a page opened later gets them from GET /rows. Each row carries its baseline_memory_mb and peak_memory_mb, which the run details, the charts and the CSV show; on a benchmark without the option they are absent, never 0.",
+        what: "In the browser, the live updates patch the job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. Each row carries its baseline and peak memory, shown in run details, charts and CSV; without it they are absent, never 0.",
         where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/pages/BenchmarkResults.tsx:BenchmarkResults"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["live", "cache-patch", "cache", "cache-read", "page"],
@@ -1519,15 +1519,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does Measure memory start a child for every run, when a benchmark normally runs its cases as function calls?",
-        a: "A process's peak memory only ever grows. In the job process, every row after a big case would report that case's peak, so the same run would show different numbers depending on what ran before it. A process that runs exactly one run has the run's own peak. The price is a child per run, about 0.05 s each on Linux and 0.3 s on Windows, and that is why the option is off by default.",
+        a: "A process's peak memory only ever grows. In the Job process, every row after a big case would report that case's peak, so the same run would show different numbers depending on what ran before it. A process that runs exactly one run has the run's own peak. The price is a child per run, about 0.05 s each on Linux and 0.3 s on Windows, and that is why the option is off by default.",
       },
       {
         q: "Does the child's start show up in the times of the rows?",
         a: "No. A run's time is the solver's own, measured inside the child, so starting the interpreter and sending the formula are not in it. They show only in how long the whole benchmark takes. The memory numbers do include the interpreter and the imports, about 17 MiB on CPython; the baseline, read after the request is in and before the solver starts, shows that part, and peak minus baseline is the solver's own share.",
       },
       {
-        q: "What does the job process do while a child runs, and what happens to Stop?",
-        a: "Its main thread waits in run_in_child and asks the run token every 0.05 s, with the three pipe threads doing the reading and writing. On Stop or Skip it kills the child, as it does on PyPy, so the option does not change how a benchmark is stopped. Rows are put on the queue as before; only where the solver runs differs.",
+        q: "What does the Job process do while a child runs, and what happens to Stop?",
+        a: "Its main thread waits for the child and checks for Stop or Skip every 0.05 s, while the three pipe threads do the reading and writing. On Stop or Skip it kills the child, as it does on PyPy, so the option does not change how a benchmark is stopped. Rows go onto the event queue as before; only where the solver runs differs.",
       },
     ],
   },

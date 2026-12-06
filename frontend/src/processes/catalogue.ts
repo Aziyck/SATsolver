@@ -164,8 +164,8 @@ function worker(n: string, y: number) {
   channel(`tasks-${n}`, "queue", ["job-pool", "r"], [`w${n}-main`, "l"], { label: first ? "tasks" : undefined, lane: 0.52 + k, labelAt: 0.4 });
   channel(`results-${n}`, "queue", [`w${n}-main`, "l"], ["job-pool", "r"], { label: first ? "results" : undefined, lane: 0.62 + k, labelAt: 0.25 });
   // benchmark-mirror passes Stop and Skip on (sat_core/parallel.py, run_parallel).
-  channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3 });
-  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78 });
+  channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3, labelDy: -5 });
+  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78, labelDy: 5 });
   channel(`watch-${id}`, "watch", [`w${n}-watchdog`, "l"], ["job", "r"], { lane: 0.9 + k, stopShort: 0.1 });
   solverChild(n, id, `w${n}`, `child-${n}`, `c${n}`, 1990, y, [0.4, 0.6, 0.2]);
 }

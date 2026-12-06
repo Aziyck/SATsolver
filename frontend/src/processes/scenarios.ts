@@ -1214,7 +1214,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "lines-job": 0.3 },
         move: [
           { on: "pipe-stdout-job", item: "log line" },
-          { on: "lines-job", item: "log line" },
+          { on: "lines-job", item: "line" },
         ],
         without: { light: ["job-main", "cj-main"] },
       },

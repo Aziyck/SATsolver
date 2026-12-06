@@ -1,6 +1,6 @@
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, useReactFlow, type EdgeProps } from "@xyflow/react";
 import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
-import { BUNDLE_LABEL, endAnchor, gripOf, labelPoint, routeOf, shiftAfterDrag, type ChannelData } from "./graph";
+import { BUNDLE_LABEL, bundlePoint, endAnchor, gripOf, labelPoint, routeOf, shiftAfterDrag, type ChannelData } from "./graph";
 import { useMedia, useStep } from "./stepContext";
 
 /**
@@ -96,14 +96,14 @@ export default function ChannelEdge(props: EdgeProps) {
       {data.message ? <Message path={path} x={midX} y={midY} text={data.message} loop /> : null}
       {moves.map((m, i) => (
         // Keyed by the step, so the trip starts again when the step changes.
-        <Message key={`${step_.key}-${i}`} path={path} x={midX} y={midY} text={m.item} back={m.back} />
+        <Message key={`${step_.key}-${i}`} path={path} x={midX} y={midY} text={m.item} back={m.back} stopShort={data.stopShort} />
       ))}
       {data.label ? (
         <EdgeLabelRenderer>
           <div
             className={`channel-label channel-label-${data.kind}${data.bundle ? " in-bundle" : ""}`}
             data-edge={props.id}
-            style={{ transform: end ? `translate(${end.shift}, -50%) translate(${end.x}px, ${end.y}px)` : `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+            style={{ transform: end ? `translate(${end.shift}, -50%) translate(${end.x}px, ${end.y}px)` : `translate(-50%, -50%) translate(${labelX}px, ${labelY + (data.labelDy ?? 0)}px)` }}
           >
             {data.label}
           </div>
@@ -112,7 +112,7 @@ export default function ChannelEdge(props: EdgeProps) {
       {data.bundleLead ? (
         // One chip for the bundle; hover shows the three pipes' own chips instead (focusCss).
         <EdgeLabelRenderer>
-          <div className="channel-label channel-label-pipe" data-bundle={data.bundle} style={{ transform: `translate(-50%, -50%) translate(${midX}px, ${midY}px)` }}>
+          <div className="channel-label channel-label-pipe" data-bundle={data.bundle} style={{ transform: `translate(-50%, -50%) translate(${bundlePoint(props, step, [midX, midY]).join("px, ")}px)` }}>
             {BUNDLE_LABEL}
           </div>
         </EdgeLabelRenderer>
@@ -126,7 +126,7 @@ export default function ChannelEdge(props: EdgeProps) {
  * `back`): once per step in a scenario, round and round on the map. With reduced
  * motion it rests at the middle.
  */
-function Message({ path, x, y, text, back, loop }: { path: string; x: number; y: number; text: string; back?: boolean; loop?: boolean }) {
+function Message({ path, x, y, text, back, loop, stopShort = 0.2 }: { path: string; x: number; y: number; text: string; back?: boolean; loop?: boolean; stopShort?: number }) {
   const width = text.length * 6.4 + 12;
   const reduced = useMedia("(prefers-reduced-motion: reduce)");
   // A one-off trip starts when it is drawn: without this it would follow the svg's
@@ -161,7 +161,7 @@ function Message({ path, x, y, text, back, loop }: { path: string; x: number; y:
         fill="freeze"
         path={path}
         // A one-off trip stops short of its end, so the pill does not cover the label it arrives at.
-        keyPoints={loop ? (back ? "1;0" : "0;1") : back ? "1;0.2" : "0;0.8"}
+        keyPoints={loop ? (back ? "1;0" : "0;1") : back ? `1;${stopShort}` : `0;${1 - stopShort}`}
         keyTimes="0;1"
         calcMode="linear"
       />

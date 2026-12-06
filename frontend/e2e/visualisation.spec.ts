@@ -212,7 +212,7 @@ test("the colour scheme follows the system", async ({ page }) => {
   await page.goto(PAGE);
   const light = await background();
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await background()).not.toBe(light);
+  await expect.poll(background).not.toBe(light);
 });
 
 test("the Learn page lists the page and opens it full screen in a new tab, not framed", async ({ page }) => {
@@ -277,4 +277,35 @@ test("only the scenarios with a variant have the toggle, and the picker lists th
   await expect(options).toHaveCount(SCENARIOS.filter((s) => !s.variant).length + 1);
   await picker.selectOption("full-picture");
   await expect(page).toHaveURL(/#\/full-picture\/1$/);
+});
+
+// The page shares the theme choice with the main app: Mantine's key in localStorage.
+const expectScheme = (page: import("@playwright/test").Page, want: string) => expect(page.locator("html")).toHaveAttribute("data-scheme", want);
+
+test("the theme switch changes the page, survives a reload and shows in the main app", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${PAGE}#/map`);
+  await expectScheme(page, "light");
+  await page.getByRole("button", { name: "Dark theme" }).click();
+  await expectScheme(page, "dark");
+  await page.reload();
+  await expectScheme(page, "dark");
+  await expect(page.getByRole("button", { name: "Light theme" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
+});
+
+test("a theme chosen in the main app shows on the page, and with no choice the page follows the system", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${PAGE}#/map`);
+  await page.evaluate(() => window.localStorage.setItem("mantine-color-scheme-value", "dark"));
+  await page.reload();
+  await expectScheme(page, "dark");
+  await page.evaluate(() => window.localStorage.setItem("mantine-color-scheme-value", "auto"));
+  await page.reload();
+  await expectScheme(page, "light");
+  await page.evaluate(() => window.localStorage.removeItem("mantine-color-scheme-value"));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  await expectScheme(page, "dark");
 });

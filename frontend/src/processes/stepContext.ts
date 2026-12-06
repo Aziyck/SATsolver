@@ -22,7 +22,7 @@ export const StepContext = createContext<StepView>(EMPTY_STEP);
 
 export const useStep = () => useContext(StepContext);
 
-/** A media query, followed while the page is open (reduced motion, the colour scheme), not only read once. */
+/** A media query, followed while the page is open (reduced motion), not only read once. */
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (changed) => {

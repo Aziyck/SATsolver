@@ -3,9 +3,15 @@ import MapPage from "./MapPage";
 import { addressOf, baseScenarios, parseAddress, switchVariant, variantPair, type Address } from "./player";
 import ScenarioPage from "./ScenarioPage";
 import { SCENARIOS } from "./scenarios";
+import { chooseScheme, useScheme } from "./useScheme";
 
 /** The page: a header to pick the map or a scenario, and the view the address names. */
 export default function App() {
+  const scheme = useScheme();
+  // The style sheet reads the scheme from the root element (main.tsx sets it before the first paint).
+  useEffect(() => {
+    document.documentElement.dataset.scheme = scheme;
+  }, [scheme]);
   const [address, setAddress] = useState<Address>(() => parseAddress(window.location.hash, SCENARIOS));
 
   // The address follows what is shown; a notice stays until the next move.
@@ -75,6 +81,9 @@ export default function App() {
             {address.notice}
           </span>
         ) : null}
+        <button type="button" className="scheme-switch" onClick={() => chooseScheme(scheme === "dark" ? "light" : "dark")}>
+          {scheme === "dark" ? "Light theme" : "Dark theme"}
+        </button>
         <span className="small-note">best viewed full screen (F11)</span>
       </header>
       {address.view === "map" ? (

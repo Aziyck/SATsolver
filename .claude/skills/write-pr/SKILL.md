@@ -38,24 +38,35 @@ ruling; measurements; one line of checks.
 Title: the commit subject. Style: `AGENTS.md`, "Conventions".
 Omit a section that would be empty.
 
-An **easy** item gets the opening line and `## Evidence`, nothing else.
+An **easy** item gets the opening line, `## Screenshots` when a user sees
+the change, and `## Evidence`, nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line (GitHub closes the issue when the pull request merges; a second
    `Fixes #<parent>` line when the change closes a plan's last sub-issue);
    then one or two lines: what was wrong or missing, what is true now.
-2. `## Shape` (medium and hard): the smallest view of the change. A
+2. `## Screenshots` (a change a user sees, at any difficulty): per address,
+   the address on one line, then a `| Before | After |` table with the two
+   images. Before: the screenshots from `do-item` step 2. After: the same
+   addresses on this branch's build, the same size and colour scheme.
+   Commit both into `docs/images/` as `<N>-<what>-before.png` and
+   `<N>-<what>-after.png` (`N` the issue), and link each by the commit
+   that adds it, `https://github.com/<owner>/<repo>/blob/<sha>/docs/images/<file>?raw=true`:
+   a branch link breaks when the branch is deleted after the merge. Before
+   screenshots that step 2 missed come from `main` built in a temporary
+   `git worktree` whose `frontend/node_modules` links to this one's.
+3. `## Shape` (medium and hard): the smallest view of the change. A
    `diff` block of a call tree, file tree or control flow, or pseudocode.
    Five to fifteen lines. Not a list of files.
-3. `## Evidence`: before and after, from output you saw. For each new test,
+4. `## Evidence`: before and after, from output you saw. For each new test,
    the failure it showed before the change and that it passes now. Each
    check as its command and result line (`262 tests OK, none skipped`), and
    each check not run with the reason. For a medium or hard item, the
    review's level and what it found.
-4. `## Rulings`: one bullet each: the choice, why, the alternatives (one
+5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
    line), what it costs if wrong, and where to change it (a file, function
    or constant).
-5. `## Merge danger` (medium and hard):
+6. `## Merge danger` (medium and hard):
    - **Door:** `two-way` (a revert restores everything) or `one-way` (a
      revert leaves something changed). One-way when the change writes the
      database schema or migrates rows (`sat_web/store.py`), changes a
@@ -64,7 +75,7 @@ An **easy** item gets the opening line and `## Evidence`, nothing else.
      benchmark number and thesis table moves). Say what a revert cannot undo.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
-6. `## Known gaps`: what stays wrong or untested, with the issue tracking it
+7. `## Known gaps`: what stays wrong or untested, with the issue tracking it
    (`#N`). A new finding filed during the work is named here, with its issue
    number.
 

@@ -113,8 +113,15 @@ flipped comparison, a skipped case, an answer that is off by one. If none
 comes to mind, the assertion is too loose. A test of a checker or a
 validator includes an input it must reject.
 
+**A change a user sees** (a page, a chart, a box on the processes page)
+also gets its **before** screenshots now, while the problem still shows:
+the addresses that show it, taken as `frontend/AGENTS.md` says, into the
+scratchpad. Note each address; `write-pr` takes the after screenshots at
+the same ones. After the fix, the before state is gone.
+
 **Done when** you have seen the command fail for the item's reason (not for
-a typo or a missing import), or saved the baseline. If no loop can be built
+a typo or a missing import), or saved the baseline, and a change a user
+sees has its before screenshots. If no loop can be built
 after a real attempt, say what you tried and what you would need, and stop.
 
 ## 3. Find the cause (bugs and findings)

@@ -146,7 +146,9 @@ in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
   on a branch (in a Claude Code cloud session: the branch the session was
   given), one item or a few small related items per branch, and reaches
   `main` through a pull request so CI runs first. Open the pull request when
-  the work is verified; merging is the owner's call. Documentation-only
+  the work is verified; merging is the owner's call. In a cloud session,
+  subscribe to the pull request with `subscribe_pr_activity` right after you
+  open it, without asking, and fix failing CI. Documentation-only
   changes may go straight to `main`, except a new or changed design doc in
   `docs/plans/`, which goes through a pull request.
 - **One thing per change.** A new problem noticed along the way becomes a new

@@ -5,9 +5,9 @@
 <h1 align="center">WizSAT</h1>
 
 <p align="center">
-  A local SAT-solving workbench: encode classic NP problems as CNF, solve them
-  with DPLL, CDCL, WalkSAT or ProbSAT, and benchmark the solvers against each
-  other, all from a web page on your own machine.
+  A local SAT-solving workbench. Encode classic NP problems as CNF, solve them
+  with DPLL, CDCL, WalkSAT or ProbSAT, and compare the solvers in benchmarks.
+  Everything runs in a web page on your own machine.
 </p>
 
 ---
@@ -15,27 +15,27 @@
 ## What it does
 
 - **Solve** Sudoku, N-Queens, graph coloring, Hamiltonian path, clique,
-  independent set, random 3-SAT, or any DIMACS `.cnf` file. The answer is drawn
-  on the problem itself (a filled board, a colored graph, a highlighted path)
-  and is checked twice: the model must satisfy every clause, and the decoded
-  answer must pass the problem's own rules.
-- **Look inside the encoding**: the generated CNF, its size, what each variable
-  means, the solver statistics and the full solver log, live, on a page of
-  its own for each job.
-- **Benchmark** solvers on parameter sweeps (`n = 50..200`, ratios
-  `3, 3.5, 4.26`, seeds `1..30`, ...), with repeats, time limits and per-solver
-  limit rules such as "cap DPLL at 10 s once formulas reach 200 variables".
-  Results stream in live and can be charted, filtered, compared across runs
-  and exported as CSV. Optionally several cases run at once, one per CPU
-  core.
-- **Presets** reproduce the report experiments (Random 3-SAT A/B/C) and a few
-  classic ones (the 3-SAT phase transition, the 3-coloring threshold, CDCL
-  branching heuristics).
-- **Learn** how DPLL, CDCL and WalkSAT work with step-by-step interactive
+  independent set, random 3-SAT or any DIMACS `.cnf` file. The app draws the
+  answer on the problem itself: a filled board, a colored graph or a
+  highlighted path. It also checks the answer twice. The model must satisfy
+  every clause, and the decoded answer must pass the problem's own rules.
+- **Look inside the encoding.** Each job has its own page. The page shows the
+  generated CNF, its size and the meaning of each variable. It also shows the
+  solver statistics and the full solver log, live.
+- **Benchmark** the solvers on parameter sweeps (`n = 50..200`, ratios
+  `3, 3.5, 4.26`, seeds `1..30`, ...). A benchmark can have repeats, time
+  limits and a limit rule for each solver, for example "cap DPLL at 10 s once
+  formulas reach 200 variables". The results arrive live. You can chart,
+  filter and compare them across benchmarks, and export them as CSV. A
+  benchmark can also solve several cases at the same time, one per CPU core.
+- **Presets** reproduce the experiments of the report (Random 3-SAT A/B/C)
+  and a few classic experiments: the 3-SAT phase transition, the 3-coloring
+  threshold and CDCL branching heuristics.
+- **Learn** how DPLL, CDCL and WalkSAT work, with interactive step-by-step
   visualisations and notes.
 
-Everything runs locally. The server listens on `127.0.0.1` only, and jobs and
-results are kept in a small SQLite database under `output/`.
+Everything runs locally. The server listens only on `127.0.0.1`. A small
+SQLite database under `output/` keeps the jobs and their results.
 
 ## Screenshots
 
@@ -53,14 +53,16 @@ results are kept in a small SQLite database under `output/`.
 | Node.js | 20.19+, or 22.13 or newer (includes `npm`) | builds the web interface once |
 | PyPy | 3.10 or newer, optional | runs the solvers faster on long runs ([below](#running-the-solvers-under-pypy)) |
 
-The solvers and encoders are pure Python; the only Python dependencies are
+The solvers and encoders are pure Python. The only Python dependencies are
 FastAPI and Uvicorn (`requirements.txt`).
 
 ## Quick start
 
-Clone the repository, create a virtual environment, install the two Python
-dependencies and start the app. The first start installs the web-UI packages
-and builds the interface (about a minute); later starts take a second.
+To install and start the app, run the commands for your system. They clone
+the repository, create a virtual environment, install the two Python
+dependencies and start the app. The first start installs the packages of the
+web UI and builds the interface. This takes about a minute. Later starts take
+a second.
 
 **Windows (PowerShell)**
 
@@ -84,10 +86,10 @@ python -m pip install -r requirements.txt
 python -m sat_web
 ```
 
-The browser opens at `http://localhost:8000` (or the next free port). Press
-`Ctrl+C` once to stop the server, even with a tab open. The launcher prints
-`[wizsat] Stopped.` after shutdown. Next time, activate the environment and
-run `python -m sat_web` again.
+The browser opens at `http://localhost:8000`, or at the next free port. To
+stop the server, press `Ctrl+C` once. This also works while a tab is open.
+After the shutdown, the launcher prints `[wizsat] Stopped.`. To start the app
+again, activate the environment and run `python -m sat_web`.
 
 ### Launcher options
 
@@ -113,32 +115,34 @@ Environment variables:
 | `WIZSAT_ALLOWED_HOSTS` | empty | extra host names, comma-separated, that the server answers for |
 | `WIZSAT_SOLVER_PYTHON` | empty | path of a PyPy the app may run solvers in; without it the server looks for `pypy3` or `pypy` on `PATH` ([below](#running-the-solvers-under-pypy)) |
 
-The server has no login. It answers only requests addressed to `localhost`,
-`127.0.0.1` or `[::1]` (any port), the `--host` value and the names in
-`WIZSAT_ALLOWED_HOSTS`, and it refuses requests that a page on another
-website makes through your browser. With `--host 0.0.0.0`, list the names or
-addresses other machines will type, without the port, for example
-`WIZSAT_ALLOWED_HOSTS=192.168.1.20,my-pc`.
+The server has no login. It answers only requests addressed to one of these
+names, on any port: `localhost`, `127.0.0.1`, `[::1]`, the `--host` value
+and the names in `WIZSAT_ALLOWED_HOSTS`. It also refuses requests that a page
+on another website makes through your browser. With `--host 0.0.0.0`, put in
+`WIZSAT_ALLOWED_HOSTS` the names or addresses that other machines will type.
+Leave out the port, for example `WIZSAT_ALLOWED_HOSTS=192.168.1.20,my-pc`.
 
-If Node.js is missing, the server still starts and the page explains how to
+If Node.js is missing, the server still starts, and the page explains how to
 build the interface.
 
 ### Running the solvers under PyPy
 
-The solvers are plain Python loops, and PyPy runs them about 3 times faster
-on runs that take seconds (up to 8 times for DPLL). It is slower on runs
-under about half a second, because it needs time to warm up. The server
-itself stays on CPython; only the solvers move.
+The solvers are plain Python loops. On runs that take seconds, PyPy makes
+them about 3 times faster, and up to 8 times faster for DPLL. On runs shorter
+than about half a second, PyPy is slower, because it needs time to warm up.
+Only the solvers move to PyPy; the server itself stays on CPython.
 
-1. Install PyPy 3.10 or newer from <https://pypy.org/download.html>: unpack
-   the archive anywhere outside the project, there is no installer. Conda:
-   `conda install -c conda-forge pypy3.10`. The solvers use only the standard
-   library, so nothing else needs installing in PyPy.
-2. Check it: `pypy3 --version` (on Windows, `pypy.exe --version` in the
-   unpacked folder).
-3. Make the server find it: put its folder on `PATH` (the server then finds
-   `pypy3` or `pypy` by itself), or set `WIZSAT_SOLVER_PYTHON` to its path
-   before starting the app:
+1. Install PyPy 3.10 or newer from <https://pypy.org/download.html>. There is
+   no installer: unpack the archive anywhere outside the project. With Conda,
+   run `conda install -c conda-forge pypy3.10`. The solvers use only the
+   standard library, so PyPy needs no other packages.
+2. Check the installation: run `pypy3 --version`. On Windows, run
+   `pypy.exe --version` in the unpacked folder.
+3. Tell the server where PyPy is. Before you start the app, do one of these
+   two things:
+   - Put the PyPy folder on `PATH`. The server then finds `pypy3` or `pypy`
+     itself.
+   - Set `WIZSAT_SOLVER_PYTHON` to the path of PyPy:
 
 ```powershell
 $env:WIZSAT_SOLVER_PYTHON = "C:\pypy\pypy.exe"; python -m sat_web      # Windows PowerShell
@@ -148,41 +152,46 @@ $env:WIZSAT_SOLVER_PYTHON = "C:\pypy\pypy.exe"; python -m sat_web      # Windows
 WIZSAT_SOLVER_PYTHON=/opt/pypy3/bin/pypy3 python -m sat_web             # Linux, macOS
 ```
 
-The setting only says where PyPy is; each job chooses. A job whose request
-says `"interpreter": "pypy"` (the default is `"python"`, see the
-[API](docs/guide/api.md)) starts every solve and benchmark run in a
-child process of PyPy; `GET /api/catalog` says whether the server found it.
-Each run pays about 0.3 s to start it, so a benchmark of many
-tiny cases gets slower, not faster. The job detail and the CSV name the
-interpreter that ran the solvers (`PyPy 7.3.x`), so a result always says what
-produced it. Numbers, the warm-up effect and
-what to report: [Solver performance](docs/guide/performance.md#running-the-solvers-under-pypy)
+This setting tells the server only where PyPy is. Each job chooses its
+interpreter. A job whose request says `"interpreter": "pypy"` starts every
+solve and benchmark run in a child process of PyPy. The default is
+`"python"` (see the [API](docs/guide/api.md)). `GET /api/catalog` tells
+whether the server found PyPy. Each run pays about 0.3 s to start the child
+process, so a benchmark of many tiny cases gets slower, not faster. The job
+detail and the CSV name the interpreter that ran the solvers (`PyPy 7.3.x`).
+So each result records what produced it. For the numbers, the warm-up effect
+and what to report, see
+[Solver performance](docs/guide/performance.md#running-the-solvers-under-pypy)
 and [Benchmarking](docs/guide/benchmarking.md#checklist-for-report-quality-experiments).
 
 ## Using the app
 
-A short tour; the [user guide](docs/guide/user-guide.md) has the details.
+This is a short tour. The [user guide](docs/guide/user-guide.md) has the
+details.
 
-1. **Solve**: pick a problem, fill in the form (a live preview shows the
-   graph, board or clauses and the CNF size), choose a solver and press
+1. **Solve**: Pick a problem and fill in the form. A live preview shows the
+   graph, board or clauses and the CNF size. Choose a solver and press
    **Solve**. **Encode only** builds the CNF without solving it, so you can
    download the `.cnf` file.
-2. **Benchmarks**: start from a preset or a blank form. Every sweepable field
-   accepts a list or a range: `10, 20, 30`, `1..30`, `3..6:0.25`. The plan panel
-   shows how many cases and solver runs you are about to start.
-3. **Jobs**: every solve, encoding and benchmark, with status, duration and
-   links back to the result.
-4. **Learn**: interactive DPLL, CDCL and WalkSAT visualisations, also online:
+2. **Benchmarks**: Start from a preset or from a blank form. Each field that
+   you can sweep accepts a list or a range: `10, 20, 30`, `1..30`,
+   `3..6:0.25`. The plan panel shows how many cases and solver runs you are
+   about to start.
+3. **Jobs**: This page lists every solve, encoding and benchmark. Each line
+   shows the status and the duration, and links back to the result.
+4. **Learn**: This page has interactive visualisations of DPLL, CDCL and
+   WalkSAT. They are also online:
    [DPLL](https://aziyck.github.io/SATsolver/docs/visualisations/dpll/),
    [CDCL](https://aziyck.github.io/SATsolver/docs/visualisations/cdcl/),
    [WalkSAT](https://aziyck.github.io/SATsolver/docs/visualisations/walksat/).
-   "How WizSAT runs" maps the processes and threads behind a solve and plays
-   them step by step; it is part of the app (Learn page, or `/processes/`).
+   The page "How WizSAT runs" is part of the app (on the Learn page, or at
+   `/processes/`). It maps the processes and threads behind a solve and plays
+   them step by step.
 
 ## Development
 
-Run the Python server with auto-reload in one terminal and the Vite dev server
-(hot reload for the UI) in another:
+Run the Python server with auto-reload in one terminal. Run the Vite dev
+server, which hot-reloads the UI, in another terminal:
 
 ```bash
 python -m sat_web --dev --no-browser     # API on http://127.0.0.1:8000
@@ -211,27 +220,28 @@ npx playwright install chromium          # once
 npm run test:e2e
 ```
 
-The end-to-end tests start `python -m sat_web` themselves with a throwaway data
-directory; set `WIZSAT_PYTHON` if your interpreter is not called `python`.
+The end-to-end tests start `python -m sat_web` themselves, with a temporary
+data directory. If your interpreter has a name other than `python`, set
+`WIZSAT_PYTHON`.
 
-The web API tests skip themselves when FastAPI is not installed, and a skipped
-test looks like a pass. Set `WIZSAT_REQUIRE_API_TESTS=1` to make a missing
-dependency fail the run instead (CI does):
+When FastAPI is not installed, the web API tests skip themselves, and a
+skipped test looks like a pass. To make a missing dependency fail the tests,
+set `WIZSAT_REQUIRE_API_TESTS=1`. CI does this:
 
 ```bash
 WIZSAT_REQUIRE_API_TESTS=1 python -m unittest discover -s tests     # Linux, macOS
 $env:WIZSAT_REQUIRE_API_TESTS = "1"; python -m unittest discover -s tests   # Windows PowerShell
 ```
 
-On Linux and macOS the run ends with a warning such as `resource_tracker:
-There appear to be 11 leaked semaphore objects to clean up at shutdown`. It
-is expected: one test kills a job process on purpose, as the server's force
-stop does, and Python deletes what that process left behind when the run
-ends (`test_a_job_process_that_is_killed_leaves_no_child_behind` in
+On Linux and macOS, the tests end with a warning such as `resource_tracker:
+There appear to be 11 leaked semaphore objects to clean up at shutdown`. This
+warning is expected. One test kills a job process on purpose, as the force
+stop of the server does. When the tests end, Python deletes what that process
+left behind (`test_a_job_process_that_is_killed_leaves_no_child_behind` in
 `tests/test_api.py`).
 
-CI also checks the solvers under PyPy. To run the same two checks locally
-(Linux, macOS), with the path of your PyPy:
+CI also checks the solvers under PyPy. To run the same two checks locally on
+Linux or macOS, use the path of your PyPy:
 
 ```bash
 /opt/pypy3/bin/pypy3 -m unittest discover -s tests -p test_solver_agreement.py
@@ -239,11 +249,11 @@ WIZSAT_REQUIRE_API_TESTS=1 WIZSAT_TEST_SOLVER_PYTHON=/opt/pypy3/bin/pypy3 \
   python -m unittest discover -s tests -p test_api.py -k through_the_child
 ```
 
-`WIZSAT_TEST_SOLVER_PYTHON` names the interpreter of the API test that runs
-jobs with the solvers in a child; without it, the test uses the interpreter
-that runs the tests.
+`WIZSAT_TEST_SOLVER_PYTHON` sets the interpreter for the API test that runs
+jobs with the solvers in a child process. Without it, that test uses the
+interpreter that runs the tests.
 
-A quick command-line check of every solver (no server needed):
+To check every solver quickly from the command line, without a server, run:
 
 ```bash
 python scripts/benchmark_cdcl.py
@@ -251,11 +261,11 @@ python scripts/benchmark_cdcl.py
 
 ### GitHub workflows
 
-Besides CI, two workflows run Claude Code with the repository secret
-`CLAUDE_CODE_OAUTH_TOKEN` (made with `claude setup-token`; a fork needs its
-own). "Plan issues" makes the issues of a plan when its design doc reaches
-`main`; "Claude Code" answers an `@claude` mention from a user with write
-access. `AGENTS.md` describes both.
+Besides CI, two workflows run Claude Code. They use the repository secret
+`CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes. A fork needs its
+own secret. "Plan issues" makes the issues of a plan when its design doc
+reaches `main`. "Claude Code" answers an `@claude` mention from a user with
+write access. `AGENTS.md` describes both workflows.
 
 ## Project layout
 
@@ -296,8 +306,8 @@ legacy/         the original Tkinter app and Romanian documents, kept for refere
 
 ## Legacy
 
-The original Tkinter desktop app (with its own copy of the backend and tests),
-the early console scripts and the Romanian thesis documents are archived in
-[`legacy/`](legacy/README.md). They are not used by the web app. The archive is
-frozen: nothing there is edited or tested any more, so its code may stop
-running ([ADR 0003](docs/adr/0003-legacy-is-a-frozen-archive.md)).
+The archive [`legacy/`](legacy/README.md) keeps the original Tkinter desktop
+app (with its own copy of the backend and tests), the early console scripts
+and the Romanian thesis documents. The web app does not use them. The archive
+is frozen: nobody edits or tests it any more, so its code may stop running
+([ADR 0003](docs/adr/0003-legacy-is-a-frozen-archive.md)).

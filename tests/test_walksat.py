@@ -175,6 +175,13 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result.stats["selection_mode"], "probsat")
         self.assertEqual(result.stats["cb"], 3)
 
+    def test_only_probsat_selects_probsat(self):
+        # Old spellings ("prob_sat", "probabilistic") had no sender; they now mean WalkSAT.
+        for value, expected in (("probsat", "probsat"), ("prob_sat", "walksat"), ("probabilistic", "walksat"), (None, "walksat")):
+            with self.subTest(value=value):
+                _, stats = walksat([[1, 2]], return_stats=True, logging_options={"selection_mode": value})
+                self.assertEqual(stats["selection_mode"], expected)
+
     def test_defaults_follow_the_literature(self):
         result = run_solver([[1]], "walksat", {"random_seed": 3})
         self.assertEqual(result.status, "SAT")

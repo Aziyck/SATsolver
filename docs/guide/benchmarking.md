@@ -135,8 +135,11 @@ by default) records how much memory each run needed:
   report the formula's own count; CDCL's grows with its learned clauses, so
   it is the number to compare algorithms by. Measured values are in
   [performance](performance.md#memory).
-- It costs about 0.05 s per run to start the child: nothing for long runs, but
-  about 2.8 hours on a benchmark of 200,000 tiny runs. Times are the solver's
+- It costs time on every run to start the CPython child: about 0.05 s on
+  Linux and 0.3 s on Windows
+  ([performance](performance.md#the-solver-child-process)). That is nothing
+  for long runs, but on a benchmark of 200,000 tiny runs it adds about
+  2.8 hours on Linux and 17 hours on Windows. Times are the solver's
   own and do not include it.
 - The CSV has both numbers as columns (`peak_memory_mb`, `baseline_memory_mb`),
   and the charts offer **Peak memory** as a measure next to time and the

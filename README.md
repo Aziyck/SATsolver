@@ -156,8 +156,10 @@ This setting tells the server only where PyPy is. Each job chooses its
 interpreter. A job whose request says `"interpreter": "pypy"` starts every
 solve and benchmark run in a child process of PyPy. The default is
 `"python"` (see the [API](docs/guide/api.md)). `GET /api/catalog` tells
-whether the server found PyPy. Each run pays about 0.3 s to start the child
-process, so a benchmark of many tiny cases gets slower, not faster. The job
+whether the server found PyPy. On Windows, each run pays about 0.3 s to
+start the PyPy child process
+([measured](docs/guide/performance.md#the-solver-child-process)), so a
+benchmark of many tiny cases gets slower, not faster. The job
 detail and the CSV name the interpreter that ran the solvers (`PyPy 7.3.x`).
 So each result records what produced it. For the numbers, the warm-up effect
 and what to report, see

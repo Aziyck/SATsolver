@@ -33,7 +33,7 @@ documents; this file only pins the meaning.
 | CANCELLED | The user stopped the job. |
 | SKIPPED | A limit rule or the user skipped this run. |
 | ERROR | The solver or the encoder failed; the message is in `error`. |
-| status | One of the seven values above, for one run. (A job has its own states: queued, running, cancelling, done, failed, cancelled, interrupted.) |
+| status | One of the seven values above, for one run. (A job has its own statuses: queued, running, cancelling, done, failed, cancelled, interrupted.) |
 | verified | The model satisfies every clause and the decoded answer passes the problem's own check. |
 | expected status | The answer known by construction (planted SAT, forced UNSAT). A different solver answer is flagged. |
 | complete solver | Can prove both SAT and UNSAT: DPLL, CDCL. |

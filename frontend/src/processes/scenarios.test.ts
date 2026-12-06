@@ -34,6 +34,17 @@ describe("the plain text of the scenarios", () => {
   }
 });
 
+// A step that tells the reader a message passes the Job list's lock must show the lock on the picture
+// (issue #312); a step that says the lock is released is left out. Only the rewritten scenarios are checked; the others are rewritten one by one.
+describe("the lock in the text of a step", () => {
+  for (const s of SCENARIOS.filter((x) => !NOT_YET_REWRITTEN.includes(x.id))) {
+    it(`"${s.id}" lights the lock in every step that names it`, () => {
+      const missing = s.steps.flatMap((step, i) => (/\block\b/i.test(step.what) && !/releas/i.test(step.what) && !step.light?.includes("lock") && !step.lock && !step.badge ? [`step ${i + 1}`] : []));
+      expect(missing).toEqual([]);
+    });
+  }
+});
+
 describe("the scenarios", () => {
   it("have unique ids that fit in an address", () => {
     const ids = SCENARIOS.map((s) => s.id);

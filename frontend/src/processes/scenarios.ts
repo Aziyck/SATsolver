@@ -652,7 +652,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main"],
       },
       {
-        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, Job list's lock, WebSocket, cache.",
+        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, WebSocket, cache.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "put", "job-feeder", "event-queue", "reader", "event-loop"],
         fill: { "event-queue": 0.4 },

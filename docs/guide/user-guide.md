@@ -372,14 +372,19 @@ jobs that were running when the server stopped are marked *interrupted*.
   `docs/algorithms/`.
 - **How WizSAT runs**: a map of the processes, their threads, the stores and
   the channels between them, on a canvas you pan and zoom. Hover a part or a
-  line to follow it, click to keep it. Drag cards to move them, rows to
+  line to follow it, click to keep it; rest the pointer on a part to read
+  what it is and why it is there. Drag cards to move them, rows to
   reorder them and a line's middle sideways to move it off another; the
   layout is kept in your browser, and "Reset layout" restores it. Switch off
   "Helper threads" for the overview: each process shows its main thread and
   its stores, and the lines of the hidden threads become one line per pair
   of processes. Pick a scenario in the header to play it: each scenario
-  draws only the parts it uses, and each step says what happens, in which
-  function and file, and, for a design decision, why ("Why this way?"). Step
+  draws only the parts it uses, and each step says what happens and, for a
+  design decision, why ("Why this way?"). A "New in this step" card explains
+  each part on the first step that involves it. The functions and files of a
+  step are under "In the code", at the bottom of the panel; it starts
+  closed, and once you open or close it, it stays so for every step and
+  scenario. Step
   with the arrow keys, play or pause with the space bar; the address
   (`#/solve-cpython/12`) names a scenario and a step, so a moment can be
   linked. The "What if" scenarios (no pipe threads, no `JobManager.lock`)

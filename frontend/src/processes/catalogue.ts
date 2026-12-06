@@ -21,10 +21,13 @@ export type Role = "main" | "helper" | "plain" | "store";
 
 export type StoreIcon = "cache" | "jobs" | "db" | "folder";
 
-export type ProcessSpec = { id: string; kind: Kind; zone: Zone; label: string; lifetime?: string; x: number; y: number; w: number; rows: string[] };
-export type RowSpec = { id: string; parent: string; label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon };
+// Every box has `explain`: one plain sentence, shown on hover and in a scenario's "New in this
+// step" card, that says what the box is and why it is there. Where the label is plain, the
+// sentence names the code name, so a developer can map the picture to the code.
+export type ProcessSpec = { id: string; kind: Kind; zone: Zone; label: string; explain: string; lifetime?: string; x: number; y: number; w: number; rows: string[] };
+export type RowSpec = { id: string; parent: string; label: string; explain: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon };
 /** A store outside every process: a file on disk. */
-export type DiskSpec = { id: string; zone: Zone; label: string; sub: string; lifetime: string; icon: StoreIcon; x: number; y: number; w: number; h: number };
+export type DiskSpec = { id: string; zone: Zone; label: string; explain: string; sub: string; lifetime: string; icon: StoreIcon; x: number; y: number; w: number; h: number };
 
 /** A placed part, as the map draws it; a row's x and y are relative to its card. */
 export type Part =
@@ -71,12 +74,19 @@ export const ROWS: RowSpec[] = [];
 export const DISKS: DiskSpec[] = [];
 export const CHANNELS: Channel[] = [];
 
-type RowArgs = [id: string, label: string, role: Role, tag?: string, extra?: Partial<RowSpec>];
+type RowArgs = [id: string, label: string, role: Role, explain: string, tag?: string, extra?: Partial<RowSpec>];
 
 function addProcess(spec: Omit<ProcessSpec, "rows">, rows: RowArgs[]) {
   PROCESSES.push({ ...spec, rows: rows.map(([id]) => id) });
-  for (const [id, label, role, tag, extra] of rows) ROWS.push({ id, parent: spec.id, label, role, tag, ...extra });
+  for (const [id, label, role, explain, tag, extra] of rows) ROWS.push({ id, parent: spec.id, label, explain, role, tag, ...extra });
 }
+
+/** The threads a process adds to run a solver child; the job process and every pool worker have them. */
+const CHILD_PIPES = {
+  writer: "Writes the request into the solver child's stdin, so the main thread never waits on a full pipe.",
+  readerOut: "Reads the solver child's stdout line by line and hands each line to the main thread.",
+  readerErr: "Reads the solver child's stderr and keeps its last lines, for the error message if the child fails.",
+};
 
 function channel(id: string, kind: ChannelKind, from: [string, Side], to: [string, Side], extra: Partial<Channel> = {}) {
   CHANNELS.push({ id, kind, from, to, ...extra });
@@ -84,41 +94,109 @@ function channel(id: string, kind: ChannelKind, from: [string, Side], to: [strin
 
 // -- the browser -------------------------------------------------------------
 
-addProcess({ id: "browser", kind: "browser", zone: "browser", label: "Browser", x: 0, y: 0, w: 270 }, [
-  ["page", "page (React)", "plain"],
-  ["live", "live.ts (WebSocket)", "plain"],
-  ["cache", "React Query cache", "store", undefined, { icon: "cache", sub: "the browser's copy of server data" }],
-]);
+addProcess(
+  {
+    id: "browser",
+    kind: "browser",
+    zone: "browser",
+    label: "Browser",
+    explain: "The WizSAT tab in the user's browser: it sends requests to the server over HTTP and gets live news of jobs over a WebSocket.",
+    x: 0,
+    y: 0,
+    w: 270,
+  },
+  [
+    ["page", "page (React)", "plain", "The screens the user reads and clicks, built with React; they show only what the browser's cache holds."],
+    ["live", "live updates (WebSocket)", "plain", "One WebSocket to the server that receives every job event and patches the cache with it, so no page has to ask again (live.ts)."],
+    ["cache", "React Query cache", "store", "The browser's copy of server data: pages read it, requests and live updates fill it.", undefined, { icon: "cache", sub: "the browser's copy of server data" }],
+  ],
+);
 
 // -- the server and its data on disk ------------------------------------------
 
-addProcess({ id: "server", kind: "server", zone: "server", label: "Server process", x: 420, y: 0, w: 300 }, [
-  ["event-loop", "event loop", "main", "main"],
-  ["endpoint-pool", "endpoint thread pool", "helper", "pool"],
-  ["reader", "job-N (reader thread)", "helper", "daemon"],
-  ["stop-timer", "Stop timer", "helper", "daemon"],
-  // The part id stays "lock": scenarios light it when a thread holds JobManager.lock.
-  ["lock", "JobManager", "store", undefined, { icon: "jobs", sub: "all jobs + the one lock" }],
-]);
+addProcess(
+  {
+    id: "server",
+    kind: "server",
+    zone: "server",
+    label: "Server process",
+    explain: "The program the user starts (python -m sat_web): it serves the page, keeps the list of jobs and starts a job process for each job.",
+    x: 420,
+    y: 0,
+    w: 300,
+  },
+  [
+    ["event-loop", "event loop", "main", "The server's main thread: it answers every HTTP request and WebSocket, so slow work must never run on it.", "main"],
+    ["endpoint-pool", "endpoint thread pool", "helper", "Threads that do the slow part of a request (database reads, file reads, deletes) while the event loop stays free (run_in_threadpool).", "pool"],
+    ["reader", "job event reader", "helper", "One thread per running job: it reads the job's events from the event queue and records them in the job list (the thread job-N).", "daemon"],
+    ["stop-timer", "Stop timer", "helper", "Started by Stop: it waits a grace period and ends the job process by force if the job has not stopped by itself.", "daemon"],
+    // The part id stays "lock": scenarios light it when a thread holds JobManager.lock.
+    [
+      "lock",
+      "Job list (one lock)",
+      "store",
+      "Every job the server knows, and the one lock a server thread takes before it reads or changes them (JobManager and JobManager.lock).",
+      undefined,
+      { icon: "jobs", sub: "all jobs + the one lock" },
+    ],
+  ],
+);
 
 DISKS.push(
-  { id: "db", zone: "server", label: "Database", sub: "SQLite, output/wizsat.db (Store lock)", lifetime: "kept", icon: "db", x: 420, y: 380, w: 300, h: 72 },
+  {
+    id: "db",
+    zone: "server",
+    label: "Database",
+    explain: "The SQLite file that keeps jobs and benchmark rows when the server stops; only the job list writes to it (Store).",
+    sub: "SQLite, output/wizsat.db (Store lock)",
+    lifetime: "kept",
+    icon: "db",
+    x: 420,
+    y: 380,
+    w: 300,
+    h: 72,
+  },
   // A job's folder outlives the job: it stays until the job is deleted (JobManager.delete).
-  { id: "job-folder", zone: "server", label: "Job folders", sub: "output/jobs/N: instance.cnf, model.txt", lifetime: "kept until the job is deleted", icon: "folder", x: 420, y: 490, w: 300, h: 72 },
+  {
+    id: "job-folder",
+    zone: "server",
+    label: "Job folders",
+    explain: "One folder per job for its large files, the formula and the model, kept outside the database; the folder is deleted with the job.",
+    sub: "output/jobs/N: instance.cnf, model.txt",
+    lifetime: "kept until the job is deleted",
+    icon: "folder",
+    x: 420,
+    y: 490,
+    w: 300,
+    h: 72,
+  },
 );
 
 // -- what exists only while a job runs -------------------------------------------
 
-addProcess({ id: "job", kind: "job", zone: "job", label: "Job process", lifetime: "one per job", x: 920, y: 0, w: 320 }, [
-  ["job-main", "main thread", "main", "main"],
-  ["job-writer", "writer (stdin)", "helper", "daemon"],
-  ["job-reader-out", "reader (stdout)", "helper", "daemon"],
-  ["job-reader-err", "reader (stderr)", "helper", "daemon"],
-  ["job-feeder", "event queue feeder", "helper", "daemon"],
-  ["job-watchdog", "parent-watchdog", "helper", "daemon"],
-  ["job-mirror", "benchmark-mirror", "helper", "daemon"],
-  ["job-pool", "inside ProcessPoolExecutor", "helper", "executor"],
-]);
+addProcess(
+  {
+    id: "job",
+    kind: "job",
+    zone: "job",
+    label: "Job process",
+    explain: "A separate process for each job, so a long run never slows the server and Stop can always end it.",
+    lifetime: "one per job",
+    x: 920,
+    y: 0,
+    w: 320,
+  },
+  [
+    ["job-main", "main thread", "main", "The thread that does the job: it makes the formula, runs the solver and adds each event to the event queue (put).", "main"],
+    ["job-writer", "writer (stdin)", "helper", CHILD_PIPES.writer, "daemon"],
+    ["job-reader-out", "reader (stdout)", "helper", CHILD_PIPES.readerOut, "daemon"],
+    ["job-reader-err", "reader (stderr)", "helper", CHILD_PIPES.readerErr, "daemon"],
+    ["job-feeder", "event queue feeder", "helper", "Sends the events the main thread puts in the queue through the pipe to the server, so the main thread never waits on the pipe.", "daemon"],
+    ["job-watchdog", "parent watchdog", "helper", "Watches the server and ends this process when the server is gone, so no job runs on alone (parent-watchdog).", "daemon"],
+    ["job-mirror", "Stop and Skip relay", "helper", "Only in a parallel benchmark: it passes Stop and Skip from the server's flags on to every pool worker (benchmark-mirror).", "daemon"],
+    ["job-pool", "process pool threads", "helper", "Only in a parallel benchmark: the threads of the process pool that send cases to the workers and collect their results (ProcessPoolExecutor).", "executor"],
+  ],
+);
 
 /**
  * A parent that runs a solver child: its writer and two readers (run_in_child,
@@ -129,10 +207,23 @@ addProcess({ id: "job", kind: "job", zone: "job", label: "Job process", lifetime
 function solverChild(n: string, parent: string, p: string, childId: string, c: string, x: number, y: number, lanes: number[]) {
   const [trunk, eof, spawn] = lanes;
   const bundle = `std-${n}`;
-  addProcess({ id: childId, kind: "child", zone: "job", label: "Solver child", lifetime: "PyPy or memory, per run", x, y, w: 250 }, [
-    [`${c}-main`, "main thread", "main", "main"],
-    [`${c}-lifeline`, "stdin-lifeline", "helper", "daemon"],
-  ]);
+  addProcess(
+    {
+      id: childId,
+      kind: "child",
+      zone: "job",
+      label: "Solver child",
+      explain: "A separate process for one solver run, used to run the solver on PyPy or to measure the run's memory; it talks to its parent through three pipes.",
+      lifetime: "PyPy or memory, per run",
+      x,
+      y,
+      w: 250,
+    },
+    [
+      [`${c}-main`, "main thread", "main", "Reads the request from stdin, runs the solver and writes its progress and its result to stdout.", "main"],
+      [`${c}-lifeline`, "lifeline (stdin)", "helper", "Waits for stdin to close and then ends the child, so a child never outlives its parent (stdin-lifeline).", "daemon"],
+    ],
+  );
   channel(`spawn-${childId}`, "spawn", [parent, "r"], [childId, "l"], { lane: spawn });
   // The three pipes run side by side as one bundle; each keeps its own direction and meaning.
   channel(`pipe-stdin-${n}`, "pipe", [`${p}-writer`, "r"], [`${c}-main`, "l"], { label: "stdin", lane: trunk, labelAt: 0.5, bundle });
@@ -149,13 +240,26 @@ function worker(n: string, y: number) {
   const first = n === "1";
   // The second worker's channels run beside the first one's, not on top of them.
   const k = first ? 0 : 0.03;
-  addProcess({ id, kind: "worker", zone: "job", label: `Pool worker ${n}`, lifetime: "only with workers > 1", x: 1500, y, w: 290 }, [
-    [`w${n}-main`, "main thread", "main", "main"],
-    [`w${n}-watchdog`, "parent-watchdog", "helper", "daemon"],
-    [`w${n}-writer`, "writer (stdin)", "helper", "daemon"],
-    [`w${n}-reader-out`, "reader (stdout)", "helper", "daemon"],
-    [`w${n}-reader-err`, "reader (stderr)", "helper", "daemon"],
-  ]);
+  addProcess(
+    {
+      id,
+      kind: "worker",
+      zone: "job",
+      label: `Pool worker ${n}`,
+      explain: "One process of the pool that runs benchmark cases side by side; it exists only when the benchmark asks for more than one worker.",
+      lifetime: "only with workers > 1",
+      x: 1500,
+      y,
+      w: 290,
+    },
+    [
+      [`w${n}-main`, "main thread", "main", "Runs the cases the pool sends, one at a time, and sends each result back to the job process.", "main"],
+      [`w${n}-watchdog`, "parent watchdog", "helper", "Watches the job process and ends this worker when the job process is gone (parent-watchdog).", "daemon"],
+      [`w${n}-writer`, "writer (stdin)", "helper", CHILD_PIPES.writer, "daemon"],
+      [`w${n}-reader-out`, "reader (stdout)", "helper", CHILD_PIPES.readerOut, "daemon"],
+      [`w${n}-reader-err`, "reader (stderr)", "helper", CHILD_PIPES.readerErr, "daemon"],
+    ],
+  );
   channel(`spawn-${id}`, "spawn", ["job", "r"], [id, "l"], { lane: 0.42 + k });
   channel(`tasks-${n}`, "queue", ["job-pool", "r"], [`w${n}-main`, "l"], { label: first ? "tasks" : undefined, lane: 0.52 + k, labelAt: 0.4 });
   channel(`results-${n}`, "queue", [`w${n}-main`, "l"], ["job-pool", "r"], { label: first ? "results" : undefined, lane: 0.62 + k, labelAt: 0.25 });
@@ -175,7 +279,7 @@ worker("2", 600);
 channel("http", "http", ["page", "r"], ["event-loop", "l"], { label: "HTTP", both: true });
 // Every endpoint runs on the event loop; it hands slow work to Starlette's thread pool and
 // writes the reply itself when the result is back (sat_web/api.py, run_in_threadpool).
-channel("threadpool", "buffer", ["event-loop", "r"], ["endpoint-pool", "r"], { label: "run_in_threadpool", both: true, offset: 10, labelNearEnd: true });
+channel("threadpool", "buffer", ["event-loop", "r"], ["endpoint-pool", "r"], { label: "hand off", both: true, offset: 10, labelNearEnd: true });
 channel("websocket", "websocket", ["event-loop", "l"], ["live", "r"], { label: "WebSocket" });
 // Pages read only the cache; live.ts patches it with each WebSocket event (frontend/src/api/live.ts).
 channel("cache-patch", "buffer", ["live", "l"], ["cache", "l"], { label: "patch", offset: 12 });
@@ -203,7 +307,7 @@ channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 }
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
-channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "put()", offset: 10 });
+channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 10 });
 // The mirror reads the same run token the main thread asks (stop_requested).
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
 // A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder

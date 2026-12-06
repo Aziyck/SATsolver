@@ -81,12 +81,12 @@ function toNode(parts: Part[], part: Part, ports: Port[]): Node {
   const base = { id: part.id, position: { x: part.x, y: part.y }, selectable: false, connectable: false, draggable: true, style: { width: part.w, height: part.h } };
   switch (part.type) {
     case "process":
-      return { ...base, type: "process", data: { label: part.label, kind: part.kind, lifetime: part.lifetime, ports }, zIndex: 0 };
+      return { ...base, type: "process", data: { label: part.label, explain: part.explain, kind: part.kind, lifetime: part.lifetime, ports }, zIndex: 0 };
     case "row":
       // A row moves only up and down inside its card; MapPage keeps its x.
       return { ...base, type: "row", parentId: part.parent, extent: "parent", data: { ...part, kind: kindOf(parts, part.parent), ports }, zIndex: 1 };
     case "disk":
-      return { ...base, type: "disk", data: { label: part.label, sub: part.sub, lifetime: part.lifetime, icon: part.icon, ports }, zIndex: 0 };
+      return { ...base, type: "disk", data: { label: part.label, explain: part.explain, sub: part.sub, lifetime: part.lifetime, icon: part.icon, ports }, zIndex: 0 };
   }
 }
 

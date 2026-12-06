@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addressOf, baseScenarios, computeState, lastGoodStep, parseAddress, scenarioGraph, stepCss, StepError, switchVariant, variantPair, type Scenario } from "./player";
+import { addressOf, baseScenarios, computeState, lastGoodStep, newParts, parseAddress, scenarioGraph, stepCss, StepError, switchVariant, variantPair, type Scenario } from "./player";
+import { SCENARIOS } from "./scenarios";
 
 const scenario: Scenario = {
   id: "tiny",
@@ -31,6 +32,43 @@ describe("a scenario's picture", () => {
     expect(ids).toContain("db-save");
     expect(ids).not.toContain("websocket"); // live is not drawn
     expect(ids).not.toContain("terminate"); // the Stop timer is not drawn
+  });
+});
+
+describe("the boxes new at a step", () => {
+  it("lists a box on the first step that lights or spawns it, and never a channel", () => {
+    expect(newParts(scenario, 0)).toEqual(["page"]);
+    expect(newParts(scenario, 1)).toEqual(["job", "job-main", "reader", "job-feeder"]);
+    expect(newParts(scenario, 2)).toEqual([]);
+  });
+
+  it("does not list a box again, nor one that is only on the picture", () => {
+    const again: Scenario = { ...scenario, steps: [...scenario.steps, { what: "Again.", where: [], light: ["page", "job-main", "db"] }] };
+    expect(newParts(again, 4)).toEqual(["db"]);
+    // On the picture from the start (or holding the lock) is not taking part yet.
+    const all = again.steps.flatMap((_, i) => newParts(again, i));
+    expect(all).not.toContain("server");
+    expect(all).not.toContain("event-loop");
+  });
+
+  it("counts what a what-if step does to the copy without", () => {
+    const twin: Scenario = {
+      ...scenario,
+      twin: { built: "As built", without: "Without", explanation: "x", arrange: "stack" },
+      steps: [
+        { what: "One.", where: [], light: ["page"], without: { light: ["db"] } },
+        { what: "Two.", where: [], light: ["db"] },
+      ],
+    };
+    expect(newParts(twin, 0)).toEqual(["page", "db"]);
+    expect(newParts(twin, 1)).toEqual([]);
+  });
+
+  it("lists every box of every scenario at most once", () => {
+    for (const s of SCENARIOS) {
+      const all = s.steps.flatMap((_, i) => newParts(s, i));
+      expect(new Set(all).size, s.id).toBe(all.length);
+    }
   });
 });
 

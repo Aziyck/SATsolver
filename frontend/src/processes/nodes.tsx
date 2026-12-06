@@ -57,9 +57,9 @@ function StoreGlyph({ icon }: { icon: StoreIcon }) {
 
 /** A process card: a header in the process kind's colour, its lifetime when it does not always run; its rows are nodes inside it. */
 export function ProcessNode({ id, data }: NodeProps) {
-  const { label, kind, lifetime, ports } = data as { label: string; kind: string; lifetime?: string; ports: Port[] };
+  const { label, explain, kind, lifetime, ports } = data as { label: string; explain: string; kind: string; lifetime?: string; ports: Port[] };
   return (
-    <div className={`process process-${kind}`}>
+    <div className={`process process-${kind}`} title={explain}>
       <div className="process-head">
         <span className="process-title">{label}</span>
         <Badge id={id} />
@@ -72,10 +72,11 @@ export function ProcessNode({ id, data }: NodeProps) {
 
 /** One row of a card: the main thread is tall and bold, a helper is slim and only waits, a store holds data. */
 export function RowNode({ id, data }: NodeProps) {
-  const { label, role, tag, sub, icon, kind, ports } = data as { label: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon; kind: string; ports: Port[] };
+  const { label, explain, role, tag, sub, icon, kind, ports } = data as { label: string; explain: string; role: Role; tag?: string; sub?: string; icon?: StoreIcon; kind: string; ports: Port[] };
   const note = useStep().notes.get(id);
+  // The map's legend says that rows can be dragged; the hover text says what the row is.
   return (
-    <div className={`thread thread-${role} process-${kind}`} title="Drag up or down to reorder">
+    <div className={`thread thread-${role} process-${kind}`} title={explain}>
       {icon ? <StoreGlyph icon={icon} /> : null}
       <span className="thread-label">
         {label}
@@ -90,9 +91,9 @@ export function RowNode({ id, data }: NodeProps) {
 
 /** A store outside every process: a file on disk, written and read by the parts its lines name. */
 export function DiskNode({ id, data }: NodeProps) {
-  const { label, sub, lifetime, icon, ports } = data as { label: string; sub: string; lifetime: string; icon: StoreIcon; ports: Port[] };
+  const { label, explain, sub, lifetime, icon, ports } = data as { label: string; explain: string; sub: string; lifetime: string; icon: StoreIcon; ports: Port[] };
   return (
-    <div className="disk">
+    <div className="disk" title={explain}>
       <StoreGlyph icon={icon} />
       <span>
         <strong>{label}</strong>

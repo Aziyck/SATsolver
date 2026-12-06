@@ -49,7 +49,7 @@ describe("the catalogue of the process map", () => {
 
   it("has the event loop hand slow work to the endpoint thread pool, which never talks HTTP (run_in_threadpool)", () => {
     const handOff = channel("event-loop", "endpoint-pool");
-    expect(handOff).toMatchObject({ kind: "buffer", label: "run_in_threadpool", both: true });
+    expect(handOff).toMatchObject({ kind: "buffer", label: "hand off", both: true });
     expect(CHANNELS.some((c) => c.kind === "http" && (c.from[0] === "endpoint-pool" || c.to[0] === "endpoint-pool"))).toBe(false);
   });
 
@@ -88,8 +88,31 @@ describe("the catalogue of the process map", () => {
 
   it("shows the threads of plan MUST 2", () => {
     const labels = ROWS.map((r) => r.label);
-    for (const wanted of ["event loop", "endpoint thread pool", "job-N (reader thread)", "Stop timer", "parent-watchdog", "event queue feeder", "benchmark-mirror", "inside ProcessPoolExecutor", "stdin-lifeline"]) {
+    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
       expect(labels, wanted).toContain(wanted);
+    }
+  });
+
+  it("gives every box a sentence that says what it is (processes-page-plain-language MUST 5)", () => {
+    for (const part of PARTS) expect(part.explain?.trim().split(/\s+/).length ?? 0, part.id).toBeGreaterThanOrEqual(5);
+  });
+
+  it("names the code name in the sentence of a box whose label is plain (MUST 4)", () => {
+    const code: Record<string, string> = {
+      live: "live.ts",
+      reader: "job-N",
+      lock: "JobManager",
+      "job-watchdog": "parent-watchdog",
+      "job-mirror": "benchmark-mirror",
+      "job-pool": "ProcessPoolExecutor",
+      "cj-lifeline": "stdin-lifeline",
+      "w1-watchdog": "parent-watchdog",
+      "c1-lifeline": "stdin-lifeline",
+    };
+    for (const [id, name] of Object.entries(code)) {
+      const part = PARTS.find((p) => p.id === id)!;
+      expect(part.label, id).not.toContain(name);
+      expect(part.explain, id).toContain(name);
     }
   });
 });

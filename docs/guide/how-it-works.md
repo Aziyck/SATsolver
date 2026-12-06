@@ -537,7 +537,7 @@ automatically when its parent exits. For that reason, it may not start child
 processes. (This meaning is narrower than the Unix meaning of the word, a
 background service.) A benchmark job must be able to start a pool, so job
 processes are not daemons. Thus they lose the automatic "die with the
-parent". Two things replace it:
+parent". Three things replace it:
 
 - On a normal shutdown, `JobManager.shutdown()` stops the jobs.
 - After a crash, nothing runs `shutdown()`. So every job process and every
@@ -573,25 +573,6 @@ parent". Two things replace it:
   between them would make the child watch the launcher instead of the job.
   The ADR gives the alternatives.
 
-  The parent and the child talk JSON over the standard pipes of the child.
-  The parent writes the request (clauses, solver, options, log level,
-  timeout) as one line on stdin. The child writes one line on stdout for
-  each log message, then one result line (status, model, statistics, error,
-  elapsed), and exits. The stderr pipe carries only error text. The parent
-  reads stderr on its own thread, and quotes it when a run ends without a
-  result.
-
-  `sat_core/solver_protocol.py` builds and checks the lines (`log_message`,
-  `result_message`, `parse_line`), apart from the processes. The parent
-  accepts a line only through `parse_line`. This function rejects a line
-  that is not JSON, has an unknown type, lacks a result field, or carries a
-  model with a status other than SAT. It also turns the string keys of the
-  model back into ints. When `parse_line` rejects a line, the parent kills
-  the child, and the run ends as `ERROR`. But if a stop was already
-  requested, the run ends with the status of the stop. The processes, pipes
-  and threads are in `sat_core/solver_process.py`, and its docstring tells
-  how the two parts fit.
-
 The watchdog itself is a daemon *thread*. This is a third use of the word: a
 thread that does not keep its process alive.
 
@@ -622,6 +603,27 @@ dies, the timer dies with it, and the watchdogs take over. The job process
 exits within a second, and then its pool workers exit. A solver child exits
 when its stdin closes. At the next start, the manager marks the job
 `interrupted`.
+
+#### What the solver child and its parent say
+
+The parent and the solver child talk JSON over the standard pipes of the
+child. The parent writes the request (clauses, solver, options, log level,
+timeout) as one line on stdin. The child writes one line on stdout for each
+log message, then one result line (status, model, statistics, error,
+elapsed), and exits. The stderr pipe carries only error text. The parent
+reads stderr on its own thread, and quotes it when a run ends without a
+result.
+
+`sat_core/solver_protocol.py` builds and checks the lines (`log_message`,
+`result_message`, `parse_line`), apart from the processes. The parent
+accepts a line only through `parse_line`. This function rejects a line
+that is not JSON, has an unknown type, lacks a result field, or carries a
+model with a status other than SAT. It also turns the string keys of the
+model back into ints. When `parse_line` rejects a line, the parent kills
+the child, and the run ends as `ERROR`. But if a stop was already
+requested, the run ends with the status of the stop. The processes, pipes
+and threads are in `sat_core/solver_process.py`, and its docstring tells
+how the two parts fit.
 
 #### Why every pipe has its own thread
 

@@ -9,7 +9,6 @@ import { SCENARIOS } from "./scenarios";
 const NOT_YET_REWRITTEN: string[] = [
   "solve-pypy",
   "benchmark-parallel",
-  "full-picture",
   "server-dies",
   "no-pipe-threads",
   "no-lock",

@@ -106,10 +106,12 @@ sequenceDiagram
    when the job runs. So a script that runs a job without the API gets the
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
-   It writes any pasted formula to `inputs/` in the job folder. The stored
-   request keeps the name, the length and the file name of the formula. Then
-   `submit()` creates the in-memory `Job`, publishes it, and calls
-   `_schedule()`.
+   The stored request keeps the name, the length and the file name of any
+   pasted formula. Then `submit()` creates the in-memory `Job` and lists it
+   in `JobManager.jobs`. Only after that does it write the pasted formula to
+   `inputs/` in the job folder. `reset_numbering` deletes every job folder
+   while the job list is empty, so it could delete a folder written earlier.
+   At the end, `submit()` publishes the job and calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, and spawns the job process. It sets the status to
    `running` and starts the reader thread, which waits on the queue.

@@ -521,6 +521,9 @@ body {
   font-size: 10.5px;
   font-weight: 400;
   color: var(--muted);
+  /* A long line wraps inside its box: the row's nowrap let it run out, and the Linux font is wider (#267). */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .thread-store {
   gap: 9px;

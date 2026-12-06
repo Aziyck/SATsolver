@@ -12,7 +12,8 @@ export type StepView = {
   badges: Map<string, string>;
   /** The parts whose badge is a failure: red. */
   fails: Set<string>;
-  notes: Map<string, string>;
+  /** Lines drawn under a row's label, one per line (the lock's holder, then who waits). */
+  notes: Map<string, string[]>;
 };
 
 export const EMPTY_STEP: StepView = { key: "", moves: new Map(), badges: new Map(), fails: new Set(), notes: new Map() };

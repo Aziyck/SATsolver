@@ -1191,7 +1191,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-reader-err", "pipe-stderr-job", "stderr-tail-job"],
         fill: { "pipe-stderr-job": 0, "stderr-tail-job": 0.6 },
         move: [{ on: "stderr-tail-job", item: "line" }],
-        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 1 }, badge: { on: "cj-main", text: "waits in write(): pipe full" } },
+        without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 1 }, badge: { on: "cj-main", text: "waits: pipe full" } },
       },
       {
         what: "As built, the child is free again: it reads the request, the stdin buffer empties and the writer finishes. Without the threads, each side now waits for the other: the main thread for the child to read stdin, the child for the main thread to read stderr.",

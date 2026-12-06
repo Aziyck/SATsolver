@@ -27,45 +27,45 @@ export const SCENARIOS: Scenario[] = [
     start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "job-folder", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "download", "folder-pool", "threadpool"],
     steps: [
       {
-        what: "The page is open and its WebSocket to /api/ws is already connected: live.ts opened it when the app loaded. The server's event loop holds the socket and has sent a hello that lists every job; live.ts keeps that list and marks cached job details as stale. No job exists yet.",
+        what: "The page is open, and its live updates WebSocket is already connected. On connecting, the server's event loop sent a hello that lists every job. The browser keeps that list and marks its cached job details as out of date. No job exists yet.",
         where: ["frontend/src/api/live.ts:startLiveConnection", "sat_web/api.py:events"],
         light: ["live", "websocket", "event-loop"],
         move: [{ on: "websocket", item: "hello" }],
       },
       {
-        what: "The user clicks Solve. The page builds the request (problem, parameters, solver, timeout) and sends POST /api/jobs.",
+        what: "The user clicks Solve. The page builds the request (problem, parameters, solver, timeout) and sends it to the server as POST /api/jobs.",
         where: ["frontend/src/api/queries.ts:useCreateJob"],
         light: ["page", "http", "event-loop"],
         move: [{ on: "http", item: "POST" }],
       },
       {
-        what: "create_job hands the check to a thread of the endpoint pool (run_in_threadpool), so the event loop keeps serving others. A bad value is refused here with a 422 that names the field; this one is fine.",
+        what: "The event loop hands the check of the request to a thread of the endpoint thread pool, so the loop can keep serving others. A bad value is refused here with a 422 that names the field. This request is fine.",
         where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/jobs.py:parse_solve_request"],
         why: {
-          text: "Every endpoint runs on the event loop, which also serves the WebSocket. Slow work there would freeze every other request, so the loop hands it to a thread of Starlette's pool and only writes the reply when the result is back; the pool never touches a socket.",
+          text: "Every request runs on the event loop, which also serves the WebSocket. Slow work there would freeze every other request. So the loop hands the work to a thread of Starlette's pool and writes the reply only when the result is back. The pool thread never touches a socket.",
           link: "docs/guide/how-it-works.md#locks-and-threads",
         },
         light: ["event-loop", "endpoint-pool", "threadpool"],
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "Back on the event loop, JobManager.submit writes the job to SQLite as queued. The Store has a lock of its own, so this write needs no JobManager.lock yet.",
+        what: "Back on the event loop, the server saves the new job in the Database as queued. The Database has a lock of its own, so this write does not need the Job list's lock yet.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/store.py:Store.insert_job"],
         light: ["event-loop", "lock", "db-save", "db"],
         move: [{ on: "db-save", item: "insert" }],
         badge: { on: "lock", text: "J1: queued" },
       },
       {
-        what: "Under JobManager.lock, submit adds the in-memory Job to the list and publishes its summary; then _schedule, under the lock again, finds a free slot (fewer than max_parallel_jobs running) and calls _start.",
+        what: "With the Job list's lock held, the server adds the job to the list and sends its summary to every open page. Then, under the lock again, it looks for a free slot: fewer jobs running than the set maximum. There is one, so the job starts.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule"],
         light: ["lock-loop", "lock"],
         lock: { holder: "event-loop" },
       },
       {
-        what: "_start makes the job's folder, its event queue (an operating-system pipe) and its two flags, cancel and skip. The job is now running.",
+        what: "To start the job, the server makes the job's folder, its event queue (an operating-system pipe) and its two flags, cancel and skip. The job is now running.",
         where: ["sat_web/manager.py:JobManager._start"],
         why: {
-          text: "One queue per job, made here, not one shared by all jobs: a job's events never mix with another's, and each reader thread reads exactly one pipe. The two flags are one bit each and can only say stop, so they need no lock.",
+          text: "Each job gets a queue of its own, not one shared by all jobs. So the events of two jobs never mix, and each job event reader reads exactly one pipe. Each flag is one bit that can only say stop, so the flags need no lock.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "write-files"],
@@ -74,10 +74,10 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "_start spawns the job process: a fresh interpreter that runs run_job. It is a process and not a thread, even for a tiny solve. The two flags reach it as its start arguments.",
+        what: "Next the server starts the Job process: a fresh Python interpreter that runs the job. It is a process and not a thread, even for a tiny solve. The two flags reach it as start arguments.",
         where: ["sat_web/manager.py:JobManager._start", "sat_core/jobs.py:run_job"],
         why: {
-          text: "Processes, not threads: the solvers are pure Python, so the GIL would let only one thread compute; a process can be terminated when a solver ignores Stop; and a worker that crashes becomes a failed job, not a dead server.",
+          text: "Processes, not threads: the solvers are pure Python, so the GIL would let only one thread compute at a time. A process can also be ended when a solver ignores Stop, and a crash fails one job, not the whole server.",
           link: "docs/guide/how-it-works.md#jobs",
         },
         spawn: ["spawn-job", "job", "job-main"],
@@ -85,7 +85,7 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "event-loop" },
       },
       {
-        what: "Then _start starts the reader thread, named job-N. It waits on the event queue, asking every 0.25 s whether the process is still alive.",
+        what: "Then the server starts the job event reader, a thread named job-1 after the job. It waits on the event queue, and every 0.25 s it checks that the Job process is still alive.",
         where: ["sat_web/manager.py:JobManager._reader"],
         clock: "0.25 s: reader poll",
         spawn: ["reader", "lock-reader"],
@@ -93,16 +93,16 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "event-loop" },
       },
       {
-        what: "Only now does create_job reply: 201 with the job summary. The page puts ?job=1 in its address and fetches the job once (useJob), which fills the React Query cache; after that it only listens to the WebSocket.",
+        what: "Only now does the server reply to the POST: 201, with the job's summary. The page puts the job's number in its address and fetches the job once, which fills the React Query cache. After that it only listens to the WebSocket.",
         where: ["sat_web/api.py:create_job", "frontend/src/api/queries.ts:useJob"],
         light: ["http", "page", "cache", "cache-read"],
         move: [{ on: "http", item: "201 + job", back: true }],
       },
       {
-        what: "In the new process, run_job first starts parent-watchdog: a thread that waits on the server's process handle in slices of 1 s and ends this process with os._exit when the server is gone.",
+        what: "In the Job process, the main thread first starts the parent watchdog. This thread waits on the server process, 1 s at a time, and ends the Job process at once, with no clean-up, when the server is gone.",
         where: ["sat_core/jobs.py:run_job", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
-          text: "A multiprocessing daemon would die with its parent for free, but a daemon may not start child processes and a benchmark job starts a pool. So job processes are not daemons, and this thread replaces the automatic death.",
+          text: "A multiprocessing daemon would end with its parent for free. But a daemon may not start processes of its own, and a benchmark job starts a pool. So Job processes are not daemons, and this thread gives them that end instead.",
           link: "docs/guide/how-it-works.md#daemons-and-the-watchdog",
         },
         clock: "1 s: watchdog check",
@@ -110,12 +110,12 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-watchdog", "watch-job"],
       },
       {
-        what: "run_job builds the run token from the two flags and calls execute_job with event_queue.put as the way to report. From here on, code never reads a flag itself: it asks stop_requested(token).",
+        what: "The main thread turns the two flags into one stop token, then starts the job, which reports by adding events to the event queue. From here on, no code reads a flag itself: it asks the token whether to stop.",
         where: ["sat_core/jobs.py:run_job", "sat_core/runtime.py:RunToken", "sat_core/jobs.py:execute_job"],
         light: ["job-main", "cancel-flag", "skip-flag"],
       },
       {
-        what: "execute_job reports the machine and software first. put() only appends to a buffer: the queue's feeder thread, started by the first put(), pickles the event into the pipe, so the job never waits for the server.",
+        what: "The job first reports the machine and the software. Adding an event only puts it in a buffer. The event queue feeder, a thread started by the first event, pickles it into the pipe, so the job never waits for the server.",
         where: ["sat_core/jobs.py:execute_job", "sat_core/environment.py:run_environment"],
         spawn: ["job-feeder", "put"],
         light: ["job-main", "put", "job-feeder"],
@@ -123,10 +123,10 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "environment" }],
       },
       {
-        what: "The reader thread takes the event off the pipe and calls _apply, which changes the Job and saves what must be kept (here the environment, to SQLite), all under JobManager.lock.",
+        what: "The job event reader takes the event off the pipe. With the Job list's lock held, it updates the job and saves what must be kept in the Database, here the report on the machine and the software.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply"],
         why: {
-          text: "The event loop, the endpoint pool, every reader thread and the Stop timer all touch the same Job objects. The GIL does not prevent a mix-up: a thread switch can fall between any two steps. The lock makes a change of several steps one step for everyone else.",
+          text: "The event loop, the endpoint thread pool, every job event reader and the Stop timer all change the same jobs. The GIL does not prevent a mix-up: a thread switch can come between any two operations. The lock makes a change of several operations look like one to everyone else.",
           link: "docs/guide/how-it-works.md#locks-and-threads",
         },
         light: ["reader", "lock-reader", "db-save"],
@@ -135,10 +135,10 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "_apply publishes the event. publish runs on the reader thread, but the WebSocket belongs to the event loop's thread, so it hands the message over with call_soon_threadsafe; the loop sends it, and live.ts patches the cached job.",
+        what: "The reader then sends the event on. The WebSocket belongs to the event loop's thread, so the reader hands the message to the loop, and the loop sends it. In the browser, the live updates patch the cached job.",
         where: ["sat_web/manager.py:JobManager.publish", "sat_web/manager.py:JobManager._fanout", "frontend/src/api/live.ts:applyEvents"],
         why: {
-          text: "asyncio objects may only be touched from the loop's own thread, and the reader is another thread. call_soon_threadsafe is the one door between them.",
+          text: "asyncio objects may be touched only from the loop's own thread, and the reader is another thread. The loop's thread-safe hand-over is the one door between them.",
           link: "docs/guide/how-it-works.md#live-updates",
         },
         light: ["reader", "event-loop", "websocket", "cache-patch"],
@@ -146,7 +146,7 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "reader" },
       },
       {
-        what: "solve_job encodes the problem, writes instance.cnf into the job's folder, computes the CNF features and sends the instance summary with them; the reader thread stores the features once per formula and the job keeps the hash. Every event takes the path of the last three steps: queue, reader thread and lock, WebSocket, cache.",
+        what: "The main thread encodes the problem, writes the formula into the job's folder, measures the formula's features and sends them up with its summary. The reader saves the features once per formula, and the job keeps the formula's hash. Every event takes the path of the last three steps.",
         where: ["sat_core/jobs.py:solve_job", "sat_core/jobs.py:_build_instance", "sat_core/cnf_features.py:cnf_features"],
         light: ["job-main", "write-files", "job-folder"],
         fill: { "event-queue": 0.5 },
@@ -156,10 +156,10 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "run_solver runs the chosen solver as an ordinary function call in this same process: the solver is the main thread. Every few thousand steps it asks the token, so Stop and the deadline can reach it. The other threads still get their turn.",
+        what: "The main thread runs the chosen solver as an ordinary function call: the solver is the main thread. Every few thousand operations the solver asks the token, so Stop and the time limit can reach it. The other threads still get their turn.",
         where: ["sat_core/solver_registry.py:run_solver", "sat_core/runtime.py:stop_requested"],
         why: {
-          text: "In a job process a run is a function call. A solver child process costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs, so a child exists only when the job asks for PyPy.",
+          text: "In a Job process, a run is a function call. A Solver child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start it and to send it the formula. That is invisible for one solve but hours for a benchmark of tiny runs. So a Solver child exists only when the job asks for PyPy.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         clock: "5 ms: thread switch",
@@ -167,7 +167,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "event-queue": 0 },
       },
       {
-        what: "The answer is judged (judge_answer: for SAT, the model against every clause, then decoded and checked as a solution of the problem), model.txt is written into the folder, and the result event goes up the queue.",
+        what: "The answer is checked. For SAT, the model must satisfy every clause, and the decoded answer must be a solution of the problem. The model file is written into the folder, and the result event goes up the queue.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "write-files"],
         fill: { "event-queue": 0.4 },
@@ -177,14 +177,14 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "execute_job sends done and run_job returns. Before the process exits, the feeder thread flushes what is still in the buffer.",
+        what: "The job sends done and returns. Before the Job process exits, the event queue feeder sends what is still in the buffer.",
         where: ["sat_core/jobs.py:execute_job"],
         light: ["job-feeder", "event-queue"],
         fill: { "event-queue": 0.3 },
         move: [{ on: "event-queue", item: "done" }],
       },
       {
-        what: "The process is gone with its threads. The reader thread sees it, drains what is left in the pipe and calls _finalize: the final status is saved, the log tail kept and the job published once more. Then _schedule runs again, so a waiting job can take the slot.",
+        what: "The Job process is gone with its threads. The reader sees it, reads what is left in the pipe and finishes the job: it saves the final status and the end of the log, and sends the job once more. Then a waiting job, if any, takes the free slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "db-save", "event-loop", "websocket"],
@@ -194,14 +194,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: done" },
       },
       {
-        what: "In the browser, applyEvents patches the cached job for each message and the result panel, which reads only the cache, redraws: the badge turns to done and the answer appears, here SAT and verified. The reader thread has ended with the job.",
+        what: "In the browser, the live updates patch the cached job for each message. The result panel reads only the cache, so it redraws: the badge turns to done and the answer shows, here SAT and verified. The job event reader has ended with the job.",
         where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/components/SolveResultPanel.tsx:SolveResultPanel"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["live", "cache-patch", "cache", "cache-read", "page"],
         badge: { on: "page", text: "SAT" },
       },
       {
-        what: "The job's folder stays after the job: the page's download link asks the server, which serves model.txt from it. Only deleting the job removes the folder.",
+        what: "The job's folder stays after the job. The page's download link asks the server, which serves the model file from the folder. Only deleting the job removes the folder.",
         where: ["sat_web/api.py:download_file", "sat_web/manager.py:JobManager.delete"],
         light: ["download", "job-folder", "event-loop"],
         move: [{ on: "download", item: "model.txt" }],
@@ -210,15 +210,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does even a tiny solve run in its own process?",
-        a: "Solvers are pure Python that computes, and the GIL lets one thread per process compute at a time. A separate process also can be terminated when a solver ignores Stop, and a crash fails one job instead of the server. The choice is by kind of work, not by measured time.",
+        a: "The solvers are pure Python that computes, and the GIL lets only one thread per process compute at a time. A separate process can also be ended when a solver ignores Stop, and a crash fails one job, not the server. The choice depends on the kind of work, not on measured time.",
       },
       {
         q: "The GIL lets only one thread run at a time. Why does the server still need a lock?",
-        a: "A thread switch can come between any two steps (about every 5 ms and whenever a thread waits on I/O). Without JobManager.lock, a Stop and a done event arriving together could interleave and leave a finished job marked cancelled. The lock makes a change of several steps one step.",
+        a: "A thread switch can come between any two operations (about every 5 ms, and whenever a thread waits on I/O). Without the Job list's lock, a Stop and a done event that arrive together could mix and leave a finished job marked cancelled. The lock makes a change of several operations look like one.",
       },
       {
-        q: "Does the job process write to the database?",
-        a: "No. It writes only its own folder (instance.cnf, model.txt) and sends events up its queue; the server's reader thread applies them and the server alone writes SQLite. One owner of the database means no locking across processes.",
+        q: "Does the Job process write to the Database?",
+        a: "No. It writes only its own folder (the formula and the model) and sends events up its queue. The server's job event reader applies them, and only the server writes to the Database (SQLite). With one owner of the Database, no lock across processes is needed.",
       },
     ],
   },

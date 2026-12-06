@@ -156,7 +156,7 @@ export const SCENARIOS: Scenario[] = [
         what: "run_solver runs the chosen solver as an ordinary function call in this same process: the solver is the main thread. Every few thousand steps it asks the token, so Stop and the deadline can reach it. The other threads still get their turn.",
         where: ["sat_core/solver_registry.py:run_solver", "sat_core/runtime.py:stop_requested"],
         why: {
-          text: "In a job process a run is a function call. A solver child process costs about 0.05 s per run to start and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs, so a child exists only when the job asks for PyPy.",
+          text: "In a job process a run is a function call. A solver child process costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs, so a child exists only when the job asks for PyPy.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         clock: "5 ms: thread switch",
@@ -286,7 +286,7 @@ export const SCENARIOS: Scenario[] = [
         what: "run_case takes case 1. It encodes the formula once, then runs each solver of the plan on that same formula, one after the other. Each run is a function call (run_solver) in the job's main thread: nothing else computes in this process, and without Measure memory no solver child exists.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         why: {
-          text: "A benchmark with one worker runs its cases one after another inside its own job process. A run is a function call because a solver child costs about 0.05 s per run to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same CNF, so their rows compare.",
+          text: "A benchmark with one worker runs its cases one after another inside its own job process. A run is a function call because a solver child costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same CNF, so their rows compare.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         light: ["job-main"],
@@ -371,7 +371,7 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does a benchmark with one worker run all its cases in one process, not one process per case?",
-        a: "A process costs about 0.05 s to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the job process runs its cases one after another as function calls. Parallel runs use a pool, created once and reused, only when workers is above 1 and there is more than one case.",
+        a: "A process costs about 0.05 s on Linux and 0.3 s on Windows to start and to send the formula through, which is nothing for one solve but hours for a benchmark of 200,000 tiny runs. So the job process runs its cases one after another as function calls. Parallel runs use a pool, created once and reused, only when workers is above 1 and there is more than one case.",
       },
       {
         q: "The job process never talks to the browser. How do rows appear while it runs?",
@@ -572,7 +572,7 @@ export const SCENARIOS: Scenario[] = [
         what: "solve_job encodes the problem and calls run_solver. After it has checked the request, run_solver sees the setting and does not run the solver here: it calls run_in_child. The job's main thread is the caller, so it is the one that now waits for the child.",
         where: ["sat_core/jobs.py:solve_job", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "In a job process a run is a function call. A child costs about 0.05 s per run, to start an interpreter and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
+          text: "In a job process a run is a function call. A child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start an interpreter and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         fill: { "event-queue": 0 },
@@ -581,7 +581,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "run_in_child starts the child with subprocess.Popen: a fresh PyPy interpreter that runs python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr. WIZSAT_SOLVER_PYTHON is left out of its environment, so the child runs the solver itself and cannot start children of its own.",
         where: ["sat_core/solver_process.py:run_in_child"],
-        clock: "0.05 s: child start",
+        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: ["child-job", "cj-main", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"],
         light: ["job-main", "spawn-child-job", "child-job"],
       },
@@ -673,7 +673,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         q: "What does PyPy cost, and what does it buy?",
-        a: "Each run starts a child, about 0.05 s to start an interpreter and send the formula through, so tiny runs get slower. Runs of several seconds are about 3 times faster on PyPy. That is why the choice is made per job, in the request, and a job never mixes the two interpreters.",
+        a: "Each run starts a child, about 0.05 s on Linux and 0.3 s on Windows to start an interpreter and send the formula through, so tiny runs get slower. Runs of several seconds are about 3 times faster on PyPy. That is why the choice is made per job, in the request, and a job never mixes the two interpreters.",
       },
     ],
   },
@@ -891,7 +891,7 @@ export const SCENARIOS: Scenario[] = [
           text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process (multiprocessing gives it parent_process()) and leaves with os._exit; the operating system then closes its pipes, and its child, which subprocess started, reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
-        clock: "0.05 s: child start",
+        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
@@ -1158,7 +1158,7 @@ export const SCENARIOS: Scenario[] = [
           text: "A pipe has a small buffer, and a process that writes into a full pipe waits until someone reads. A thread per pipe lets each one wait alone, and leaves the main thread free to check Stop and the deadline.",
           link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
         },
-        clock: "0.05 s: child start",
+        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: ["spawn-child-job", "child-job", "cj-main", "job-writer", "job-reader-out", "job-reader-err", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lines-job", "stderr-tail-job"],
         light: ["job-writer", "job-reader-out", "job-reader-err"],
         without: { spawn: ["spawn-child-job", "child-job", "cj-main", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"], light: ["job-main"] },
@@ -1401,10 +1401,10 @@ export const SCENARIOS: Scenario[] = [
         what: "run_case takes case 1. It encodes the formula once, then runs the first solver on it. run_solver sees WIZSAT_SOLVER_PYTHON and does not run the solver here: it calls run_in_child, and the job's main thread, the caller, waits for the child. run_in_child starts a fresh CPython with subprocess.Popen, running python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "This is the cost that keeps Measure memory off by default: about 0.05 s per run to start a child and send the formula through, nothing for long runs but about 2.8 hours on a benchmark of 200,000 tiny runs. A run's time is the solver's own, taken in the child, so the start is not in it.",
+          text: "This is the cost that keeps Measure memory off by default: about 0.05 s per run on Linux and 0.3 s on Windows to start a child and send the formula through, nothing for long runs but about 2.8 hours (Linux) or 17 hours (Windows) on a benchmark of 200,000 tiny runs. A run's time is the solver's own, taken in the child, so the start is not in it.",
           link: "docs/guide/benchmarking.md#measuring-memory",
         },
-        clock: "0.05 s: child start",
+        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: ["child-job", "cj-main", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"],
         light: ["job-main", "spawn-child-job", "child-job"],
       },
@@ -1516,7 +1516,7 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does Measure memory start a child for every run, when a benchmark normally runs its cases as function calls?",
-        a: "A process's peak memory only ever grows. In the job process, every row after a big case would report that case's peak, so the same run would show different numbers depending on what ran before it. A process that runs exactly one run has the run's own peak. The price is a child per run, about 0.05 s each, and that is why the option is off by default.",
+        a: "A process's peak memory only ever grows. In the job process, every row after a big case would report that case's peak, so the same run would show different numbers depending on what ran before it. A process that runs exactly one run has the run's own peak. The price is a child per run, about 0.05 s each on Linux and 0.3 s on Windows, and that is why the option is off by default.",
       },
       {
         q: "Does the child's start show up in the times of the rows?",
@@ -1579,7 +1579,7 @@ export const SCENARIOS: Scenario[] = [
           text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process (multiprocessing gives it parent_process()) and leaves with os._exit; the operating system then closes its pipes, and its child, which subprocess started, reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
-        clock: "0.05 s: child start",
+        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
@@ -1704,7 +1704,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         q: "What does Measure memory change on PyPy?",
-        a: "Nothing about the processes: on PyPy every run is already in a child, because the job set the variable itself (choose_solver_python). The option only decides whether the rows keep the child's baseline and peak. With it off they are stripped from the row (MEMORY_STATS), so what a row holds follows from the request alone. This variant shows CPython because there the option is what creates the children, and what costs the 0.05 s per run.",
+        a: "Nothing about the processes: on PyPy every run is already in a child, because the job set the variable itself (choose_solver_python). The option only decides whether the rows keep the child's baseline and peak. With it off they are stripped from the row (MEMORY_STATS), so what a row holds follows from the request alone. This variant shows CPython because there the option is what creates the children, and what costs the 0.05 s per run on Linux and 0.3 s on Windows.",
       },
       {
         q: "How does Skip reach a solver child inside a pool worker?",

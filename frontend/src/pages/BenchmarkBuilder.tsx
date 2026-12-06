@@ -572,7 +572,7 @@ function SettingsCard({
         onChange={(event) => onChange({ measureMemory: event.currentTarget.checked })}
       />
       <Text size="xs" c="dimmed" mt="xs">
-        Every run starts in its own process and its peak memory goes into the results. Costs about 0.05 s per run: nothing for long runs, but
+        Every run starts in its own process and its peak memory goes into the results. Costs about 0.05 s per run on Linux and 0.3 s on Windows: nothing for long runs, but
         hours on a benchmark of 200,000 tiny ones. Off, the runs stay in the benchmark's process and have no memory numbers.
       </Text>
 

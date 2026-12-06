@@ -263,8 +263,9 @@ The [benchmarking guide](benchmarking.md) describes each preset exactly.
    - **Measure memory** (off by default): every run starts in its own
      process, which reports its peak memory (MiB) and the memory it had
      before the solver started. A run's own number needs a process of its own,
-     so this costs about 0.05 s per run: nothing for long runs, hours on a
-     benchmark of 200,000 tiny ones. Off, runs have no memory numbers, never 0.
+     so this costs about 0.05 s per run on Linux and 0.3 s on Windows
+     ([performance](performance.md#the-solver-child-process)): nothing for
+     long runs, hours on a benchmark of 200,000 tiny ones. Off, runs have no memory numbers, never 0.
      When on, the Plan panel says so and the Setup tab shows it. See
      [Benchmarking](benchmarking.md#measuring-memory), and
      [performance](performance.md#memory) for what runs measured.

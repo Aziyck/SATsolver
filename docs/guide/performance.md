@@ -349,10 +349,19 @@ the setting" column is that run's own.
 
 What the numbers say:
 
-- **About 0.3 s per run**, almost all of it starting the interpreter:
+- **About 0.3 s per run on Windows**, for a CPython child (0.32 s) and a
+  PyPy child (0.35 s) alike. Almost all of it is starting the interpreter:
   `python -c pass` alone takes 0.3 s on this machine. A benchmark of many
   small cases pays it on every run, so on runs under a second the setting
   makes the total slower, before PyPy's own warm-up is counted.
+- **About 0.05 s per run on Linux**, for a CPython 3.11 child, measured on
+  2026-10-19 while the [memory plan](../plans/done/memory-measurement.md)
+  was written, before `scripts/child_cost.py` existed. Nobody has measured
+  a PyPy child on Linux. Starting a process costs less on Linux than on
+  Windows, so the two figures differ by machine, not by interpreter.
+- **Busy cores slow the start-up.** On 2026-12-06, on the same Windows
+  machine with frontend tests running beside it, the script gave 0.54 s
+  for a CPython child and 0.94 s for a PyPy child (median of 20).
 - **About 5 s more per run at the clause limit.** Without the setting,
   `run_solver` spends its 2.6 s counting the variables. With it, the parent
   counts them too, then encodes the request (`json.dumps`, 0.9 s), and the
@@ -451,7 +460,7 @@ Linux, in the way the plan describes:
 | Approach | What happened | Problem |
 |---|---|---|
 | Peak of the shared job process (`ru_maxrss`) | CDCL on 3-SAT n=200: 39 MB; after a Sudoku 16x16 run the peak stayed at 116 MB | only ever grows: every later row reports the biggest earlier case |
-| The same run alone in a fresh child | baseline 17 MB, peak 21 MB | exact; starting a child costs about 0.05 s |
+| The same run alone in a fresh child | baseline 17 MB, peak 21 MB | exact; starting a CPython child costs about 0.05 s on Linux, 0.3 s on Windows ([the solver child process](#the-solver-child-process)) |
 | `tracemalloc` | the CDCL run took 25.6 s instead of 3.7 s | 7x slower, so times are lost; sees only Python objects |
 | `ru_maxrss` in a child (Linux) | a child of a 316 MB process read 316 MB at start | the child inherits the parent's peak; `VmHWM` in `/proc/self/status` is the child's own |
 

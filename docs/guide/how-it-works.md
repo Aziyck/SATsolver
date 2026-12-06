@@ -421,10 +421,13 @@ another process: it lives in the server. The only things that processes
 share are pipes and the two flags of
 [Talking to a running job](#talking-to-a-running-job).
 
-The job uses a solver child only when it needs one. A child costs about
-0.05 s per run, to start an interpreter and to send the formula through the
-pipe (`scripts/child_cost.py`). For one solve, nobody notices this cost. For
-a benchmark of 200,000 tiny runs, it adds hours. In the job process, a run
+The job uses a solver child only when it needs one. A child costs time on
+every run, to start an interpreter and to send the formula through the
+pipe. A CPython child costs about 0.05 s on Linux and 0.3 s on Windows; a
+PyPy child costs 0.3 s on Windows
+([performance](performance.md#the-solver-child-process)). For one solve,
+nobody notices this cost. For a benchmark of 200,000 tiny runs, it adds
+hours. In the job process, a run
 is a function call.
 
 ### Talking to a running job

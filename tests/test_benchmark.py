@@ -551,10 +551,11 @@ class MeasureMemoryTests(unittest.TestCase):
 class CsvTests(unittest.TestCase):
     def test_one_format_with_parameter_columns(self):
         rows = run_benchmark(parse_request(request(problems=["random_3sat"], segments=[{"variables": 20, "ratio": "3, 4", "seed": 1}])))
-        table = list(csv.DictReader(io.StringIO(rows_to_csv(rows, run_label="J1"))))
+        table = list(csv.DictReader(io.StringIO(rows_to_csv(rows, benchmark_label="J1"))))
 
         self.assertEqual(len(table), 2)
-        self.assertEqual(table[0]["run"], "J1")
+        self.assertEqual(table[0]["benchmark"], "J1")
+        self.assertNotIn("run", table[0])
         self.assertEqual(table[0]["variables"], "20")
         self.assertEqual(table[0]["cnf_clauses"], "60")
         self.assertEqual(table[1]["ratio"], "4.0")
@@ -578,7 +579,7 @@ class CsvTests(unittest.TestCase):
                 {"solver": "probsat", "options": {"random_seed": 3, "max_tries": 2, "max_flips": 500}},
             ],
         )
-        table = list(csv.reader(io.StringIO(rows_to_csv(run_benchmark(parse_request(raw)), run_label="J1"))))
+        table = list(csv.reader(io.StringIO(rows_to_csv(run_benchmark(parse_request(raw)), benchmark_label="J1"))))
         column = {name: index for index, name in enumerate(table[0])}
         for row in table[1:]:
             row[column["elapsed"]] = ""

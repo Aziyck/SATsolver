@@ -97,10 +97,10 @@ export**).
     existing sources (the base columns, the solver stat specs, the parameter
     fields, the CNF feature catalogue), never written by hand. A test checks
     that every column of both CSVs has an entry.
-11. **Compared runs.** With runs compared on the Results page, the extended
-    export covers all of them: `runs.csv` has their rows (the `run` column
-    tells them apart, as today), and a formula that several benchmarks share
-    is one row of `instances.csv` and one CNF file.
+11. **Compared benchmarks.** With benchmarks compared on the Results page,
+    the extended export covers all of them: `runs.csv` has their rows (the
+    `benchmark` column tells them apart, as today), and a formula that
+    several benchmarks share is one row of `instances.csv` and one CNF file.
 12. **The export job.** It is a job of kind `export`: it waits for a free
     job slot like any job, runs in its own worker process, reports progress
     (cases done of cases total), and Stop cancels it. It reads a snapshot
@@ -329,7 +329,7 @@ after this one and the cnf-features plan:
   the benchmark is replaced;
 - open for that plan: whether the old row is kept as history, whether a rerun
   follows the benchmark's limit rules, whether a rerun reuses the case's
-  stored features or computes them again, and how compared runs and live
+  stored features or computes them again, and how compared benchmarks and live
   pages update.
 
 An export made before a rerun becomes outdated (MUST 14), which is all this

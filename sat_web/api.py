@@ -511,7 +511,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = job_or_404(request, job_id)
         rows = await run_in_threadpool(manager_of(request).rows, job)
         return _csv_response(
-            rows_to_csv(rows, run_label=job.label, environment=job.environment), f"{job.label}_benchmark.csv"
+            rows_to_csv(rows, benchmark_label=job.label, environment=job.environment), f"{job.label}_benchmark.csv"
         )
 
     @app.get("/api/export.csv")
@@ -528,7 +528,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job = job_or_404(request, job_id)
             labels.append(job.label)
             for row in await run_in_threadpool(manager_of(request).rows, job):
-                combined.append({**row, "run_label": job.label, "environment": job.environment})
+                combined.append({**row, "benchmark_label": job.label, "environment": job.environment})
         return _csv_response(rows_to_csv(combined), f"benchmark_{'_'.join(labels) or 'empty'}.csv")
 
     def benchmark_or_400(job: Job) -> Job:

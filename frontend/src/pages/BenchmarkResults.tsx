@@ -60,7 +60,7 @@ import { CnfFeaturesSection } from "../components/CnfFeaturesSection";
 import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
-import { draftFromRequest, isGraphSuite, mergeRuns } from "../lib/benchmark";
+import { draftFromRequest, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { interpreterOf } from "../lib/interpreter";
 import { formatValue } from "../lib/params";
@@ -70,7 +70,7 @@ import { DRAFT_KEY } from "./BenchmarkBuilder";
 
 // Module level: React Query reruns a combine whose reference is stable only when a result
 // changes, and shares the structure of its output, so `rows` below is rebuilt only then.
-function loadedRuns(results: { data?: { job_id: number; label: string; rows: BenchmarkRow[] } }[]) {
+function loadedBenchmarks(results: { data?: { job_id: number; label: string; rows: BenchmarkRow[] } }[]) {
   return results.flatMap((query) => (query.data ? [{ jobId: query.data.job_id, label: query.data.label, rows: query.data.rows }] : []));
 }
 
@@ -91,9 +91,9 @@ export default function BenchmarkResults() {
     () => sortedJobs(liveJobs).filter((item) => item.kind === "benchmark" && item.id !== jobId),
     [liveJobs, jobId],
   );
-  const compareRuns = useQueries({
+  const compareBenchmarks = useQueries({
     queries: compare.map((compareId) => rowsOptions(Number(compareId))),
-    combine: loadedRuns,
+    combine: loadedBenchmarks,
   });
 
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
@@ -101,11 +101,11 @@ export default function BenchmarkResults() {
   const suite = isGraphSuite(ownRows);
   const rows = useMemo(
     () =>
-      mergeRuns(
+      mergeBenchmarks(
         { jobId, label: job?.label ?? "", rows: ownRows },
-        compareRuns,
+        compareBenchmarks,
       ),
-    [jobId, job?.label, ownRows, compareRuns],
+    [jobId, job?.label, ownRows, compareBenchmarks],
   );
 
   if (isLoading) return <Loader />;
@@ -236,7 +236,7 @@ export default function BenchmarkResults() {
       <Group gap="xs" align="flex-end">
         <MultiSelect
           label="Compare with other benchmarks"
-          placeholder={otherBenchmarks.length ? "Add runs to overlay" : "No other benchmarks yet"}
+          placeholder={otherBenchmarks.length ? "Add benchmarks to overlay" : "No other benchmarks yet"}
           data={otherBenchmarks.map((item) => ({ value: String(item.id), label: `${item.label}: ${item.title}` }))}
           value={compare}
           onChange={setCompare}
@@ -265,7 +265,7 @@ export default function BenchmarkResults() {
           {rows.length ? <ChartsPanel rows={rows} comparing={comparing} /> : <EmptyRows active={active} />}
         </Tabs.Panel>
         <Tabs.Panel value="runs" pt="md">
-          {rows.length ? <RunsTable rows={rows} catalog={catalog} showRun={comparing} showProblem={suite} onSelect={setSelectedRow} /> : <EmptyRows active={active} />}
+          {rows.length ? <RunsTable rows={rows} catalog={catalog} showBenchmark={comparing} showProblem={suite} onSelect={setSelectedRow} /> : <EmptyRows active={active} />}
         </Tabs.Panel>
         <Tabs.Panel value="setup" pt="md">
           <BenchmarkSetup request={job.request} catalog={catalog} environment={job.environment} interpreter={job.interpreter} />
@@ -304,7 +304,7 @@ function ChartsPanel({ rows, comparing }: { rows: BenchmarkRow[]; comparing: boo
     );
   }, [defaultX, defaultFacet, varying]);
 
-  const seriesOf = useCallback((row: BenchmarkRow) => (comparing ? `${row.run_label} ${row.solver_label}` : row.solver_label), [comparing]);
+  const seriesOf = useCallback((row: BenchmarkRow) => (comparing ? `${row.benchmark_label} ${row.solver_label}` : row.solver_label), [comparing]);
   const seriesOrder = useMemo(() => {
     const order: string[] = [];
     rows.forEach((row) => {
@@ -382,13 +382,13 @@ function ChartsPanel({ rows, comparing }: { rows: BenchmarkRow[]; comparing: boo
 function RunsTable({
   rows,
   catalog,
-  showRun,
+  showBenchmark,
   showProblem,
   onSelect,
 }: {
   rows: BenchmarkRow[];
   catalog: Catalog;
-  showRun: boolean;
+  showBenchmark: boolean;
   showProblem: boolean;
   onSelect: (row: BenchmarkRow) => void;
 }) {
@@ -429,7 +429,7 @@ function RunsTable({
     </div>
   );
 
-  const columns = `60px ${showRun ? "60px " : ""}${showProblem ? "130px " : ""}minmax(180px, 2fr) minmax(110px, 1fr) 90px 90px${statColumns.map(() => " minmax(72px, 90px)").join("")}`;
+  const columns = `60px ${showBenchmark ? "90px " : ""}${showProblem ? "130px " : ""}minmax(180px, 2fr) minmax(110px, 1fr) 90px 90px${statColumns.map(() => " minmax(72px, 90px)").join("")}`;
 
   return (
     <Stack gap="sm">
@@ -446,7 +446,7 @@ function RunsTable({
       <Paper withBorder radius="md" style={{ overflow: "hidden" }} role="table" aria-label="Solver runs" aria-rowcount={filtered.length + 1}>
         <div role="row" aria-rowindex={1} style={{ display: "grid", gridTemplateColumns: columns, gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--wz-hairline)" }} className="wz-num">
           {header("index", "#")}
-          {showRun ? plainHeader("Run") : null}
+          {showBenchmark ? plainHeader("Benchmark") : null}
           {showProblem ? plainHeader("Problem") : null}
           {header("case_label", "Case")}
           {header("solver_label", "Solver")}
@@ -491,7 +491,7 @@ function RunsTable({
                     {row.case_index + 1}
                     {row.repeat > 1 ? `.${row.repeat}` : ""}
                   </Cell>
-                  {showRun ? <Cell>{row.run_label}</Cell> : null}
+                  {showBenchmark ? <Cell>{row.benchmark_label}</Cell> : null}
                   {showProblem ? (
                     <Cell>
                       <Text size="sm" truncate>
@@ -587,7 +587,7 @@ function RowDrawer({ row, jobId, request, catalog, onClose }: { row: BenchmarkRo
             facts={[
               { label: "Problem", value: problem.title },
               ...Object.entries(row.params)
-                .filter(([name]) => name !== "problem" && name !== "run")
+                .filter(([name]) => name !== "problem" && name !== "benchmark")
                 .map(([name, value]) => ({ label: name, value: formatValue(value) })),
               { label: "Repeat", value: row.repeat },
               { label: "CNF variables", value: row.variables },
@@ -606,7 +606,7 @@ function RowDrawer({ row, jobId, request, catalog, onClose }: { row: BenchmarkRo
                 <SolverSettingsTable spec={solverSpec} options={entry.options} />
               ) : (
                 <Text size="sm" c="dimmed">
-                  This run belongs to {row.run_label}; open that benchmark's Setup tab for its settings.
+                  This run belongs to {row.benchmark_label}; open that benchmark's Setup tab for its settings.
                 </Text>
               )}
             </Paper>

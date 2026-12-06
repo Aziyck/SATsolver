@@ -150,7 +150,7 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
 }
 
 /** The rows of one benchmark job, as the results page loads them. */
-export interface RunRows {
+export interface BenchmarkRows {
   jobId: number;
   label: string;
   rows: readonly BenchmarkRow[];
@@ -162,21 +162,21 @@ export function isGraphSuite(rows: readonly BenchmarkRow[]): boolean {
 }
 
 /**
- * The rows of a benchmark and of the runs compared with it, as one list for the
- * charts and the Runs table: the own rows first, each row labelled with its
- * run (`run_label`) and carrying the id of its job (`job_id`). The problem
- * (for a graph suite) and the run (when comparing) are added to `params`, so
- * they can be a chart axis like any parameter.
+ * The rows of a benchmark and of the benchmarks compared with it, as one list
+ * for the charts and the Runs table: the own rows first, each row labelled with
+ * its benchmark (`benchmark_label`) and carrying the id of its job (`job_id`).
+ * The problem (for a graph suite) and the benchmark (when comparing) are added
+ * to `params`, so they can be a chart axis like any parameter.
  */
-export function mergeRuns(own: RunRows, compared: readonly RunRows[]): BenchmarkRow[] {
+export function mergeBenchmarks(own: BenchmarkRows, compared: readonly BenchmarkRows[]): BenchmarkRow[] {
   const suite = isGraphSuite(own.rows);
   const comparing = compared.length > 0;
-  return [own, ...compared].flatMap((run) =>
-    run.rows.map((row) => ({
+  return [own, ...compared].flatMap((benchmark) =>
+    benchmark.rows.map((row) => ({
       ...row,
-      run_label: run.label,
-      job_id: run.jobId,
-      params: { ...row.params, ...(suite ? { problem: row.problem } : {}), ...(comparing ? { run: run.label } : {}) },
+      benchmark_label: benchmark.label,
+      job_id: benchmark.jobId,
+      params: { ...row.params, ...(suite ? { problem: row.problem } : {}), ...(comparing ? { benchmark: benchmark.label } : {}) },
     })),
   );
 }

@@ -387,7 +387,7 @@ Cancel, skip and rerun return a job summary.
 | `GET /api/jobs/{id}/files/model.txt` | the SAT model as `s SATISFIABLE` and `v` lines |
 | `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000) |
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
-| `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `run` column tells them apart) |
+| `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `benchmark` column tells them apart) |
 | `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256` and `instance.cnf_features` are `null`) |
 | `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
 

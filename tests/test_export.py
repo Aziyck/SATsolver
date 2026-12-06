@@ -84,7 +84,7 @@ def fixed_rows() -> list:
     ]
     dicts = [
         {
-            "run_label": "J7",
+            "benchmark_label": "J7",
             "case_index": 2,
             "problem": "clique",
             "case_label": "nodes=3",
@@ -106,7 +106,7 @@ def fixed_rows() -> list:
 
 class ExportTests(unittest.TestCase):
     def test_fixed_rows_give_the_recorded_csv(self):
-        text = rows_to_csv(fixed_rows(), run_label="J1", environment=ENVIRONMENT)
+        text = rows_to_csv(fixed_rows(), benchmark_label="J1", environment=ENVIRONMENT)
         if os.environ.get("WIZSAT_RECORD_GOLDEN") == "1":
             GOLDEN.write_text(text, encoding="utf-8", newline="")
         self.assertEqual(text, GOLDEN.read_text(encoding="utf-8"))
@@ -124,8 +124,8 @@ class ExportTests(unittest.TestCase):
     def test_a_row_that_carries_its_environment_keeps_it_in_a_combined_export(self):
         # /api/export.csv?jobs=... joins benchmarks from different machines: each row says its own.
         first, second = fixed_rows()[0], fixed_rows()[2]
-        first = {**first.to_dict(), "run_label": "J1", "environment": ENVIRONMENT}
-        second = {**second, "run_label": "J2"}  # carries OTHER_ENVIRONMENT
+        first = {**first.to_dict(), "benchmark_label": "J1", "environment": ENVIRONMENT}
+        second = {**second, "benchmark_label": "J2"}  # carries OTHER_ENVIRONMENT
         table = list(csv.DictReader(io.StringIO(rows_to_csv([first, second]))))
 
         self.assertEqual([row["python"] for row in table], ["CPython 3.11.15", "PyPy 3.10.14"])

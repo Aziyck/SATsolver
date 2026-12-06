@@ -297,8 +297,8 @@ benchmark and keeps the rows so far.
 - **Suspicious runs** alert: rows whose answer failed verification or
   contradicts the known expected answer. The Runs tab can filter to them.
 - **Compare with other benchmarks**: pick earlier benchmarks to show their
-  rows next to these ones, in the charts and the table (each run is labelled
-  by its job, such as J4).
+  rows next to these ones, in the charts and the table (each benchmark is
+  labelled by its job, such as J4).
 - **Charts** tab:
   - **X axis**: any parameter that varies (or the case number);
   - **Split into panels by**: a second parameter, one small chart per value;

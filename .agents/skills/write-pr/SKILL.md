@@ -34,9 +34,8 @@ ruling; measurements; one line of checks.
 
 ## 3. Pull request
 
-Title: the commit subject. Terse, fragments fine (`AGENTS.md`,
-"Conventions"); terms as in `GLOSSARY.md`. Omit a section that would be
-empty.
+Title: the commit subject. Style: `AGENTS.md`, "Conventions".
+Omit a section that would be empty.
 
 An **easy** item gets the opening line and `## Evidence`, nothing else.
 

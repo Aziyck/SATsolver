@@ -1,15 +1,20 @@
 import { Background, ConnectionMode, ReactFlow } from "@xyflow/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { REPOSITORY_URL } from "../lib/learn";
+import { usePersistentState } from "../lib/storage";
+import { layoutParts } from "./catalogue";
 import ChannelEdge from "./ChannelEdge";
 import { graphOf } from "./graph";
 import { DiskNode, ProcessNode, RowNode } from "./nodes";
-import { computeState, emptyState, lastGoodStep, scenarioGraph, stepCss, type Copy, type Scenario, type StepState } from "./player";
+import { computeState, emptyState, lastGoodStep, newParts, scenarioGraph, stepCss, type Copy, type Scenario, type StepState } from "./player";
 import { StepContext, type StepView } from "./stepContext";
 
 const nodeTypes = { process: ProcessNode, row: RowNode, disk: DiskNode };
 const edgeTypes = { channel: ChannelEdge };
 const SPEEDS = [0.5, 1, 2, 4, 8];
+const CODE_OPEN_KEY = "wizsat.processMap.codeOpen";
+/** Every part with its label and explanation; neither depends on the layout. */
+const PARTS = layoutParts();
 
 function labelOf(scenario: Scenario, id: string): string {
   const { parts } = scenarioGraph(scenario);
@@ -119,6 +124,8 @@ export default function ScenarioPage({
   );
 
   const [whyOpen, setWhyOpen] = useState(false);
+  // Kept in this browser: the page is mounted again for each scenario, and a reader who opened the code wants it open there too.
+  const [codeOpen, setCodeOpen] = usePersistentState(CODE_OPEN_KEY, () => false);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the why panel closes when the shown step changes
   useEffect(() => setWhyOpen(false), [shown]);
 
@@ -197,6 +204,7 @@ export default function ScenarioPage({
 
   const current = scenario.steps[Math.max(shown, 0)];
   const last = shown === total - 1;
+  const fresh = useMemo(() => (shown < 0 ? [] : newParts(scenario, shown).map((id) => PARTS.find((p) => p.id === id)!)), [scenario, shown]);
   return (
     <div className="scenario">
       <main className="canvas">
@@ -251,10 +259,18 @@ export default function ScenarioPage({
           <h2>What</h2>
           <p data-testid="what">{current.what}</p>
         </section>
-        <section className="card">
-          <h2>Where</h2>
-          <Where refs={current.where} />
-        </section>
+        {fresh.length ? (
+          <section className="card" aria-labelledby="new-parts">
+            <h2 id="new-parts">New in this step</h2>
+            <ul className="new-parts">
+              {fresh.map((part) => (
+                <li key={part.id}>
+                  <strong>{part.label}</strong> {part.explain}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {current.why ? (
           <section className="card card-why">
             <button type="button" className="why-marker" aria-expanded={whyOpen} onClick={() => setWhyOpen((o) => !o)}>
@@ -279,6 +295,14 @@ export default function ScenarioPage({
                 <p>{item.a}</p>
               </details>
             ))}
+          </section>
+        ) : null}
+        {current.where.length ? (
+          <section className="card card-code">
+            <button type="button" className="code-toggle" aria-expanded={codeOpen} onClick={() => setCodeOpen((o) => !o)}>
+              In the code
+            </button>
+            {codeOpen ? <Where refs={current.where} /> : null}
           </section>
         ) : null}
       </aside>

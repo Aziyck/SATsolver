@@ -39,7 +39,8 @@ snippets only for interfaces.
 
 ## Labels
 
-Every issue has one `difficulty:`, one `area:` and one `type:` label.
+Every issue has one `difficulty:`, one `area:` and one `type:` label. A parent
+issue has the `plan` label instead (see "Dependencies and parents").
 
 | Label | Means |
 |---|---|
@@ -56,6 +57,7 @@ Every issue has one `difficulty:`, one `area:` and one `type:` label.
 | `type: fix` | existing code is wrong or worse than it should be (a bug, a risk, a clean-up); the work starts from a reproduction or from reading the code |
 | `type: feature` | a task of a plan that builds something new; the work starts from the design |
 | `needs-decision` | an owner question is open; work stops |
+| `plan` | a parent issue (`Plan: <name>` or `Audit: <date>`) that groups the issues of one plan or audit; for sorting in the issues list |
 
 The area is the folder the fix touches most; when two tie, the one that holds
 the behaviour change. The difficulty is copied from the item and re-rated
@@ -66,7 +68,8 @@ GitHub's nine default labels (`bug`, `enhancement`, ...) were deleted in
 MIG-5; an agent offered `bug` next to `type: fix` would have to guess.
 Each label has a GitHub description, the one-line "Means" above. Colours:
 one per group (`difficulty:` green to red by level, `area:` one shared
-colour, `type:` one shared colour, `needs-decision` yellow).
+colour, `type:` one shared colour, `needs-decision` yellow,
+`plan` blue).
 
 ## Statuses
 
@@ -89,8 +92,8 @@ and it has no `needs-decision` label.
   sub-issues: one sentence on what it delivers, the link to its file
   (`docs/plans/<name>.md`, or the archived audit file), and nothing copied
   from the file. Its title is `Plan: <name>` or `Audit: <date>`. It carries
-  no difficulty or type label; it has `area:` only when all its children
-  share one.
+  no difficulty or type label; it has the `plan` label, and `area:` only
+  when all its children share one.
 - A finding met while working is a standalone `type: fix` issue with
   `Found while #N`. It becomes a sub-issue of a plan only when the plan
   cannot finish without it, and then it also blocks the task it holds up.

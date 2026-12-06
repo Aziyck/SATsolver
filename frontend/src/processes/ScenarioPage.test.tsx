@@ -1,6 +1,8 @@
 import { act, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithApp } from "../test/render";
+import { layoutParts } from "./catalogue";
+import { newParts } from "./player";
 import ScenarioPage from "./ScenarioPage";
 import { SCENARIOS } from "./scenarios";
 
@@ -84,7 +86,7 @@ describe("ScenarioPage of a what-if scenario", () => {
     const built = document.querySelector('.picture[data-copy="built"] .react-flow__node[data-id="lock"]')!;
     expect([...built.querySelectorAll(".thread-note")].map((line) => line.textContent)).toEqual([
       "held by event loop",
-      "waiting: job-N (reader thread)",
+      "waiting: job event reader",
     ]);
   });
 
@@ -92,6 +94,61 @@ describe("ScenarioPage of a what-if scenario", () => {
     renderWithApp(<ScenarioPage scenario={SCENARIOS[0]} step={0} onStep={() => {}} />);
     expect(document.querySelectorAll(".picture")).toHaveLength(1);
     expect(screen.queryByTestId("failure")).toBeNull();
+  });
+});
+
+describe("ScenarioPage narration (processes-page-plain-language MUST 5, 6)", () => {
+  beforeEach(() => window.localStorage.clear());
+  const parts = layoutParts();
+  const partOf = (id: string) => parts.find((p) => p.id === id)!;
+
+  it("lists the boxes new in a step with their sentence, and no card when none is new", () => {
+    const step = scenario.steps.findIndex((_, i) => newParts(scenario, i).length > 0);
+    const { rerender } = renderWithApp(<ScenarioPage scenario={scenario} step={step} onStep={() => {}} />);
+    const card = screen.getByRole("region", { name: "New in this step" });
+    for (const id of newParts(scenario, step)) {
+      expect(card.textContent).toContain(partOf(id).label);
+      expect(card.textContent).toContain(partOf(id).explain);
+    }
+    const quiet = scenario.steps.findIndex((_, i) => newParts(scenario, i).length === 0);
+    rerender(<ScenarioPage scenario={scenario} step={quiet} onStep={() => {}} />);
+    expect(screen.queryByRole("region", { name: "New in this step" })).toBeNull();
+  });
+
+  it("keeps the code collapsed at first, and open once opened, on the next step and in the next scenario", () => {
+    const codeLinks = () => document.querySelectorAll(".where a").length;
+    const { rerender, unmount } = renderWithApp(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} />);
+    const toggle = screen.getByRole("button", { name: "In the code" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(codeLinks()).toBe(0);
+    fireEvent.click(toggle);
+    expect(codeLinks()).toBe(scenario.steps[0].where.length);
+    rerender(<ScenarioPage scenario={scenario} step={1} onStep={() => {}} />);
+    expect(screen.getByRole("button", { name: "In the code" }).getAttribute("aria-expanded")).toBe("true");
+    expect(codeLinks()).toBe(scenario.steps[1].where.length);
+    // The app mounts a new page for another scenario (App keys it by scenario).
+    unmount();
+    const other = SCENARIOS[1];
+    renderWithApp(<ScenarioPage scenario={other} step={0} onStep={() => {}} />);
+    expect(screen.getByRole("button", { name: "In the code" }).getAttribute("aria-expanded")).toBe("true");
+    expect(codeLinks()).toBe(other.steps[0].where.length);
+    // Closed, it stays closed the same way.
+    fireEvent.click(screen.getByRole("button", { name: "In the code" }));
+    expect(codeLinks()).toBe(0);
+  });
+
+  it("puts the code section at the bottom of the narration panel", () => {
+    renderWithApp(<ScenarioPage scenario={scenario} step={scenario.steps.length - 1} onStep={() => {}} />);
+    const cards = [...screen.getByRole("complementary", { name: "Narration" }).querySelectorAll("section")];
+    expect(cards.at(-1)?.querySelector("button")?.textContent).toBe("In the code");
+  });
+
+  it("shows a box's sentence when the pointer rests on it", () => {
+    renderWithApp(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} />);
+    for (const id of ["server", "event-loop", "db"]) {
+      const box = document.querySelector(`.react-flow__node[data-id="${id}"] > div`)!;
+      expect(box.getAttribute("title"), id).toBe(partOf(id).explain);
+    }
   });
 });
 

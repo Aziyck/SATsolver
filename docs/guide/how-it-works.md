@@ -106,10 +106,12 @@ sequenceDiagram
    when the job runs. So a script that runs a job without the API gets the
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
-   It writes any pasted formula to `inputs/` in the job folder. The stored
-   request keeps the name, the length and the file name of the formula. Then
-   `submit()` creates the in-memory `Job`, publishes it, and calls
-   `_schedule()`.
+   The stored request keeps the name, the length and the file name of any
+   pasted formula. Then `submit()` creates the in-memory `Job` and lists it
+   in `JobManager.jobs`. Only after that does it write the pasted formula to
+   `inputs/` in the job folder. `reset_numbering` deletes every job folder
+   while the job list is empty, so it could delete a folder written earlier.
+   At the end, `submit()` publishes the job and calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, and spawns the job process. It sets the status to
    `running` and starts the reader thread, which waits on the queue.
@@ -535,7 +537,7 @@ automatically when its parent exits. For that reason, it may not start child
 processes. (This meaning is narrower than the Unix meaning of the word, a
 background service.) A benchmark job must be able to start a pool, so job
 processes are not daemons. Thus they lose the automatic "die with the
-parent". Two things replace it:
+parent". Three things replace it:
 
 - On a normal shutdown, `JobManager.shutdown()` stops the jobs.
 - After a crash, nothing runs `shutdown()`. So every job process and every
@@ -571,25 +573,6 @@ parent". Two things replace it:
   between them would make the child watch the launcher instead of the job.
   The ADR gives the alternatives.
 
-  The parent and the child talk JSON over the standard pipes of the child.
-  The parent writes the request (clauses, solver, options, log level,
-  timeout) as one line on stdin. The child writes one line on stdout for
-  each log message, then one result line (status, model, statistics, error,
-  elapsed), and exits. The stderr pipe carries only error text. The parent
-  reads stderr on its own thread, and quotes it when a run ends without a
-  result.
-
-  `sat_core/solver_protocol.py` builds and checks the lines (`log_message`,
-  `result_message`, `parse_line`), apart from the processes. The parent
-  accepts a line only through `parse_line`. This function rejects a line
-  that is not JSON, has an unknown type, lacks a result field, or carries a
-  model with a status other than SAT. It also turns the string keys of the
-  model back into ints. When `parse_line` rejects a line, the parent kills
-  the child, and the run ends as `ERROR`. But if a stop was already
-  requested, the run ends with the status of the stop. The processes, pipes
-  and threads are in `sat_core/solver_process.py`, and its docstring tells
-  how the two parts fit.
-
 The watchdog itself is a daemon *thread*. This is a third use of the word: a
 thread that does not keep its process alive.
 
@@ -620,6 +603,27 @@ dies, the timer dies with it, and the watchdogs take over. The job process
 exits within a second, and then its pool workers exit. A solver child exits
 when its stdin closes. At the next start, the manager marks the job
 `interrupted`.
+
+#### What the solver child and its parent say
+
+The parent and the solver child talk JSON over the standard pipes of the
+child. The parent writes the request (clauses, solver, options, log level,
+timeout) as one line on stdin. The child writes one line on stdout for each
+log message, then one result line (status, model, statistics, error,
+elapsed), and exits. The stderr pipe carries only error text. The parent
+reads stderr on its own thread, and quotes it when a run ends without a
+result.
+
+`sat_core/solver_protocol.py` builds and checks the lines (`log_message`,
+`result_message`, `parse_line`), apart from the processes. The parent
+accepts a line only through `parse_line`. This function rejects a line
+that is not JSON, has an unknown type, lacks a result field, or carries a
+model with a status other than SAT. It also turns the string keys of the
+model back into ints. When `parse_line` rejects a line, the parent kills
+the child, and the run ends as `ERROR`. But if a stop was already
+requested, the run ends with the status of the stop. The processes, pipes
+and threads are in `sat_core/solver_process.py`, and its docstring tells
+how the two parts fit.
 
 #### Why every pipe has its own thread
 

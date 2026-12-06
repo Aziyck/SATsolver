@@ -1342,7 +1342,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "http", item: "POST" }],
       },
       {
-        what: "As in a solve, a thread of the endpoint thread pool checks the request: it expands the plan into cases and tests every value. The memory switch must be true or false, not the text \"false\" or the number 1, so a client cannot switch it on by accident.",
+        what: "As in a solve, a thread of the endpoint thread pool checks the request: it expands the plan into cases and tests every value. The memory switch must be true or false; the text \"false\" or the number 1 gets a 422 error that names the field.",
         where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/benchmark.py:parse_request", "sat_core/benchmark.py:_parse_measure_memory"],
         light: ["event-loop", "endpoint-pool", "threadpool"],
         move: [{ on: "threadpool", item: "validate" }],
@@ -1392,7 +1392,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "websocket", item: "job: 0/6" }],
       },
       {
-        what: "Before the first case, the benchmark sends every run to a Solver child, as for a job on PyPy. The request is CPython, so the Job process points the children at its own interpreter, through its own environment, and removes that when the benchmark ends.",
+        what: "Before the first case, the benchmark switches on a Solver child for every run, as for a job on PyPy. The request is CPython, so the Job process points the children at its own interpreter, through its own environment, and removes that when the benchmark ends.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/benchmark.py:solver_child_for_memory", "sat_core/jobs.py:choose_solver_python", "sat_core/solver_registry.py:SOLVER_PYTHON_ENV"],
         why: {
           text: "A process's peak memory only ever grows, so the peak of one run exists only in a process that ran just that run. In the shared Job process, every row after a big case would report that case's peak. A child per run gives each run its own number. It is switched on around the whole benchmark, not in the job, so a script that runs a benchmark directly gets it too.",
@@ -1427,7 +1427,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "pipe-stdin-job", item: "request" }],
       },
       {
-        what: "The child reads its own memory twice: a baseline before the solver starts, and the peak after it returns. Both go into the result line with the status, model and time. They belong to this run alone. A platform that cannot report memory leaves them out.",
+        what: "The child reads its own memory twice: a baseline before the solver starts, and the peak after it returns. Both go into the result line. The child ran nothing else, so they belong to this run alone. A platform that cannot report memory leaves them out.",
         where: ["sat_core/solver_process.py:serve", "sat_core/memory.py:peak_memory_mb", "sat_core/solver_protocol.py:result_message"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
         fill: { "pipe-stdout-job": 0.4, "lines-job": 0.4 },
@@ -1509,7 +1509,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: done" },
       },
       {
-        what: "In the browser, the live updates patch the job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. Each row carries its baseline and peak memory, shown in run details, charts and CSV; without it they are absent, never 0.",
+        what: "In the browser, the live updates patch the job. The page shows done with all six rows, kept in the Database and Job list for later visits, and swaps the Stop and Skip case buttons for Rerun. Rows carry their memory numbers; without Measure memory these are absent, never 0.",
         where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/pages/BenchmarkResults.tsx:BenchmarkResults"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["live", "cache-patch", "cache", "cache-read", "page"],

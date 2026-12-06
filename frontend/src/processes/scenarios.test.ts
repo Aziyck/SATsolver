@@ -11,7 +11,6 @@ const NOT_YET_REWRITTEN: string[] = [
   "benchmark-parallel",
   "full-picture",
   "server-dies",
-  "no-pipe-threads",
   "no-lock",
   "benchmark-sequential-memory",
   "full-picture-memory",

@@ -173,6 +173,64 @@ test("no text leaves its box in any step of any scenario", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
+// #287: chips must stay clear of each other and of a box's text. A chip is a channel label or a
+// travelling message (measured where it rests at the end of its trip). Two labels may not overlap,
+// and no chip may cover the text or a badge of a row, a disk or a card. A chip may touch a box's
+// border: that is not text. Light and dark colours do not change a chip's size.
+test("no chip covers another chip or a box's text in any step of any scenario", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(PAGE);
+  const covered: string[] = [];
+  for (const scenario of SCENARIOS) {
+    for (let step = 1; step <= scenario.steps.length; step++) {
+      await page.evaluate((hash) => (location.hash = hash), `#/${scenario.id}/${step}`);
+      await expect(page.getByTestId("step-label")).toHaveText(`Step ${step} of ${scenario.steps.length}`);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const found = await page.evaluate(() => {
+        const tolerance = 1;
+        // Skip the trip: freeze each picture where its messages end up.
+        for (const svg of document.querySelectorAll<SVGSVGElement>("svg")) {
+          svg.pauseAnimations();
+          svg.setCurrentTime(svg.getCurrentTime() + 5);
+        }
+        const meets = (a: DOMRect, b: DOMRect) => a.left < b.right - tolerance && b.left < a.right - tolerance && a.top < b.bottom - tolerance && b.top < a.bottom - tolerance;
+        const result: string[] = [];
+        for (const picture of document.querySelectorAll<HTMLElement>(".picture")) {
+          const copy = picture.getAttribute("data-copy");
+          const labels = [...picture.querySelectorAll<HTMLElement>(".channel-label")].filter((el) => el.getBoundingClientRect().width > 0);
+          const chips = [
+            ...labels.map((el) => ({ el, name: `label "${el.textContent}"` })),
+            ...[...picture.querySelectorAll<SVGGElement>(".message")].map((el) => ({ el, name: `message "${el.textContent}"` })),
+          ];
+          for (let i = 0; i < labels.length; i++) {
+            for (let j = i + 1; j < labels.length; j++) {
+              if (meets(labels[i].getBoundingClientRect(), labels[j].getBoundingClientRect())) result.push(`${copy}: label "${labels[i].textContent}" and label "${labels[j].textContent}"`);
+            }
+          }
+          for (const box of picture.querySelectorAll<HTMLElement>(".thread, .disk, .process-head")) {
+            const where = box.closest(".react-flow__node")?.getAttribute("data-id");
+            const texts: { text: string; rect: DOMRect }[] = [];
+            const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+            for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              if (node.textContent?.trim() && range.getBoundingClientRect().width) texts.push({ text: node.textContent.trim(), rect: range.getBoundingClientRect() });
+            }
+            for (const badge of box.querySelectorAll<HTMLElement>(".badge")) texts.push({ text: `badge ${badge.textContent}`, rect: badge.getBoundingClientRect() });
+            for (const chip of chips) {
+              const rect = chip.el.getBoundingClientRect();
+              for (const t of texts) if (meets(rect, t.rect)) result.push(`${copy}: ${chip.name} covers "${t.text.slice(0, 40)}" of ${where}`);
+            }
+          }
+        }
+        return result;
+      });
+      for (const item of new Set(found)) covered.push(`${scenario.id} step ${step}: ${item}`);
+    }
+  }
+  expect(covered).toEqual([]);
+});
+
 test("below 1366x768 the page says it is best viewed full screen and keeps its layout", async ({ page }) => {
   await page.goto(`${PAGE}#/${SCENARIOS[0].id}/1`);
   await expect(page.locator(".small-note")).toBeHidden();

@@ -1,7 +1,7 @@
 import { Position } from "@xyflow/react";
 import { describe, expect, it } from "vitest";
 import { CHANNELS, centreOf, layoutParts } from "./catalogue";
-import { buildGraph, endAnchor, focusCss, focusOf, canDragRoute, gripOf, labelPoint, portsOf, routeOf, shiftAfterDrag, shiftRange, type ChannelData, type RouteBase, type Port, zonesOf } from "./graph";
+import { buildGraph, bundlePoint, endAnchor, focusCss, focusOf, canDragRoute, gripOf, labelPoint, portsOf, routeOf, shiftAfterDrag, shiftRange, type ChannelData, type RouteBase, type Port, zonesOf } from "./graph";
 
 describe("the graph built from the catalogue", () => {
   const { parts, channels, nodes, edges } = buildGraph();
@@ -137,6 +137,13 @@ describe("where a label chip goes", () => {
 
   it("sits further along its piece when told to", () => {
     expect(labelPoint(e, 0.5, [100, 50], 0.25)).toEqual([25, 10]);
+  });
+
+  it("puts a bundle's chip on the last piece of its first pipe, a little after the turn", () => {
+    // The turn is at x = 100; the piece to the target (x = 200) is 100 long, and 30% of it is 30.
+    expect(bundlePoint(e, 0.5, [100, 50])).toEqual([130, 90]);
+    // Turn at x = 190: the last piece is too short, so the chip keeps the middle.
+    expect(bundlePoint(e, 0.95, [100, 50])).toEqual([100, 50]);
   });
 
   it("sits just outside the card a merged line arrives at, growing away from it", () => {

@@ -10,6 +10,8 @@ export type ChannelData = {
   /** The first channel of a bundle carries the bundle's one chip. */
   bundleLead?: boolean;
   labelNearEnd?: boolean;
+  stopShort?: number;
+  labelDy?: number;
   /** The route before the viewer's change, where the change is saved, and the shift saved there now. */
   route: RouteBase;
   routeKey: string;
@@ -133,6 +135,8 @@ export function graphOf(parts: Part[], channels: Channel[], layout: Layout = DEF
         bundle: channel.bundle,
         bundleLead,
         labelNearEnd: channel.labelNearEnd,
+        stopShort: channel.stopShort,
+        labelDy: channel.labelDy,
         ...demo[channel.id],
       } satisfies ChannelData,
     };
@@ -236,6 +240,17 @@ export function labelPoint(
   if (Math.abs(turnX - e.sourceX) >= ROOM_FOR_LABEL) return [e.sourceX + (turnX - e.sourceX) * at, e.sourceY];
   if (Math.abs(e.targetX - turnX) >= ROOM_FOR_LABEL) return [turnX + (e.targetX - turnX) * at, e.targetY];
   return [turnX, (e.sourceY + e.targetY) / 2];
+}
+
+/**
+ * Where the one chip of a bundle goes: on the last straight piece of the first pipe, a short way
+ * after its turn. The middle of the bundle's trunk lies on the cards' edges and on their badges.
+ */
+export function bundlePoint(e: { sourceX: number; targetX: number; targetY: number }, step: number, middle: [number, number]): [number, number] {
+  const turnX = e.sourceX + (e.targetX - e.sourceX) * step;
+  // A dragged turn can leave a last piece too short for the chip: fall back to the trunk's middle.
+  if (Math.abs(e.targetX - turnX) < ROOM_FOR_LABEL) return middle;
+  return [turnX + (e.targetX - turnX) * 0.3, e.targetY];
 }
 
 /**

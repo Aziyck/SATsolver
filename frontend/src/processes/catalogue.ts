@@ -60,6 +60,10 @@ export type Channel = {
   merged?: string[];
   /** Put the label chip near the far end: merged lines all leave one card, but arrive at different ones. */
   labelNearEnd?: boolean;
+  /** Pixels the label chip moves down from its line (negative: up); parts two lines whose chips would touch. Not used with labelNearEnd. */
+  labelDy?: number;
+  /** How far short of its destination a travelling message stops, as a fraction of the route (default 0.2). */
+  stopShort?: number;
 };
 
 export const HEAD = 38;
@@ -264,9 +268,9 @@ function worker(n: string, y: number) {
   channel(`tasks-${n}`, "queue", ["job-pool", "r"], [`w${n}-main`, "l"], { label: first ? "tasks" : undefined, lane: 0.52 + k, labelAt: 0.4 });
   channel(`results-${n}`, "queue", [`w${n}-main`, "l"], ["job-pool", "r"], { label: first ? "results" : undefined, lane: 0.62 + k, labelAt: 0.25 });
   // benchmark-mirror passes Stop and Skip on (sat_core/parallel.py, run_parallel).
-  channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3 });
-  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78 });
-  channel(`watch-${id}`, "watch", [`w${n}-watchdog`, "l"], ["job", "r"], { lane: 0.9 + k });
+  channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3, labelDy: -5 });
+  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78, labelDy: 5 });
+  channel(`watch-${id}`, "watch", [`w${n}-watchdog`, "l"], ["job", "r"], { lane: 0.9 + k, stopShort: 0.1 });
   solverChild(n, id, `w${n}`, `child-${n}`, `c${n}`, 1990, y, [0.4, 0.6, 0.2]);
 }
 
@@ -276,10 +280,15 @@ worker("2", 600);
 
 // -- the channels between the other parts ------------------------------------
 
+// Chips (labels and messages) stay clear of each other and of a box's text ("no chip covers" in
+// frontend/e2e/visualisation.spec.ts). A chip may lie over a box's border on purpose: put(), token,
+// patch, lines, results, "cnf view, inputs, delete" and the label of the cancel flag sit on the edge
+// of a row or a disk, because the lines they name start or end there and the gap has no room.
+
 channel("http", "http", ["page", "r"], ["event-loop", "l"], { label: "HTTP", both: true });
 // Every endpoint runs on the event loop; it hands slow work to Starlette's thread pool and
 // writes the reply itself when the result is back (sat_web/api.py, run_in_threadpool).
-channel("threadpool", "buffer", ["event-loop", "r"], ["endpoint-pool", "r"], { label: "hand off", both: true, offset: 10, labelNearEnd: true });
+channel("threadpool", "buffer", ["event-loop", "r"], ["endpoint-pool", "r"], { label: "hand off", both: true, offset: 40, labelNearEnd: true, stopShort: 0.5 });
 channel("websocket", "websocket", ["event-loop", "l"], ["live", "r"], { label: "WebSocket" });
 // Pages read only the cache; live.ts patches it with each WebSocket event (frontend/src/api/live.ts).
 channel("cache-patch", "buffer", ["live", "l"], ["cache", "l"], { label: "patch", offset: 12 });
@@ -287,8 +296,8 @@ channel("cache-read", "buffer", ["cache", "l"], ["page", "l"], { label: "read", 
 
 channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
 // The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
-channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4 });
-channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6 });
+channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4, labelDy: -5 });
+channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6, labelDy: 5 });
 channel("terminate", "flag", ["stop-timer", "r"], ["job", "l"], { label: "terminate", lane: 0.2 });
 channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "event queue", lane: 0.6 });
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
@@ -307,7 +316,7 @@ channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 }
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
-channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 10 });
+channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });
 // The mirror reads the same run token the main thread asks (stop_requested).
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
 // A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder

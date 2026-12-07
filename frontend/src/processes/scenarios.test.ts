@@ -4,35 +4,24 @@ import { computeState, scenarioGraph } from "./player";
 import { codeNameProblems, lengthProblems } from "./plainText";
 import { SCENARIOS } from "./scenarios";
 
-// The ids of the scenarios whose text is not yet in plain language (plan docs/plans/processes-page-plain-language.md).
-// The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
-const NOT_YET_REWRITTEN: string[] = [
-  "benchmark-sequential-memory",
-  "full-picture-memory",
-];
-
+// Every scenario is in plain language (plan docs/plans/done/processes-page-plain-language.md).
 describe("the plain text of the scenarios", () => {
-  it("skips only scenarios that exist", () => {
-    for (const id of NOT_YET_REWRITTEN) expect(SCENARIOS.map((s) => s.id), id).toContain(id);
-  });
-
   for (const s of SCENARIOS) {
-    const rewritten = !NOT_YET_REWRITTEN.includes(s.id);
     // Code names belong in "where"; the text a reader sees outside "In the code" names none.
-    it.skipIf(!rewritten)(`"${s.id}" names no code in its steps, why texts, explanation or questions`, () => {
+    it(`"${s.id}" names no code in its steps, why texts, explanation or questions`, () => {
       expect(codeNameProblems(s)).toEqual([]);
     });
 
-    it.skipIf(!rewritten)(`"${s.id}" keeps every step's what within the word limit`, () => {
+    it(`"${s.id}" keeps every step's what within the word limit`, () => {
       expect(lengthProblems(s)).toEqual([]);
     });
   }
 });
 
 // A step that tells the reader a message passes the Job list's lock must show the lock on the picture
-// (issue #312); a step that says the lock is released is left out. Only the rewritten scenarios are checked; the others are rewritten one by one.
+// (issue #312); a step that says the lock is released is left out.
 describe("the lock in the text of a step", () => {
-  for (const s of SCENARIOS.filter((x) => !NOT_YET_REWRITTEN.includes(x.id))) {
+  for (const s of SCENARIOS) {
     it(`"${s.id}" lights the lock in every step that names it`, () => {
       const missing = s.steps.flatMap((step, i) => (/\block\b/i.test(step.what) && !/releas/i.test(step.what) && !step.light?.includes("lock") && !step.lock && !step.badge ? [`step ${i + 1}`] : []));
       expect(missing).toEqual([]);
@@ -278,8 +267,8 @@ describe("the what-if scenarios", () => {
   const byId = (id: string) => SCENARIOS.find((s) => s.id === id)!;
 
   it("come last of the nine, no pipe threads before no lock", () => {
-    // The variants of VIS-6 follow the nine and are reached through a toggle.
-    expect(SCENARIOS.filter((s) => !s.variant).slice(-2).map((s) => s.id)).toEqual(["no-pipe-threads", "no-lock"]);
+    expect(SCENARIOS).toHaveLength(9);
+    expect(SCENARIOS.slice(-2).map((s) => s.id)).toEqual(["no-pipe-threads", "no-lock"]);
   });
 
   it("show the broken copy ending in a red badge that names the failure, and the as-built copy ending well", () => {
@@ -332,121 +321,28 @@ describe("the what-if scenarios", () => {
   });
 });
 
-// The Measure memory toggle of scenarios 2 and 6 (VIS-6, docs/plans/done/process-visualiser.md SHOULD 1):
-// switched on, every run is in a solver child, on CPython too (sat_core/benchmark.py:solver_child_for_memory).
-describe("the Measure memory variants", () => {
-  const byId = (id: string) => SCENARIOS.find((s) => s.id === id)!;
-  const idsOf = (id: string) => scenarioGraph(byId(id)).parts.map((p) => p.id);
-  const channelsOf = (id: string) => scenarioGraph(byId(id)).channels.map((c) => c.id);
-  const whereOf = (id: string) => byId(id).steps.flatMap((step) => step.where);
-  const spawns = (id: string, part: string) => byId(id).steps.filter((step) => step.spawn?.includes(part as never)).length;
-  const CHILD = ["child-job", "cj-main", "cj-lifeline", "job-writer", "job-reader-out", "job-reader-err"];
+// Measure memory has no scenario of its own: the full picture tells it next to PyPy, because both send
+// every run to a solver child (sat_core/benchmark.py:solver_child_for_memory).
+describe("Measure memory in the full picture", () => {
+  const s = SCENARIOS.find((x) => x.id === "full-picture")!;
+  const where = s.steps.flatMap((step) => step.where);
 
-  it("exist for the sequential benchmark and the full picture only, after the nine scenarios", () => {
-    const variants = SCENARIOS.filter((s) => s.variant);
-    expect(variants.map((s) => s.variant!.of).sort()).toEqual(["benchmark-sequential", "full-picture"]);
-    for (const v of variants) {
-      expect(v.id).toBe(`${v.variant!.of}-memory`);
-      expect(v.variant!.label).toBe("Measure memory");
-      expect(SCENARIOS.findIndex((s) => s === v)).toBeGreaterThanOrEqual(9);
-      expect(byId(v.variant!.of).variant).toBeUndefined();
-    }
-    expect(SCENARIOS.slice(0, 9).every((s) => !s.variant)).toBe(true);
-  });
-
-  it("every variant names an existing scenario, and its align maps each of its steps to one of that scenario's, in order", () => {
-    for (const v of SCENARIOS.filter((s) => s.variant)) {
-      const base = byId(v.variant!.of);
-      expect(base, v.id).toBeDefined();
-      expect(base.variant, v.id).toBeUndefined();
-      const align = v.variant!.align;
-      if (!align) {
-        expect(v.steps.length, v.id).toBe(base.steps.length);
-        continue;
-      }
-      expect(align.length, v.id).toBe(v.steps.length);
-      for (const [i, to] of align.entries()) {
-        expect(to, `${v.id} step ${i + 1}`).toBeGreaterThanOrEqual(i === 0 ? 0 : align[i - 1]);
-        expect(to, `${v.id} step ${i + 1}`).toBeLessThan(base.steps.length);
-      }
-      // Every step of the scenario has a counterpart in the variant, so the toggle can start from any of them.
-      for (let j = 0; j < base.steps.length; j++) expect(align, `${v.id} base step ${j + 1}`).toContain(j);
-    }
-  });
-
-  it("the sequential variant's steps line up with the base's by what happens", () => {
-    // The row of run 1 is put on the queue at base step 9 and variant step 12; the reader takes it at 10 and 13.
-    const base = byId("benchmark-sequential").steps;
-    const v = byId("benchmark-sequential-memory").steps;
-    const align = byId("benchmark-sequential-memory").variant!.align!;
-    for (const [j, i] of [[8, 11], [9, 12], [14, 17]]) {
-      expect(align[i], `variant step ${i + 1}`).toBe(j);
-      expect(v[i].where, `variant step ${i + 1}`).toContain(base[j].where[0]);
-    }
-  });
-
-  it("the sequential variant draws the solver child, its three pipe threads and its pipes; the scenario as before does not", () => {
-    const ids = idsOf("benchmark-sequential-memory");
-    for (const wanted of [...CHILD, "job", "job-main", "reader", "lock", "db"]) expect(ids, wanted).toContain(wanted);
-    for (const unwanted of ["job-pool", "job-mirror", "worker-1"]) expect(ids, unwanted).not.toContain(unwanted);
-    expect(channelsOf("benchmark-sequential-memory")).toEqual(expect.arrayContaining(["pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lines-job", "stderr-tail-job", "lifeline-job", "spawn-child-job"]));
-    for (const id of CHILD) expect(idsOf("benchmark-sequential"), id).not.toContain(id);
-  });
-
-  it("the sequential variant starts a child for each run and ends it with the run, on CPython", () => {
-    const s = byId("benchmark-sequential-memory");
-    // Alive between its spawn and its fade, gone before the next spawn: one child per run, not one for the job.
-    let alive = false;
-    let trips = 0;
-    for (const [i, step] of s.steps.entries()) {
-      if (step.spawn?.includes("child-job")) {
-        expect(alive, `step ${i + 1} spawns a child while one lives`).toBe(false);
-        trips++;
-      }
-      alive = computeState(s, i).alive.has("child-job");
-    }
-    expect(trips).toBeGreaterThanOrEqual(2);
-    expect(alive).toBe(false);
-    expect(whereOf("benchmark-sequential-memory")).toEqual(
-      expect.arrayContaining(["sat_core/benchmark.py:solver_child_for_memory", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:serve", "sat_core/benchmark.py:run_case"]),
-    );
-    // The linked code tells the rest: the request's Measure memory switch, and the child's two readings.
-    expect(whereOf("benchmark-sequential-memory")).toEqual(expect.arrayContaining(["sat_core/benchmark.py:_parse_measure_memory", "sat_core/memory.py:peak_memory_mb"]));
-    // Which interpreter runs the child is in no step's data, so the text says it: the fact is the wording.
-    expect(s.steps.map((step) => step.what).join("\n")).toMatch(/CPython/);
-    // The reason is given where the decision is: a peak only grows, so only a process of one run has the run's own.
-    expect(s.steps.some((step) => step.why?.link === "docs/guide/benchmarking.md#measuring-memory")).toBe(true);
-  });
-
-  it("the full-picture variant is the same picture with the children on CPython: same parts, same number of steps", () => {
-    const base = byId("full-picture");
-    const v = byId("full-picture-memory");
-    expect(idsOf("full-picture-memory")).toEqual(idsOf("full-picture"));
-    expect(v.layout).toEqual(base.layout);
-    expect(v.steps.length).toBe(base.steps.length);
-    expect(spawns("full-picture-memory", "child-1")).toBe(spawns("full-picture", "child-1"));
-    // The job does not choose PyPy (it clears the setting for CPython): Measure memory points the children at its own interpreter, before the pool exists.
-    const where = whereOf("full-picture-memory");
-    expect(where).toContain("sat_core/benchmark.py:solver_child_for_memory");
-    // Step 1: the job clears the PyPy setting, then Measure memory sets it again; the base, on PyPy, never does the second.
-    expect(v.steps[0].where).toEqual(expect.arrayContaining(["sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:solver_child_for_memory"]));
-    expect(base.steps[0].where).not.toContain("sat_core/benchmark.py:solver_child_for_memory");
-    // The child reads its memory (the result line's peak) in the run's own process.
-    expect(where).toContain("sat_core/solver_process.py:serve");
+  it("is the only reason besides PyPy that a benchmark has solver children", () => {
+    // Step 1: the job sets the child setting for PyPy or for Measure memory, before the pool exists.
+    expect(s.steps[0].where).toEqual(expect.arrayContaining(["sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:solver_child_for_memory"]));
     // Which interpreter runs the children is in no step's data, so the text says it: the fact is the wording.
-    const text = v.steps.map((step) => step.what).join("\n");
-    expect(text).toMatch(/CPython/);
-    expect(text).not.toMatch(/interpreter pypy|PyPy path/);
-    expect(v.steps.some((step) => step.why?.link === "docs/guide/benchmarking.md#measuring-memory")).toBe(true);
+    expect(s.steps[0].what).toMatch(/PyPy/);
+    expect(s.steps[0].what).toMatch(/Measure memory/);
+    expect(s.steps[0].why?.text).toMatch(/CPython/);
+    // The sequential benchmark on CPython draws no child.
+    const sequential = scenarioGraph(SCENARIOS.find((x) => x.id === "benchmark-sequential")!).parts.map((p) => p.id);
+    expect(sequential).not.toContain("child-job");
   });
 
-  it("the full-picture variant keeps the Skip and Stop steps of the base: the same parts light and move", () => {
-    const base = byId("full-picture");
-    const v = byId("full-picture-memory");
-    for (const [i, step] of base.steps.entries()) {
-      if (step.move?.some((m) => m.on === "skip-counter-1" || m.on === "cancel-event-1")) {
-        expect(v.steps[i].move, `step ${i + 1}`).toEqual(step.move);
-      }
-    }
+  it("reads each run's memory in the run's own child, and says why", () => {
+    expect(where).toEqual(expect.arrayContaining(["sat_core/solver_process.py:serve", "sat_core/memory.py:peak_memory_mb"]));
+    // The reason is given where the child ends: a peak only grows, so only a process of one run has the run's own.
+    expect(s.steps.some((step) => step.why?.link === "docs/guide/benchmarking.md#measuring-memory" && /peak/.test(step.why.text))).toBe(true);
+    expect(s.questions.some((x) => /Measure memory/.test(x.a))).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 // The checks that keep the text of "How WizSAT runs" plain and short (plan
-// docs/plans/processes-page-plain-language.md, MUST 1 to 3). Pure code: the
+// docs/plans/done/processes-page-plain-language.md, MUST 1 to 3). Pure code: the
 // tests in scenarios.test.ts apply it to every scenario; nothing here is shown.
 
 import type { Scenario } from "./player";

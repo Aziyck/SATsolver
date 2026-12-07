@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from typing import Any, Iterable, Mapping, Sequence, TextIO
@@ -66,6 +67,9 @@ EXTENDED_RESERVED = frozenset(FEATURE_KEYS) | set(FEATURE_STATUS_COLUMNS)
 NO_STORED_FEATURES = "no stored features"
 
 
+_PARAM_PREFIX = re.compile(r"^(param_)+")
+
+
 def csv_columns(
     rows: Iterable[BenchmarkRow | dict[str, Any]], extra_reserved: Iterable[str] = ()
 ) -> tuple[list[str], list[str]]:
@@ -81,7 +85,9 @@ def csv_columns(
             if name not in param_names:
                 param_names.append(name)
     reserved = set(BASE_COLUMNS) | set(STAT_COLUMNS) | set(MACHINE_COLUMNS) | {"error"} | set(extra_reserved)
-    headers = [f"param_{name}" if name in reserved else name for name in param_names]
+    # A name that only looks like an earlier prefixed header ("param_status") is prefixed too, so two
+    # parameters never share a header, whatever the order they appear in.
+    headers = [f"param_{name}" if _PARAM_PREFIX.sub("", name) in reserved else name for name in param_names]
     columns = list(BASE_COLUMNS[:4]) + headers + list(BASE_COLUMNS[4:]) + list(STAT_COLUMNS) + ["error"] + list(MACHINE_COLUMNS)
     return param_names, columns
 

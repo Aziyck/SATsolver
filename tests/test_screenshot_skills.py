@@ -1,0 +1,52 @@
+"""The Claude and Codex copies of the item skills give the same screenshot steps (#337).
+
+The Codex copies in .agents/skills/ may lag behind in other ways; this pins
+only the one step that has a script (scripts/screenshots.py).
+"""
+
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+WRITE_PR = (
+    ".claude/skills/write-pr/SKILL.md",
+    ".agents/skills/write-pr/SKILL.md",
+)
+DO_ITEM = (
+    ".claude/skills/do-item/SKILL.md",
+    ".agents/skills/do-item/references/workflow.md",
+)
+
+
+def text(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+class ScreenshotSkillTests(unittest.TestCase):
+    def test_write_pr_names_the_commands_the_section_and_the_wording_heading(self):
+        for path in WRITE_PR:
+            body = text(path)
+            for needle in (
+                "scripts/screenshots.py shoot",
+                "scripts/screenshots.py print",
+                "## Screenshots",
+                "## Wording, before and after",
+                "<N>-<what>-before.png",
+            ):
+                self.assertIn(needle, body, f"{path} lacks {needle!r}")
+
+    def test_write_pr_puts_screenshots_before_shape_for_every_difficulty(self):
+        for path in WRITE_PR:
+            body = text(path)
+            self.assertLess(body.index("`## Screenshots`"), body.index("`## Shape`"), path)
+            easy = body[body.index("An **easy** item"):body.index("1. **Opening line**")]
+            self.assertIn("## Screenshots", easy, f"{path}: an easy item that a user sees also needs the section")
+
+    def test_do_item_takes_the_before_shots_with_the_script(self):
+        for path in DO_ITEM:
+            self.assertIn("scripts/screenshots.py shoot main", text(path), path)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -413,7 +413,7 @@ function RunsTable({
 
   const header = (key: SortKey, label: string, align: "left" | "right" = "left") => (
     <div role="columnheader" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
-      <UnstyledButton onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key !== "index" && key !== "case_label" })} style={{ fontWeight: 600, fontSize: 13, textAlign: align, width: "100%" }}>
+      <UnstyledButton onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key !== "index" && key !== "case_label" })} style={{ display: "block", fontWeight: 600, fontSize: 13, textAlign: align, width: "100%" }}>
         <Group gap={2} justify={align === "right" ? "flex-end" : "flex-start"} wrap="nowrap">
           {label}
           {sort.key === key ? sort.desc ? <IconChevronDown size={12} /> : <IconChevronUp size={12} /> : null}
@@ -423,9 +423,9 @@ function RunsTable({
   );
   const plainHeader = (label: string) => (
     <div role="columnheader">
-      <Text fw={600} fz={13}>
+      <Group gap={2} wrap="nowrap" style={{ fontWeight: 600, fontSize: 13 }}>
         {label}
-      </Text>
+      </Group>
     </div>
   );
 

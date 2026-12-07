@@ -66,9 +66,7 @@ by where it ran. Never read a transcript whole.
   attempt and no workaround. List the session IDs not read, with their pull
   requests. Give the owner this line to paste, with the IDs filled in:
   `Read cloud sessions <ids> with one haiku subagent each, using list_events, for this retro.`
-  On that message, retry once. Tell the owner in one line that an
-  `autoMode.allow` entry in `~/.claude/settings.json` lets the step run
-  without asking. The skill does not edit settings.
+  On that message, retry once.
 
 A session you cannot read is a gap in the evidence: name it in the report,
 with its pull requests.

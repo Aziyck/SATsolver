@@ -52,10 +52,24 @@ by where it ran. Never read a transcript whole.
   > same id), each cut to 300 characters; then one line with the pages read
   > and whether `has_more` was still true. At most 60 lines.
 
-  If `list_events` refuses the ID or the report is empty, say so and work
-  from the pull requests.
+  This step works in a cloud session, where it was written. A local desktop
+  session cannot read cloud sessions: its `list_events` takes only
+  `session_id`, `limit` and `before_uuid`, and answers `not found` for a
+  `session_...` ID.
 
-A session you cannot read is a gap in the evidence: name it in the report.
+- **Before the cloud step,** check the loaded `list_events` schema. When it
+  has no `kinds` and `before_id`, or it answers `not found` for a
+  `session_...` ID, the sessions are unreadable here. List the session IDs
+  with their pull requests and work from the pull requests.
+- **When the `Agent` call is refused** (auto mode can refuse it as
+  "Undermining Oversight") **or the report is empty:** make no second
+  attempt and no workaround. List the session IDs not read, with their pull
+  requests. Give the owner this line to paste, with the IDs filled in:
+  `Read cloud sessions <ids> with one haiku subagent each, using list_events, for this retro.`
+  On that message, retry once.
+
+A session you cannot read is a gap in the evidence: name it in the report,
+with its pull requests.
 
 ## 2. Look for
 

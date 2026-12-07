@@ -286,10 +286,10 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "websocket", item: "job: 0/6" }],
       },
       {
-        what: "The main thread takes case 1. It builds the formula once, then runs each solver of the plan on it, one after the other. Each run is a plain function call: nothing else computes in this process, and no solver child exists unless Measure memory is on.",
+        what: "The main thread takes case 1. It builds the formula once, then runs each solver of the plan on it, one after the other. Each run is a function call: nothing else computes in this process, and no solver child exists unless Measure memory is on.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver"],
         why: {
-          text: "A benchmark with one worker runs its cases one after another inside its own Job process. A run is a function call because a solver child costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same formula, so their rows compare.",
+          text: "A benchmark with one worker runs its cases one after another inside its own Job process. A run is a function call because a solver child costs about 0.05 s per run on Linux and 0.3 s on Windows to start and to send the formula through: invisible for one solve, hours for 200,000 tiny runs. Both solvers see the same formula, so their rows compare. With Measure memory on, this process starts a solver child for each run instead, as the full picture shows for its workers.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         light: ["job-main"],
@@ -850,7 +850,7 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: "full-picture",
-    title: "Parallel benchmark on PyPy: the full picture",
+    title: "Parallel benchmark with solver children: the full picture",
     parts: [
       "server", "event-loop", "reader",
       "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool",
@@ -862,15 +862,19 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
     steps: [
       {
-        what: "A benchmark of 6 cases with 2 solvers each, run by 2 workers on PyPy. The picture shows four levels of processes: the server, the job process, the pool workers and the solver children. The job process is running and has put the PyPy path into its own environment.",
-        where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:run_benchmark"],
+        what: "A benchmark of 6 cases with 2 solvers each, run by 2 workers. Each run goes to a solver child, for one of two reasons: the job runs on PyPy, or Measure memory is on. The picture shows four levels of processes: server, job process, pool workers and solver children.",
+        where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:run_benchmark", "sat_core/benchmark.py:_parse_measure_memory", "sat_core/benchmark.py:solver_child_for_memory"],
+        why: {
+          text: "On PyPy, each solver child is a new PyPy program. With Measure memory on normal Python (CPython), each child is a new copy of the same Python the job uses. It starts for one run and ends with it. Everything after this step works the same either way.",
+          link: "docs/guide/benchmarking.md#measuring-memory",
+        },
         light: ["job-main"],
       },
       {
-        what: "The job process makes the cancel event and skip counter, starts the Stop and Skip relay and creates the pool. Its two workers inherit the PyPy setting, so the whole benchmark runs on one interpreter. Only two workers are drawn: with N workers there are N, and so on.",
+        what: "The job process makes the cancel event and skip counter, starts the Stop and Skip relay and creates the pool. Its two workers inherit the setting that sends runs to a child, set before they start. Only two workers are drawn: with N workers there are N, and so on.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
-          text: "The choice of interpreter belongs to the whole job: the job process sets it in itself before any run, and its pool workers inherit it. One benchmark never mixes interpreters, so its times compare the algorithms and not the interpreters.",
+          text: "The child setting belongs to the whole job: the job process sets it in itself before any run, and its pool workers inherit it. One benchmark never mixes interpreters, or runs in a child with runs in place, so its times compare the algorithms.",
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
         clock: "0.1 s: relay check",
@@ -892,7 +896,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Worker 1 reaches its first solver. Because the setting asks for PyPy, it starts its own solver child, with three pipe threads and the request on stdin, as in \"A solve on PyPy\". Worker 2 does the same. All four levels are now alive.",
+        what: "Worker 1 reaches its first solver. Because of the setting, it starts its own solver child, with three pipe threads and the request on stdin, as in \"A solve on PyPy\". Worker 2 does the same. All four levels are now alive.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
           text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process and leaves at once when it is gone. The operating system then closes its pipes, and its child reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
@@ -917,7 +921,11 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         what: "The first runs end: each child writes its result line and exits, and the worker's main thread takes the line. The run's pipe threads end with it. The case's second solver starts a new child: one child per run.",
-        where: ["sat_core/solver_process.py:serve", "sat_core/solver_process.py:run_in_child"],
+        where: ["sat_core/solver_process.py:serve", "sat_core/solver_process.py:run_in_child", "sat_core/memory.py:peak_memory_mb"],
+        why: {
+          text: "A process's peak memory only goes up. In a shared process, every row after a big case would report that case's peak. A child that runs one run reports that run's own peak. It reads memory before the solver starts and after it ends, and the row keeps both numbers when Measure memory is on.",
+          link: "docs/guide/benchmarking.md#measuring-memory",
+        },
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
@@ -1018,8 +1026,8 @@ export const SCENARIOS: Scenario[] = [
     ],
     questions: [
       {
-        q: "Which processes exist while a parallel benchmark runs on PyPy, and who starts whom?",
-        a: "The server starts the job process. The job process starts the pool's N workers, which inherit the PyPy setting, and each worker starts a solver child per run, on PyPy. So there are the server, one job process, N workers and up to N children at a time. Each process talks only to the one that started it.",
+        q: "Which processes exist while a parallel benchmark runs with solver children, and who starts whom?",
+        a: "The server starts the job process. The job process starts the pool's N workers, which inherit the setting, and each worker starts a solver child per run, on PyPy or on the job's own Python. So there are the server, one job process, N workers and up to N children at a time. Each process talks only to the one that started it. On PyPy, Measure memory changes no process: it only decides whether the rows keep the memory numbers. With it off they are left out, never shown as 0.",
       },
       {
         q: "What happens to all of them if the server is killed?",
@@ -1027,7 +1035,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         q: "How does Skip reach a solver child inside a pool worker?",
-        a: "The server sets the job's skip flag. The Stop and Skip relay turns it into +1 on the shared skip counter. The worker's token sees the counter differ from the value it remembered, and the worker checks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching.",
+        a: "The server sets the job's skip flag. The Stop and Skip relay turns it into +1 on the shared skip counter. The worker's token sees the counter differ from the value it remembered, and the worker checks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching. A skipped run has no memory numbers, because its child was killed before it could report.",
       },
     ],
   },
@@ -1331,395 +1339,6 @@ export const SCENARIOS: Scenario[] = [
       {
         q: "Can the Job list's lock and the Database's lock deadlock?",
         a: "No. The Job list calls the Database while it holds its lock, and the Database never calls back. So the order is always Job list, then Database. The Job list's lock is also never held while waiting on a process: the Stop timer ends the process after it has released the lock.",
-      },
-    ],
-  },
-  {
-    id: "benchmark-sequential-memory",
-    title: "A sequential benchmark, with Measure memory",
-    // The four steps that start, run and end the first child all belong to base step 8, where run_case takes case 1.
-    variant: { of: "benchmark-sequential", label: "Measure memory", align: [0, 1, 2, 3, 4, 5, 6, 7, 7, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
-    parts: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "child-job", "cj-main", "cj-lifeline", "job-writer", "job-reader-out", "job-reader-err"],
-    layout: { browser: [0, 0], server: [420, 0], db: [420, 330], job: [920, 0], "child-job": [1500, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "threadpool"],
-    steps: [
-      {
-        what: "The user has set up a benchmark of 3 cases with 2 solvers each (6 runs, one worker), switches on Measure memory and clicks Run. The page sends POST /api/jobs with kind benchmark and the plan as the request: measure_memory is true, and the interpreter is the default, CPython.",
-        where: ["frontend/src/api/queries.ts:useCreateJob"],
-        light: ["page", "http", "event-loop"],
-        move: [{ on: "http", item: "POST" }],
-      },
-      {
-        what: "As for a solve, create_job hands the check to a thread of the endpoint pool. validate_job calls parse_request, which expands the plan into its cases and checks every value; a bad one is refused with a 422 that names the field. The normalized request is what the job will run. measure_memory is accepted only as a JSON boolean: the text false or the number 1 is a 422, so a client cannot switch memory on by accident.",
-        where: ["sat_web/api.py:create_job", "sat_web/api.py:validate_job", "sat_core/benchmark.py:parse_request", "sat_core/benchmark.py:_parse_measure_memory"],
-        light: ["event-loop", "endpoint-pool", "threadpool"],
-        move: [{ on: "threadpool", item: "validate" }],
-      },
-      {
-        what: "submit saves the job as queued in SQLite, adds it under JobManager.lock and publishes it. _schedule finds a free slot, and _start makes the event queue and the two flags, spawns the job process and starts the reader thread job-N. These are steps 4 to 7 of the solve: the manager treats every kind alike, and the kind only travels to run_job as an argument.",
-        where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
-        spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
-        light: ["lock", "lock-loop", "db-save", "db", "spawn-job", "job"],
-        move: [{ on: "db-save", item: "insert" }],
-        lock: { holder: "event-loop" },
-        badge: { on: "lock", text: "J1: running" },
-      },
-      {
-        what: "The page gets the 201 reply and opens the job's results page. It fetches the job and the rows so far (GET /api/jobs/1/rows, on a pool thread that reads the job's row list under the lock): there are none yet. From now on rows reach the page only through the WebSocket.",
-        where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows"],
-        light: ["http", "page", "cache", "cache-read", "endpoint-pool", "lock-pool", "lock"],
-        move: [{ on: "http", item: "201 + job", back: true }],
-        lock: { holder: "endpoint-pool" },
-      },
-      {
-        what: "In the job process, run_job starts parent-watchdog and builds the run token, as for a solve. execute_job puts the environment event first; the queue's feeder thread, started by that first put(), sends it into the pipe.",
-        where: ["sat_core/jobs.py:run_job", "sat_core/parallel.py:exit_when_parent_dies", "sat_core/jobs.py:execute_job"],
-        clock: "1 s: watchdog check",
-        spawn: ["job-watchdog", "watch-job", "job-feeder", "put"],
-        light: ["job-watchdog", "watch-job", "job-main", "put", "job-feeder"],
-        fill: { "event-queue": 0.2 },
-        move: [{ on: "event-queue", item: "environment" }],
-      },
-      {
-        what: "execute_job calls benchmark_job, which parses the stored request again (parse_request is deterministic, so the job gets the plan the server checked) and calls run_benchmark. That puts a plan event first: 3 cases x 2 solvers = 6 runs, none done. The reader applies it under the lock. A plan or progress event only marks the job dirty; every 0.2 s the event loop's flusher publishes the dirty summaries, so the progress bar moves in steps and not on every event.",
-        where: ["sat_core/jobs.py:benchmark_job", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager.flush_summaries"],
-        why: {
-          text: "A benchmark of tiny runs changes its progress thousands of times a second, and one WebSocket message per change would flood the browser. Progress only marks the job dirty and one flusher publishes dirty summaries every 0.2 s. Rows and results are not throttled: they are data the page needs, so each is published as it arrives.",
-          link: "docs/guide/how-it-works.md#live-updates",
-        },
-        light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "lock"],
-        fill: { "event-queue": 0 },
-        move: [{ on: "event-queue", item: "plan" }],
-        lock: { holder: "reader" },
-      },
-      {
-        what: "Within 0.2 s, flush_summaries on the event loop finds the job dirty and publishes its summary: 0 of 6 runs. The page draws its progress bar from the cached summary.",
-        where: ["sat_web/manager.py:JobManager.flush_summaries", "sat_web/manager.py:JobManager.publish_job"],
-        clock: "0.2 s: summary flush",
-        light: ["event-loop", "websocket", "live", "cache-patch", "cache"],
-        move: [{ on: "websocket", item: "job: 0/6" }],
-      },
-      {
-        what: "Before the first case, run_benchmark enters solver_child_for_memory. The plan measures memory and WIZSAT_SOLVER_PYTHON is not set (choose_solver_python cleared it, because the request is CPython), so the job process sets it in its own environment to sys.executable: the very interpreter it runs on. It is removed when the benchmark ends. From here run_solver sends every run to a solver child, as it does for a job on PyPy.",
-        where: ["sat_core/benchmark.py:run_benchmark", "sat_core/benchmark.py:solver_child_for_memory", "sat_core/jobs.py:choose_solver_python", "sat_core/solver_registry.py:SOLVER_PYTHON_ENV"],
-        why: {
-          text: "A process's peak memory only ever grows, so the peak of one run exists only in a process that ran just that run. In the shared job process every row after a big case would report that case's peak. A child per run gives each run its own number. It is switched on here, around the whole benchmark, and not in the job, so a script that calls run_benchmark gets it too.",
-          link: "docs/guide/benchmarking.md#measuring-memory",
-        },
-        light: ["job-main"],
-      },
-      {
-        what: "run_case takes case 1. It encodes the formula once, then runs the first solver on it. run_solver sees WIZSAT_SOLVER_PYTHON and does not run the solver here: it calls run_in_child, and the job's main thread, the caller, waits for the child. run_in_child starts a fresh CPython with subprocess.Popen, running python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr.",
-        where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
-        why: {
-          text: "This is the cost that keeps Measure memory off by default: about 0.05 s per run on Linux and 0.3 s on Windows to start a child and send the formula through, nothing for long runs but about 2.8 hours (Linux) or 17 hours (Windows) on a benchmark of 200,000 tiny runs. A run's time is the solver's own, taken in the child, so the start is not in it.",
-          link: "docs/guide/benchmarking.md#measuring-memory",
-        },
-        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
-        spawn: ["child-job", "cj-main", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"],
-        light: ["job-main", "spawn-child-job", "child-job"],
-      },
-      {
-        what: "As in scenario 4, run_in_child starts the three pipe threads before anything else: a writer for stdin and a reader each for stdout and stderr. The writer sends the request (clauses, solver, options, timeout) as one line of JSON. The child's main reads it and starts stdin-lifeline, which ends the child if the job process ever dies. The job's main thread takes lines from the queue named lines, waiting at most POLL_SECONDS, so Stop and Skip still work.",
-        where: [
-          "sat_core/solver_process.py:run_in_child",
-          "sat_core/solver_process.py:_write_request",
-          "sat_core/solver_process.py:_read_lines",
-          "sat_core/solver_process.py:main",
-          "sat_core/solver_process.py:exit_when_stdin_closes",
-          "sat_core/solver_process.py:POLL_SECONDS",
-        ],
-        clock: "0.05 s: lines poll",
-        spawn: ["job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job", "cj-lifeline", "lifeline-job"],
-        light: ["job-writer", "pipe-stdin-job", "cj-main", "cj-lifeline", "lifeline-job"],
-        move: [{ on: "pipe-stdin-job", item: "request" }],
-      },
-      {
-        what: "The child takes two readings. serve reads the baseline, peak_memory_mb(), once the request is read and before the solver starts; it runs the solver with run_solver, in the child itself; and it reads the peak after the solver returns. Both go into the result line's stats, as baseline_memory_mb and peak_memory_mb, next to the status, the model and the time. The reading is the process's own high-water mark (VmHWM on Linux, the working set's peak on Windows), so it belongs to this run alone. A platform that cannot report it leaves the two numbers out.",
-        where: ["sat_core/solver_process.py:serve", "sat_core/memory.py:peak_memory_mb", "sat_core/solver_protocol.py:result_message"],
-        light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
-        fill: { "pipe-stdout-job": 0.4, "lines-job": 0.4 },
-        move: [
-          { on: "pipe-stdout-job", item: "result + memory" },
-          { on: "lines-job", item: "result" },
-        ],
-      },
-      {
-        what: "The child exits with its result sent, and run_in_child cleans up: the child, its pipe threads and its pipes are gone, and run_solver turns the result line into the usual result. judge_answer checks the answer, and run_case builds the row. It keeps baseline_memory_mb and peak_memory_mb because the plan measures memory (without the option MEMORY_STATS are stripped). It passes the row to add, which puts a row event and a progress event (1/6 runs) on the queue.",
-        where: ["sat_core/solver_process.py:run_in_child", "sat_core/answers.py:judge_answer", "sat_core/benchmark.py:run_case", "sat_core/benchmark.py:MEMORY_STATS", "sat_core/benchmark.py:run_benchmark"],
-        fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
-        light: ["job-main", "put", "job-feeder"],
-        fill: { "pipe-stdout-job": 0, "lines-job": 0, "event-queue": 0.5 },
-        move: [{ on: "event-queue", item: "row 1" }],
-      },
-      {
-        what: "The reader thread takes the row off the pipe. _apply, under the lock, appends it to the job's row list, writes it to SQLite with Store.add_row at once and publishes it; the progress event marks the job dirty.",
-        where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply", "sat_web/store.py:Store.add_row"],
-        why: {
-          text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in SQLite and stay. The job's log is the exception, saved when the job ends.",
-          link: "docs/guide/how-it-works.md#live-updates",
-        },
-        light: ["reader", "lock-reader", "lock", "db-save", "db"],
-        fill: { "event-queue": 0 },
-        move: [{ on: "db-save", item: "add_row" }],
-        lock: { holder: "reader" },
-      },
-      {
-        what: "publish hands the row to the event loop with call_soon_threadsafe, and the loop sends it over the WebSocket. In the browser applyEvents appends it to the cached rows by row index, and the results table and charts redraw.",
-        where: ["sat_web/manager.py:JobManager.publish", "frontend/src/api/live.ts:applyEvents", "frontend/src/api/live.ts:appendRows"],
-        why: {
-          text: "The fetch of the rows and the stream of row events are two channels with no common order: a row can be in both, or arrive while the fetch is in flight. live.ts keeps rows by index and merges the events that arrive during a fetch, so the table is right in either order.",
-          link: "docs/guide/how-it-works.md#consistency-between-rest-and-websocket",
-        },
-        light: ["reader", "event-loop", "websocket", "live", "cache-patch", "cache", "cache-read", "page"],
-        move: [{ on: "websocket", item: "row 1" }],
-        lock: { holder: "reader" },
-      },
-      {
-        what: "The loop repeats, and every run is a new child. The second solver gets a child of its own, started the same way and ended with its run; then case 2 is encoded and each of its two runs starts one. Their rows go up as before. A row's index is the case's index times the number of solvers plus the solver's position, so the table sorts in plan order.",
-        where: ["sat_core/benchmark.py:run_case", "sat_core/solver_process.py:run_in_child"],
-        spawn: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
-        light: ["job-main", "child-job", "event-queue", "reader", "db-save", "websocket"],
-        fill: { "event-queue": 0.4 },
-        move: [
-          { on: "event-queue", item: "row 4" },
-          { on: "websocket", item: "row 4" },
-        ],
-        badge: { on: "page", text: "4/6 runs" },
-      },
-      {
-        what: "Case 3 follows, its two runs in a child each, one after the other. Rows 5 and 6 take the path of the last three steps: put, feeder thread, pipe, reader thread, lock, SQLite, WebSocket, cache. The child of run 6 ends with its run, so no child is left. The solver only ever waits for its own work, never for the browser.",
-        where: ["sat_core/benchmark.py:run_case", "sat_web/manager.py:JobManager._apply"],
-        fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
-        light: ["job-main", "put", "job-feeder", "reader", "lock-reader", "db-save"],
-        fill: { "event-queue": 0.5 },
-        move: [
-          { on: "event-queue", item: "row 6" },
-          { on: "websocket", item: "row 6" },
-        ],
-        badge: { on: "page", text: "6/6 runs" },
-      },
-      {
-        what: "run_benchmark returns all six rows, so benchmark_job returns True, because its row count equals plan.total_runs, and execute_job puts done. run_job returns; before the process exits, the feeder thread flushes what is still in the buffer.",
-        where: ["sat_core/jobs.py:benchmark_job", "sat_core/jobs.py:execute_job"],
-        light: ["job-main", "job-feeder", "event-queue"],
-        fill: { "event-queue": 0.3 },
-        move: [{ on: "event-queue", item: "done" }],
-      },
-      {
-        what: "The process is gone with its threads. The reader thread sees it, drains the pipe and calls _finalize: the status becomes done, the progress is set to its total, the log tail is saved and the job is published once more. Then _schedule runs, so a waiting job can take the slot.",
-        where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
-        light: ["reader", "lock-reader", "lock", "db-save", "db", "event-loop", "websocket"],
-        fill: { "event-queue": 0 },
-        move: [{ on: "websocket", item: "job: done" }],
-        lock: { holder: "reader" },
-        badge: { on: "lock", text: "J1: done" },
-      },
-      {
-        what: "In the browser applyEvents patches the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in SQLite and in the job's list, so a page opened later gets them from GET /rows. Each row carries its baseline_memory_mb and peak_memory_mb, which the run details, the charts and the CSV show; on a benchmark without the option they are absent, never 0.",
-        where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/pages/BenchmarkResults.tsx:BenchmarkResults"],
-        fade: ["reader", "lock-reader", "event-queue"],
-        light: ["live", "cache-patch", "cache", "cache-read", "page"],
-        badge: { on: "page", text: "done" },
-      },
-    ],
-    questions: [
-      {
-        q: "Why does Measure memory start a child for every run, when a benchmark normally runs its cases as function calls?",
-        a: "A process's peak memory only ever grows. In the job process, every row after a big case would report that case's peak, so the same run would show different numbers depending on what ran before it. A process that runs exactly one run has the run's own peak. The price is a child per run, about 0.05 s each on Linux and 0.3 s on Windows, and that is why the option is off by default.",
-      },
-      {
-        q: "Does the child's start show up in the times of the rows?",
-        a: "No. A run's time is the solver's own, measured inside the child, so starting the interpreter and sending the formula are not in it. They show only in how long the whole benchmark takes. The memory numbers do include the interpreter and the imports, about 17 MiB on CPython; the baseline, read after the request is in and before the solver starts, shows that part, and peak minus baseline is the solver's own share.",
-      },
-      {
-        q: "What does the job process do while a child runs, and what happens to Stop?",
-        a: "Its main thread waits in run_in_child and asks the run token every 0.05 s, with the three pipe threads doing the reading and writing. On Stop or Skip it kills the child, as it does on PyPy, so the option does not change how a benchmark is stopped. Rows are put on the queue as before; only where the solver runs differs.",
-      },
-    ],
-  },
-  {
-    id: "full-picture-memory",
-    title: "Parallel benchmark on CPython with Measure memory: the full picture",
-    variant: { of: "full-picture", label: "Measure memory" },
-    parts: [
-      "server", "event-loop", "reader",
-      "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool",
-      "worker-1", "w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err",
-      "worker-2", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err",
-      "child-1", "c1-main", "c1-lifeline", "child-2", "c2-main", "c2-lifeline",
-    ],
-    layout: { server: [0, 0], job: [450, 0], "worker-1": [1010, 0], "worker-2": [1010, 340], "child-1": [1490, 0], "child-2": [1490, 340] },
-    start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
-    steps: [
-      {
-        what: "A benchmark of 6 cases with 2 solvers each, workers 2, on CPython with Measure memory on: the request says measure_memory true and no PyPy. This picture draws only the four levels of processes: the server, the job process, the pool workers and the solver children. The job process is running. execute_job has called choose_solver_python, which cleared WIZSAT_SOLVER_PYTHON because the request is CPython, and run_benchmark has entered solver_child_for_memory: the plan measures memory and the variable is not set, so it set the variable, in the job process's own environment, to sys.executable, the job's own interpreter. It did this before run_cases_in_pool, which is about to be called.",
-        where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:run_benchmark", "sat_core/benchmark.py:solver_child_for_memory"],
-        light: ["job-main"],
-      },
-      {
-        what: "run_cases_in_pool makes the cancel event and the skip counter, starts benchmark-mirror and creates the pool. The two workers are spawned inside the job process, after the variable was set, so they inherit WIZSAT_SOLVER_PYTHON and every run of every worker goes to a child of the job's own interpreter. Only two workers are drawn: with workers N there are N, each like these, and so on.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies", "sat_core/benchmark.py:solver_child_for_memory"],
-        why: {
-          text: "A pool worker takes the environment of its parent when it is spawned, so the variable has to be set before the pool starts its workers. That is why solver_child_for_memory wraps the whole benchmark, not each run: a worker spawned without it would run its solvers in itself and give no per-run number. The job's own interpreter is used, so the numbers compare with runs on the same interpreter and machine.",
-          link: "docs/guide/benchmarking.md#measuring-memory",
-        },
-        clock: "0.1 s: mirror check",
-        spawn: [
-          "job-mirror", "token", "job-pool", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog",
-          "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
-          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
-        ],
-        light: ["job-mirror", "job-pool", "worker-1", "worker-2"],
-      },
-      {
-        what: "Case numbers go out, not formulas: case 1 to worker 1 and case 2 to worker 2, with 4 cases queued in all (2 per worker). Each worker encodes its case in its own process.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case"],
-        light: ["job-pool", "tasks-1", "tasks-2", "w1-main", "w2-main"],
-        fill: { "tasks-1": 0.5, "tasks-2": 0.5 },
-        move: [
-          { on: "tasks-1", item: "case 1" },
-          { on: "tasks-2", item: "case 2" },
-        ],
-      },
-      {
-        what: "Worker 1 reaches its first solver. run_case calls run_solver, which sees the setting and calls run_in_child: the worker starts its own solver child, a fresh CPython like the job process, with the three pipe threads and the request on stdin, exactly as in scenario 4 (which ran on PyPy). Worker 2 does the same. Now all four levels are alive at once: the server, the job process, two workers and two children.",
-        where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
-        why: {
-          text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process (multiprocessing gives it parent_process()) and leaves with os._exit; the operating system then closes its pipes, and its child, which subprocess started, reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
-          link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
-        },
-        clock: "0.05 s on Linux, 0.3 s on Windows: child start",
-        spawn: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        light: ["w1-main", "w2-main", "spawn-child-1", "spawn-child-2", "child-1", "child-2"],
-      },
-      {
-        what: "Inside each worker nothing is new: the writer sent the request and left stdin open, the readers read stdout and stderr, the main thread takes lines from lines, and the child's stdin-lifeline waits. Each child takes its baseline reading once the request is read, and its peak when the solver returns. A run's log lines are kept by the worker and come back with the case's rows, not one by one as in a sequential run.",
-        where: ["sat_core/solver_process.py:run_in_child", "sat_core/parallel.py:_solve_case"],
-        light: ["c1-main", "c2-main", "pipe-stdout-1", "pipe-stdout-2", "lines-1", "lines-2", "c1-lifeline", "c2-lifeline"],
-        fill: { "pipe-stdout-1": 0.3, "pipe-stdout-2": 0.3, "lines-1": 0.3, "lines-2": 0.3 },
-        move: [
-          { on: "pipe-stdout-1", item: "log line" },
-          { on: "pipe-stdout-2", item: "log line" },
-        ],
-      },
-      {
-        what: "The first runs end: each child writes its result line, which carries baseline_memory_mb and peak_memory_mb, and exits, and the worker's main thread takes the line. The run's pipe threads end with it. The case's second solver will start a new child: one child per run.",
-        where: ["sat_core/solver_process.py:serve", "sat_core/solver_process.py:run_in_child"],
-        fade: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        fill: { "pipe-stdout-1": 0, "pipe-stdout-2": 0, "lines-1": 0, "lines-2": 0 },
-        light: ["w1-main", "w2-main"],
-      },
-      {
-        what: "Worker 2 finishes case 2: its second solver ran in a new child too, as every run does. The rows, with their memory numbers, go back through the result queue; the job's main thread forwards them as row events, which go up to the server as in scenario 2, and tops the task queue up with case 5. Worker 2 takes case 3 and worker 1 starts the second run of case 1, each in a new child.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/solver_process.py:run_in_child"],
-        spawn: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        light: ["w2-main", "results-2", "job-main", "put", "job-feeder", "event-queue", "reader"],
-        fill: { "event-queue": 0.5 },
-        move: [
-          { on: "results-2", item: "rows of case 2" },
-          { on: "event-queue", item: "rows of case 2" },
-          { on: "tasks-2", item: "case 5" },
-        ],
-      },
-      {
-        what: "The user presses Skip case. The server sets the job's skip flag; within 0.1 s benchmark-mirror adds 1 to the skip counter, which both workers see. Each worker's run_in_child loop asks its token every 0.05 s and sees skip_requested: it kills its child, and the run ends SKIPPED. Skip went through the flag, the counter, the token and the kill: all four levels in a row.",
-        where: ["sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:_stop_reason"],
-        why: {
-          text: "A worker remembers the counter when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. The solver child cannot see the token, so its parent watches it and kills the child.",
-          link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
-        },
-        clock: "0.1 s: mirror check",
-        fade: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        light: ["event-loop", "skip-flag", "job-mirror", "token", "skip-counter-1", "skip-counter-2", "w1-main", "w2-main"],
-        move: [
-          { on: "skip-flag", item: "set" },
-          { on: "skip-counter-1", item: "+1" },
-          { on: "skip-counter-2", item: "+1" },
-        ],
-        badge: { on: "w1-main", text: "SKIPPED" },
-      },
-      {
-        what: "The skipped cases 1 and 3 come back as SKIPPED rows and go up as events. The queued cases 4 and 5 start now, with the counter's new value as their starting point, so they run normally, each in a new child.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_case"],
-        spawn: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        light: ["results-1", "results-2", "job-main", "event-queue", "tasks-1", "tasks-2"],
-        fill: { "event-queue": 0.4 },
-        move: [
-          { on: "results-1", item: "rows of case 1" },
-          { on: "results-2", item: "rows of case 3" },
-          { on: "event-queue", item: "rows, SKIPPED" },
-          { on: "tasks-1", item: "case 4" },
-          { on: "tasks-2", item: "case 5" },
-        ],
-      },
-      {
-        what: "The user presses Stop. JobManager.cancel marks the job cancelling, sets the job's cancel flag and starts the 3 s timer, as in scenario 3. The flag is read by the run token inside the job process.",
-        where: ["sat_web/api.py:cancel_job", "sat_web/manager.py:JobManager.cancel"],
-        light: ["event-loop", "cancel-flag"],
-        fill: { "event-queue": 0 },
-        move: [{ on: "cancel-flag", item: "set" }],
-      },
-      {
-        what: "Stop reaches the pool workers in two ways, and neither adds a line to the map: both set the same cancel event. benchmark-mirror sets it as soon as it sees the flag, within 0.1 s of the flag being set. The job's main thread sets it too, after each wait for results (every 0.2 s) when the token says cancelled, and when a worker fails or dies, to stop the others quickly. Skip, by contrast, goes only through the mirror's counter.",
-        where: ["sat_core/parallel.py:run_cases_in_pool"],
-        clock: "0.1 s mirror, 0.2 s main thread",
-        light: ["job-mirror", "job-main", "token", "cancel-event-1", "cancel-event-2"],
-        move: [
-          { on: "cancel-event-1", item: "cancel event" },
-          { on: "cancel-event-2", item: "cancel event" },
-        ],
-      },
-      {
-        what: "In each worker the CaseToken reads the shared cancel event, so run_in_child sees it at its next poll, within 0.05 s: it kills the child, closes its stdin, and the run ends CANCELLED. run_case returns False, and queued cases that have not started are cancelled and never run.",
-        where: ["sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/benchmark.py:run_case"],
-        fade: [
-          "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
-          "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
-        ],
-        light: ["w1-main", "w2-main", "tasks-1", "tasks-2"],
-        fill: { "tasks-1": 0, "tasks-2": 0 },
-        badge: { on: "w1-main", text: "CANCELLED" },
-      },
-      {
-        what: "The pool shuts down and the workers end; benchmark-mirror is stopped and joined. run_benchmark puts a cancelled event, the job process ends, and the reader thread finalizes the job as in scenario 3: cancelling plus process exited is cancelled. Had the server died instead, each level would have ended through its own watchdog or lifeline.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
-        fade: [
-          "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
-          "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog", "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
-          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
-        ],
-        light: ["reader", "event-loop"],
-      },
-    ],
-    questions: [
-      {
-        q: "Which processes exist while a parallel benchmark with Measure memory runs on CPython, and who starts whom?",
-        a: "The server starts the job process (multiprocessing, spawned). The job process sets WIZSAT_SOLVER_PYTHON to its own interpreter, in solver_child_for_memory, and then creates the pool, so its N workers (ProcessPoolExecutor, spawned) inherit it. Each worker starts a solver child per run (subprocess, CPython here). So: the server, one job process, N workers and up to N children at a time, the same shape as on PyPy; here the option makes the children. Each process talks only to the one that started it.",
-      },
-      {
-        q: "What does Measure memory change on PyPy?",
-        a: "Nothing about the processes: on PyPy every run is already in a child, because the job set the variable itself (choose_solver_python). The option only decides whether the rows keep the child's baseline and peak. With it off they are stripped from the row (MEMORY_STATS), so what a row holds follows from the request alone. This variant shows CPython because there the option is what creates the children, and what costs the 0.05 s per run on Linux and 0.3 s on Windows.",
-      },
-      {
-        q: "How does Skip reach a solver child inside a pool worker?",
-        a: "The server sets the job's skip flag; benchmark-mirror turns it into +1 on the shared skip counter; the worker's CaseToken sees the counter differ from the value it remembered; the worker's run_in_child loop asks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching. A skipped run has no memory numbers, because its child was killed before it could report.",
       },
     ],
   },

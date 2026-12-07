@@ -93,13 +93,10 @@ export default function ScenarioPage({
   scenario,
   step,
   onStep,
-  variant,
 }: {
   scenario: Scenario;
   step: number;
   onStep: (step: number) => void;
-  /** The toggle of a scenario that has a variant (Measure memory): on when this is the variant; a click switches to the other. */
-  variant?: { label: string; on: boolean; onToggle: () => void };
 }) {
   const total = scenario.steps.length;
 
@@ -235,7 +232,7 @@ export default function ScenarioPage({
             </section>
           </div>
         ) : (
-          // Keyed by the scenario: a variant is another picture, which React Flow must fit again.
+          // Keyed by the scenario: another scenario is another picture, which React Flow must fit again.
           <Picture key={scenario.id} scenario={scenario} copy="built" state={state} stepKey={String(shown)} />
         )}
       </main>
@@ -331,12 +328,6 @@ export default function ScenarioPage({
               ))}
             </select>
           </label>
-          {variant ? (
-            <label className="variant-toggle">
-              <input type="checkbox" checked={variant.on} onChange={variant.onToggle} />
-              {variant.label}
-            </label>
-          ) : null}
           <span className="hint">arrow keys step, space plays; diamonds mark design decisions</span>
         </div>
         <div className="track" role="group" aria-label="Steps">

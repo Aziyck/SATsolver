@@ -70,15 +70,6 @@ export type Scenario = {
   start: Id[];
   /** Set on a what-if scenario (8 and 9). */
   twin?: Twin;
-  /**
-   * Set on a variant: the same process with an option switched on (Measure memory, VIS-6). A
-   * variant is a scenario of its own, with its own id for the address and its own steps; the
-   * picker lists it under `of`, and a toggle with `label` on that page switches to it.
-   * `align` says, for each step of the variant, which step (from 0) of the scenario it varies
-   * that moment belongs to; the toggle uses it to stay at the same moment. Without it the two
-   * have the same steps.
-   */
-  variant?: { of: string; label: string; align?: number[] };
   steps: Step[];
   /** Two or three likely examiner questions, shown after the last step. */
   questions: { q: string; a: string }[];
@@ -282,18 +273,6 @@ export function lastGoodStep(s: Scenario, step: number): { good: number; error: 
   }
 }
 
-/** The scenarios the picker lists: a variant is reached by the toggle of its base. */
-export function baseScenarios(scenarios: Scenario[]): Scenario[] {
-  return scenarios.filter((s) => !s.variant);
-}
-
-/** A scenario and the variant it has, whichever of the two is given; `variant` is null when there is none. */
-export function variantPair(scenarios: Scenario[], s: Scenario): { base: Scenario; variant: Scenario | null } {
-  const base = s.variant ? (scenarios.find((x) => x.id === s.variant!.of) ?? s) : s;
-  const variant = s.variant ? s : (scenarios.find((x) => x.variant?.of === base.id) ?? null);
-  return { base, variant };
-}
-
 export type Address = { view: "map"; notice?: string } | { view: "scenario"; index: number; step: number; notice?: string };
 
 /** What the address names: #/map, or #/<scenario>/<step> with steps counted from 1. */
@@ -320,22 +299,4 @@ export function parseAddress(hash: string, scenarios: Scenario[]): Address {
 
 export function addressOf(a: Address, scenarios: Scenario[]): string {
   return a.view === "map" ? "#/map" : `#/${scenarios[a.index].id}/${a.step + 1}`;
-}
-
-/**
- * The address of the other scenario of a pair at the same moment, for the toggle: the step the
- * variant's `align` names, else the same step number (the last one when that scenario has
- * fewer). A scenario with no variant stays where it is.
- */
-export function switchVariant(scenarios: Scenario[], s: Scenario, step: number): Address {
-  const { base, variant } = variantPair(scenarios, s);
-  const target = !variant ? s : s === base ? variant : base;
-  const align = variant?.variant?.align;
-  let to = step;
-  if (variant && align) {
-    // Base to variant: the first step of the variant that belongs to that moment.
-    const found = s === base ? align.indexOf(step) : align[step];
-    if (found !== undefined && found >= 0) to = found;
-  }
-  return { view: "scenario", index: scenarios.indexOf(target), step: Math.min(to, target.steps.length - 1) };
 }

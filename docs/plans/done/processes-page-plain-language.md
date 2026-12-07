@@ -1,10 +1,13 @@
 # Plan: "How WizSAT runs" in plain language
 
+- **Status:** done (2026-12-07). Every task is closed; PLP-13 (#282) was
+  the last. It removed the two Measure memory variants instead of rewriting
+  them (see Delivery task 3).
 - **Written:** 2026-12-05
-- **Related:** [process-visualiser.md](done/process-visualiser.md) (the page
+- **Related:** [process-visualiser.md](process-visualiser.md) (the page
   as built; this plan changes its MUST 5, "Narration"),
-  [ADR 0012](../adr/0012-the-process-visualiser-is-a-react-flow-page.md)
-  (React Flow), [How it works](../guide/how-it-works.md#jobs) (the facts the
+  [ADR 0012](../../adr/0012-the-process-visualiser-is-a-react-flow-page.md)
+  (React Flow), [How it works](../../guide/how-it-works.md#jobs) (the facts the
   page shows), issue #267 (the lock box's text runs out of its box; separate,
   either can go first)
 - **Issues:** #269
@@ -72,8 +75,9 @@ page.
    (which line a message moves along, which box is lit, which code a step
    links, its clock label). A word check stays only where the fact is the
    wording itself and the word is plain.
-8. **Every scenario is rewritten.** All 11 scenarios (9 in the picker, plus
-   the two "Measure memory" variants) meet MUST 1 and 3. A rewrite keeps
+8. **Every scenario is rewritten.** All 9 scenarios meet MUST 1 and 3.
+   The two "Measure memory" variants are removed, not rewritten (amended
+   2026-12-07, see Delivery task 3). A rewrite keeps
    each scenario's steps telling the same story: no fact a test checks is
    lost, and a step that does two things may become two steps.
 
@@ -204,6 +208,17 @@ mapping from words to code.
    full picture, the server dies, what if no pipe threads, what if no
    JobManager.lock, and the two Measure memory variants. The last one deletes
    the list of not yet rewritten ids.
+
+   *Amended 2026-12-07 (#282):* the two Measure memory variants are removed
+   instead of rewritten, with their "Measure memory" checkbox. A benchmark
+   with Measure memory sends every run to a solver child, as PyPy does, so
+   the full picture tells both: it becomes "Parallel benchmark with solver
+   children". It keeps the variants' facts: the child on the job's own
+   Python, the setting made before the pool starts, and the two memory
+   readings with the reason for a child per run. The task for the sequential
+   variant (#281) is closed as not planned. So the rewrites cover 9
+   scenarios, not 11, and this task (#282), merged last, deletes the list
+   of not yet rewritten ids.
 
 ## Risks and open questions
 

@@ -151,30 +151,3 @@ describe("ScenarioPage narration (processes-page-plain-language MUST 5, 6)", () 
     }
   });
 });
-
-describe("ScenarioPage with a variant toggle (VIS-6)", () => {
-  const toggle = (on: boolean, onToggle = () => {}) => ({ label: "Measure memory", on, onToggle });
-
-  it("shows no toggle when the scenario has no variant", () => {
-    renderWithApp(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} />);
-    expect(screen.queryByRole("checkbox", { name: "Measure memory" })).toBeNull();
-  });
-
-  it("shows the toggle off on the base and on on the variant, and a click asks to switch", () => {
-    const onToggle = vi.fn();
-    const { rerender } = renderWithApp(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} variant={toggle(false, onToggle)} />);
-    const box = screen.getByRole("checkbox", { name: "Measure memory" }) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    fireEvent.click(box);
-    expect(onToggle).toHaveBeenCalledTimes(1);
-    rerender(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} variant={toggle(true, onToggle)} />);
-    expect((screen.getByRole("checkbox", { name: "Measure memory" }) as HTMLInputElement).checked).toBe(true);
-  });
-
-  it("leaves the space bar to the focused toggle", () => {
-    const onToggle = vi.fn();
-    renderWithApp(<ScenarioPage scenario={scenario} step={0} onStep={() => {}} variant={toggle(false, onToggle)} />);
-    act(() => void fireEvent.keyDown(screen.getByRole("checkbox", { name: "Measure memory" }), { key: " " }));
-    expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
-  });
-});

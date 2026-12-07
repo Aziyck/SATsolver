@@ -135,7 +135,7 @@ FeatureTable = Mapping[tuple[str, int], dict[str, Any]]
 
 def write_runs_csv(
     out: TextIO,
-    rows: list[BenchmarkRow | dict[str, Any]],
+    rows: Iterable[BenchmarkRow | dict[str, Any]],
     features: FeatureTable,
     benchmark_label: str = "",
     environment: dict[str, Any] | None = None,
@@ -152,12 +152,12 @@ def write_runs_csv(
     feature cells empty and names the reason in `cnf_features_error`.
     """
 
+    rows = [_as_dict(row) for row in rows]  # read twice: for the columns, then for the cells
     param_names, columns = csv_columns(rows, EXTENDED_RESERVED)
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(columns + list(NEW_FEATURE_COLUMNS) + list(FEATURE_STATUS_COLUMNS))
-    for row in rows:
-        data = row.to_dict() if isinstance(row, BenchmarkRow) else row
-        version = data.get("cnf_features_version", cnf_features_version)
+    for data in rows:
+        version = _version_of(data, cnf_features_version)
         sha256 = data.get("cnf_sha256")
         entry, error = _usable_entry(features, sha256, version)
         values = _run_values(data, param_names, benchmark_label, environment)
@@ -169,7 +169,7 @@ def write_runs_csv(
 
 def write_instances_csv(
     out: TextIO,
-    rows: list[BenchmarkRow | dict[str, Any]],
+    rows: Iterable[BenchmarkRow | dict[str, Any]],
     features: FeatureTable,
     cnf_features_version: int | None = None,
 ) -> None:
@@ -182,6 +182,8 @@ def write_instances_csv(
     hash (its encoding failed) has no formula and gives no row.
     """
 
+    # Only rows with a hash become instances, so only their parameters become columns.
+    rows = [data for data in map(_as_dict, rows) if data.get("cnf_sha256")]
     param_names, columns = csv_columns(rows, EXTENDED_RESERVED)
     problem_column = columns.index("problem")
     # The parameter columns follow the problem column directly (csv_columns puts them after case_label).
@@ -190,11 +192,10 @@ def write_instances_csv(
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["cnf_sha256", "cnf_features_version", "problem", *param_columns, *other_features, "cnf_features_error"])
     seen: set[tuple[str, int | None]] = set()
-    for row in rows:
-        data = row.to_dict() if isinstance(row, BenchmarkRow) else row
-        sha256 = data.get("cnf_sha256")
-        version = data.get("cnf_features_version", cnf_features_version)
-        if not sha256 or (sha256, version) in seen:
+    for data in rows:
+        sha256 = data["cnf_sha256"]
+        version = _version_of(data, cnf_features_version)
+        if (sha256, version) in seen:
             continue
         seen.add((sha256, version))
         entry, error = _usable_entry(features, sha256, version)
@@ -204,6 +205,17 @@ def write_instances_csv(
         values += _feature_cells(entry, other_features, sha256)
         values.append(error)
         writer.writerow(values)
+
+
+def _as_dict(row: BenchmarkRow | dict[str, Any]) -> dict[str, Any]:
+    return row.to_dict() if isinstance(row, BenchmarkRow) else row
+
+
+def _version_of(data: dict[str, Any], default: int | None) -> int | None:
+    """The row's own features version; the benchmark's when the row has none (missing or None)."""
+
+    version = data.get("cnf_features_version")
+    return default if version is None else version
 
 
 def _usable_entry(

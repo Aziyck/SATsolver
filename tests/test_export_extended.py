@@ -176,6 +176,20 @@ class RunsCsvTests(unittest.TestCase):
 
         self.assertEqual((cells["benchmark"], cells["cnf_features_version"], cells["cnf_features_error"]), ("J9", "1", ""))
 
+    def test_a_version_key_of_none_takes_the_benchmarks_version(self):
+        row = run_row(SMALL, version=None)
+        out = io.StringIO()
+        write_runs_csv(out, [row], FEATURES, cnf_features_version=1)
+        cells = table_of(out.getvalue())[0]
+
+        self.assertEqual((cells["cnf_features_version"], cells["cnf_features_error"]), ("1", ""))
+
+    def test_rows_given_as_a_generator_are_all_written(self):
+        out = io.StringIO()
+        write_runs_csv(out, (row for row in [run_row(SMALL), run_row(OTHER)]), FEATURES)
+
+        self.assertEqual(len(table_of(out.getvalue())), 2)
+
 
 class InstancesCsvTests(unittest.TestCase):
     def test_one_row_per_distinct_hash_and_version_and_as_many_as_runs_csv_has_pairs(self):
@@ -249,6 +263,18 @@ class InstancesCsvTests(unittest.TestCase):
 
         self.assertEqual(len(table_of(runs_text(rows))), 2)
         self.assertEqual(len(table_of(instances_text(rows))), 1)
+
+    def test_a_parameter_of_rows_without_a_hash_is_no_column(self):
+        rows = [run_row(SMALL), run_row(SMALL, cnf_sha256=None, status="ERROR", params={"only_failed": 1})]
+        header = next(csv.reader(io.StringIO(instances_text(rows))))
+
+        self.assertNotIn("only_failed", header)
+
+    def test_rows_given_as_a_generator_are_all_read(self):
+        out = io.StringIO()
+        write_instances_csv(out, (row for row in [run_row(SMALL), run_row(OTHER)]), FEATURES)
+
+        self.assertEqual(len(table_of(out.getvalue())), 2)
 
 
 if __name__ == "__main__":

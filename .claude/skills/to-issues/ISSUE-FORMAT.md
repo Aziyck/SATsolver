@@ -7,10 +7,13 @@ the decision; the plan is
 
 ## Title and commit subject
 
-- A migrated item keeps its ID as a prefix: `A4. A large DIMACS file's text
-  is sent and kept everywhere`. A new issue has only its title.
-- The commit subject is `A4 (#N): ...` for a migrated item and `#N: ...` for
-  a new one. A `#N` there is always an issue.
+- An item with an ID has it as a prefix of its title: `A4. A large DIMACS
+  file's text is sent and kept everywhere`, `PLP-3. <task>` (a plan task).
+  Any other issue has only its title.
+- An issue whose title starts with an ID (`A4.`, `PLP-3.`) gets the commit
+  subject and the pull request title `<ID> (#N): ...`, for example
+  `PLP-3 (#N): ...`. Any other issue gets `#N: ...`. A `#N` there is
+  always an issue.
 
 ## Body
 

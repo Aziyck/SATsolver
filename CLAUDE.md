@@ -40,6 +40,8 @@
   and deployment". Check "CI". A push that changes `docs/plans/*.md` also
   starts "Plan issues", which makes the issues of an accepted plan
   (`AGENTS.md`, after "Before you finish").
+- Run `python`, not `python3`: in Git Bash on Windows `python3` can be WSL's
+  Python, which sees the repository as `/mnt/e/...` and fails on Windows paths.
 - Line endings: git stores LF and converts on checkout (`.gitattributes`), and
   Edit keeps a file's own endings. Edit files with Edit; a CRLF rule from a
   parent folder's `CLAUDE.md` does not apply here.

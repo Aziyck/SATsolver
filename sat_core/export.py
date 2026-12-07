@@ -19,7 +19,7 @@ import json
 from typing import Any, Iterable, Mapping, TextIO
 
 from sat_core.cnf_features import CNF_FEATURE_SPECS
-from sat_core.models import BenchmarkRow
+from sat_core.models import ENCODING_FAILED, BenchmarkRow
 from sat_core.solver_registry import STAT_SPECS
 
 
@@ -178,12 +178,13 @@ def write_instances_csv(
 
     The columns are the hash, the version, the problem, the parameters of the
     case, then the other CNF features and the error. The problem and the
-    parameters are those of the first row that meets the pair. A row without a
-    hash (its encoding failed) has no formula and gives no row.
+    parameters are those of the first row that meets the pair. A case without a
+    hash (its encoding or its features failed) still gets one row, with an empty
+    hash and feature cells, so a failed case stays visible; its error cell holds
+    the encoding error when there is one.
     """
 
-    # Only rows with a hash become instances, so only their parameters become columns.
-    rows = [data for data in map(_as_dict, rows) if data.get("cnf_sha256")]
+    rows = [_as_dict(row) for row in rows]  # read twice: for the columns, then for the cells
     param_names, columns = csv_columns(rows, EXTENDED_RESERVED)
     problem_column = columns.index("problem")
     # The parameter columns follow the problem column directly (csv_columns puts them after case_label).
@@ -191,16 +192,22 @@ def write_instances_csv(
     other_features = tuple(key for key in FEATURE_KEYS if key != "cnf_sha256")
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["cnf_sha256", "cnf_features_version", "problem", *param_columns, *other_features, "cnf_features_error"])
-    seen: set[tuple[str, int | None]] = set()
+    seen: set[tuple[Any, ...]] = set()
     for data in rows:
-        sha256 = data["cnf_sha256"]
+        sha256 = data.get("cnf_sha256")
         version = _version_of(data, cnf_features_version)
-        if (sha256, version) in seen:
+        # Without a hash there is no formula to share: every solver entry of the case had the same
+        # failure, so the case is the unit (its benchmark and index name it).
+        key = (sha256, version) if sha256 else (None, version, data.get("benchmark_label"), data["case_index"])
+        if key in seen:
             continue
-        seen.add((sha256, version))
+        seen.add(key)
         entry, error = _usable_entry(features, sha256, version)
+        row_error = data.get("error") or ""
+        if not sha256 and row_error.startswith(ENCODING_FAILED):
+            error = row_error
         params = data.get("params", {})
-        values = [sha256, "" if version is None else version, data["problem"]]
+        values = [sha256 or "", "" if version is None else version, data["problem"]]
         values += [_csv_value(params.get(name, "")) for name in param_names]
         values += _feature_cells(entry, other_features, sha256)
         values.append(error)

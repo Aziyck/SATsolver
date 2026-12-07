@@ -258,17 +258,39 @@ class InstancesCsvTests(unittest.TestCase):
         self.assertEqual(missing["cnf_features_error"], NO_STORED_FEATURES)
         self.assertEqual(missing["cnf_sha256"], OTHER["cnf_sha256"])
 
-    def test_a_row_without_a_hash_is_no_instance(self):
-        rows = [run_row(SMALL), run_row(SMALL, cnf_sha256=None, status="ERROR")]
+    def test_a_case_whose_encoding_failed_is_one_row_that_says_so(self):
+        # The owner wants a failed case visible in instances.csv: one row per case, not per run.
+        failed = {"cnf_sha256": None, "status": "ERROR", "error": "Encoding failed: ValueError: bad size"}
+        rows = [
+            run_row(SMALL),
+            run_row(SMALL, case=1, solver="cdcl", params={"variables": 0, "seed": 1}, **failed),
+            run_row(SMALL, case=1, solver="dpll", params={"variables": 0, "seed": 1}, **failed),
+        ]
+        good, bad = table_of(instances_text(rows))
 
-        self.assertEqual(len(table_of(runs_text(rows))), 2)
-        self.assertEqual(len(table_of(instances_text(rows))), 1)
+        self.assertEqual(good["cnf_sha256"], SMALL["cnf_sha256"])
+        self.assertEqual((bad["cnf_sha256"], bad["cnf_features_version"]), ("", "1"))
+        self.assertEqual((bad["problem"], bad["variables"], bad["seed"]), ("random_3sat", "0", "1"))
+        self.assertEqual(bad["cnf_features_error"], "Encoding failed: ValueError: bad size")
+        self.assertEqual({bad[key] for key in FEATURE_KEYS if key != "cnf_features_version"}, {""})
 
-    def test_a_parameter_of_rows_without_a_hash_is_no_column(self):
-        rows = [run_row(SMALL), run_row(SMALL, cnf_sha256=None, status="ERROR", params={"only_failed": 1})]
+    def test_failed_cases_of_two_benchmarks_are_two_rows(self):
+        failed = {"cnf_sha256": None, "status": "ERROR", "error": "Encoding failed: x"}
+        rows = [run_row(SMALL, benchmark="J1", **failed), run_row(SMALL, benchmark="J2", **failed)]
+
+        self.assertEqual(len(table_of(instances_text(rows))), 2)
+
+    def test_a_row_without_a_hash_and_without_an_encoding_error_says_no_stored_features(self):
+        # The features failed, so no hash was computed; the case's runs went on.
+        rows = [run_row(SMALL, cnf_sha256=None)]
+
+        self.assertEqual(table_of(instances_text(rows))[0]["cnf_features_error"], NO_STORED_FEATURES)
+
+    def test_a_parameter_of_a_failed_case_is_a_column(self):
+        rows = [run_row(SMALL), run_row(SMALL, case=1, cnf_sha256=None, status="ERROR", params={"only_failed": 1})]
         header = next(csv.reader(io.StringIO(instances_text(rows))))
 
-        self.assertNotIn("only_failed", header)
+        self.assertIn("only_failed", header)
 
     def test_rows_given_as_a_generator_are_all_read(self):
         out = io.StringIO()

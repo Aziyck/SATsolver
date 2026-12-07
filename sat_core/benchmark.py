@@ -43,6 +43,7 @@ from problems.base import ProblemSpec
 from sat_core.answers import judge_answer
 from sat_core.cnf_features import cnf_features
 from sat_core.models import (
+    ENCODING_FAILED,
     STATUS_CANCELLED,
     STATUS_ERROR,
     STATUS_SKIPPED,
@@ -631,7 +632,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
         message = str(exc) if isinstance(exc, ParamError) else f"{type(exc).__name__}: {exc}"
         emit(event_callback, EVENT_LOG, f"   encoding failed: {message}")
         for position, solver in enumerate(plan.solvers):
-            add(_row(case, None, spec, solver, first_index + position, status=STATUS_ERROR, error=f"Encoding failed: {message}"))
+            add(_row(case, None, spec, solver, first_index + position, status=STATUS_ERROR, error=f"{ENCODING_FAILED}: {message}"))
         return True
 
     emit(

@@ -24,6 +24,8 @@ STATUSES = (
     STATUS_SKIPPED,
     STATUS_ERROR,
 )
+# The start of a benchmark row's error when its case could not be encoded (it then has no formula).
+ENCODING_FAILED = "Encoding failed"
 
 
 @dataclass

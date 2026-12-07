@@ -312,7 +312,9 @@ CSV files, built by `write_runs_csv` and `write_instances_csv` in
   `cnf_features_version`: the hash, the version, the problem, the case's
   parameters, every other feature and `cnf_features_error`. A formula that
   several benchmarks share is one row. The problem and the parameters are
-  those of the first run that met the formula.
+  those of the first run that met the formula. A case without a hash (its
+  encoding failed) is one row too, with an empty hash, so a failed case
+  stays visible; its `cnf_features_error` holds the encoding error.
 
 A row holds only the hash of its formula. The feature cells come from the
 features table entry of that hash at the benchmark's features version. When

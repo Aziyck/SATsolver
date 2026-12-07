@@ -423,7 +423,7 @@ function RunsTable({
   );
   const plainHeader = (label: string) => (
     <div role="columnheader">
-      <Text fw={600} size="sm">
+      <Text fw={600} fz={13}>
         {label}
       </Text>
     </div>

@@ -203,6 +203,14 @@ and on pull requests: lint and Python tests on Ubuntu (3.10, 3.13) and Windows
 the solvers in a PyPy child (`WIZSAT_TEST_SOLVER_PYTHON`); the frontend
 checks, then the end-to-end tests.
 
+The "Pull request check" workflow (`.github/workflows/pr-check.yml`) runs
+`scripts/check_pull_request.py` on every pull request. A diff changes what a
+user sees when it changes a non-test `.tsx` or `.css` file under
+`frontend/src/`, or a non-test file under `frontend/src/processes/`. Then the
+check needs a `## Screenshots` section with a Before and an After image. The
+check also needs the title `<ID> (#N): ...` when the issue title starts with
+an ID.
+
 Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
 secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push
 to `main` that changes `docs/plans/*.md`: when

@@ -263,7 +263,7 @@ Every benchmark exports the same format, whatever the problem:
 | `case` | case number, starting at 1 |
 | `problem` | problem key (`random_3sat`, `graph_coloring`, ...) |
 | `case_label` | readable case description |
-| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix |
+| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats |
 | `repeat` | repeat number |
 | `solver`, `solver_label` | solver key and its label in this benchmark (`CDCL (VSIDS)`) |
 | `status` | SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED or ERROR |

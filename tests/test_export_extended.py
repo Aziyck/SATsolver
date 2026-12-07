@@ -13,6 +13,7 @@ from sat_core.export import (
     BASE_COLUMNS,
     NO_STORED_FEATURES,
     csv_columns,
+    dictionary,
     rows_to_csv,
     write_instances_csv,
     write_runs_csv,
@@ -189,6 +190,52 @@ class RunsCsvTests(unittest.TestCase):
         write_runs_csv(out, (row for row in [run_row(SMALL), run_row(OTHER)]), FEATURES)
 
         self.assertEqual(len(table_of(out.getvalue())), 2)
+
+
+class PrefixedParameterTests(unittest.TestCase):
+    # A parameter `status` is written as `param_status`; a parameter that is called `param_status`
+    # must not take that header too (issue 345).
+    ROWS = [run_row(SMALL, params={"status": 1, "param_status": 2})]
+
+    def test_no_header_repeats_in_any_writer(self):
+        headers = {
+            "rows_to_csv": next(csv.reader(io.StringIO(rows_to_csv(self.ROWS)))),
+            "runs.csv": next(csv.reader(io.StringIO(runs_text(self.ROWS)))),
+            "instances.csv": next(csv.reader(io.StringIO(instances_text(self.ROWS)))),
+        }
+        for name, header in headers.items():
+            with self.subTest(name):
+                self.assertEqual(len(header), len(set(header)))
+
+    def test_every_parameter_keeps_its_own_value(self):
+        for write in (rows_to_csv, runs_text):
+            with self.subTest(write.__name__):
+                row = table_of(write(self.ROWS))[0]
+                self.assertEqual((row["param_status"], row["param_param_status"]), ("1", "2"))
+
+    def test_a_name_with_several_prefixes_does_not_take_a_prefixed_header(self):
+        rows = [run_row(SMALL, params={"status": 1, "param_status": 2, "param_param_status": 3})]
+        header = next(csv.reader(io.StringIO(rows_to_csv(rows))))
+
+        self.assertEqual(len(header), len(set(header)))
+        self.assertEqual(
+            [table_of(rows_to_csv(rows))[0][name] for name in ("param_status", "param_param_status", "param_param_param_status")],
+            ["1", "2", "3"],
+        )
+
+    def test_the_headers_do_not_depend_on_the_order_of_the_parameters(self):
+        flipped = [run_row(SMALL, params={"param_status": 2, "status": 1})]
+
+        self.assertEqual(sorted(csv_columns(self.ROWS)[1]), sorted(csv_columns(flipped)[1]))
+        row = table_of(rows_to_csv(flipped))[0]
+        self.assertEqual((row["param_status"], row["param_param_status"]), ("1", "2"))
+
+    def test_the_dictionary_describes_each_header_once(self):
+        for file, entries in dictionary(rows=self.ROWS)["columns"].items():
+            names = [entry["name"] for entry in entries]
+            with self.subTest(file):
+                self.assertEqual(len(names), len(set(names)))
+                self.assertIn("param_param_status", names)
 
 
 class InstancesCsvTests(unittest.TestCase):

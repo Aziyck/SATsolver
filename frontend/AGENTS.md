@@ -23,7 +23,19 @@
   `eslint.config.js` say why there.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
-- To check a UI change by eye, start the server on a temp data dir
+- To take screenshots of a ref in one command, run from the repository root:
+  `python scripts/screenshots.py shoot [--dark] <main|HEAD> <out-dir> <path>...`.
+  It builds that ref (`main` in a temporary `git worktree` that links this
+  `frontend/node_modules`), serves it on a free port and a temporary data
+  dir, writes the PNGs and stops the server and removes the worktree. Use
+  `main` for the "before" shots of a pull request and `HEAD` for the "after"
+  shots. `main` means the commit where this branch left `origin/main`,
+  fetched first, so the shots differ only by this branch. A ref with another
+  `package-lock.json` gets its own `npm ci` instead of the link. `python scripts/screenshots.py print <issue> <what>=<path>...`
+  prints the pull request's `## Screenshots` section from the committed
+  `docs/images/<issue>-<what>-before.png` and `-after.png` files.
+- To check a UI change by eye against a server you started yourself, start
+  it on a temp data dir
   (`--skip-build --no-browser --strict-port`, after `npm run build`), then
   run from `frontend/`:
   `node e2e/screenshot.mjs [--dark] <base-url> <out-dir> <path>...`. It waits

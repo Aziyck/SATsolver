@@ -33,7 +33,9 @@
   jobs with `curl -X POST localhost:<port>/api/jobs` (same body as the UI),
   and take the screenshots with `frontend/e2e/screenshot.mjs`
   (`frontend/AGENTS.md`). A flow that needs clicks first starts from a copy
-  of that script, which imports the pinned Playwright. Mantine's SegmentedControl
+  of `screenshot.mjs`, which imports the pinned Playwright. For a pull
+  request, `scripts/screenshots.py` builds, serves and shoots `main` or
+  `HEAD` in one command. Mantine's SegmentedControl
   and Switch hide their inputs: click `label[for$="-<value>"]`, or the
   switch role with `{ force: true }`.
 - A push to `main` starts two workflows: "CI" (the tests) and "pages build

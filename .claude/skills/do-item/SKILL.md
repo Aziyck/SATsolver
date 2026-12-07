@@ -115,9 +115,11 @@ validator includes an input it must reject.
 
 **A change a user sees** (a page, a chart, a box on the processes page)
 also gets its **before** screenshots now, while the problem still shows:
-the addresses that show it, taken as `frontend/AGENTS.md` says, into the
-scratchpad. Note each address; `write-pr` takes the after screenshots at
-the same ones. After the fix, the before state is gone.
+the addresses that show it, into the scratchpad, with
+`python scripts/screenshots.py shoot main <dir> <path>...` (it builds and
+serves `main` in a temporary worktree, and cleans up; `frontend/AGENTS.md`
+has the options). Note each address; `write-pr` takes the after screenshots
+at the same ones. After the fix, the before state is gone.
 
 **Done when** you have seen the command fail for the item's reason (not for
 a typo or a missing import), or saved the baseline, and a change a user

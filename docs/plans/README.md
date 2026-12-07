@@ -151,8 +151,9 @@ the review, and swaps the `difficulty:` label when a trigger matches.
 | done | closed as completed, by the merged pull request whose body starts with `Fixes #N` (a documentation-only commit pushed to `main` carries `Fixes #N` in its body) |
 | dropped | closed as not planned, with the reason in a closing comment |
 
-- The commit subject is `A4 (#N): ...` for an issue with an old ID and
-  `#N: ...` for any other, so `git log --grep "(#N)"` or `--grep "^#N:"`
+- The commit subject and the pull request title are `<ID> (#N): ...` for an
+  issue whose title starts with an ID (`A4.`, `PLP-3.`: `PLP-3 (#N): ...`)
+  and `#N: ...` for any other, so `git log --grep "(#N)"` or `--grep "^#N:"`
   finds the change.
 - A `Needs decision` question sits in the issue body, with the label. The
   owner answers in a comment; the next session rewrites it as

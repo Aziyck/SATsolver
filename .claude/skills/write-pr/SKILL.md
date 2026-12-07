@@ -24,9 +24,9 @@ say what it risks.
 
 ## 2. Commit message
 
-Subject `A4 (#N): <what changed>` for a migrated item (an issue whose title starts
-with an old ID), `#N: <what changed>` for any other issue; at most 72
-characters. A `#N` in a subject is always an issue. Git reads a line that
+Subject `<ID> (#N): <what changed>` for an issue whose title starts with an
+ID (`A4.`, `PLP-3.`): `PLP-3 (#N): <what changed>`. Subject
+`#N: <what changed>` for any other issue. At most 72 characters. A `#N` in a subject is always an issue. Git reads a line that
 starts with `#` as a comment when the message goes through an editor:
 commit with `-F`, and amend or reword such a commit with
 `--cleanup=whitespace`, or the subject is dropped. Body wrapped at 72: the cause or reason in one or two

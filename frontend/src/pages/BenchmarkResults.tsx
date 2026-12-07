@@ -41,7 +41,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, urls } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
@@ -61,11 +61,13 @@ import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
 import { draftFromRequest, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
+import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { interpreterOf } from "../lib/interpreter";
 import { formatValue } from "../lib/params";
 import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
+import { usePersistentState } from "../lib/storage";
 import { DRAFT_KEY } from "./BenchmarkBuilder";
 
 // Module level: React Query reruns a combine whose reference is stable only when a result
@@ -379,6 +381,9 @@ function ChartsPanel({ rows, comparing }: { rows: BenchmarkRow[]; comparing: boo
   );
 }
 
+const COLUMN_WIDTHS_KEY = "wizsat.runsTable.columnWidths";
+const COLUMN_GAP = 8;
+
 function RunsTable({
   rows,
   catalog,
@@ -411,25 +416,95 @@ function RunsTable({
   const problemTitle = (key: string) => catalog.problems.find((problem) => problem.key === key)?.title ?? key;
   const statColumns = useMemo(() => catalog.stats.filter((spec) => spec.chart), [catalog.stats]);
 
-  const header = (key: SortKey, label: string, align: "left" | "right" = "left") => (
-    <div role="columnheader" aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
-      <UnstyledButton onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key !== "index" && key !== "case_label" })} style={{ fontWeight: 600, fontSize: 13, textAlign: align, width: "100%" }}>
-        <Group gap={2} justify={align === "right" ? "flex-end" : "flex-start"} wrap="nowrap">
-          {label}
-          {sort.key === key ? sort.desc ? <IconChevronDown size={12} /> : <IconChevronUp size={12} /> : null}
-        </Group>
-      </UnstyledButton>
-    </div>
+  const columnDefs = useMemo<ColumnDef[]>(
+    () => [
+      { id: "index", track: "60px", width: 60 },
+      ...(showBenchmark ? [{ id: "benchmark", track: "90px", width: 90 }] : []),
+      ...(showProblem ? [{ id: "problem", track: "130px", width: 130 }] : []),
+      { id: "case_label", track: "minmax(180px, 2fr)", width: 240 },
+      { id: "solver_label", track: "minmax(110px, 1fr)", width: 130 },
+      { id: "status", track: "90px", width: 90 },
+      { id: "elapsed", track: "90px", width: 90 },
+      ...statColumns.map((spec) => ({ id: spec.key, track: "minmax(72px, 100px)", width: 100 })),
+    ],
+    [showBenchmark, showProblem, statColumns],
   );
-  const plainHeader = (label: string) => (
-    <div role="columnheader">
-      <Text fw={600} fz={13}>
-        {label}
-      </Text>
-    </div>
-  );
+  const [storedWidths, setStoredWidths] = usePersistentState<unknown>(COLUMN_WIDTHS_KEY, () => ({}));
+  const widths = parseWidths(storedWidths);
+  const columns = gridTemplate(columnDefs, widths);
+  // Once a column has a width in pixels, the rows are as wide as the columns, and the table scrolls sideways.
+  const rowWidth = columnDefs.some((column) => widths[column.id] !== undefined)
+    ? columnDefs.reduce((total, column) => total + (widths[column.id] ?? column.width), 0) + COLUMN_GAP * (columnDefs.length - 1) + 24
+    : undefined;
+  const headerRow = useRef<HTMLDivElement | null>(null);
 
-  const columns = `60px ${showBenchmark ? "90px " : ""}${showProblem ? "130px " : ""}minmax(180px, 2fr) minmax(110px, 1fr) 90px 90px${statColumns.map(() => " minmax(72px, 90px)").join("")}`;
+  // Measure every header first, so the columns that were "fr" keep the width the user sees.
+  const measuredWidths = (): Widths => {
+    const cells = headerRow.current ? [...headerRow.current.children] : [];
+    return Object.fromEntries(columnDefs.map((column, index) => [column.id, cells[index]?.getBoundingClientRect().width ?? column.width]));
+  };
+  const startDrag = (id: string, event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const base = measuredWidths();
+    const startX = event.clientX;
+    const move = (moveEvent: PointerEvent) => setStoredWidths(resized(base, id, base[id] + moveEvent.clientX - startX));
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  };
+  const resizeByKey = (id: string, event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" ? 16 : event.key === "ArrowLeft" ? -16 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const base = measuredWidths();
+    setStoredWidths(resized(base, id, base[id] + step));
+  };
+
+  const columnHeader = (id: string, label: string, content: ReactNode, sortable: boolean) => (
+    <div
+      role="columnheader"
+      key={id}
+      title={label}
+      aria-sort={!sortable ? undefined : sort.key === id ? (sort.desc ? "descending" : "ascending") : "none"}
+      style={{ position: "relative", minWidth: 0 }}
+    >
+      {content}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize the ${label} column`}
+        tabIndex={0}
+        className="wz-col-resize"
+        onPointerDown={(event) => startDrag(id, event)}
+        onKeyDown={(event) => resizeByKey(id, event)}
+        onDoubleClick={() => setStoredWidths({})}
+      />
+    </div>
+  );
+  const header = (key: SortKey, label: string, align: "left" | "right" = "left") =>
+    columnHeader(
+      key,
+      label,
+      <UnstyledButton onClick={() => setSort({ key, desc: sort.key === key ? !sort.desc : key !== "index" && key !== "case_label" })} style={{ display: "block", fontWeight: 600, fontSize: 13, textAlign: align, width: "100%" }}>
+        <Group gap={2} justify={align === "right" ? "flex-end" : "flex-start"} wrap="nowrap">
+          <span className="wz-ellipsis">{label}</span>
+          {sort.key === key ? sort.desc ? <IconChevronDown size={12} style={{ flexShrink: 0 }} /> : <IconChevronUp size={12} style={{ flexShrink: 0 }} /> : null}
+        </Group>
+      </UnstyledButton>,
+      true,
+    );
+  const plainHeader = (id: string, label: string) =>
+    columnHeader(
+      id,
+      label,
+      <div className="wz-ellipsis" style={{ fontWeight: 600, fontSize: 13 }}>
+        {label}
+      </div>,
+      false,
+    );
 
   return (
     <Stack gap="sm">
@@ -444,20 +519,18 @@ function RunsTable({
       </Group>
       {/* A virtualised list styled as a table; the ARIA roles give it table semantics. */}
       <Paper withBorder radius="md" style={{ overflow: "hidden" }} role="table" aria-label="Solver runs" aria-rowcount={filtered.length + 1}>
-        <div role="row" aria-rowindex={1} style={{ display: "grid", gridTemplateColumns: columns, gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--wz-hairline)" }} className="wz-num">
-          {header("index", "#")}
-          {showBenchmark ? plainHeader("Benchmark") : null}
-          {showProblem ? plainHeader("Problem") : null}
-          {header("case_label", "Case")}
-          {header("solver_label", "Solver")}
-          {header("status", "Answer")}
-          {header("elapsed", "Time", "right")}
-          {statColumns.map((spec) => (
-            <Fragment key={spec.key}>{header(spec.key, spec.label, "right")}</Fragment>
-          ))}
-        </div>
         <div ref={parent} style={{ height: 520, overflow: "auto" }}>
-          <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          <div ref={headerRow} role="row" aria-rowindex={1} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--mantine-color-body)", display: "grid", gridTemplateColumns: columns, gap: COLUMN_GAP, padding: "8px 12px", borderBottom: "1px solid var(--wz-hairline)", width: rowWidth, minWidth: "100%" }} className="wz-num">
+            {header("index", "#")}
+            {showBenchmark ? plainHeader("benchmark", "Benchmark") : null}
+            {showProblem ? plainHeader("problem", "Problem") : null}
+            {header("case_label", "Case")}
+            {header("solver_label", "Solver")}
+            {header("status", "Answer")}
+            {header("elapsed", "Time", "right")}
+            {statColumns.map((spec) => header(spec.key, spec.label, "right"))}
+          </div>
+          <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), position: "relative", width: rowWidth, minWidth: "100%" }}>
             {virtualizer.getVirtualItems().map((item) => {
               const row = filtered[item.index];
               const flag = suspicious.has(row);
@@ -480,7 +553,7 @@ function RunsTable({
                     transform: `translateY(${item.start}px)`,
                     display: "grid",
                     gridTemplateColumns: columns,
-                    gap: 8,
+                    gap: COLUMN_GAP,
                     alignItems: "center",
                     padding: "0 12px",
                     borderBottom: "1px solid var(--wz-hairline)",

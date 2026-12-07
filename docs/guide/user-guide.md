@@ -319,7 +319,11 @@ benchmark and keeps the rows so far.
 - **Runs** tab: every run, sortable by any column (one column per charted
   statistic, including **Peak memory** and **Stored literals**; a run without
   the number shows "not measured", never 0), with search, status and solver
-  filters. Click a row (or press Enter on it) for details: parameters,
+  filters. Drag the right edge of a column header to resize the column
+  (or focus the edge and press the arrow keys). Text that does not fit ends
+  in "...", and the full header shows on hover. The browser keeps the widths.
+  Double-click an edge to put every column back to its default width.
+  Click a row (or press Enter on it) for details: parameters,
   the **CNF features** of the case's formula (as on the Solve page; a run
   of a benchmark from before the features has none), statistics, the solver's settings for that run, checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or

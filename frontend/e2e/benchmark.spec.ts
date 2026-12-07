@@ -84,3 +84,37 @@ test("Edit as new on a DIMACS benchmark copies each file's text into the builder
     .poll(async () => page.evaluate(() => window.localStorage.getItem("wizsat.benchmark.draft") ?? ""))
     .toContain(JSON.stringify(text).slice(1, -1));
 });
+
+test("a column of the runs table can be resized, and keeps its width after a reload", async ({ page }) => {
+  const created = await page.request.post("/api/jobs", {
+    data: { kind: "benchmark", request: { problems: ["dimacs"], segments: [{ cnf: [{ name: "small.cnf", text: "p cnf 2 1\n1 2 0\n" }] }], solvers: ["cdcl"] } },
+  });
+  const { id } = await created.json();
+  await page.goto(`/benchmarks/${id}`);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("tab", { name: /Runs/ }).click();
+
+  const runs = page.getByRole("table", { name: "Solver runs" });
+  const header = runs.getByRole("columnheader", { name: "Propagations" });
+  const width = async () => (await header.boundingBox())!.width;
+  const before = await width();
+  const handle = runs.getByRole("separator", { name: "Resize the Propagations column" });
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  expect(await width()).toBeCloseTo(before + 60, 0);
+  // The cells move with their header.
+  const index = (await runs.getByRole("columnheader").allTextContents()).indexOf("Propagations");
+  const cell = runs.getByRole("row").nth(1).getByRole("cell").nth(index);
+  expect((await cell.boundingBox())!.x).toBeCloseTo((await header.boundingBox())!.x, 0);
+
+  await page.reload();
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  await expect.poll(width).toBeCloseTo(before + 60, 0);
+
+  // A double-click on a handle puts every column back to its default width.
+  await handle.dblclick();
+  await expect.poll(width).toBeCloseTo(before, 0);
+});

@@ -275,3 +275,30 @@ body {
     flex-shrink: 0;
   }
 }
+
+/* Runs table: a header label wraps onto two lines at most; text that still does not fit ends in an ellipsis. */
+.wz-ellipsis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Runs table: the drag handle on the right edge of each column header. */
+.wz-col-resize {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  right: -8px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+.wz-col-resize:hover,
+.wz-col-resize:focus-visible {
+  background: var(--mantine-primary-color-light);
+  outline: none;
+}

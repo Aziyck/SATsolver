@@ -9,6 +9,11 @@ The extended export (docs/plans/benchmark-export.md) adds `write_runs_csv`
 (the same columns, then the CNF features of each row's formula) and
 `write_instances_csv` (one row per formula). Both are pure: they read rows and
 features table entries and write to a text stream.
+
+The data dictionary (`dictionary`, `dictionary_json`, `readme_text`) describes
+every column of those two files and every file of the zip. It is built from the
+catalogues that own the columns, so a new statistic, parameter or feature shows
+up in it without an edit here.
 """
 
 from __future__ import annotations
@@ -16,10 +21,15 @@ from __future__ import annotations
 import csv
 import io
 import json
-from typing import Any, Iterable, Mapping, TextIO
+from dataclasses import asdict, dataclass
+from functools import lru_cache
+from typing import Any, Iterable, Mapping, Sequence, TextIO
 
-from sat_core.cnf_features import CNF_FEATURE_SPECS
-from sat_core.models import ENCODING_FAILED, BenchmarkRow
+from problems import all_problems
+from problems.base import ProblemSpec
+from sat_core.cnf_features import CNF_FEATURE_SPECS, cnf_features
+from sat_core.models import ENCODING_FAILED, STATUSES, BenchmarkRow, ProblemInstance
+from sat_core.params import ParamField
 from sat_core.solver_registry import STAT_SPECS
 
 
@@ -278,3 +288,300 @@ def _csv_value(value: Any) -> Any:
     if value is None:
         return ""
     return value
+
+
+# ---------------------------------------------------------------------------
+# The data dictionary (plan benchmark-export, MUST 10)
+# ---------------------------------------------------------------------------
+
+# Raised when a column or a file of the zip is added, removed or redefined, and described in
+# FORMAT_CHANGES. The manifest carries it as `format_version`.
+EXPORT_FORMAT_VERSION = 1
+FORMAT_CHANGES: tuple[tuple[int, str], ...] = (
+    (1, "First version: runs.csv, instances.csv, manifest.json, dictionary.json, README.md and the cnf folder."),
+)
+
+
+@dataclass(frozen=True)
+class ExportFile:
+    """One file of the zip. `choice` is the key of the dialog's checkbox that adds it (None: no checkbox)."""
+
+    name: str
+    holds: str
+    choice: str | None
+    in_zip: str  # "always", "default" (checked at first) or "optional" (unchecked at first)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+# The one place that says what a file holds: the README, dictionary.json and the dialog's hover
+# texts all read it. The order is the order of the dialog.
+EXPORT_FILES: tuple[ExportFile, ...] = (
+    ExportFile(
+        "runs.csv",
+        "One line per run: the CSV of the Results page, with the CNF feature columns and cnf_match added at the end.",
+        None,
+        "always",
+    ),
+    ExportFile(
+        "manifest.json",
+        "How the data was made: the export time, the app's commit, each benchmark with the request that started it, "
+        "which run used which formula, and the cases whose rebuilt formula did not match.",
+        None,
+        "always",
+    ),
+    ExportFile(
+        "instances.csv",
+        "One line per distinct formula: its hash, problem, parameters and CNF features. No solver results.",
+        "instances",
+        "default",
+    ),
+    ExportFile(
+        "dictionary.json",
+        "What every column of runs.csv and instances.csv means (name, type, unit, group, meaning), for a program.",
+        "dictionary",
+        "default",
+    ),
+    ExportFile(
+        "README.md",
+        "The same dictionary as tables, with the file list and the changes between format versions, for a person.",
+        "dictionary",
+        "default",
+    ),
+    ExportFile(
+        "cnf/<cnf_sha256>.cnf",
+        "One DIMACS file per distinct formula, named by its hash; the runs of one formula share one file.",
+        "cnf",
+        "optional",
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Column:
+    """One entry of the dictionary. An empty `unit` means the column has none."""
+
+    name: str
+    type: str  # "text", "integer", "number" or "boolean"
+    unit: str
+    group: str
+    meaning: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+PARAMETER_GROUP = "Case parameters"
+_RUN, _SIZE, _LIMITS, _STATS, _ERROR, _MACHINE, _BOOKKEEPING = (
+    "Run", "Size", "Limits", "Statistics", "Error", "Machine", "Bookkeeping"
+)
+
+# What no catalogue owns: the base columns, the error, the machine and the status columns. The columns
+# of the other catalogues (statistics, parameters, features) are described by their own catalogue.
+_OWN_COLUMNS: tuple[Column, ...] = (
+    Column("benchmark", "text", "", _RUN, "Label of the benchmark job the run belongs to (J12); tells benchmarks apart when several are exported."),
+    Column("case", "integer", "", _RUN, "Case number inside its benchmark, from 1."),
+    Column("problem", "text", "", _RUN, "Problem key, such as random_3sat or graph_coloring."),
+    Column("case_label", "text", "", _RUN, "Readable description of the case."),
+    Column("repeat", "integer", "", _RUN, "Repeat number of the case, from 1."),
+    Column("solver", "text", "", _RUN, "Solver key, such as cdcl or walksat."),
+    Column("solver_label", "text", "", _RUN, "Label of the solver entry in this benchmark, such as CDCL (VSIDS); it names the solver options."),
+    Column("status", "text", "", _RUN, "Outcome of the run: " + ", ".join(STATUSES) + ". UNKNOWN is never UNSAT."),
+    Column("expected", "text", "", _RUN, "SAT or UNSAT when the case is satisfiable or not by construction; empty when unknown."),
+    Column("verified", "boolean", "", _RUN, "True when a SAT answer passed the checks of the model and of the problem; empty for other statuses."),
+    Column("elapsed", "number", "s", _RUN, "Time the solver ran, in seconds."),
+    Column("size_variables", "integer", "variables", _SIZE, "The size the limit rules compare with their threshold."),
+    Column("timeout", "number", "s", _LIMITS, "The time limit that applied to this run; empty when there was none."),
+    Column("rule", "text", "", _LIMITS, "The limit rule that applied to this run, if any."),
+    Column("error", "text", "", _ERROR, "Error message of an ERROR run, or of a case whose encoding failed; empty otherwise."),
+    Column("python", "text", "", _MACHINE, "The interpreter that ran the solvers, such as CPython 3.11.15."),
+    Column("cpu", "text", "", _MACHINE, "Model of the processor."),
+    Column("cores", "integer", "cores", _MACHINE, "Logical cores of the processor."),
+    Column("ram_gb", "number", "GiB", _MACHINE, "RAM the run could use; the container's limit when that is smaller."),
+    Column("os", "text", "", _MACHINE, "Operating system, release and architecture."),
+    Column("wizsat_commit", "text", "", _MACHINE, "Git commit of WizSAT; -dirty is added when the working tree had uncommitted changes."),
+    Column("cnf_features_version", "integer", "", _BOOKKEEPING, "Version of the CNF feature catalogue that computed the features; empty when the benchmark has none."),
+    Column("cnf_features_error", "text", "", _BOOKKEEPING, "Why the feature cells are empty: the error of the computation, the encoding error, or no stored features; empty when they are filled."),
+    Column("cnf_match", "boolean", "", _BOOKKEEPING, "Whether the formula rebuilt for the export has the hash of the run; empty when no CNF files were asked for."),
+)
+
+_PARAMETER_TYPES = {"int": "integer", "seed": "integer", "float": "number", "bool": "boolean"}
+# How a parameter whose cell is not a plain number or word is written (see _csv_value and display_params).
+_PARAMETER_NOTES = {
+    "edges": "Written as a JSON list of edges.",
+    "sudoku_grid": "Written as a JSON list of rows.",
+    "cnf": "The name of the formula, or its size in characters when it has no name.",
+}
+
+
+@lru_cache(maxsize=1)
+def _feature_types() -> dict[str, str]:
+    """The type of each feature column, read from the values the catalogue computes for a sample formula.
+
+    The catalogue gives a unit but no type, and a unit does not tell a count from a mean. The type of a
+    field does not depend on the formula, and the sample is chosen so that no field is empty (a
+    random 3-SAT problem type has a threshold ratio, and the formula has no conflict). A field that is
+    empty for the sample has no type to read, so it raises: extend the sample.
+    """
+
+    sample = ProblemInstance(
+        name="sample", problem_type="random_3sat", clauses=[[1, 2, 3], [-1, 2], [-2, -3, 1], [3, -1, 2]]
+    )
+    values = cnf_features(sample)
+    types = {}
+    for key in FEATURE_KEYS:
+        value = values[key]
+        if value is None:
+            raise ValueError(f"The sample formula gives no value for {key}, so its type is unknown")
+        if isinstance(value, bool):
+            types[key] = "boolean"
+        elif isinstance(value, int):
+            types[key] = "integer"
+        elif isinstance(value, float):
+            types[key] = "number"
+        else:
+            types[key] = "text"
+    return types
+
+
+def _feature_columns() -> list[Column]:
+    types = _feature_types()
+    return [Column(spec.key, types[spec.key], spec.unit, spec.group, spec.meaning) for spec in CNF_FEATURE_SPECS]
+
+
+def _statistic_columns() -> list[Column]:
+    # Counts are integers; the memory columns are the ones with a unit.
+    return [
+        Column(spec.key, "number" if spec.unit else "integer", spec.unit, _STATS, spec.help)
+        for spec in STAT_SPECS
+        if spec.csv
+    ]
+
+
+UNKNOWN_PARAMETER = (
+    "A parameter of a stored case that no problem has today: it was renamed or removed after the benchmark ran."
+)
+
+
+def _describe_field(field: ParamField) -> str:
+    parts = [f"{field.label or field.name}."]
+    if field.help:
+        parts.append(field.help)
+    if field.choices:
+        parts.append("Values: " + ", ".join(field.choice_values()) + ".")
+    if field.kind in _PARAMETER_NOTES:
+        parts.append(_PARAMETER_NOTES[field.kind])
+    return " ".join(parts)
+
+
+def _parameter_column(fields: list[tuple[ProblemSpec, ParamField]], header: str) -> Column:
+    """
+    One entry for a parameter column, which several problems may share by name.
+
+    Problems whose fields read the same share one description; when they differ (sudoku's size has
+    four values, n_queens' any), each description names its problems, so no value is put on the wrong
+    problem. No field (a name only stored rows have) gives the UNKNOWN_PARAMETER entry.
+    """
+
+    if not fields:
+        return Column(header, "text", "", PARAMETER_GROUP, UNKNOWN_PARAMETER)
+    problems_of: dict[str, list[str]] = {}
+    for spec, field in fields:
+        problems_of.setdefault(_describe_field(field), []).append(spec.key)
+    if len(problems_of) == 1:
+        [(text, keys)] = problems_of.items()
+        meaning = f"{text} Used by: {', '.join(keys)}."
+    else:
+        meaning = " ".join(f"For {', '.join(keys)}: {text}" for text, keys in problems_of.items())
+    types = {_PARAMETER_TYPES.get(field.kind, "text") for _, field in fields}
+    unit = next((field.unit for _, field in fields if field.unit), "")
+    return Column(header, types.pop() if len(types) == 1 else "text", unit, PARAMETER_GROUP, meaning)
+
+
+def dictionary(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> dict[str, Any]:
+    """
+    The data dictionary of the extended export, ready for JSON.
+
+    `columns` has one list of entries per CSV file, in the order of the file's columns. A parameter
+    column is listed for every parameter of `problems` (the registry by default), and for every
+    parameter of the exported `rows` that no problem has any more: the header of an export of those
+    rows is then a part of the list. The entries come from the catalogues that own the columns. A
+    column without an entry raises KeyError here; tests/test_export_dictionary.py turns that into a
+    failing test before a new column reaches an export.
+    """
+
+    by_name: dict[str, list[tuple[ProblemSpec, ParamField]]] = {}
+    for spec in all_problems() if problems is None else problems:
+        for field in spec.fields:
+            by_name.setdefault(field.name, []).append((spec, field))
+    for row in rows:
+        for name in _as_dict(row).get("params", {}):
+            by_name.setdefault(name, [])
+    # csv_columns decides the header of a parameter (the `param_` prefix), so the dictionary cannot disagree with the CSV.
+    param_names, columns = csv_columns([{"params": dict.fromkeys(by_name)}], EXTENDED_RESERVED)
+    headers = columns[len(BASE_COLUMNS[:4]) : len(BASE_COLUMNS[:4]) + len(param_names)]
+
+    entries = {column.name: column for column in (*_OWN_COLUMNS, *_statistic_columns(), *_feature_columns())}
+    for name, header in zip(param_names, headers):
+        entries[header] = _parameter_column(by_name[name], header)
+
+    runs = columns + list(NEW_FEATURE_COLUMNS) + list(FEATURE_STATUS_COLUMNS)
+    other_features = [key for key in FEATURE_KEYS if key != "cnf_sha256"]
+    instances = ["cnf_sha256", "cnf_features_version", "problem", *headers, *other_features, "cnf_features_error"]
+    return {
+        "format_version": EXPORT_FORMAT_VERSION,
+        "files": [file.to_dict() for file in EXPORT_FILES],
+        "columns": {
+            "runs.csv": [entries[name].to_dict() for name in runs],
+            "instances.csv": [entries[name].to_dict() for name in instances],
+        },
+        "changes": [{"format_version": version, "change": text} for version, text in FORMAT_CHANGES],
+    }
+
+
+def dictionary_json(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> str:
+    """dictionary.json: the dictionary as indented JSON text."""
+
+    return json.dumps(dictionary(problems, rows), indent=2, ensure_ascii=False) + "\n"
+
+
+def readme_text(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> str:
+    """README.md: the same dictionary as tables, with the file list and the changes between versions."""
+
+    data = dictionary(problems, rows)
+    lines = [
+        "# WizSAT extended export: data dictionary",
+        "",
+        f"Format version {data['format_version']}. `dictionary.json` holds the same entries for a program.",
+        "",
+        "An empty cell in a CSV file means the value is not known or does not apply.",
+        "",
+        "## Files",
+        "",
+        "| File | In the zip | What it holds |",
+        "|---|---|---|",
+    ]
+    in_zip = {"always": "always", "default": "chosen by default", "optional": "when chosen"}
+    for file in data["files"]:
+        lines.append(f"| `{file['name']}` | {in_zip[file['in_zip']]} | {_cell(file['holds'])} |")
+    for name, entries in data["columns"].items():
+        lines += ["", f"## {name}", "", "| Column | Type | Unit | Group | Meaning |", "|---|---|---|---|---|"]
+        for entry in entries:
+            cells = " | ".join(_cell(entry[key]) for key in ("type", "unit", "group", "meaning"))
+            lines.append(f"| `{entry['name']}` | {cells} |")
+    lines += ["", "## Changes between format versions", ""]
+    lines += [f"- Version {change['format_version']}: {change['change']}" for change in data["changes"]]
+    return "\n".join(lines) + "\n"
+
+
+def _cell(text: str) -> str:
+    """A table cell: a pipe would end it, so it is escaped."""
+
+    return text.replace("|", "\\|")

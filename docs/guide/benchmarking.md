@@ -295,6 +295,32 @@ cell is empty when the fact could not be read, and all six are empty for a
 benchmark stored before the environment was recorded. The computer's name is
 not recorded, so a shared file does not say whose machine it came from.
 
+### Columns of the extended export
+
+The extended export ([plan](../plans/benchmark-export.md)) writes two more
+CSV files, built by `write_runs_csv` and `write_instances_csv` in
+`sat_core/export.py`. The "CSV" above stays as it is.
+
+- `runs.csv` has every column above, in the same order. Then it has one
+  column per CNF feature, named by its key in the
+  [CNF feature catalogue](../algorithms/cnf-features.md) (`cnf_literals`,
+  `cnf_pure_variables`, ...). `cnf_variables` and `cnf_clauses` stay where they
+  are and are not written twice. A parameter named like a new column gets the
+  `param_` prefix. The last three columns are `cnf_features_version`,
+  `cnf_features_error` and `cnf_match`.
+- `instances.csv` has one row per distinct pair of `cnf_sha256` and
+  `cnf_features_version`: the hash, the version, the problem, the case's
+  parameters, every other feature and `cnf_features_error`. A formula that
+  several benchmarks share is one row. The problem and the parameters are
+  those of the first run that met the formula.
+
+A row holds only the hash of its formula. The feature cells come from the
+features table entry of that hash at the benchmark's features version. When
+the entry has an `error`, or the table has no entry (or the run has no hash
+because its encoding failed), the feature cells are empty and
+`cnf_features_error` says why: the entry's message, or `no stored features`.
+The `cnf_sha256` cell stays filled whenever the row has a hash.
+
 Download a single benchmark with **CSV** on its results page, or several at
 once by comparing them first; the API also offers
 `GET /api/export.csv?jobs=3,4,5`.

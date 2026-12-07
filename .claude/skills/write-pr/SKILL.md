@@ -65,8 +65,10 @@ the change, and `## Evidence`, nothing else.
    Five to fifteen lines. Not a list of files.
 4. `## Evidence`: before and after, from output you saw. For each new test,
    the failure it showed before the change and that it passes now. Each
-   check as its command and result line (`262 tests OK, none skipped`), and
-   each check not run with the reason. For a medium or hard item, the
+   check as its command and result line (`262 tests OK, none skipped`). For
+   the test run, quote each skip line with its reason, not only the count
+   (`AGENTS.md`, "Before you finish", step 2). Name each check not run, with
+   the reason. For a medium or hard item, the
    review's level and what it found.
 5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
    line), what it costs if wrong, and where to change it (a file, function

@@ -1,0 +1,107 @@
+"""Check a pull request's title and body (.github/workflows/pr-check.yml).
+
+Two rules, both from `.claude/skills/do-item/SKILL.md` and `write-pr`:
+
+1. A pull request that changes what a user sees needs a `## Screenshots`
+   section with a Before image and an After image. A change is visible when
+   it touches a non-test `.tsx` or `.css` file under `frontend/src/`, or any
+   non-test file under `frontend/src/processes/` (its narration text is in
+   `.ts` files). Plain `.ts` logic elsewhere does not count.
+2. When the issue in the first `Fixes #N` line has a title that starts with
+   an ID (`A4.`, `PLP-3.`), the pull request title starts with `<ID> (#N):`.
+
+    PR_TITLE=... PR_BODY=... python scripts/check_pull_request.py <changed-files.txt>
+
+The file holds one changed path per line; the workflow leaves out deleted
+files, because a deletion that changes a page also edits the file that used it. The script asks `gh api` for the
+issue title, so it needs GH_TOKEN.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from typing import Callable
+
+FIXES = re.compile(r"^\s*fixes\s+#(\d+)", re.IGNORECASE | re.MULTILINE)
+ISSUE_ID = re.compile(r"([A-Z]+-?\d+)\. ")
+IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
+
+
+def is_test(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return ".test." in name or path.startswith("frontend/src/test/")
+
+
+def changes_what_a_user_sees(path: str) -> bool:
+    if not path.startswith("frontend/src/") or is_test(path):
+        return False
+    return path.endswith((".tsx", ".css")) or path.startswith("frontend/src/processes/")
+
+
+def screenshots_section(body: str) -> str | None:
+    """The text under `## Screenshots`, up to the next `## ` heading."""
+    lines = body.splitlines()
+    for start, line in enumerate(lines):
+        if line.lower().startswith("## screenshots"):
+            end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+            return "\n".join(lines[start + 1 : end])
+    return None
+
+
+def has_before_and_after(section: str) -> bool:
+    text = section.lower()
+    return "before" in text and "after" in text and len(IMAGE.findall(section)) >= 2
+
+
+def check(title: str, body: str | None, files: list[str], issue_title: Callable[[int], str]) -> list[str]:
+    """Return one message per broken rule; an empty list means the pull request passes."""
+    body = body or ""
+    problems = []
+    if any(changes_what_a_user_sees(path) for path in files):
+        section = screenshots_section(body)
+        if section is None or not has_before_and_after(section):
+            problems.append(
+                "The diff changes what a user sees (a non-test .tsx or .css file under frontend/src/, or "
+                "a file under frontend/src/processes/). Add a `## Screenshots` section with a Before image "
+                "and an After image. `## Known gaps` is not a place to skip them."
+            )
+    fixes = FIXES.search(body)
+    if fixes:
+        number = int(fixes.group(1))
+        found = ISSUE_ID.match(issue_title(number))
+        if found and not title.startswith(f"{found.group(1)} (#{number}):"):
+            problems.append(f"Issue #{number} starts with the ID {found.group(1)}. Start the title with `{found.group(1)} (#{number}):`.")
+    return problems
+
+
+class IssueLookupError(Exception):
+    pass
+
+
+def gh_issue_title(number: int) -> str:
+    out = subprocess.run(
+        ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq", ".title"],
+        capture_output=True, text=True,
+    )
+    if out.returncode != 0:
+        raise IssueLookupError(f"Cannot read issue #{number} named in `Fixes #{number}`: {out.stderr.strip()}")
+    return out.stdout.strip()
+
+
+def main(argv: list[str]) -> int:
+    files = Path(argv[1]).read_text(encoding="utf-8").splitlines()
+    try:
+        problems = check(os.environ["PR_TITLE"], os.environ.get("PR_BODY"), files, gh_issue_title)
+    except IssueLookupError as error:
+        problems = [str(error)]
+    for problem in problems:
+        print(f"::error::{problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

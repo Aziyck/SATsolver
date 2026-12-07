@@ -182,9 +182,16 @@ needs a routine edit.
 ## Before you finish
 
 1. `python -m ruff check .` is clean.
-2. `python -m unittest discover -s tests` passes with the API tests really
-   running: the summary line must not say `skipped` for `test_api`
-   (`WIZSAT_REQUIRE_API_TESTS=1` enforces it).
+2. Run the tests once, with a command that also lists the skips:
+   `python -m unittest discover -s tests -v 2>&1 | grep -E "\.\.\. skipped|^Ran|^OK|^FAILED"`
+   (Git Bash; in PowerShell use `Select-String` with the same pattern). The
+   run passes, and the API tests really run: no skip line names `test_api`
+   for a missing dependency (`WIZSAT_REQUIRE_API_TESTS=1` enforces it). Do
+   not run the suite again to find a skip.
+   - A skip whose reason names an operating system other than the current one
+     is expected. Explain any other skip in the pull request.
+   - A skip reason of an OS-specific test names the operating system, for
+     example `"Linux reads /proc"`.
 3. For solver, DIMACS or example changes: `python scripts/benchmark_cdcl.py`,
    and `python scripts/solver_timings.py` when speed may have changed.
 4. For frontend changes: `npm run typecheck`, `npm run lint`, `npm test`,
@@ -203,6 +210,14 @@ and on pull requests: lint and Python tests on Ubuntu (3.10, 3.13) and Windows
 (3.12); the solver agreement tests under PyPy 3.10 and one API test with
 the solvers in a PyPy child (`WIZSAT_TEST_SOLVER_PYTHON`); the frontend
 checks, then the end-to-end tests.
+
+The "Pull request check" workflow (`.github/workflows/pr-check.yml`) runs
+`scripts/check_pull_request.py` on every pull request. A diff changes what a
+user sees when it changes a non-test `.tsx` or `.css` file under
+`frontend/src/`, or a non-test file under `frontend/src/processes/`. Then the
+check needs a `## Screenshots` section with a Before and an After image. The
+check also needs the title `<ID> (#N): ...` when the issue title starts with
+an ID.
 
 Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
 secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push

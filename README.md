@@ -263,6 +263,10 @@ python scripts/benchmark_cdcl.py
 
 ### GitHub workflows
 
+The "Pull request check" workflow fails a pull request that changes the UI
+without before and after screenshots, or whose title leaves out the issue's
+ID. `AGENTS.md` gives the rules.
+
 Besides CI, two workflows run Claude Code. They use the repository secret
 `CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes. A fork needs its
 own secret. "Plan issues" makes the issues of a plan when its design doc

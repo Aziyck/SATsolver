@@ -329,7 +329,10 @@ a name, type, unit, group and meaning, from the catalogue that owns the
 column: the statistics (`STAT_SPECS`), the parameter fields of every problem,
 and the CNF feature catalogue. Only the base, error, machine and status
 columns have their entries in `export.py` itself, as no other catalogue
-describes them. `dictionary_json()` writes `dictionary.json`, and
+describes them. Given the exported rows, it also describes a parameter that
+the rows have and no problem has any more (it was renamed or removed). A
+parameter that two problems describe differently gets one description per
+problem. `dictionary_json()` writes `dictionary.json`, and
 `readme_text()` writes `README.md` with the same entries as tables, the file
 list and the changes between format versions (`FORMAT_CHANGES`). A test
 (`tests/test_export_dictionary.py`) fails when a CSV column has no entry.

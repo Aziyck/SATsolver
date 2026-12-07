@@ -10,6 +10,7 @@ import csv
 import io
 import json
 import unittest
+from unittest import mock
 
 from problems import all_problems
 from problems.base import ProblemSpec
@@ -18,6 +19,8 @@ from sat_core.export import (
     EXPORT_FILES,
     EXPORT_FORMAT_VERSION,
     FORMAT_CHANGES,
+    UNKNOWN_PARAMETER,
+    _feature_types,
     dictionary,
     dictionary_json,
     readme_text,
@@ -82,6 +85,19 @@ class DictionaryColumnTests(unittest.TestCase):
         self.assertLess(set(header_of(write_runs_csv, rows)), set(names_of(columns["runs.csv"])))
         self.assertLess(set(header_of(write_instances_csv, rows)), set(names_of(columns["instances.csv"])))
 
+    def test_a_parameter_only_stored_rows_have_is_described_when_the_rows_are_given(self):
+        # A benchmark stored before a parameter was renamed still writes the old name as a column.
+        rows = [row | {"params": {**row["params"], "old_param": 3}} for row in one_row_per_problem()]
+        runs = dictionary(rows=rows)["columns"]["runs.csv"]
+        old = next(entry for entry in runs if entry["name"] == "old_param")
+
+        # The same names; the order differs, as the CSV puts a parameter where a row first has it.
+        self.assertEqual(set(names_of(runs)), set(header_of(write_runs_csv, rows)))
+        instances = dictionary(rows=rows)["columns"]["instances.csv"]
+        self.assertEqual(set(names_of(instances)), set(header_of(write_instances_csv, rows)))
+        self.assertEqual(old["meaning"], UNKNOWN_PARAMETER)
+        self.assertNotIn("old_param", names_of(dictionary()["columns"]["runs.csv"]))
+
     def test_every_entry_has_all_five_parts_and_a_known_type(self):
         for file, entries in dictionary()["columns"].items():
             for entry in entries:
@@ -137,8 +153,23 @@ class DictionarySourceTests(unittest.TestCase):
                 self.assertEqual(runs[spec.key]["unit"], spec.unit)
         # A statistic the CSV leaves out is not described: it is not a column.
         self.assertNotIn("avg_lbd", runs)
-        self.assertEqual(runs["conflicts"]["type"], "integer")
-        self.assertEqual(runs["peak_memory_mb"]["type"], "number")
+        # Pinned for every column: the type is not in the catalogue, so a new CSV statistic must be added here.
+        self.assertEqual(
+            {spec.key: runs[spec.key]["type"] for spec in csv_stats},
+            {
+                "decisions": "integer",
+                "conflicts": "integer",
+                "propagations": "integer",
+                "learned_clauses": "integer",
+                "restarts": "integer",
+                "tries": "integer",
+                "flips": "integer",
+                "best_unsatisfied": "integer",
+                "peak_stored_literals": "integer",
+                "peak_memory_mb": "number",
+                "baseline_memory_mb": "number",
+            },
+        )
 
     def test_a_parameter_entry_takes_its_meaning_unit_and_type_from_the_field(self):
         runs = {entry["name"]: entry for entry in dictionary()["columns"]["runs.csv"]}
@@ -154,6 +185,22 @@ class DictionarySourceTests(unittest.TestCase):
             self.assertIn(choice, runs["graph_mode"]["meaning"])
         self.assertIn("random_3sat", runs["ratio"]["meaning"])
         self.assertEqual({entry["group"] for entry in dictionary()["columns"]["runs.csv"] if entry["name"] == "ratio"}, {"Case parameters"})
+
+    def test_a_parameter_two_problems_describe_differently_names_the_problem_of_each_description(self):
+        # sudoku's size takes four values, n_queens' any: the values must not be read as n_queens' too.
+        size = next(entry for entry in dictionary()["columns"]["runs.csv"] if entry["name"] == "size")
+
+        self.assertIn("For sudoku: Size. Values: 4, 9, 16, 25.", size["meaning"])
+        self.assertIn("For n_queens: Board size n.", size["meaning"])
+        self.assertNotIn("Used by", size["meaning"])
+
+    def test_a_feature_the_sample_formula_leaves_empty_raises_instead_of_guessing_a_type(self):
+        _feature_types.cache_clear()
+        self.addCleanup(_feature_types.cache_clear)
+        empty = {spec.key: None for spec in CNF_FEATURE_SPECS}
+        with mock.patch("sat_core.export.cnf_features", return_value=empty):
+            with self.assertRaisesRegex(ValueError, "cnf_sha256"):
+                _feature_types()
 
     def test_a_parameter_named_like_another_column_is_listed_under_its_prefixed_name(self):
         class Odd(ProblemSpec):

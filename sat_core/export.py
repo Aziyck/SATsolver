@@ -398,7 +398,7 @@ _OWN_COLUMNS: tuple[Column, ...] = (
     Column("python", "text", "", _MACHINE, "The interpreter that ran the solvers, such as CPython 3.11.15."),
     Column("cpu", "text", "", _MACHINE, "Model of the processor."),
     Column("cores", "integer", "cores", _MACHINE, "Logical cores of the processor."),
-    Column("ram_gb", "number", "GB", _MACHINE, "RAM the run could use; the container's limit when that is smaller."),
+    Column("ram_gb", "number", "GiB", _MACHINE, "RAM the run could use; the container's limit when that is smaller."),
     Column("os", "text", "", _MACHINE, "Operating system, release and architecture."),
     Column("wizsat_commit", "text", "", _MACHINE, "Git commit of WizSAT; -dirty is added when the working tree had uncommitted changes."),
     Column("cnf_features_version", "integer", "", _BOOKKEEPING, "Version of the CNF feature catalogue that computed the features; empty when the benchmark has none."),
@@ -421,14 +421,19 @@ def _feature_types() -> dict[str, str]:
 
     The catalogue gives a unit but no type, and a unit does not tell a count from a mean. The type of a
     field does not depend on the formula, and the sample is chosen so that no field is empty (a
-    random 3-SAT problem type has a threshold ratio, and the formula has no conflict).
+    random 3-SAT problem type has a threshold ratio, and the formula has no conflict). A field that is
+    empty for the sample has no type to read, so it raises: extend the sample.
     """
 
     sample = ProblemInstance(
         name="sample", problem_type="random_3sat", clauses=[[1, 2, 3], [-1, 2], [-2, -3, 1], [3, -1, 2]]
     )
+    values = cnf_features(sample)
     types = {}
-    for key, value in cnf_features(sample).items():
+    for key in FEATURE_KEYS:
+        value = values[key]
+        if value is None:
+            raise ValueError(f"The sample formula gives no value for {key}, so its type is unknown")
         if isinstance(value, bool):
             types[key] = "boolean"
         elif isinstance(value, int):
@@ -454,37 +459,67 @@ def _statistic_columns() -> list[Column]:
     ]
 
 
+UNKNOWN_PARAMETER = (
+    "A parameter of a stored case that no problem has today: it was renamed or removed after the benchmark ran."
+)
+
+
+def _describe_field(field: ParamField) -> str:
+    parts = [f"{field.label or field.name}."]
+    if field.help:
+        parts.append(field.help)
+    if field.choices:
+        parts.append("Values: " + ", ".join(field.choice_values()) + ".")
+    if field.kind in _PARAMETER_NOTES:
+        parts.append(_PARAMETER_NOTES[field.kind])
+    return " ".join(parts)
+
+
 def _parameter_column(fields: list[tuple[ProblemSpec, ParamField]], header: str) -> Column:
-    """One entry for a parameter column, which several problems may share by name."""
+    """
+    One entry for a parameter column, which several problems may share by name.
 
-    first = fields[0][1]
-    helps = list(dict.fromkeys(field.help for _, field in fields if field.help))
-    choices = list(dict.fromkeys(value for _, field in fields for value in field.choice_values()))
-    parts = [f"{first.label or first.name}."] + helps
-    if choices:
-        parts.append("Values: " + ", ".join(choices) + ".")
-    if first.kind in _PARAMETER_NOTES:
-        parts.append(_PARAMETER_NOTES[first.kind])
-    parts.append("Used by: " + ", ".join(dict.fromkeys(spec.key for spec, _ in fields)) + ".")
+    Problems whose fields read the same share one description; when they differ (sudoku's size has
+    four values, n_queens' any), each description names its problems, so no value is put on the wrong
+    problem. No field (a name only stored rows have) gives the UNKNOWN_PARAMETER entry.
+    """
+
+    if not fields:
+        return Column(header, "text", "", PARAMETER_GROUP, UNKNOWN_PARAMETER)
+    problems_of: dict[str, list[str]] = {}
+    for spec, field in fields:
+        problems_of.setdefault(_describe_field(field), []).append(spec.key)
+    if len(problems_of) == 1:
+        [(text, keys)] = problems_of.items()
+        meaning = f"{text} Used by: {', '.join(keys)}."
+    else:
+        meaning = " ".join(f"For {', '.join(keys)}: {text}" for text, keys in problems_of.items())
+    types = {_PARAMETER_TYPES.get(field.kind, "text") for _, field in fields}
     unit = next((field.unit for _, field in fields if field.unit), "")
-    return Column(header, _PARAMETER_TYPES.get(first.kind, "text"), unit, PARAMETER_GROUP, " ".join(parts))
+    return Column(header, types.pop() if len(types) == 1 else "text", unit, PARAMETER_GROUP, meaning)
 
 
-def dictionary(problems: Sequence[ProblemSpec] | None = None) -> dict[str, Any]:
+def dictionary(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> dict[str, Any]:
     """
     The data dictionary of the extended export, ready for JSON.
 
     `columns` has one list of entries per CSV file, in the order of the file's columns. A parameter
-    column is listed for every parameter of `problems` (the registry by default): a real export has
-    the parameters of its own problems only, so its header is a part of the list. The entries come from
-    the catalogues that own the columns; a column without an entry raises KeyError here, so a new
-    column cannot reach the CSV undescribed.
+    column is listed for every parameter of `problems` (the registry by default), and for every
+    parameter of the exported `rows` that no problem has any more: the header of an export of those
+    rows is then a part of the list. The entries come from the catalogues that own the columns. A
+    column without an entry raises KeyError here; tests/test_export_dictionary.py turns that into a
+    failing test before a new column reaches an export.
     """
 
     by_name: dict[str, list[tuple[ProblemSpec, ParamField]]] = {}
     for spec in all_problems() if problems is None else problems:
         for field in spec.fields:
             by_name.setdefault(field.name, []).append((spec, field))
+    for row in rows:
+        for name in _as_dict(row).get("params", {}):
+            by_name.setdefault(name, [])
     # csv_columns decides the header of a parameter (the `param_` prefix), so the dictionary cannot disagree with the CSV.
     param_names, columns = csv_columns([{"params": dict.fromkeys(by_name)}], EXTENDED_RESERVED)
     headers = columns[len(BASE_COLUMNS[:4]) : len(BASE_COLUMNS[:4]) + len(param_names)]
@@ -507,16 +542,20 @@ def dictionary(problems: Sequence[ProblemSpec] | None = None) -> dict[str, Any]:
     }
 
 
-def dictionary_json(problems: Sequence[ProblemSpec] | None = None) -> str:
+def dictionary_json(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> str:
     """dictionary.json: the dictionary as indented JSON text."""
 
-    return json.dumps(dictionary(problems), indent=2, ensure_ascii=False) + "\n"
+    return json.dumps(dictionary(problems, rows), indent=2, ensure_ascii=False) + "\n"
 
 
-def readme_text(problems: Sequence[ProblemSpec] | None = None) -> str:
+def readme_text(
+    problems: Sequence[ProblemSpec] | None = None, rows: Iterable[BenchmarkRow | dict[str, Any]] = ()
+) -> str:
     """README.md: the same dictionary as tables, with the file list and the changes between versions."""
 
-    data = dictionary(problems)
+    data = dictionary(problems, rows)
     lines = [
         "# WizSAT extended export: data dictionary",
         "",

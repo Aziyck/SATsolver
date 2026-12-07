@@ -31,6 +31,9 @@ Type `$do-item B1`, `$do-item-hard F11`, or `$write-plan <idea>`, or select
 a skill from `/skills`. [Repository skills](../../.agents/skills/) use the
 same queue, labels, area rules and done-when checks as Claude Code.
 
+The skills in `.agents/skills/` may lag behind `.claude/skills/`. Before you
+use one, compare the two, and rewrite it for what Codex can do.
+
 | Work | Model | Reasoning |
 | --- | --- | --- |
 | Easy and medium items | GPT-6.2 Sol | High |

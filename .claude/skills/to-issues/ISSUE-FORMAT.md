@@ -64,7 +64,8 @@ issue has the `plan` label instead (see "Dependencies and parents").
 
 The area is the folder the fix touches most; when two tie, the one that holds
 the behaviour change. The difficulty is copied from the item and re-rated
-against the hard triggers: a task whose fix matches a trigger and has no
+against the hard triggers: a task whose fix matches a trigger (a file, or
+Pattern-setting: later tasks of the plan copy its output) and has no
 `Not hard` line gets `difficulty: hard`, and the body says why.
 
 GitHub's nine default labels (`bug`, `enhancement`, ...) were deleted in

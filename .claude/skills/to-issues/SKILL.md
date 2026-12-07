@@ -84,7 +84,9 @@ Rules, in this order:
    Every link to a repo file is absolute (`https://github.com/<owner>/<repo>/blob/main/<path>`,
    from `git remote`): a relative link breaks in an issue.
 2. **Difficulty.** Copy it, then compare the files the fix names with the
-   hard triggers in `docs/plans/README.md` ("Difficulty"). A match with no
+   hard triggers in `docs/plans/README.md` ("Difficulty"). For a plan task,
+   also ask whether later tasks of the plan copy its output (a tone, a
+   pattern, a template): then it is Pattern-setting. A match with no
    `Not hard` line becomes `difficulty: hard`, with one line in the body:
    `Re-rated (<date>): <trigger>`. A parenthetical after the difficulty
    (`hard (solver code; speed must not change)`) goes into the body as

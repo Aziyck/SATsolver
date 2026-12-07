@@ -117,7 +117,7 @@ change is. `CLAUDE.md` maps it to a model and a review.
 | medium | Several files or new tests, or a behaviour users see, but no subtle interaction and no hard trigger. |
 | hard | The change matches a hard trigger below, or has an open design question. |
 
-**Hard triggers.** An item is hard when its fix touches any of these, however
+**Hard triggers.** An item is hard when its fix matches any of these, however
 small the change. A one-line change in a hard area is hard.
 
 - **Concurrency:** `sat_web/manager.py`, `sat_core/parallel.py`,
@@ -133,6 +133,11 @@ small the change. A one-line change in a hard area is hard.
   flips), or a change meant to alter a solver's search or results. A
   solver change outside the loops that keeps the search, proven by unchanged
   conflict counts, is not hard by this trigger.
+- **Pattern-setting:** the first task of a plan whose output later tasks of
+  the plan copy (a tone, a pattern, a template). Each later task repeats a
+  mistake in it, so it is built and reviewed on the hard level, however
+  small it is. Only a task that later tasks copy matches: the first task of
+  a plan whose tasks are independent does not.
 
 An item that matches a trigger is rated lower only with a `Not hard:` line
 in its body that says why the trigger does not apply. When unsure between

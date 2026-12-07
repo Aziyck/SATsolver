@@ -1,0 +1,138 @@
+"""The rules of .github/workflows/pr-check.yml (scripts/check_pull_request.py).
+
+A pull request that changes what a user sees needs before and after
+screenshots, and its title must carry the issue's ID.
+"""
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import unittest
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_pull_request.py"
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("check_pull_request", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = load().check
+
+IMAGES = "| Before | After |\n|---|---|\n| ![b](https://x/b.png?raw=true) | ![a](https://x/a.png?raw=true) |"
+WITH_SHOTS = f"Fixes #5\n\nText.\n\n## Screenshots\n\n/solve\n\n{IMAGES}\n\n## Evidence\n\nOk.\n"
+WITHOUT_SHOTS = "Fixes #5\n\nText.\n\n## Evidence\n\nOk.\n"
+TITLES = {5: "A4. Something", 6: "Plain title", 272: "PLP-3. Another", 7: "MEM-4. Memory"}
+
+
+def run(title="#6: fix", body=WITHOUT_SHOTS, files=()):
+    return check(title, body, list(files), TITLES.__getitem__)
+
+
+class ScreenshotRuleTests(unittest.TestCase):
+    def test_a_tsx_change_without_the_section_fails(self):
+        problems = run("A4 (#5): x", WITHOUT_SHOTS, ["frontend/src/pages/Solve.tsx"])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("## Screenshots", problems[0])
+
+    def test_a_tsx_change_with_the_section_passes(self):
+        self.assertEqual(run("A4 (#5): x", WITH_SHOTS, ["frontend/src/pages/Solve.tsx"]), [])
+
+    def test_a_css_change_needs_the_section(self):
+        self.assertTrue(run("A4 (#5): x", WITHOUT_SHOTS, ["frontend/src/theme.css"]))
+
+    def test_any_file_under_processes_needs_the_section(self):
+        # The narration text is in .ts files.
+        self.assertTrue(run("A4 (#5): x", WITHOUT_SHOTS, ["frontend/src/processes/scenarios.ts"]))
+
+    def test_plain_ts_logic_passes_without_the_section(self):
+        files = ["frontend/src/lib/params.ts", "frontend/src/api/client.ts"]
+        self.assertEqual(run("A4 (#5): x", WITHOUT_SHOTS, files), [])
+
+    def test_test_files_and_other_folders_pass_without_the_section(self):
+        files = [
+            "frontend/src/pages/Solve.test.tsx",
+            "frontend/src/processes/catalogue.test.ts",
+            "frontend/src/test/render.tsx",
+            "frontend/e2e/solve.spec.ts",
+            "docs/guide/user-guide.md",
+        ]
+        self.assertEqual(run("A4 (#5): x", WITHOUT_SHOTS, files), [])
+
+    def test_known_gaps_do_not_replace_the_section(self):
+        body = WITHOUT_SHOTS + "\n## Known gaps\n\nOnly text changed, so no screenshots.\n"
+        self.assertTrue(run("A4 (#5): x", body, ["frontend/src/components/Hint.tsx"]))
+
+    def test_the_section_needs_both_images(self):
+        only_after = "Fixes #5\n\n## Screenshots\n\n| Before | After |\n|---|---|\n| - | ![a](https://x/a.png) |\n"
+        self.assertTrue(run("A4 (#5): x", only_after, ["frontend/src/pages/Solve.tsx"]))
+
+    def test_the_words_without_images_fail(self):
+        words = "Fixes #5\n\n## Screenshots\n\nBefore and after look the same.\n"
+        self.assertTrue(run("A4 (#5): x", words, ["frontend/src/pages/Solve.tsx"]))
+
+    def test_images_in_another_section_do_not_count(self):
+        body = f"Fixes #5\n\n## Screenshots\n\nSoon.\n\n## Evidence\n\n{IMAGES}\n"
+        self.assertTrue(run("A4 (#5): x", body, ["frontend/src/pages/Solve.tsx"]))
+
+    def test_html_images_count(self):
+        body = (
+            "Fixes #5\n\n## Screenshots\n\nBefore:\n<img src='https://x/b.png'>\n\n"
+            "After:\n<img src='https://x/a.png'>\n"
+        )
+        self.assertEqual(run("A4 (#5): x", body, ["frontend/src/pages/Solve.tsx"]), [])
+
+    def test_windows_line_endings(self):
+        self.assertEqual(run("A4 (#5): x", WITH_SHOTS.replace("\n", "\r\n"), ["frontend/src/pages/Solve.tsx"]), [])
+
+    def test_a_heading_with_more_text_counts(self):
+        body = WITH_SHOTS.replace("## Screenshots", "## Screenshots (dark scheme)")
+        self.assertEqual(run("A4 (#5): x", body, ["frontend/src/pages/Solve.tsx"]), [])
+
+    def test_an_empty_body(self):
+        self.assertTrue(run("A4 (#5): x", None, ["frontend/src/pages/Solve.tsx"]))
+
+
+class TitleRuleTests(unittest.TestCase):
+    def test_an_id_issue_needs_the_id_in_the_title(self):
+        problems = run("#272: x", "Fixes #272\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("PLP-3 (#272):", problems[0])
+
+    def test_the_id_form_passes(self):
+        self.assertEqual(run("PLP-3 (#272): x", "Fixes #272\n"), [])
+        self.assertEqual(run("A4 (#5): x", WITHOUT_SHOTS), [])
+
+    def test_a_wrong_id_or_issue_number_fails(self):
+        self.assertTrue(run("PLP-4 (#272): x", "Fixes #272\n"))
+        self.assertTrue(run("PLP-3 (#273): x", "Fixes #272\n"))
+        self.assertTrue(run("PLP-3: x", "Fixes #272\n"))
+
+    def test_the_first_fixes_line_names_the_issue(self):
+        body = "Fixes #7\nFixes #272\n"
+        self.assertEqual(run("MEM-4 (#7): x", body), [])
+        self.assertTrue(run("PLP-3 (#272): x", body))
+
+    def test_an_issue_without_an_id_is_not_checked(self):
+        self.assertEqual(run("whatever", "Fixes #6\n"), [])
+
+    def test_no_fixes_line_is_not_checked(self):
+        self.assertEqual(run("whatever", "Just text.\n"), [])
+
+    def test_an_unreadable_issue_is_reported(self):
+        module = load()
+        failed = subprocess.CompletedProcess([], 1, "", "HTTP 404: Not Found")
+        with mock.patch.object(module.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(module.IssueLookupError, "#99999.*HTTP 404"):
+                module.gh_issue_title(99999)
+
+    def test_both_rules_report_together(self):
+        problems = run("#5: x", WITHOUT_SHOTS, ["frontend/src/pages/Solve.tsx"])
+        self.assertEqual(len(problems), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

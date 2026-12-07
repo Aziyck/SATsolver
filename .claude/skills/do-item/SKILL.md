@@ -113,11 +113,21 @@ flipped comparison, a skipped case, an answer that is off by one. If none
 comes to mind, the assertion is too loose. A test of a checker or a
 validator includes an input it must reject.
 
-**A change a user sees** (a page, a chart, a box on the processes page)
-also gets its **before** screenshots now, while the problem still shows:
-the addresses that show it, taken as `frontend/AGENTS.md` says, into the
-scratchpad. Note each address; `write-pr` takes the after screenshots at
-the same ones. After the fix, the before state is gone.
+**A change a user sees** also gets its **before** screenshots now, while
+the problem still shows: the addresses that show it, taken as
+`frontend/AGENTS.md` says, into the scratchpad. Note each address; `write-pr`
+takes the after screenshots at the same ones. After the fix, the before
+state is gone. An item with the `area: frontend` label usually makes such a
+change, but the files decide: a change is one a user sees when it changes a
+non-test `.tsx` or `.css` file under `frontend/src/`, or any non-test file
+under `frontend/src/processes/` (its narration text is in `.ts` files).
+Changed text counts: a label, a hint or a narration line is a visible
+change, also when no layout moves.
+
+A change only to plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)
+needs none. `## Known gaps` is not a place to skip screenshots, and there is
+no "not visible" exception. The "Pull request check" workflow fails a pull
+request that has no `## Screenshots` section with a Before and an After image.
 
 **Done when** you have seen the command fail for the item's reason (not for
 a typo or a missing import), or saved the baseline, and a change a user

@@ -181,9 +181,16 @@ needs a routine edit.
 ## Before you finish
 
 1. `python -m ruff check .` is clean.
-2. `python -m unittest discover -s tests` passes with the API tests really
-   running: the summary line must not say `skipped` for `test_api`
-   (`WIZSAT_REQUIRE_API_TESTS=1` enforces it).
+2. Run the tests once, with a command that also lists the skips:
+   `python -m unittest discover -s tests -v 2>&1 | grep -E "\.\.\. skipped|^Ran|^OK|^FAILED"`
+   (Git Bash; in PowerShell use `Select-String` with the same pattern). The
+   run passes, and the API tests really run: no skip line names `test_api`
+   for a missing dependency (`WIZSAT_REQUIRE_API_TESTS=1` enforces it). Do
+   not run the suite again to find a skip.
+   - A skip whose reason names an operating system other than the current one
+     is expected. Explain any other skip in the pull request.
+   - A skip reason of an OS-specific test names the operating system, for
+     example `"Linux reads /proc"`.
 3. For solver, DIMACS or example changes: `python scripts/benchmark_cdcl.py`,
    and `python scripts/solver_timings.py` when speed may have changed.
 4. For frontend changes: `npm run typecheck`, `npm run lint`, `npm test`,

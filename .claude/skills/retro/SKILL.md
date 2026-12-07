@@ -19,7 +19,9 @@ Start with what the repository already records, before any transcript:
   `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments` (the
   conversation), `gh api --paginate repos/{owner}/{repo}/pulls/<n>/reviews`
   and `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments` (line
-  comments);
+  comments); a comment that starts `**Claude:** Owner corrections` is the
+  first evidence to read: it lists what the owner had to correct, also in a
+  cloud session;
 - findings filed "found while" an item: issues
   (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.body // "") | test("found while"; "i")) | "#\(.number) \(.state) \(.title)"'`).
 

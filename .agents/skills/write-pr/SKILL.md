@@ -96,3 +96,25 @@ Each name in it (a function, a label, a field, an item ID) is one the
 owner already knows or comes with a few plain words, each point says what
 the owner will notice and why it matters, and each value in it is one the
 owner has seen or is the current one.
+
+## 5. Record the owner's corrections
+
+When the owner corrected or reminded the session during this item (a missed
+step, a wrong choice, a rule the session ignored), post one comment on the
+pull request as soon as it is open. A retro reads this comment first,
+because it cannot read this session. With no correction, post nothing.
+
+```text
+**Claude:** Owner corrections in this session:
+- <what the owner asked for, in a few words> - <the rule or step it concerns, if one exists>
+```
+
+Post it with
+`gh api repos/{owner}/{repo}/issues/<n>/comments -f body=@comment.md` (`<n>`
+the pull request number), in a local and in a cloud session alike. A later
+correction adds a line to the same comment
+(`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -f body=@comment.md`);
+when the edit fails, post a new comment with the same first line.
+
+**Done when** each correction of the session has a line in the comment, or
+the session had none and no comment exists.

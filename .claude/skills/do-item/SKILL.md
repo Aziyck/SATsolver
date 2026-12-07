@@ -193,5 +193,6 @@ the item open, and report what was tried and where it failed.
 2. Write the commit message, pull request and report with the `write-pr`
    skill.
 3. Commit and open the pull request with its files unchanged, as "Working
-   on items" in `AGENTS.md` says.
+   on items" in `AGENTS.md` says. When the owner corrected the session,
+   post the comment of `write-pr` step 5 now.
 4. Report to the owner: the short report from `write-pr`.

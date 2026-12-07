@@ -45,16 +45,21 @@ the change, and `## Evidence`, nothing else.
    line (GitHub closes the issue when the pull request merges; a second
    `Fixes #<parent>` line when the change closes a plan's last sub-issue);
    then one or two lines: what was wrong or missing, what is true now.
-2. `## Screenshots` (a change a user sees, at any difficulty): per address,
-   the address on one line, then a `| Before | After |` table with the two
-   images. Before: the screenshots from `do-item` step 2. After: the same
-   addresses on this branch's build, the same size and colour scheme.
-   Commit both into `docs/images/` as `<N>-<what>-before.png` and
-   `<N>-<what>-after.png` (`N` the issue), and link each by the commit
-   that adds it, `https://github.com/<owner>/<repo>/blob/<sha>/docs/images/<file>?raw=true`:
-   a branch link breaks when the branch is deleted after the merge. Before
-   screenshots that step 2 missed come from `main` built in a temporary
-   `git worktree` whose `frontend/node_modules` links to this one's.
+2. `## Screenshots` (a change a user sees, at any difficulty), the first
+   section after the opening line. Before: the screenshots from `do-item`
+   step 2. After: the same addresses on this branch's build, the same size
+   and colour scheme. Take both with `scripts/screenshots.py shoot` (`main`
+   for before, `HEAD` for after; `frontend/AGENTS.md` gives the options).
+   Save them in `docs/images/` as `<N>-<what>-before.png` and
+   `<N>-<what>-after.png` (`N` the issue), then commit and push them.
+   Paste the output of
+   `python scripts/screenshots.py print <N> <what>=<address>...` unchanged:
+   one address line and one `| Before | After |` table per pair, each image
+   linked by the last commit that changed it (a branch link breaks when the
+   branch is deleted after the merge). A pair is always before and after;
+   a new page has a before shot too.
+   A change of wording (text before and after) puts its table right after
+   `## Screenshots`, under the one heading `## Wording, before and after`.
 3. `## Shape` (medium and hard): the smallest view of the change. A
    `diff` block of a call tree, file tree or control flow, or pseudocode.
    Five to fifteen lines. Not a list of files.

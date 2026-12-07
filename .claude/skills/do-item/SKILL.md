@@ -114,11 +114,12 @@ comes to mind, the assertion is too loose. A test of a checker or a
 validator includes an input it must reject.
 
 **A change a user sees** also gets its **before** screenshots now, while
-the problem still shows: the addresses that show it, taken as
-`frontend/AGENTS.md` says, into the scratchpad. Note each address; `write-pr`
-takes the after screenshots at the same ones. After the fix, the before
-state is gone. An item with the `area: frontend` label usually makes such a
-change, but the files decide: a change is one a user sees when it changes a
+the problem still shows: the addresses that show it, into the scratchpad,
+with `python scripts/screenshots.py shoot main <dir> <path>...` (it builds
+and serves `main` in a temporary worktree, and cleans up; `frontend/AGENTS.md`
+has the options). Note each address; `write-pr` takes the after screenshots
+at the same ones. After the fix, the before state is gone. An item with
+the `area: frontend` label usually makes such a change, but the files decide: a change is one a user sees when it changes a
 non-test `.tsx` or `.css` file under `frontend/src/`, or any non-test file
 under `frontend/src/processes/` (its narration text is in `.ts` files).
 Changed text counts: a label, a hint or a narration line is a visible

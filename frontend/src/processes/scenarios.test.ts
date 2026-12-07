@@ -7,7 +7,6 @@ import { SCENARIOS } from "./scenarios";
 // The ids of the scenarios whose text is not yet in plain language (plan docs/plans/processes-page-plain-language.md).
 // The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
 const NOT_YET_REWRITTEN: string[] = [
-  "solve-pypy",
   "benchmark-parallel",
   "full-picture",
   "server-dies",
@@ -31,6 +30,17 @@ describe("the plain text of the scenarios", () => {
 
     it.skipIf(!rewritten)(`"${s.id}" keeps every step's what within the word limit`, () => {
       expect(lengthProblems(s)).toEqual([]);
+    });
+  }
+});
+
+// A step that tells the reader a message passes the Job list's lock must show the lock on the picture
+// (issue #312); a step that says the lock is released is left out. Only the rewritten scenarios are checked; the others are rewritten one by one.
+describe("the lock in the text of a step", () => {
+  for (const s of SCENARIOS.filter((x) => !NOT_YET_REWRITTEN.includes(x.id))) {
+    it(`"${s.id}" lights the lock in every step that names it`, () => {
+      const missing = s.steps.flatMap((step, i) => (/\block\b/i.test(step.what) && !/releas/i.test(step.what) && !step.light?.includes("lock") && !step.lock && !step.badge ? [`step ${i + 1}`] : []));
+      expect(missing).toEqual([]);
     });
   }
 });

@@ -688,7 +688,7 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
     steps: [
       {
-        what: "A benchmark of 6 cases with 2 solvers each, run 2 cases at a time (workers is 2), is starting on CPython; the job process is up, as in scenario 2. run_benchmark puts the plan event (12 runs). Because workers is above 1 and there is more than one case, it calls run_cases_in_pool instead of looping over the cases itself: the job's main thread becomes a coordinator that solves nothing.",
+        what: "A benchmark of 6 cases with 2 solvers each, run 2 cases at a time, is starting on CPython. The job process is up (scenario 2). The benchmark adds the plan event (12 runs). With 2 workers and several cases, the job's main thread becomes a coordinator that solves nothing.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/parallel.py:run_cases_in_pool"],
         why: {
           text: "Parallel cases are opt-in. The rows are the same as in a sequential run, but the runs compete for CPU, caches and memory bandwidth, so single timings are noisier. Keep workers at 1 for the timings you report.",
@@ -699,18 +699,18 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "plan" }],
       },
       {
-        what: "run_cases_in_pool makes the two shared objects the workers will watch, a cancel event and a skip counter (a shared integer), and starts the thread benchmark-mirror. Every 0.1 s the mirror reads the job's run token, the one the main thread asks too, and copies Stop and Skip into those shared objects.",
+        what: "The benchmark makes two objects shared with the workers: a cancel event and a skip counter (a shared number). It also starts the Stop and Skip relay thread. Every 0.1 s the relay reads the job's token, as the main thread does, and copies Stop and Skip into them.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken"],
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         spawn: ["job-mirror", "token"],
         light: ["job-mirror", "token"],
         fill: { "event-queue": 0 },
       },
       {
-        what: "The pool starts its worker processes as the first cases are submitted (never more than there are cases, here 2), spawned like the job process: fresh interpreters. Each runs _init_worker once: it rebuilds the plan from the normalized request, keeps the cancel event and the skip counter, and starts its own parent-watchdog. The workers are reused for every case.",
+        what: "As the first cases are submitted, the pool starts its worker processes (never more than there are cases, here 2): fresh interpreters, like the job process. Each worker rebuilds the plan from the request, keeps the cancel event and skip counter, and starts a parent watchdog. Workers are reused.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
-          text: "Starting a process is expensive, so a pool of N processes is made once and handed one case after another. They are processes and not threads for the same reason as the job: the solvers are pure Python, and the GIL would let only one thread compute.",
+          text: "Starting a process is expensive, so the pool is made once and handed one case after another. They are processes and not threads for the same reason as the job: the solvers are pure Python, and the GIL would let only one thread compute.",
           link: "docs/guide/how-it-works.md#jobs",
         },
         clock: "1 s: watchdog check",
@@ -723,10 +723,10 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-pool", "spawn-worker-1", "spawn-worker-2", "worker-1", "worker-2", "w1-watchdog", "w2-watchdog"],
       },
       {
-        what: "submit_more puts the first cases on the pool's task queue, at most 2 per worker so that a Stop does not leave a long queue: cases 1 to 4. What goes in is a case number and the case's label, never a formula. Worker 1 takes case 1 and worker 2 takes case 2.",
+        what: "The job's main thread puts the first cases on the task queue, at most 2 per worker so a Stop leaves no long queue: cases 1 to 4. It sends a case number and label, never a formula. Worker 1 takes case 1 and worker 2 takes case 2.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:QUEUE_PER_WORKER"],
         why: {
-          text: "parse_request is deterministic, so case 17 means the same case in every process, and neither parameters nor clauses have to cross the process boundary. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the label against its own plan and fails loudly if they differ.",
+          text: "Building the cases from the request always gives the same result, so case 17 means the same case in every process, and neither parameters nor clauses have to cross the process boundary. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the label against its own plan and fails loudly if they differ.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
         light: ["job-main", "job-pool", "tasks-1", "tasks-2"],
@@ -737,37 +737,41 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's main thread runs _solve_case: it checks the label, then run_case, the function the sequential loop uses: encode the case once, compute its CNF features once, and run each solver on that CNF. The case's token is a CaseToken: it reads the shared cancel event and remembers the skip counter's value at the start of the case.",
+        what: "In each worker, the main thread checks the case's label, then encodes the case and its formula features once and runs each solver on it, as the sequential loop does. The case's token reads the shared cancel event and remembers the skip counter's value at the start of the case.",
         where: ["sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case", "sat_core/parallel.py:CaseToken"],
         light: ["w1-main", "w2-main"],
         fill: { "tasks-1": 0.25, "tasks-2": 0.25 },
       },
       {
-        what: "Worker 2 finishes case 2 first. _solve_case returns the case's rows, log lines and CNF features event as one result, which travels back through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
+        what: "Worker 2 finishes case 2 first. It returns the case's rows, log lines and formula features as one result, through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
         where: ["sat_core/parallel.py:_solve_case"],
         light: ["w2-main", "results-2"],
         fill: { "results-2": 0.5 },
         move: [{ on: "results-2", item: "rows of case 2" }],
       },
       {
-        what: "The job's main thread, waiting in wait with a timeout of 0.2 s, wakes as soon as a result is ready. It emits the case's log lines and its CNF features event (the reader thread hands the features to the store), calls add for each row, which puts a row event and a progress event on the queue, and tops the task queue up with case 5. Rows carry their final index (case index times the number of solvers plus the solver's position), so rows of case 2 may arrive before those of case 1 and the table is right either way.",
+        what: "The job's main thread wakes when a result is ready. It adds the case's log lines, formula features, and rows with progress events to the event queue; the job event reader stores the features. Rows carry their final position, so they may arrive out of order.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark"],
         clock: "0.2 s: result wait",
-        light: ["job-main", "job-pool", "tasks-2", "put", "job-feeder", "event-queue", "reader", "event-loop"],
-        fill: { "results-2": 0, "event-queue": 0.5, "tasks-2": 0.5 },
-        move: [
-          { on: "tasks-2", item: "case 5" },
-          { on: "event-queue", item: "rows of case 2" },
-        ],
+        light: ["job-main", "job-pool", "put", "job-feeder", "event-queue", "reader", "event-loop"],
+        fill: { "results-2": 0, "event-queue": 0.5 },
+        move: [{ on: "event-queue", item: "rows of case 2" }],
       },
       {
-        what: "The user presses Skip case. The handler on the event loop calls JobManager.skip, which sets the job's skip flag. Within 0.1 s benchmark-mirror sees it: it adds 1 to the skip counter under the counter's lock and clears the job's skip flag, so that it counts once. This is the only way Skip reaches the workers: both see the counter move.",
+        what: "The main thread then tops up the task queue with case 5, so that at most 2 cases per worker are queued or running.",
+        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:QUEUE_PER_WORKER"],
+        light: ["job-main", "job-pool", "tasks-2"],
+        fill: { "tasks-2": 0.5 },
+        move: [{ on: "tasks-2", item: "case 5" }],
+      },
+      {
+        what: "The user presses Skip case, and the event loop sets the skip flag. Within 0.1 s the relay sees it, adds 1 to the skip counter and clears the flag, so it counts once. Only the counter carries Skip to the workers; both see it move.",
         where: ["sat_web/api.py:skip_case", "sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken.clear_skip"],
         why: {
           text: "A worker remembers the counter's value when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. So Skip affects exactly the cases running when it is pressed, never later ones.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         light: ["event-loop", "skip-flag", "job-mirror", "token", "skip-counter-1", "skip-counter-2"],
         fill: { "event-queue": 0 },
         move: [
@@ -777,13 +781,13 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Case 1 runs on worker 1 and case 3 on worker 2. Each CaseToken sees a counter that differs from the value it remembered, so its skip_requested is true: the run in progress ends SKIPPED at its next check, the case's remaining solvers are recorded SKIPPED without running, and the token remembers the new value. Cases 4 and 5, still queued, start later with the new value and run normally.",
+        what: "Case 1 runs on worker 1 and case 3 on worker 2. Each token sees the counter changed, so its run ends skipped at the next check and the case's other solvers are skipped without running. Each token then remembers the new value, so cases 4 and 5 run normally.",
         where: ["sat_core/parallel.py:CaseToken", "sat_core/benchmark.py:run_case"],
         light: ["w1-main", "w2-main"],
         badge: { on: "w1-main", text: "SKIPPED" },
       },
       {
-        what: "Both workers return their cases, with rows whose status is SKIPPED for the runs that were skipped or never started. The job forwards them like any rows, and the page shows them as skipped. The workers go on with cases 4 and 5 at once.",
+        what: "Both workers return their cases, with rows marked skipped for the runs that were skipped or never started. The job forwards them like any rows, and the page shows them as skipped. The workers go on with cases 4 and 5 at once.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_case"],
         light: ["job-main", "results-1", "results-2", "event-queue", "w2-main"],
         fill: { "event-queue": 0.4 },
@@ -795,16 +799,16 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "w2-main", text: "SKIPPED" },
       },
       {
-        what: "The user presses Stop. As in scenario 3, JobManager.cancel marks the job cancelling, sets the job's cancel flag and starts the 3 s timer. Nothing in the server knows about the pool: the flag is read by the run token inside the job process.",
+        what: "The user presses Stop. As in scenario 3, the event loop marks the job cancelling, sets the job's cancel flag and starts the 3 s Stop timer. Nothing in the server knows about the pool: the token inside the job process reads the flag.",
         where: ["sat_web/api.py:cancel_job", "sat_web/manager.py:JobManager.cancel"],
         light: ["event-loop", "cancel-flag"],
         fill: { "event-queue": 0 },
         move: [{ on: "cancel-flag", item: "set" }],
       },
       {
-        what: "Stop reaches the pool workers in two ways, and neither adds a line to the map: both set the same cancel event. benchmark-mirror sets it as soon as it sees the flag, within 0.1 s of the flag being set. The job's main thread sets it too, after each wait for results (every 0.2 s) when the token says cancelled, and when a worker fails or dies, to stop the others quickly. Skip, by contrast, goes only through the mirror's counter.",
+        what: "Stop reaches the workers two ways that set the same cancel event. The relay sets it within 0.1 s of the flag. The main thread sets it every 0.2 s if the token says cancelled, and when a worker fails or dies. Skip never uses it.",
         where: ["sat_core/parallel.py:run_cases_in_pool"],
-        clock: "0.1 s mirror, 0.2 s main thread",
+        clock: "0.1 s relay, 0.2 s main thread",
         light: ["job-mirror", "job-main", "token", "cancel-event-1", "cancel-event-2"],
         move: [
           { on: "cancel-event-1", item: "cancel event" },
@@ -812,14 +816,14 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's solver notices the event at its next check: the run ends CANCELLED, run_case returns False without a row for the interrupted run, and _solve_case returns finished False. In the job, queued cases that have not started are cancelled with future.cancel and never run; cases that were running are collected as they return.",
+        what: "Each worker's solver notices the event at its next check: the run ends cancelled, without a row for the interrupted run, and the worker reports that it did not finish. In the job, queued cases are cancelled and never run; running cases are collected as they return.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/parallel.py:_solve_case", "sat_core/parallel.py:run_cases_in_pool"],
         light: ["w1-main", "w2-main", "tasks-1", "tasks-2", "job-main"],
         fill: { "tasks-1": 0, "tasks-2": 0 },
         badge: { on: "w1-main", text: "CANCELLED" },
       },
       {
-        what: "Leaving the with block shuts the pool down, which ends the workers; then benchmark-mirror is told to stop and is joined, for 1 s at most. run_cases_in_pool returns False, run_benchmark puts a cancelled event, benchmark_job returns False and execute_job puts a second one. The job process ends, and the reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
+        what: "When the pool is closed, the workers end. The relay is stopped and waited for, up to 1 s. The benchmark and the job each add a cancelled event, and the job process ends. The job event reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
         fade: [
           "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
@@ -832,15 +836,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does the job send a case number to the workers and not the formula?",
-        a: "parse_request is deterministic, so every process builds the same cases from the same normalized request and case 17 means the same thing everywhere. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the case's label against its own plan and fails loudly if they differ.",
+        a: "Building the cases from the request always gives the same result, so every process builds the same cases and case 17 means the same thing everywhere. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the case's label against its own plan and fails loudly if they differ.",
       },
       {
         q: "How does Skip reach the workers, and why a counter and not a flag?",
-        a: "The server sets the job's skip flag; benchmark-mirror sees it within 0.1 s, adds 1 to the shared skip counter and clears the flag. A worker remembers the counter when it starts a case, and a changed counter means skip. A flag would need a reset: too early and a running case misses it, too late and the next cases are skipped too. With a counter, Skip hits exactly the cases running at that moment.",
+        a: "The server sets the job's skip flag; the relay sees it within 0.1 s, adds 1 to the shared skip counter and clears the flag. A worker remembers the counter when it starts a case, and a changed counter means skip. A flag would need a reset: too early and a running case misses it, too late and the next cases are skipped too. With a counter, Skip hits exactly the cases running at that moment.",
       },
       {
         q: "How does Stop reach the pool workers?",
-        a: "Two ways, both setting the same shared cancel event. benchmark-mirror copies the job's cancel flag into it every 0.1 s, and the job's main thread sets it too, after each wait for results (every 0.2 s) and when a worker fails, to stop the others. Each worker's CaseToken reads the event at the solver's next check.",
+        a: "Two ways, both setting the same shared cancel event. The relay copies the job's cancel flag into it every 0.1 s, and the job's main thread sets it too, after each wait for results (every 0.2 s) and when a worker fails, to stop the others. Each worker's token reads the event at the solver's next check.",
       },
     ],
   },

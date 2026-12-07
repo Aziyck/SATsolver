@@ -122,10 +122,10 @@ because it cannot read this session. With no correction, post nothing.
 ```
 
 Post it with
-`gh api repos/{owner}/{repo}/issues/<n>/comments -f body=@comment.md` (`<n>`
+`gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@comment.md` (`<n>`
 the pull request number), in a local and in a cloud session alike. A later
 correction adds a line to the same comment
-(`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -f body=@comment.md`);
+(`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@comment.md`);
 when the edit fails, post a new comment with the same first line.
 
 **Done when** each correction of the session has a line in the comment, or

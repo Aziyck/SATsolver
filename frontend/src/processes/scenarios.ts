@@ -1158,12 +1158,12 @@ export const SCENARIOS: Scenario[] = [
         "pipe-stderr-job": { to: ["job-main", "r"] },
       },
       explanation:
-        "The parent waits for the child to read stdin, and the child waits for the parent to read stderr. A write into a full pipe blocks until someone reads, and each side is the only reader the other has, so neither goes on. Stop and the timeout are checked by the main thread, which is stuck, so only the manager's force stop, three seconds after a Stop, can end the job.",
+        "The job process waits for the child to read stdin, and the child waits for the job process to read stderr. A write into a full pipe blocks until someone reads, and each side is the only reader the other has, so neither goes on. The main thread checks Stop and the timeout, but it is stuck. Only the server's force stop can end the job, three seconds after a Stop.",
       arrange: "stack",
     },
     steps: [
       {
-        what: "run_in_child starts the solver child; its stdin, stdout and stderr are three pipes to this process. As built, it starts a thread for each pipe at once: a writer for stdin and a reader each for stdout and stderr. In the second picture the main thread alone has to serve all three.",
+        what: "The job process starts the solver child, joined to it by three pipes: stdin, stdout and stderr. As built, it starts a thread for each pipe: a writer for stdin and a reader each for stdout and stderr. In the second picture the main thread alone serves all three.",
         where: ["sat_core/solver_process.py:run_in_child"],
         why: {
           text: "A pipe has a small buffer, and a process that writes into a full pipe waits until someone reads. A thread per pipe lets each one wait alone, and leaves the main thread free to check Stop and the deadline.",
@@ -1175,7 +1175,7 @@ export const SCENARIOS: Scenario[] = [
         without: { spawn: ["spawn-child-job", "child-job", "cj-main", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"], light: ["job-main"] },
       },
       {
-        what: "The request is one line with the whole formula, a large one (30 MB, say), far more than a pipe holds: a few KB up to 64 KB. As built, the writer thread writes it into stdin and waits for the child to read; the main thread is not involved. Without the writer, the main thread writes it itself.",
+        what: "The request is one line with the whole formula, say 30 MB: far more than a pipe holds (a few KB on Windows, up to 64 KB elsewhere). As built, the writer thread sends it into stdin; the main thread stays free. Without the writer, the main thread does it.",
         where: ["sat_core/solver_process.py:_write_request"],
         light: ["job-writer", "pipe-stdin-job"],
         fill: { "pipe-stdin-job": 1 },
@@ -1185,11 +1185,11 @@ export const SCENARIOS: Scenario[] = [
           light: ["job-main", "pipe-stdin-job"],
           fill: { "pipe-stdin-job": 1 },
           move: [{ on: "pipe-stdin-job", item: "request" }],
-          badge: { on: "job-main", text: "waits in write(): pipe full" },
+          badge: { on: "job-main", text: "waits to write: pipe full" },
         },
       },
       {
-        what: "Meanwhile the child, still starting up, writes a lot to stderr (import-time warnings, say): more than the pipe holds, before it has read the request. A pipe holds a few KB on Windows and up to 64 KB elsewhere.",
+        what: "Meanwhile the child, still starting up, writes a lot to stderr, such as warnings while it loads modules: more than the pipe holds, before it has read the request.",
         where: ["sat_core/solver_process.py:main"],
         light: ["cj-main", "pipe-stderr-job"],
         fill: { "pipe-stderr-job": 0.8 },
@@ -1197,7 +1197,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 0.8 }, move: [{ on: "pipe-stderr-job", item: "warnings" }] },
       },
       {
-        what: "As built, the stderr reader takes the text off the pipe as fast as it comes and keeps only the last 20 lines in a tail buffer. Without that thread nobody reads stderr: its buffer fills up and the child's write blocks.",
+        what: "As built, the stderr reader takes the text off the pipe as fast as it comes and keeps only the last 20 lines in the tail buffer. Without that thread nobody reads stderr: the pipe fills up and the child's write blocks.",
         where: ["sat_core/solver_process.py:_read_lines", "sat_core/solver_process.py:STDERR_TAIL_LINES"],
         light: ["job-reader-err", "pipe-stderr-job", "stderr-tail-job"],
         fill: { "pipe-stderr-job": 0, "stderr-tail-job": 0.6 },
@@ -1205,7 +1205,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["cj-main", "pipe-stderr-job"], fill: { "pipe-stderr-job": 1 }, badge: { on: "cj-main", text: "waits: pipe full" } },
       },
       {
-        what: "As built, the child is free again: it reads the request, the stdin buffer empties and the writer finishes. Without the threads, each side now waits for the other: the main thread for the child to read stdin, the child for the main thread to read stderr.",
+        what: "As built, the child is free again: it reads the request, stdin empties and the writer finishes. Without the threads, each side now waits for the other: the main thread for the child to read stdin, the child for the main thread to read stderr.",
         where: ["sat_core/solver_process.py:main", "sat_core/solver_process.py:_write_request"],
         light: ["cj-main", "pipe-stdin-job", "job-writer"],
         fill: { "pipe-stdin-job": 0 },
@@ -1214,13 +1214,13 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["job-main", "cj-main"] },
       },
       {
-        what: "As built, the run goes ahead. The child sends log lines on stdout, the stdout reader puts them in the lines queue, and the main thread takes them with a short timeout, so between lines it can still check Stop and the deadline. Without the threads nothing moves: the main thread is inside write(), and it checks neither.",
+        what: "As built, the run goes ahead. The stdout reader puts each log line in the lines buffer. The main thread takes lines with a short timeout, so between them it can check Stop and the deadline. Without the threads nothing moves: the main thread is stuck writing and checks neither.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:POLL_SECONDS"],
         why: {
-          text: "The main thread never waits on a pipe: it waits on an in-memory queue with a short timeout. Waiting on a pipe is what can block it for good, and then nothing could check Stop.",
+          text: "The main thread never waits on a pipe: it waits on an in-memory buffer with a short timeout. Waiting on a pipe is what can block it for good, and then nothing could check Stop.",
           link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
         },
-        clock: "0.05 s: POLL_SECONDS",
+        clock: "0.05 s: lines poll",
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
         fill: { "lines-job": 0.3 },
         move: [
@@ -1230,7 +1230,7 @@ export const SCENARIOS: Scenario[] = [
         without: { light: ["job-main", "cj-main"] },
       },
       {
-        what: "As built, the child sends its result line and exits. The main thread takes it from the queue, closes stdin, waits for the child and the three threads, and run_in_child returns the result. Without the threads the job process stays stuck until a Stop's force stop ends it.",
+        what: "As built, the child sends its result line and exits. The main thread takes it from the lines buffer, closes stdin, waits for the child and the three threads, and returns the result. Without the threads the job process stays stuck until a Stop's force stop ends it.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
         light: ["pipe-stdout-job", "lines-job", "job-main"],
         fill: { "lines-job": 0 },
@@ -1248,8 +1248,8 @@ export const SCENARIOS: Scenario[] = [
         a: "A pipe's buffer is small, and a process that writes into a full pipe stops until someone reads. With one thread in the parent, a big request can fill stdin while the child fills stderr, and each then waits for the other for good. A thread per pipe lets each wait alone.",
       },
       {
-        q: "Is this the problem JobManager.lock solves?",
-        a: "No. A lock keeps threads of one process from changing the same data at once; a pipe carries data between processes and blocks when it is full. Both can end in two parties waiting for each other, which is why the lock is never held while waiting on a process.",
+        q: "Is this the problem the server's lock on its job list solves?",
+        a: "No. A lock keeps threads of one process from changing the same data at once; a pipe carries data between processes and blocks when it is full. Both can end in two parties waiting for each other, which is why the server never holds the lock while it waits on a process.",
       },
       {
         q: "Why is the request written on a thread, when the readers are what keep the child going?",

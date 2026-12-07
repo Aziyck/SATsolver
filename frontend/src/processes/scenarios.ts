@@ -554,17 +554,17 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop"],
     steps: [
       {
-        what: "The user chose PyPy in the solve form, so the request says interpreter pypy. validate_job accepted it because the server found PyPy once, when it started. As in scenario 1, _start makes the event queue and the two flags, spawns the job process and starts the reader thread job-N; run_job starts parent-watchdog.",
+        what: "The user picks PyPy in the solve form. The server accepts it because it found PyPy once, when it started. As in \"A solve on CPython\", it makes the event queue and flags and starts the job process and its event reader. The job process starts its own watchdog.",
         where: ["sat_web/api.py:validate_job", "sat_web/manager.py:JobManager._start", "sat_core/jobs.py:run_job"],
         why: {
-          text: "The choice belongs to the request, not to the server: the setting WIZSAT_SOLVER_PYTHON only says where PyPy is. A browser cannot name a program to start (a server with no login would then run anything), so it says pypy and the server finds the program itself, once, at start-up. The whole job runs on one interpreter, never half and half.",
+          text: "The choice belongs to the request, not to the server: the server's setting only says where PyPy is. A browser must not name a program to start, since a server with no login would then run anything. So the browser says \"pypy\", and the server finds the program itself, once, at start-up. The whole job runs on one interpreter, never half and half.",
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "job-watchdog", "watch-job"],
         light: ["event-loop", "spawn-job", "job"],
       },
       {
-        what: "execute_job first calls choose_solver_python: the request says pypy, so the job process puts the PyPy path into its own WIZSAT_SOLVER_PYTHON. The environment event then names PyPy (interpreter_facts starts it once, to ask for its name and version) and goes up the queue; the first put() starts the queue's feeder thread.",
+        what: "The job process sees that the request says PyPy and notes where the PyPy program is. It reports the machine and software, and asks PyPy once for its name and version. The report goes into the event queue; the first add event starts the queue feeder thread.",
         where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/environment.py:interpreter_facts", "sat_core/environment.py:run_environment"],
         spawn: ["job-feeder", "put"],
         light: ["job-main", "put", "job-feeder"],
@@ -572,24 +572,24 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "environment" }],
       },
       {
-        what: "solve_job encodes the problem and calls run_solver. After it has checked the request, run_solver sees the setting and does not run the solver here: it calls run_in_child. The job's main thread is the caller, so it is the one that now waits for the child.",
+        what: "The main thread encodes the problem and calls the solver step. Seeing that this job runs on PyPy, that step does not run the solver in this process. It hands the run to a Solver child instead, and the main thread, which made the call, now waits for it.",
         where: ["sat_core/jobs.py:solve_job", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "In a job process a run is a function call. A child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start an interpreter and to send the formula through, which is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
+          text: "In a job process a run is a function call. A child costs about 0.05 s per run on Linux and 0.3 s on Windows, to start an interpreter and to send the formula through. That is invisible for one solve and hours for a benchmark of tiny runs. PyPy is worth it for long runs (about 3 times faster on runs of several seconds) and not for runs under a second, so a child exists only when the job asks for PyPy.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
         fill: { "event-queue": 0 },
         light: ["job-main"],
       },
       {
-        what: "run_in_child starts the child with subprocess.Popen: a fresh PyPy interpreter that runs python -m sat_core.solver_process, with a pipe each for stdin, stdout and stderr. WIZSAT_SOLVER_PYTHON is left out of its environment, so the child runs the solver itself and cannot start children of its own.",
+        what: "The main thread starts the Solver child: a fresh PyPy interpreter, with one pipe each for stdin, stdout and stderr. The child is not told where PyPy is, so it runs the solver itself and cannot start children of its own.",
         where: ["sat_core/solver_process.py:run_in_child"],
         clock: "0.05 s on Linux, 0.3 s on Windows: child start",
         spawn: ["child-job", "cj-main", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job"],
         light: ["job-main", "spawn-child-job", "child-job"],
       },
       {
-        what: "Before anything else, run_in_child starts three daemon threads: a writer for stdin and a reader each for stdout and stderr. The main thread takes lines from the in-memory queue named lines, waiting at most POLL_SECONDS for each, so between lines it can still ask the token about Stop and the deadline. The stderr reader keeps only the last 20 lines, in a tail buffer.",
+        what: "First, the job process starts three helper threads: a writer for stdin, and a reader each for stdout and stderr. The main thread takes lines from the lines queue, waiting briefly each time, so it can still check Stop and the deadline. The stderr reader keeps the last 20 lines.",
         where: [
           "sat_core/solver_process.py:run_in_child",
           "sat_core/solver_process.py:_write_request",
@@ -598,7 +598,7 @@ export const SCENARIOS: Scenario[] = [
           "sat_core/solver_process.py:STDERR_TAIL_LINES",
         ],
         why: {
-          text: "A pipe has a small buffer, and a process that writes into a full pipe stops until someone reads. With one thread, the parent writing a 30 MB formula into stdin and the child writing a long traceback to a stderr that nobody reads would wait for each other for good. So each pipe gets its own thread, started first, and each can wait alone.",
+          text: "A pipe has a small buffer, and a process that writes into a full pipe stops until someone reads. With one thread, the parent writing a 30 MB formula into stdin and the child writing a long error text to a stderr that nobody reads would wait for each other for good. So each pipe gets its own thread, started first, and each can wait alone.",
           link: "docs/guide/how-it-works.md#why-every-pipe-has-its-own-thread",
         },
         clock: "0.05 s: lines poll",
@@ -606,17 +606,17 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
       },
       {
-        what: "The writer sends the request (the clauses, the solver, its options and the timeout) as one line of JSON on stdin, and leaves stdin open. A big formula takes seconds to go through the pipe, and a Stop must not wait for that, so the main thread is not the one that writes.",
+        what: "The writer sends the request (the clauses, the solver, its options and the timeout) as one line of JSON on stdin, and leaves stdin open. A big formula takes seconds to go through the pipe, and Stop must not wait for that, so the main thread does not write.",
         where: ["sat_core/solver_process.py:_write_request"],
         light: ["job-writer", "pipe-stdin-job"],
         fill: { "pipe-stdin-job": 0.7 },
         move: [{ on: "pipe-stdin-job", item: "request" }],
       },
       {
-        what: "The child interpreter is up. main reads the request line, then starts stdin-lifeline: a daemon thread that blocks reading stdin. It points sys.stdout at stderr, so a stray print cannot spoil the lines, and runs the solver with run_solver, in the child itself.",
+        what: "The child interpreter is up. Its main thread reads the request line, then starts the lifeline: a thread that only waits on stdin. The main thread then sends stray prints to stderr, so they cannot spoil the lines on stdout, and runs the solver itself.",
         where: ["sat_core/solver_process.py:main", "sat_core/solver_process.py:exit_when_stdin_closes", "sat_core/solver_process.py:serve"],
         why: {
-          text: "The parent keeps the write end of the child's stdin open for the whole run, and the child ends itself when its stdin reaches its end. The operating system closes a process's pipes however it ends, so a job process that is terminated or dies tells its child without anyone killing it. A watchdog like the one in the job process does not fit: the child is not started by multiprocessing, so it has no parent_process(), and a launcher in between would make it watch the launcher.",
+          text: "The parent keeps the write end of the child's stdin open for the whole run, and the child ends itself when its stdin reaches its end. The operating system closes a process's pipes however it ends, so a job process that is terminated or dies tells its child without anyone killing it. A watchdog like the one in the job process does not fit: the child is not started by the multiprocessing module, so it cannot ask who its parent is, and a launcher in between would make it watch the launcher.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
         spawn: ["cj-lifeline", "lifeline-job"],
@@ -624,7 +624,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "pipe-stdin-job": 0 },
       },
       {
-        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts the line on lines; the main thread takes it, parse_line checks it, and it becomes a log event on the job's queue, on its way to the page. stderr carries error text and stray prints: its tail is quoted in the message when a run ends without a result.",
+        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts it on the lines queue, the main thread checks it, and it goes up as a log event. stderr carries error text, quoted if a run ends without a result.",
         where: ["sat_core/solver_process.py:_read_lines", "sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main", "put", "job-feeder", "event-queue"],
         fill: { "pipe-stdout-job": 0.3, "lines-job": 0.3, "event-queue": 0.3 },
@@ -635,7 +635,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The solver finishes. The child writes one result line (status, model, statistics, time) and its main thread returns, which ends the process. The parent's main thread takes the result line from lines and leaves its waiting loop.",
+        what: "The solver finishes. The child writes one result line (status, model, statistics, time) and its main thread returns, which ends the child. The parent's main thread takes the result line from the lines queue and stops waiting.",
         where: ["sat_core/solver_process.py:serve", "sat_core/solver_protocol.py:result_message", "sat_core/solver_process.py:run_in_child"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main"],
         fill: { "pipe-stdout-job": 0.4, "lines-job": 0.4, "event-queue": 0 },
@@ -645,21 +645,21 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "run_in_child cleans up: it kills the child if it is somehow still alive, joins the writer, closes stdin, waits for the child and joins the two readers. The child and the three pipe threads are gone; run_solver turns the result line into the usual result. A new run would start a new child.",
+        what: "The main thread cleans up: it kills the child if still alive, waits for the writer, closes stdin, then waits for the child and the two readers. The child and its pipes are gone, and the result line becomes the usual result. A new run would start a new child.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/solver_registry.py:run_solver"],
         fade: ["child-job", "cj-main", "cj-lifeline", "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "job-writer", "job-reader-out", "job-reader-err", "lines-job", "stderr-tail-job"],
         fill: { "pipe-stdout-job": 0, "lines-job": 0 },
         light: ["job-main"],
       },
       {
-        what: "The job goes on as with CPython: solve_job judges the answer with judge_answer, writes model.txt and puts the result and done events on the queue. From here the way up is the one of scenario 1: the feeder thread, the pipe, the reader thread under JobManager.lock, the WebSocket and the cache.",
+        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, WebSocket, cache.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "put", "job-feeder", "event-queue", "reader", "event-loop"],
         fill: { "event-queue": 0.4 },
         move: [{ on: "event-queue", item: "result, done" }],
       },
       {
-        what: "The job process ends with its threads, and the reader thread calls _finalize: the job is done. The child of the run was gone before the job ended; with PyPy there is one child per run, started and ended inside run_in_child.",
+        what: "The job process ends with its threads, and the event reader finishes the job. The Solver child was gone long before. With PyPy there is one child per run, started and ended inside that run.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader"],
         light: ["event-loop"],
@@ -668,7 +668,7 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does the solver child end when its stdin ends, and not with a watchdog like the pool workers?",
-        a: "A watchdog needs multiprocessing's parent_process(), and the child is started by subprocess, not by multiprocessing; a launcher in between (a venv's python.exe on Windows) would make it watch the launcher. The parent keeps stdin open for the whole run, and the operating system closes it however the parent ends, so the child ends with its parent on every platform (ADR 0006).",
+        a: "A watchdog needs the multiprocessing module to tell the child who its parent is, and the child is started another way. A launcher in between (a virtual environment's Python launcher on Windows) would make it watch the launcher. The parent keeps stdin open for the whole run, and the operating system closes it however the parent ends, so the child ends with its parent on every platform (ADR 0006).",
       },
       {
         q: "Why three threads in the parent for one child?",
@@ -688,7 +688,7 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
     steps: [
       {
-        what: "A benchmark of 6 cases with 2 solvers each, run 2 cases at a time (workers is 2), is starting on CPython; the job process is up, as in scenario 2. run_benchmark puts the plan event (12 runs). Because workers is above 1 and there is more than one case, it calls run_cases_in_pool instead of looping over the cases itself: the job's main thread becomes a coordinator that solves nothing.",
+        what: "A benchmark of 6 cases with 2 solvers each, run 2 cases at a time, is starting on CPython. The job process is up (scenario 2). The benchmark adds the plan event (12 runs). With 2 workers and several cases, the job's main thread becomes a coordinator that solves nothing.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/parallel.py:run_cases_in_pool"],
         why: {
           text: "Parallel cases are opt-in. The rows are the same as in a sequential run, but the runs compete for CPU, caches and memory bandwidth, so single timings are noisier. Keep workers at 1 for the timings you report.",
@@ -699,18 +699,18 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "plan" }],
       },
       {
-        what: "run_cases_in_pool makes the two shared objects the workers will watch, a cancel event and a skip counter (a shared integer), and starts the thread benchmark-mirror. Every 0.1 s the mirror reads the job's run token, the one the main thread asks too, and copies Stop and Skip into those shared objects.",
+        what: "The benchmark makes two objects shared with the workers: a cancel event and a skip counter (a shared number). It also starts the Stop and Skip relay thread. Every 0.1 s the relay reads the job's token, as the main thread does, and copies Stop and Skip into them.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken"],
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         spawn: ["job-mirror", "token"],
         light: ["job-mirror", "token"],
         fill: { "event-queue": 0 },
       },
       {
-        what: "The pool starts its worker processes as the first cases are submitted (never more than there are cases, here 2), spawned like the job process: fresh interpreters. Each runs _init_worker once: it rebuilds the plan from the normalized request, keeps the cancel event and the skip counter, and starts its own parent-watchdog. The workers are reused for every case.",
+        what: "As the first cases are submitted, the pool starts its worker processes (never more than there are cases, here 2): fresh interpreters, like the job process. Each worker rebuilds the plan from the request, keeps the cancel event and skip counter, and starts a parent watchdog. Workers are reused.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
-          text: "Starting a process is expensive, so a pool of N processes is made once and handed one case after another. They are processes and not threads for the same reason as the job: the solvers are pure Python, and the GIL would let only one thread compute.",
+          text: "Starting a process is expensive, so the pool is made once and handed one case after another. They are processes and not threads for the same reason as the job: the solvers are pure Python, and the GIL would let only one thread compute.",
           link: "docs/guide/how-it-works.md#jobs",
         },
         clock: "1 s: watchdog check",
@@ -723,10 +723,10 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-pool", "spawn-worker-1", "spawn-worker-2", "worker-1", "worker-2", "w1-watchdog", "w2-watchdog"],
       },
       {
-        what: "submit_more puts the first cases on the pool's task queue, at most 2 per worker so that a Stop does not leave a long queue: cases 1 to 4. What goes in is a case number and the case's label, never a formula. Worker 1 takes case 1 and worker 2 takes case 2.",
+        what: "The job's main thread puts the first cases on the task queue, at most 2 per worker so a Stop leaves no long queue: cases 1 to 4. It sends a case number and label, never a formula. Worker 1 takes case 1 and worker 2 takes case 2.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:QUEUE_PER_WORKER"],
         why: {
-          text: "parse_request is deterministic, so case 17 means the same case in every process, and neither parameters nor clauses have to cross the process boundary. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the label against its own plan and fails loudly if they differ.",
+          text: "Building the cases from the request always gives the same result, so case 17 means the same case in every process, and neither parameters nor clauses have to cross the process boundary. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the label against its own plan and fails loudly if they differ.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
         light: ["job-main", "job-pool", "tasks-1", "tasks-2"],
@@ -737,37 +737,41 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's main thread runs _solve_case: it checks the label, then run_case, the function the sequential loop uses: encode the case once, compute its CNF features once, and run each solver on that CNF. The case's token is a CaseToken: it reads the shared cancel event and remembers the skip counter's value at the start of the case.",
+        what: "In each worker, the main thread checks the case's label, then encodes the case and its formula features once and runs each solver on it, as the sequential loop does. The case's token reads the shared cancel event and remembers the skip counter's value at the start of the case.",
         where: ["sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case", "sat_core/parallel.py:CaseToken"],
         light: ["w1-main", "w2-main"],
         fill: { "tasks-1": 0.25, "tasks-2": 0.25 },
       },
       {
-        what: "Worker 2 finishes case 2 first. _solve_case returns the case's rows, log lines and CNF features event as one result, which travels back through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
+        what: "Worker 2 finishes case 2 first. It returns the case's rows, log lines and formula features as one result, through the pool's result queue. A worker never talks to the server, and it does not use the job's event queue either: only the job process does.",
         where: ["sat_core/parallel.py:_solve_case"],
         light: ["w2-main", "results-2"],
         fill: { "results-2": 0.5 },
         move: [{ on: "results-2", item: "rows of case 2" }],
       },
       {
-        what: "The job's main thread, waiting in wait with a timeout of 0.2 s, wakes as soon as a result is ready. It emits the case's log lines and its CNF features event (the reader thread hands the features to the store), calls add for each row, which puts a row event and a progress event on the queue, and tops the task queue up with case 5. Rows carry their final index (case index times the number of solvers plus the solver's position), so rows of case 2 may arrive before those of case 1 and the table is right either way.",
+        what: "The job's main thread wakes when a result is ready. It adds the case's log lines, formula features, and rows with progress events to the event queue; the job event reader stores the features. Rows carry their final position, so they may arrive out of order.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark"],
         clock: "0.2 s: result wait",
-        light: ["job-main", "job-pool", "tasks-2", "put", "job-feeder", "event-queue", "reader", "event-loop"],
-        fill: { "results-2": 0, "event-queue": 0.5, "tasks-2": 0.5 },
-        move: [
-          { on: "tasks-2", item: "case 5" },
-          { on: "event-queue", item: "rows of case 2" },
-        ],
+        light: ["job-main", "job-pool", "put", "job-feeder", "event-queue", "reader", "event-loop"],
+        fill: { "results-2": 0, "event-queue": 0.5 },
+        move: [{ on: "event-queue", item: "rows of case 2" }],
       },
       {
-        what: "The user presses Skip case. The handler on the event loop calls JobManager.skip, which sets the job's skip flag. Within 0.1 s benchmark-mirror sees it: it adds 1 to the skip counter under the counter's lock and clears the job's skip flag, so that it counts once. This is the only way Skip reaches the workers: both see the counter move.",
+        what: "The main thread then tops up the task queue with case 5, so that at most 2 cases per worker are queued or running.",
+        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:QUEUE_PER_WORKER"],
+        light: ["job-main", "job-pool", "tasks-2"],
+        fill: { "tasks-2": 0.5 },
+        move: [{ on: "tasks-2", item: "case 5" }],
+      },
+      {
+        what: "The user presses Skip case, and the event loop sets the skip flag. Within 0.1 s the relay sees it, adds 1 to the skip counter and clears the flag, so it counts once. Only the counter carries Skip to the workers; both see it move.",
         where: ["sat_web/api.py:skip_case", "sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken.clear_skip"],
         why: {
           text: "A worker remembers the counter's value when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. So Skip affects exactly the cases running when it is pressed, never later ones.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         light: ["event-loop", "skip-flag", "job-mirror", "token", "skip-counter-1", "skip-counter-2"],
         fill: { "event-queue": 0 },
         move: [
@@ -777,13 +781,13 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Case 1 runs on worker 1 and case 3 on worker 2. Each CaseToken sees a counter that differs from the value it remembered, so its skip_requested is true: the run in progress ends SKIPPED at its next check, the case's remaining solvers are recorded SKIPPED without running, and the token remembers the new value. Cases 4 and 5, still queued, start later with the new value and run normally.",
+        what: "Case 1 runs on worker 1 and case 3 on worker 2. Each token sees the counter changed, so its run ends skipped at the next check and the case's other solvers are skipped without running. Each token then remembers the new value, so cases 4 and 5 run normally.",
         where: ["sat_core/parallel.py:CaseToken", "sat_core/benchmark.py:run_case"],
         light: ["w1-main", "w2-main"],
         badge: { on: "w1-main", text: "SKIPPED" },
       },
       {
-        what: "Both workers return their cases, with rows whose status is SKIPPED for the runs that were skipped or never started. The job forwards them like any rows, and the page shows them as skipped. The workers go on with cases 4 and 5 at once.",
+        what: "Both workers return their cases, with rows marked skipped for the runs that were skipped or never started. The job forwards them like any rows, and the page shows them as skipped. The workers go on with cases 4 and 5 at once.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_case"],
         light: ["job-main", "results-1", "results-2", "event-queue", "w2-main"],
         fill: { "event-queue": 0.4 },
@@ -795,16 +799,16 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "w2-main", text: "SKIPPED" },
       },
       {
-        what: "The user presses Stop. As in scenario 3, JobManager.cancel marks the job cancelling, sets the job's cancel flag and starts the 3 s timer. Nothing in the server knows about the pool: the flag is read by the run token inside the job process.",
+        what: "The user presses Stop. As in scenario 3, the event loop marks the job cancelling, sets the job's cancel flag and starts the 3 s Stop timer. Nothing in the server knows about the pool: the token inside the job process reads the flag.",
         where: ["sat_web/api.py:cancel_job", "sat_web/manager.py:JobManager.cancel"],
         light: ["event-loop", "cancel-flag"],
         fill: { "event-queue": 0 },
         move: [{ on: "cancel-flag", item: "set" }],
       },
       {
-        what: "Stop reaches the pool workers in two ways, and neither adds a line to the map: both set the same cancel event. benchmark-mirror sets it as soon as it sees the flag, within 0.1 s of the flag being set. The job's main thread sets it too, after each wait for results (every 0.2 s) when the token says cancelled, and when a worker fails or dies, to stop the others quickly. Skip, by contrast, goes only through the mirror's counter.",
+        what: "Stop reaches the workers two ways that set the same cancel event. The relay sets it within 0.1 s of the flag. The main thread sets it every 0.2 s if the token says cancelled, and when a worker fails or dies. Skip never uses it.",
         where: ["sat_core/parallel.py:run_cases_in_pool"],
-        clock: "0.1 s mirror, 0.2 s main thread",
+        clock: "0.1 s relay, 0.2 s main thread",
         light: ["job-mirror", "job-main", "token", "cancel-event-1", "cancel-event-2"],
         move: [
           { on: "cancel-event-1", item: "cancel event" },
@@ -812,14 +816,14 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's solver notices the event at its next check: the run ends CANCELLED, run_case returns False without a row for the interrupted run, and _solve_case returns finished False. In the job, queued cases that have not started are cancelled with future.cancel and never run; cases that were running are collected as they return.",
+        what: "Each worker's solver notices the event at its next check: the run ends cancelled, without a row for the interrupted run, and the worker reports that it did not finish. In the job, queued cases are cancelled and never run; running cases are collected as they return.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/parallel.py:_solve_case", "sat_core/parallel.py:run_cases_in_pool"],
         light: ["w1-main", "w2-main", "tasks-1", "tasks-2", "job-main"],
         fill: { "tasks-1": 0, "tasks-2": 0 },
         badge: { on: "w1-main", text: "CANCELLED" },
       },
       {
-        what: "Leaving the with block shuts the pool down, which ends the workers; then benchmark-mirror is told to stop and is joined, for 1 s at most. run_cases_in_pool returns False, run_benchmark puts a cancelled event, benchmark_job returns False and execute_job puts a second one. The job process ends, and the reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
+        what: "When the pool is closed, the workers end. The relay is stopped and waited for, up to 1 s. The benchmark and the job each add a cancelled event, and the job process ends. The job event reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
         fade: [
           "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
@@ -832,15 +836,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Why does the job send a case number to the workers and not the formula?",
-        a: "parse_request is deterministic, so every process builds the same cases from the same normalized request and case 17 means the same thing everywhere. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the case's label against its own plan and fails loudly if they differ.",
+        a: "Building the cases from the request always gives the same result, so every process builds the same cases and case 17 means the same thing everywhere. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the case's label against its own plan and fails loudly if they differ.",
       },
       {
         q: "How does Skip reach the workers, and why a counter and not a flag?",
-        a: "The server sets the job's skip flag; benchmark-mirror sees it within 0.1 s, adds 1 to the shared skip counter and clears the flag. A worker remembers the counter when it starts a case, and a changed counter means skip. A flag would need a reset: too early and a running case misses it, too late and the next cases are skipped too. With a counter, Skip hits exactly the cases running at that moment.",
+        a: "The server sets the job's skip flag; the relay sees it within 0.1 s, adds 1 to the shared skip counter and clears the flag. A worker remembers the counter when it starts a case, and a changed counter means skip. A flag would need a reset: too early and a running case misses it, too late and the next cases are skipped too. With a counter, Skip hits exactly the cases running at that moment.",
       },
       {
         q: "How does Stop reach the pool workers?",
-        a: "Two ways, both setting the same shared cancel event. benchmark-mirror copies the job's cancel flag into it every 0.1 s, and the job's main thread sets it too, after each wait for results (every 0.2 s) and when a worker fails, to stop the others. Each worker's CaseToken reads the event at the solver's next check.",
+        a: "Two ways, both setting the same shared cancel event. The relay copies the job's cancel flag into it every 0.1 s, and the job's main thread sets it too, after each wait for results (every 0.2 s) and when a worker fails, to stop the others. Each worker's token reads the event at the solver's next check.",
       },
     ],
   },
@@ -858,18 +862,18 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
     steps: [
       {
-        what: "A benchmark of 6 cases with 2 solvers each, workers 2, on PyPy: the request says interpreter pypy. This picture draws only the four levels of processes: the server, the job process, the pool workers and the solver children. The job process is running; execute_job has called choose_solver_python, which put the PyPy path into the job process's own WIZSAT_SOLVER_PYTHON, and run_benchmark is about to call run_cases_in_pool.",
+        what: "A benchmark of 6 cases with 2 solvers each, run by 2 workers on PyPy. The picture shows four levels of processes: the server, the job process, the pool workers and the solver children. The job process is running and has put the PyPy path into its own environment.",
         where: ["sat_core/jobs.py:execute_job", "sat_core/jobs.py:choose_solver_python", "sat_core/benchmark.py:run_benchmark"],
         light: ["job-main"],
       },
       {
-        what: "run_cases_in_pool makes the cancel event and the skip counter, starts benchmark-mirror and creates the pool. The two workers are spawned inside the job process, so they inherit WIZSAT_SOLVER_PYTHON and the whole benchmark runs on one interpreter. Only two workers are drawn: with workers N there are N, each like these, and so on.",
+        what: "The job process makes the cancel event and skip counter, starts the Stop and Skip relay and creates the pool. Its two workers inherit the PyPy setting, so the whole benchmark runs on one interpreter. Only two workers are drawn: with N workers there are N, and so on.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
-          text: "The choice of interpreter belongs to the whole job: the job process sets the variable in itself before any run, and its pool workers inherit it. One benchmark never mixes interpreters, so its times compare the algorithms and not the interpreters.",
+          text: "The choice of interpreter belongs to the whole job: the job process sets it in itself before any run, and its pool workers inherit it. One benchmark never mixes interpreters, so its times compare the algorithms and not the interpreters.",
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         spawn: [
           "job-mirror", "token", "job-pool", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog",
           "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
@@ -878,7 +882,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-mirror", "job-pool", "worker-1", "worker-2"],
       },
       {
-        what: "Case numbers go out, not formulas: case 1 to worker 1 and case 2 to worker 2, with 4 cases queued in all (2 per worker). Each worker encodes its case in its own process.",
+        what: "Case numbers go out, not formulas: case 1 to worker 1 and case 2 to worker 2. The pool holds four cases in all, so cases 3 and 4 wait. Each worker builds the formula of its case inside its own process.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case"],
         light: ["job-pool", "tasks-1", "tasks-2", "w1-main", "w2-main"],
         fill: { "tasks-1": 0.5, "tasks-2": 0.5 },
@@ -888,10 +892,10 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Worker 1 reaches its first solver. run_case calls run_solver, which sees the setting and calls run_in_child: the worker starts its own solver child, with the three pipe threads and the request on stdin, exactly as in scenario 4. Worker 2 does the same. Now all four levels are alive at once: the server, the job process, two workers and two children.",
+        what: "Worker 1 reaches its first solver. Because the setting asks for PyPy, it starts its own solver child, with three pipe threads and the request on stdin, as in \"A solve on PyPy\". Worker 2 does the same. All four levels are now alive.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/solver_registry.py:run_solver", "sat_core/solver_process.py:run_in_child"],
         why: {
-          text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process (multiprocessing gives it parent_process()) and leaves with os._exit; the operating system then closes its pipes, and its child, which subprocess started, reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
+          text: "Each level ends with its parent in the way that fits how it was started. A pool worker watches the job process and leaves at once when it is gone. The operating system then closes its pipes, and its child reads the end of its stdin and exits. A chain of three levels ends without anyone killing anyone.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
         clock: "0.05 s on Linux, 0.3 s on Windows: child start",
@@ -902,7 +906,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["w1-main", "w2-main", "spawn-child-1", "spawn-child-2", "child-1", "child-2"],
       },
       {
-        what: "Inside each worker nothing is new: the writer sent the request and left stdin open, the readers read stdout and stderr, the main thread takes lines from lines, and the child's stdin-lifeline waits. A run's log lines are kept by the worker and come back with the case's rows, not one by one as in a sequential run.",
+        what: "Inside each worker nothing is new. The writer sent the request and left stdin open, the readers read stdout and stderr, and the child's lifeline waits. The worker keeps the run's log lines and returns them with the case's rows, not one by one.",
         where: ["sat_core/solver_process.py:run_in_child", "sat_core/parallel.py:_solve_case"],
         light: ["c1-main", "c2-main", "pipe-stdout-1", "pipe-stdout-2", "lines-1", "lines-2", "c1-lifeline", "c2-lifeline"],
         fill: { "pipe-stdout-1": 0.3, "pipe-stdout-2": 0.3, "lines-1": 0.3, "lines-2": 0.3 },
@@ -912,7 +916,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The first runs end: each child writes its result line and exits, and the worker's main thread takes the line. The run's pipe threads end with it. The case's second solver will start a new child: one child per run.",
+        what: "The first runs end: each child writes its result line and exits, and the worker's main thread takes the line. The run's pipe threads end with it. The case's second solver starts a new child: one child per run.",
         where: ["sat_core/solver_process.py:serve", "sat_core/solver_process.py:run_in_child"],
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
@@ -922,7 +926,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["w1-main", "w2-main"],
       },
       {
-        what: "Worker 2 finishes case 2: its second solver ran in a new child too, as every run does. The rows go back through the result queue; the job's main thread forwards them as row events, which go up to the server as in scenario 2, and tops the task queue up with case 5. Worker 2 takes case 3 and worker 1 starts the second run of case 1, each in a new child.",
+        what: "Worker 2 finishes case 2; its second solver ran in a new child. The rows go through the results queue, and the job's main thread sends them up as row events. It queues case 5. Worker 2 takes case 3, and worker 1 starts the second run of case 1.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/solver_process.py:run_in_child"],
         spawn: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
@@ -937,13 +941,13 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The user presses Skip case. The server sets the job's skip flag; within 0.1 s benchmark-mirror adds 1 to the skip counter, which both workers see. Each worker's run_in_child loop asks its token every 0.05 s and sees skip_requested: it kills its child, and the run ends SKIPPED. Skip went through the flag, the counter, the token and the kill: all four levels in a row.",
+        what: "The user presses Skip case. The server sets the skip flag. Within 0.1 s the Stop and Skip relay adds 1 to the skip counter, which both workers see. Each worker checks its token every 0.05 s, sees the skip, kills its child, and the run ends SKIPPED.",
         where: ["sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:_stop_reason"],
         why: {
           text: "A worker remembers the counter when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. The solver child cannot see the token, so its parent watches it and kills the child.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
-        clock: "0.1 s: mirror check",
+        clock: "0.1 s: relay check",
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
@@ -957,7 +961,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "w1-main", text: "SKIPPED" },
       },
       {
-        what: "The skipped cases 1 and 3 come back as SKIPPED rows and go up as events. The queued cases 4 and 5 start now, with the counter's new value as their starting point, so they run normally, each in a new child.",
+        what: "The skipped cases 1 and 3 come back as SKIPPED rows and go up as events. Cases 4 and 5 start now, counting from the counter's new value, so they run normally, each in a new child.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_case"],
         spawn: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
@@ -974,16 +978,16 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The user presses Stop. JobManager.cancel marks the job cancelling, sets the job's cancel flag and starts the 3 s timer, as in scenario 3. The flag is read by the run token inside the job process.",
+        what: "The user presses Stop. The server marks the job cancelling, sets the cancel flag and starts the 3 s timer, as in \"Stop, and the force stop\". The job process's token reads the flag.",
         where: ["sat_web/api.py:cancel_job", "sat_web/manager.py:JobManager.cancel"],
         light: ["event-loop", "cancel-flag"],
         fill: { "event-queue": 0 },
         move: [{ on: "cancel-flag", item: "set" }],
       },
       {
-        what: "Stop reaches the pool workers in two ways, and neither adds a line to the map: both set the same cancel event. benchmark-mirror sets it as soon as it sees the flag, within 0.1 s of the flag being set. The job's main thread sets it too, after each wait for results (every 0.2 s) when the token says cancelled, and when a worker fails or dies, to stop the others quickly. Skip, by contrast, goes only through the mirror's counter.",
+        what: "Stop reaches the workers in two ways that set the same cancel event, already on the picture. The relay sets it within 0.1 s. The main thread sets it every 0.2 s if the token says cancelled, and when a worker fails or dies, to stop the others quickly.",
         where: ["sat_core/parallel.py:run_cases_in_pool"],
-        clock: "0.1 s mirror, 0.2 s main thread",
+        clock: "0.1 s relay, 0.2 s main thread",
         light: ["job-mirror", "job-main", "token", "cancel-event-1", "cancel-event-2"],
         move: [
           { on: "cancel-event-1", item: "cancel event" },
@@ -991,7 +995,7 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "In each worker the CaseToken reads the shared cancel event, so run_in_child sees it at its next poll, within 0.05 s: it kills the child, closes its stdin, and the run ends CANCELLED. run_case returns False, and queued cases that have not started are cancelled and never run.",
+        what: "In each worker the token reads the cancel event. At its next check, within 0.05 s, the worker kills its child and closes its stdin, and the run ends CANCELLED. The worker stops its case, and queued cases that have not started are cancelled and never run.",
         where: ["sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/benchmark.py:run_case"],
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
@@ -1002,7 +1006,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "w1-main", text: "CANCELLED" },
       },
       {
-        what: "The pool shuts down and the workers end; benchmark-mirror is stopped and joined. run_benchmark puts a cancelled event, the job process ends, and the reader thread finalizes the job as in scenario 3: cancelling plus process exited is cancelled. Had the server died instead, each level would have ended through its own watchdog or lifeline.",
+        what: "The pool shuts down and the workers and the relay end. The job process reports cancelled and ends. The job event reader then finishes the job as in \"Stop, and the force stop\": cancelling plus process exited is cancelled.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
         fade: [
           "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
@@ -1015,15 +1019,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "Which processes exist while a parallel benchmark runs on PyPy, and who starts whom?",
-        a: "The server starts the job process (multiprocessing, spawned), the job process starts the pool's N workers (ProcessPoolExecutor, spawned, so they inherit the PyPy setting), and each worker starts a solver child per run (subprocess, PyPy). So: the server, one job process, N workers and up to N children at a time. Each process talks only to the one that started it.",
+        a: "The server starts the job process. The job process starts the pool's N workers, which inherit the PyPy setting, and each worker starts a solver child per run, on PyPy. So there are the server, one job process, N workers and up to N children at a time. Each process talks only to the one that started it.",
       },
       {
         q: "What happens to all of them if the server is killed?",
-        a: "The job process's parent-watchdog sees the server gone within a second and ends the process. Each worker's parent-watchdog then sees the job gone and ends the worker with os._exit. The operating system closes the workers' pipes, each child reads the end of its stdin and exits. The Stop timer lived in the server and died with it. The next start marks the job interrupted.",
+        a: "The job process's parent watchdog sees the server gone within a second and ends the process. Each worker's parent watchdog then sees the job process gone and ends the worker at once. The operating system closes the workers' pipes, so each child reads the end of its stdin and exits. The Stop timer lived in the server and died with it. The next start marks the job interrupted.",
       },
       {
         q: "How does Skip reach a solver child inside a pool worker?",
-        a: "The server sets the job's skip flag; benchmark-mirror turns it into +1 on the shared skip counter; the worker's CaseToken sees the counter differ from the value it remembered; the worker's run_in_child loop asks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching.",
+        a: "The server sets the job's skip flag. The Stop and Skip relay turns it into +1 on the shared skip counter. The worker's token sees the counter differ from the value it remembered, and the worker checks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching.",
       },
     ],
   },
@@ -1048,16 +1052,16 @@ export const SCENARIOS: Scenario[] = [
     ],
     steps: [
       {
-        what: "Benchmark J1 runs on PyPy with two workers: the job process has a pool, each pool worker has a solver child running a case, and the server's reader thread job-1 reads the event queue. SQLite holds J1 as running and the rows so far. Two pool workers and one child each stand for all of them.",
+        what: "Benchmark J1 runs on PyPy with two workers. The job process has a pool, each worker runs a solver child, and the job event reader follows the event queue. The Database holds J1 as running, with its rows so far. Two workers, each with a child, stand for any number.",
         where: ["sat_web/manager.py:JobManager._start", "sat_core/benchmark.py:run_benchmark", "sat_core/parallel.py:run_cases_in_pool", "sat_core/solver_process.py:run_in_child"],
         light: ["job", "worker-1", "worker-2", "child-1", "child-2"],
         badge: { on: "db", text: "J1: running" },
       },
       {
-        what: "The server process dies: it is killed, it crashes or the machine loses power. No code of the server runs any more. shutdown() is not called, so nothing sets the cancel flag, no job process is terminated, and the Stop timer is gone with the rest. The event loop, the reader thread and JobManager disappear; the database file stays as it was.",
+        what: "The server process dies: it is killed, it crashes, or the machine loses power. None of its code runs again, so nothing sets the cancel flag and no job process is ended. The event loop, the job event reader and the Job list vanish; the Database file stays.",
         where: ["sat_web/manager.py:JobManager.shutdown"],
         why: {
-          text: "A job process is not a daemon: multiprocessing forbids a daemon process to start children, and a benchmark job must start a pool. So the operating system does not end the job with its parent, and after a crash nobody is left to stop it. The jobs stop themselves: each process watches its own parent. The server does nothing for this.",
+          text: "A job process is not a daemon, a process that the system ends with its parent. Python forbids a daemon to start children, and a benchmark job must start a pool. So nothing ends the job with the server, and the Stop timer dies with the server too. The processes stop themselves: each one watches its own parent, and the server does nothing for this.",
           link: "docs/guide/how-it-works.md#daemons-and-the-watchdog",
         },
         fade: ["event-loop", "reader", "lock"],
@@ -1065,14 +1069,14 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "server", text: "dead" },
       },
       {
-        what: "The job process runs on without anyone to report to. Its parent-watchdog thread waits on the parent's process handle, with parent.join(1.0) in a loop. The handle is ready as soon as the parent has ended, so the wait returns at once (the 1 s is only how long one wait can last), and the thread finds that the parent is no longer alive.",
+        what: "The job process runs on with no one to report to. Its parent watchdog waits for a signal that comes when the server process ends, never for more than 1 s at a time. The signal is already there, so the wait returns at once: the server is gone.",
         where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/jobs.py:run_job"],
         clock: "1 s: one watchdog wait",
         light: ["job-watchdog", "watch-job"],
         move: [{ on: "watch-job", item: "parent gone", back: true }],
       },
       {
-        what: "The watchdog calls os._exit(1). The job process ends at once, with its main thread in the middle of a case, its feeder thread and the pool's own threads; nothing is flushed, and no final event is sent. The operating system closes its handles, so each pool worker's parent handle is now ready: both workers' watchdogs wake at once.",
+        what: "The watchdog ends the job process at once, with no clean-up. Its main thread is waiting for the workers, events still in its queue are lost, and no final event is sent. The operating system closes the process, so both workers' watchdogs get their signal and wake at once.",
         where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/parallel.py:_init_worker"],
         clock: "1 s: one watchdog wait",
         fade: ["job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job"],
@@ -1084,7 +1088,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "job", text: "exited" },
       },
       {
-        what: "Each worker's watchdog calls os._exit(1). A worker ends even in the middle of a case, with its main thread and the three threads that serve its solver child: the writer and the two readers. The operating system closes the worker's end of the child's three pipes, among them the write end of its stdin, the one the parent held open for the run.",
+        what: "Each worker's watchdog ends its worker, even in the middle of a case. Its main thread, and the writer and two readers that serve its child, go with it. The operating system closes the worker's end of the child's three pipes, including stdin, which the worker held open all run.",
         where: ["sat_core/parallel.py:exit_when_parent_dies", "sat_core/solver_process.py:run_in_child"],
         fade: ["w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err", "job", "spawn-worker-1", "spawn-worker-2"],
         light: ["lifeline-1", "lifeline-2", "c1-lifeline", "c2-lifeline"],
@@ -1094,24 +1098,28 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each solver child is a process outside multiprocessing, so it has no parent handle to watch. Its stdin-lifeline thread has been blocked in os.read on stdin since the request was read; the read now returns the end of the input, because no process holds the write end any more. The thread calls os._exit(1): both children end, with the solver in the middle of its search. Nothing of J1 runs any more.",
+        what: "A solver child is not a multiprocessing process, so it has no parent signal to watch. Its lifeline thread waits on stdin; that read now ends, because nobody holds the write end. The lifeline ends the child in the middle of its search. Nothing of J1 runs any more.",
         where: ["sat_core/solver_process.py:exit_when_stdin_closes", "sat_core/solver_process.py:main"],
         why: {
-          text: "A child started with subprocess has no parent_process(), and behind a launcher (a venv's python.exe on Windows) a pid check would watch the launcher. The end of stdin comes however the parent ends and passes through any launcher, on every platform; the cost is that the parent must keep the pipe open for the whole run, and nobody else may hold its write end.",
+          text: "A solver child has no parent signal like a pool worker's. Behind a launcher program (a virtual environment on Windows has one), a check on the parent's process number would watch the launcher. The end of stdin comes however the parent ends, through any launcher, on every platform. The cost: the parent must keep the pipe open for the whole run, and nobody else may hold its write end.",
           link: "docs/adr/0006-the-solver-child-ends-with-its-stdin.md",
         },
         fade: ["child-1", "c1-main", "c1-lifeline", "lifeline-1", "child-2", "c2-main", "c2-lifeline", "lifeline-2", "worker-1", "worker-2", "spawn-child-1", "spawn-child-2"],
       },
       {
-        what: "The user starts the server again. A new server process starts, and its lifespan opens the database and then builds a new JobManager (next step). Nothing of the old process is in it: no job, no thread, no lock, and J1 has no process.",
+        what: "The user starts the server again. The new server process opens the Database and builds a new Job list. Nothing of the old process is in it: no job, no thread, no lock. J1 has no process.",
         where: ["sat_web/__main__.py:main", "sat_web/api.py:create_app"],
         spawn: ["event-loop"],
         light: ["server", "event-loop"],
         badge: { on: "server", text: "" },
       },
       {
-        what: "JobManager.__init__ calls _load, which reads every job from SQLite. J1 is saved as running (a Stop is not saved, so a cancelling job is also found as running), so _load asks next_status what a job found at startup becomes: interrupted. It saves that status with the error The server stopped while this job was running. The rows saved before the crash stay; the job is not started again and has to be rerun.",
+        what: "The new Job list loads every job from the Database. J1 is saved as running. The status rule turns a job found running at start-up into interrupted, with the error \"The server stopped while this job was running.\" The rows saved before the crash stay; the job is not restarted.",
         where: ["sat_web/manager.py:JobManager._load", "sat_web/lifecycle.py:next_status", "sat_web/store.py:Store.update_job"],
+        why: {
+          text: "The Database stores a job's saved status, and a Stop is not saved, so a job that was cancelling is found as running and also becomes interrupted. Nothing starts the job again by itself: the rows it saved stay, and you rerun it.",
+          link: "docs/guide/how-it-works.md#persistence",
+        },
         spawn: ["lock", "db-save"],
         light: ["lock", "db-save", "db", "server"],
         move: [{ on: "db-save", item: "update: interrupted" }],
@@ -1121,15 +1129,15 @@ export const SCENARIOS: Scenario[] = [
     questions: [
       {
         q: "What happens when the server crashes mid-benchmark?",
-        a: "Nothing runs the shutdown code, so the job process learns about it by itself: its parent-watchdog sees the parent gone within about a second and calls os._exit. Then each pool worker's watchdog does the same, and each solver child ends when its stdin closes. The next start finds J1 saved as running and marks it interrupted; the rows saved before the crash stay.",
+        a: "Nothing runs the shutdown code, so the job process learns about it by itself: its parent watchdog sees the server gone within about a second and ends the process. Each pool worker's watchdog then does the same, and each solver child ends when its stdin closes. The next start finds J1 saved as running and marks it interrupted; the rows saved before the crash stay.",
       },
       {
         q: "Why does each level end itself instead of the server killing it?",
-        a: "Because the server cannot kill anything once it is dead, and a job process cannot be a daemon (a daemon may not start the pool). So every process watches its own parent: the job and the pool workers through multiprocessing's parent handle, the solver child through the end of its stdin.",
+        a: "Because the server cannot end anything once it is dead, and a job process cannot be a daemon (a daemon may not start the pool). So every process watches its own parent: the job process and the pool workers through the signal that multiprocessing gives them, the solver child through the end of its stdin.",
       },
       {
         q: "Why is the solver child not watched like the pool worker?",
-        a: "It is started with subprocess, so it has no multiprocessing parent to watch, and a launcher between the job and the real interpreter would make a pid check watch the launcher. The end of stdin comes however the parent ends, on every platform, and ADR 0006 records the alternatives.",
+        a: "It is not a multiprocessing process, so it has no parent signal to watch. A launcher between the job and the real interpreter would make a check on the parent's process number watch the launcher. The end of stdin comes however the parent ends, on every platform, and ADR 0006 records the alternatives.",
       },
     ],
   },

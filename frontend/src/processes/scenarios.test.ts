@@ -7,9 +7,6 @@ import { SCENARIOS } from "./scenarios";
 // The ids of the scenarios whose text is not yet in plain language (plan docs/plans/processes-page-plain-language.md).
 // The plain-text tests below skip them. Each rewrite task removes its id; the last one deletes this list.
 const NOT_YET_REWRITTEN: string[] = [
-  "solve-pypy",
-  "benchmark-parallel",
-  "full-picture",
   "no-pipe-threads",
   "no-lock",
   "benchmark-sequential-memory",
@@ -30,6 +27,17 @@ describe("the plain text of the scenarios", () => {
 
     it.skipIf(!rewritten)(`"${s.id}" keeps every step's what within the word limit`, () => {
       expect(lengthProblems(s)).toEqual([]);
+    });
+  }
+});
+
+// A step that tells the reader a message passes the Job list's lock must show the lock on the picture
+// (issue #312); a step that says the lock is released is left out. Only the rewritten scenarios are checked; the others are rewritten one by one.
+describe("the lock in the text of a step", () => {
+  for (const s of SCENARIOS.filter((x) => !NOT_YET_REWRITTEN.includes(x.id))) {
+    it(`"${s.id}" lights the lock in every step that names it`, () => {
+      const missing = s.steps.flatMap((step, i) => (/\block\b/i.test(step.what) && !/releas/i.test(step.what) && !step.light?.includes("lock") && !step.lock && !step.badge ? [`step ${i + 1}`] : []));
+      expect(missing).toEqual([]);
     });
   }
 });
@@ -146,7 +154,7 @@ describe("scenarios 4, 5 and 6", () => {
     expect(s.steps.some((step) => step.why?.link.includes("0006"))).toBe(true);
   });
 
-  it("the parallel benchmark draws the pool, the mirror and the skip counter, and no solver child", () => {
+  it("the parallel benchmark draws the pool, the relay and the skip counter, and no solver child", () => {
     const ids = idsOf("benchmark-parallel");
     for (const wanted of ["job-pool", "job-mirror", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main"]) expect(ids, wanted).toContain(wanted);
     for (const unwanted of ["child-job", "child-1", "child-2", "job-writer"]) expect(ids, unwanted).not.toContain(unwanted);
@@ -161,23 +169,23 @@ describe("scenarios 4, 5 and 6", () => {
     }
   });
 
-  it("Skip goes through the mirror's counter and Stop two ways, with no line on the map for the second", () => {
+  it("Skip goes through the relay's counter and Stop two ways, with no line on the map for the second", () => {
     for (const id of ["benchmark-parallel", "full-picture"]) {
       const s = byId(id);
       const skip = s.steps.findIndex((step) => step.move?.some((m) => m.on === "skip-counter-1"));
       expect(skip, id).toBeGreaterThan(0);
       expect(s.steps[skip].light, id).toContain("job-mirror");
-      // Skip goes through the mirror's counter, which both workers see, and never along a cancel event.
+      // Skip goes through the relay's counter, which both workers see, and never along a cancel event.
       expect(s.steps[skip].move?.some((m) => m.on === "skip-counter-2"), id).toBe(true);
       expect(s.steps[skip].move?.some((m) => /^cancel-event/.test(m.on)), id).toBe(false);
       expect(s.steps[skip].clock, id).toMatch(/0\.1 s/);
-      // The mirror sets the pool's cancel event every 0.1 s; the main thread sets it too, every 0.2 s and when a worker fails.
+      // The relay sets the pool's cancel event every 0.1 s; the main thread sets it too, every 0.2 s and when a worker fails.
       const stop = s.steps.filter((step) => step.move?.some((m) => m.on === "cancel-event-1") && /0\.1 s/.test(step.clock ?? "") && /0\.2 s/.test(step.clock ?? ""));
       expect(stop.length, id).toBe(1);
       expect(stop[0].where, id).toEqual(expect.arrayContaining(["sat_core/parallel.py:run_cases_in_pool"]));
       // "A worker fails" has no line of its own on the map: that fact is the wording, and "fail" is a plain word.
       expect(stop[0].what, id).toMatch(/fail/);
-      // Both ways take part: the mirror and the main thread light, and the event reaches both workers.
+      // Both ways take part: the relay and the main thread light, and the event reaches both workers.
       expect(stop[0].light, id).toEqual(expect.arrayContaining(["job-mirror", "job-main"]));
       expect((stop[0].move ?? []).map((m) => m.on).sort(), id).toEqual(["cancel-event-1", "cancel-event-2"]);
       // No line was added for the main thread's own way: the only cancel lines are the flag and the

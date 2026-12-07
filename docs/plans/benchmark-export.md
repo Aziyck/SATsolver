@@ -68,7 +68,10 @@ export**).
    `cnf_features_version` across the exported benchmarks: the hash, the
    version, the problem, the case's parameters and every feature column,
    from the same entries as `runs.csv`. Its row count equals the number of
-   distinct pairs in `runs.csv`.
+   distinct pairs in `runs.csv` that have a hash, plus one row per case
+   without a hash (its encoding failed): that row has the problem and the
+   parameters, empty feature cells, and the encoding error in
+   `cnf_features_error`, so a failed case stays visible.
 6. **The CNF files.** One file per distinct hash, at `cnf/<cnf_sha256>.cnf`,
    holding exactly the canonical DIMACS text of ADR 0009, so `sha256sum` of
    each file equals its name. A test checks it on a small benchmark.

@@ -323,6 +323,19 @@ because its encoding failed), the feature cells are empty and
 `cnf_features_error` says why: the entry's message, or `no stored features`.
 The `cnf_sha256` cell stays filled whenever the row has a hash.
 
+The meaning of every column of these two files is not written by hand
+anywhere. `dictionary()` in `sat_core/export.py` builds it, for each column
+a name, type, unit, group and meaning, from the catalogue that owns the
+column: the statistics (`STAT_SPECS`), the parameter fields of every problem,
+and the CNF feature catalogue. Only the base, error, machine and status
+columns have their entries in `export.py` itself, as no other catalogue
+describes them. `dictionary_json()` writes `dictionary.json`, and
+`readme_text()` writes `README.md` with the same entries as tables, the file
+list and the changes between format versions (`FORMAT_CHANGES`). A test
+(`tests/test_export_dictionary.py`) fails when a CSV column has no entry.
+`EXPORT_FILES` holds what each file of the zip contains, for the README and
+for the hover texts of the export dialog.
+
 Download a single benchmark with **CSV** on its results page, or several at
 once by comparing them first; the API also offers
 `GET /api/export.csv?jobs=3,4,5`.

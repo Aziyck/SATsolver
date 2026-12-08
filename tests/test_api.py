@@ -701,6 +701,16 @@ class ExportJobTests(ApiTestCase):
         self.assertEqual(self.wait(rerun.json()["id"])["status"], "done")
         self.assertNotIn("outdated", self.client.get(f"/api/jobs/{first['id']}").json()["result"])
 
+    def test_deleting_an_export_removes_its_zip(self):
+        source = self.benchmark()
+        job = self.submit("export", {"jobs": [source["id"]]})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        zip_path = self.client.app.state.manager.get(job["id"]).workdir / "export.zip"
+        self.assertTrue(zip_path.is_file())
+        self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
+        self.assertFalse(zip_path.exists())
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").status_code, 404)
+
     def test_deleting_a_source_marks_its_done_export_outdated(self):
         first, second = self.benchmark(), self.benchmark()
         both = self.submit("export", {"jobs": [first["id"], second["id"]]})

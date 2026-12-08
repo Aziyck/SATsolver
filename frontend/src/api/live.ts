@@ -6,6 +6,8 @@ const MAX_LIVE_LOG_LINES = 2000;
 
 interface LiveState {
   connected: boolean;
+  /** True once the server has sent the full job list: a job missing from `jobs` is then a deleted one. */
+  loaded: boolean;
   jobs: Record<number, JobSummary>;
   logs: Record<number, LogLine[]>;
   setConnected: (connected: boolean) => void;
@@ -19,10 +21,11 @@ interface LiveState {
 /** Live state fed by the /api/ws event stream: job summaries and streamed log lines. */
 export const useLive = create<LiveState>((set) => ({
   connected: false,
+  loaded: false,
   jobs: {},
   logs: {},
   setConnected: (connected) => set({ connected }),
-  setJobs: (jobs) => set({ jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
+  setJobs: (jobs) => set({ loaded: true, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
   upsertJob: (job) =>
     set((state) => (isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
   removeJob: (id) =>

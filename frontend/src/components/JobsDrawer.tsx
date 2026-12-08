@@ -1,6 +1,6 @@
 import { ActionIcon, Badge, Button, Drawer, Group, Indicator, Progress, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { IconChartLine, IconCpu, IconFileCode, IconPlayerStop, IconStack2 } from "@tabler/icons-react";
+import { IconChartLine, IconCpu, IconFileCode, IconFileZip, IconPlayerStop, IconStack2 } from "@tabler/icons-react";
 import { useNavigate } from "react-router-dom";
 import { sortedJobs, useLive } from "../api/live";
 import { useJobActions } from "../api/queries";
@@ -9,7 +9,7 @@ import { formatSeconds, formatTime } from "../lib/format";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { InterpreterBadge } from "./InterpreterBadge";
 
-/** Where a job opens: benchmarks have their results page, solves and encodings the job page. */
+/** Where a job opens: benchmarks have their results page, solves, encodings and exports the job page. */
 export function jobPath(job: Pick<JobSummary, "id" | "kind" | "problems">): string {
   if (job.kind === "benchmark") return `/benchmarks/${job.id}`;
   return `/jobs/${job.id}`;
@@ -24,6 +24,7 @@ export function jobProgress(job: JobSummary): number | null {
 export function KindIcon({ kind, size = 16 }: { kind: JobSummary["kind"]; size?: number }) {
   if (kind === "benchmark") return <IconChartLine size={size} />;
   if (kind === "generate") return <IconFileCode size={size} />;
+  if (kind === "export") return <IconFileZip size={size} />;
   return <IconCpu size={size} />;
 }
 

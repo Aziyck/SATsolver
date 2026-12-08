@@ -48,6 +48,46 @@ test("the extended export starts an export job and downloads its zip", async ({ 
   await expect(dialog.getByText(/is done: its zip is downloading/)).toBeVisible();
 });
 
+test("an export runs on after the page closes, and its page in the Jobs tab has the zip, Rerun and Delete", async ({ context, page }) => {
+  const created = await page.request.post("/api/jobs", {
+    data: { kind: "benchmark", request: { problems: ["n_queens"], segments: [{ size: "4..6" }], solvers: ["cdcl"] } },
+  });
+  const source = await created.json();
+  await page.goto(`/benchmarks/${source.id}`);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("button", { name: "Extended export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Extended export" });
+  await dialog.getByRole("checkbox", { name: "cnf/<cnf_sha256>.cnf" }).check({ force: true });
+  await dialog.getByRole("button", { name: "Start export" }).click();
+  await expect(dialog.getByText(/^J\d+/).first()).toBeVisible();
+  await page.close();
+
+  const again = await context.newPage();
+  await again.goto("/jobs");
+  await again.locator('label[for$="-export"]').click();
+  const row = again.getByRole("row").filter({ has: again.getByRole("cell", { name: `Export ${source.label}`, exact: true }) });
+  await expect(row).toHaveCount(1);
+  await row.click();
+  await expect(again).toHaveURL(/\/jobs\/\d+$/);
+  const exportUrl = again.url();
+  await expect(again.getByRole("link", { name: source.label })).toHaveAttribute("href", `/benchmarks/${source.id}`);
+  const [download] = await Promise.all([again.waitForEvent("download"), again.getByRole("link", { name: "Download zip" }).click({ timeout: 60_000 })]);
+  expect(download.suggestedFilename()).toMatch(/_export\.zip$/);
+  const exportId = Number(exportUrl.split("/").pop());
+
+  await again.getByRole("button", { name: "Rerun" }).click();
+  await expect(again).not.toHaveURL(exportUrl);
+  await expect(again.getByRole("link", { name: "Download zip" })).toBeVisible({ timeout: 60_000 });
+  const rerun = await (await again.request.get(again.url().replace("/jobs/", "/api/jobs/"))).json();
+  expect(rerun.request).toEqual({ jobs: [source.id], files: ["instances", "dictionary", "cnf"] });
+
+  await again.goto(exportUrl);
+  await again.getByRole("button", { name: "Delete job" }).click();
+  await expect(again).toHaveURL(/\/jobs$/);
+  expect((await again.request.get(`/api/jobs/${exportId}/files/export.zip`)).status()).toBe(404);
+});
+
 test("jobs and learn pages", async ({ page }) => {
   await page.goto("/jobs");
   await expect(page.getByRole("heading", { name: "Jobs" })).toBeVisible();

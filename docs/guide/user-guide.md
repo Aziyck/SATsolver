@@ -345,13 +345,28 @@ features were computed; its tooltip names that benchmark.
 
 ## Jobs
 
-Every solve, encoding and benchmark, newest first, with status, result,
-duration and start time. A job set to run on PyPy carries a *PyPy* badge,
+Every solve, encoding, benchmark and export, newest first, with status,
+result, duration and start time. A job set to run on PyPy carries a *PyPy* badge,
 here and in the Jobs drawer; the *Machine* block of the job says which
 interpreter really ran it. Filter by kind or search by title; click a row to
-open it: benchmarks on their results page, solves and encodings on their job
-page. **Delete finished** removes all finished jobs and their
-files. Running jobs can be cancelled from the Jobs drawer.
+open it: benchmarks on their results page, solves, encodings and exports on
+their job page. **Delete finished** removes all finished jobs of the chosen
+kind and their files: with **Exports** chosen, it removes every finished
+export and its zip. Running jobs can be cancelled from the Jobs drawer.
+
+The page of an export job shows the benchmarks it came from, as links to
+their results. A benchmark deleted since then shows as *deleted*, and the
+export is then *outdated*. The page also shows the files chosen (the files
+in the zip, once it is done), the runs and cases it holds, its progress and
+its log. **Download zip** downloads the zip of a done export. An *outdated*
+badge means that the benchmarks' rows or their CNF features changed after the
+export was made. The server sets it when a source benchmark is deleted, or
+when the same export is started again and finds changed data. **Rerun** makes
+the same export again, from the same benchmarks and files, and opens it.
+Rerun is greyed out when a source benchmark was deleted. Delete removes the
+job and its zip. The
+export runs on the server, so you can close the browser while it runs and
+find the zip on its page later.
 
 Job numbers are never reused while jobs exist: delete J12, and the next job
 is still J13. That way a link, a CSV export or a note that says "J12" can

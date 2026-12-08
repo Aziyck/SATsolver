@@ -32,7 +32,7 @@ export default function JobsPage() {
       <Group justify="space-between">
         <div>
           <Title order={2}>Jobs</Title>
-          <Text c="dimmed">Every solve, encoding and benchmark, newest first. Results are kept until you delete them.</Text>
+          <Text c="dimmed">Every solve, encoding, benchmark and export, newest first. Results are kept until you delete them.</Text>
         </div>
         <Group gap="xs">
           <RestartNumbering disabled={total > 0} onConfirm={() => actions.resetNumbering.mutate(undefined, { onSuccess: () => notifications.show({ title: "Numbering restarted", message: "The next job will be J1." }) })} />
@@ -56,6 +56,7 @@ export default function JobsPage() {
             { value: "solve", label: "Solves" },
             { value: "generate", label: "Encodings" },
             { value: "benchmark", label: "Benchmarks" },
+            { value: "export", label: "Exports" },
           ]}
         />
         <TextInput placeholder="Search" leftSection={<IconSearch size={14} />} value={query} onChange={(event) => setQuery(event.currentTarget.value)} aria-label="Search jobs" />

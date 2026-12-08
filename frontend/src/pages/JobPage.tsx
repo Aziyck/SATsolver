@@ -3,11 +3,12 @@ import { IconArrowLeft, IconWand } from "@tabler/icons-react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useJob } from "../api/queries";
 import type { JobDetail } from "../api/types";
+import { ExportJobPanel } from "../components/ExportJobPanel";
 import { SolveResultPanel } from "../components/SolveResultPanel";
 
 /**
- * Full page for a solve or encode job (/jobs/:id), the counterpart of the
- * benchmark results page: the same result panel, full width, with a large
+ * Full page for a solve, encode or export job (/jobs/:id), the counterpart of
+ * the benchmark results page: the same result panel, full width, with a large
  * live log. Benchmarks redirect to their own page.
  */
 export default function JobPage() {
@@ -24,6 +25,18 @@ export default function JobPage() {
     );
   }
   if (job.kind === "benchmark") return <Navigate to={`/benchmarks/${job.id}`} replace />;
+  if (job.kind === "export") {
+    return (
+      <Stack gap="md">
+        <Group>
+          <Button variant="subtle" px={6} leftSection={<IconArrowLeft size={16} />} onClick={() => navigate("/jobs")}>
+            Jobs
+          </Button>
+        </Group>
+        <ExportJobPanel jobId={job.id} onDeleted={() => navigate("/jobs")} />
+      </Stack>
+    );
+  }
 
   const problem = job.problems[0] ?? "";
   // Edit and "open as" hand the parameters to the Solve page through router

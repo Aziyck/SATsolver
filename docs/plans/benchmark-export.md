@@ -31,10 +31,12 @@ export**).
 ### MUST
 
 1. **Two buttons.** On the Results page, a click on "Export" shows two
-   buttons, "Runs CSV" and "Extended…"; a second click on "Export", or a
-   click anywhere else on the page, hides them. "Runs CSV" downloads today's
-   file, unchanged, for one benchmark or for the compared ones.
-2. **The dialog.** "Extended…" opens a dialog that lists the files below,
+   buttons, "Benchmark CSV" and "Extended export"; a second click on
+   "Export", or a click anywhere else on the page, hides them. "Benchmark
+   CSV" downloads today's file, unchanged, for one benchmark or for the
+   compared ones. (The owner renamed the two buttons on 2026-12-08, in EXP-7;
+   they were "Runs CSV" and "Extended...".)
+2. **The dialog.** "Extended export" opens a dialog that lists the files below,
    each with a checkbox (none for the files that are always included), its
    estimated size, and its name underlined; hovering a name shows what the
    file holds. The total estimate updates when a box changes. "Start export"
@@ -49,7 +51,7 @@ export**).
    | `dictionary.json` and `README.md` | What every column of the two CSVs means: unit, type and a one-line meaning. The same content twice, generated from one source: the JSON for a program that reads the data, the README for a person. | checked by default (one checkbox) |
    | `cnf/<cnf_sha256>.cnf` | One DIMACS file per distinct formula, named by its hash; runs of the same formula share one file, and a run's `cnf_sha256` names its file. | unchecked by default |
 
-3. **When "Extended…" is greyed out.** With a tooltip that says why: the
+3. **When "Extended export" is greyed out.** With a tooltip that says why: the
    benchmark has no CNF features (its stored result has no
    `cnf_features_version`: run before the cnf-features plan); it is
    queued or running; or, when runs are compared, any compared benchmark is
@@ -136,7 +138,7 @@ export**).
 
 ### MUST NOT
 
-- Change today's CSV ("Runs CSV"), its columns or its endpoints.
+- Change today's CSV ("Benchmark CSV"), its columns or its endpoints.
 - Add a runtime dependency: the zip, the CSVs and the JSON use the standard
   library.
 - Hold the whole zip, or more than one case's formula, in memory: the zip is
@@ -150,7 +152,7 @@ export**).
   `model.txt` already.
 - **Other formats** (Parquet, JSON lines, Excel): a new dependency, and CSV
   with a JSON dictionary is read everywhere.
-- **Features for benchmarks run before the cnf-features plan.** "Extended…"
+- **Features for benchmarks run before the cnf-features plan.** "Extended export"
   is greyed out for them instead of computing features at export time.
 - **Rerunning runs inside a benchmark** and updating it. Its own plan; see
   the last section. This plan only marks an export outdated when the rows
@@ -172,7 +174,7 @@ Set before any measurement, on CPython, with nothing else heavy running:
 
 ### Where it runs
 
-- **`sat_core/export.py`** keeps `rows_to_csv` for "Runs CSV" and gains the
+- **`sat_core/export.py`** keeps `rows_to_csv` for "Benchmark CSV" and gains the
   extended export: the column list for `runs.csv` and `instances.csv`, the
   dictionary entries, the manifest, and the writer that adds each file to the
   zip as it is produced.
@@ -233,7 +235,7 @@ J43_export.zip
 
 ## Main flow and failures
 
-**Main flow.** The owner clicks "Export", then "Extended…"; the dialog asks
+**Main flow.** The owner clicks "Export", then "Extended export"; the dialog asks
 for the estimate and shows it. The owner picks the files and clicks "Start
 export". The server looks for a done export job with the same sources,
 choices and fingerprint; finding none, it creates an export job, writes the

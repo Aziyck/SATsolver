@@ -133,7 +133,7 @@ export default function SolvePage() {
 
   const editFromJob = async (job: JobDetail) => {
     const key = job.problems[0];
-    if (!key || job.kind === "benchmark") return;
+    if (!key || (job.kind !== "solve" && job.kind !== "generate")) return;
     // The job detail carries a CNF text's length only (A4): the full request comes from its own endpoint.
     let request: SolveRequest;
     try {
@@ -179,7 +179,7 @@ export default function SolvePage() {
 
   const jobs = useLive((state) => state.jobs);
   const recent = useMemo(
-    () => sortedJobs(jobs).filter((job) => job.kind !== "benchmark" && (!problem || job.problems[0] === problem.key)).slice(0, 6),
+    () => sortedJobs(jobs).filter((job) => (job.kind === "solve" || job.kind === "generate") && (!problem || job.problems[0] === problem.key)).slice(0, 6),
     [jobs, problem],
   );
 

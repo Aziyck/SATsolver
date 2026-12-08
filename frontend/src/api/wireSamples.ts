@@ -27,7 +27,9 @@ export const jobSummary = {
   "result_status": "SAT",
   "verified": true,
   "elapsed": 0.0,
-  "error": null
+  "error": null,
+  "export": null,
+  "outdated": false
 } satisfies JobSummary;
 
 export const jobDetail = {
@@ -55,6 +57,8 @@ export const jobDetail = {
   "verified": true,
   "elapsed": 0.0,
   "error": null,
+  "export": null,
+  "outdated": false,
   "request": {
     "problem": "sudoku",
     "params": {
@@ -604,6 +608,8 @@ export const benchmarkJobDetail = {
   "verified": null,
   "elapsed": null,
   "error": null,
+  "export": null,
+  "outdated": false,
   "request": {
     "problems": [
       "n_queens"
@@ -641,6 +647,76 @@ export const benchmarkJobDetail = {
   },
   "instance": null,
   "result": null,
+  "errors": null,
+  "environment": {
+    "python_implementation": "CPython",
+    "python_version": "3.12.0",
+    "os": "Linux 6.8.0 (x86_64)",
+    "cpu_model": "Example CPU @ 3.00GHz",
+    "cpu_logical_cores": 8,
+    "cpu_physical_cores": 4,
+    "ram_total_gb": 15.5,
+    "wizsat_version": "2.0.0",
+    "git_commit": "0000000",
+    "git_dirty": false
+  },
+  "logs": [],
+  "log_count": 0
+} satisfies JobDetail;
+
+export const exportJobDetail = {
+  "id": 9,
+  "rev": 5,
+  "label": "J9",
+  "kind": "export",
+  "title": "Export J8",
+  "status": "done",
+  "created_at": "2026-11-19T10:02:00.000+00:00",
+  "started_at": "2026-11-19T10:02:00.100+00:00",
+  "finished_at": "2026-11-19T10:02:00.300+00:00",
+  "progress": {
+    "current": 1,
+    "total": 1,
+    "message": "1/1 cases"
+  },
+  "row_count": 0,
+  "problems": [],
+  "solver": null,
+  "interpreter": null,
+  "result_status": null,
+  "verified": null,
+  "elapsed": null,
+  "error": null,
+  "export": {
+    "jobs": [
+      8
+    ],
+    "files": [
+      "instances"
+    ]
+  },
+  "outdated": true,
+  "request": {
+    "jobs": [
+      8
+    ],
+    "files": [
+      "instances"
+    ]
+  },
+  "instance": null,
+  "result": {
+    "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "files": [
+      "runs.csv",
+      "manifest.json",
+      "instances.csv"
+    ],
+    "cases": 1,
+    "runs": 1,
+    "mismatched_cases": 0,
+    "outdated": true
+  },
   "errors": null,
   "environment": {
     "python_implementation": "CPython",

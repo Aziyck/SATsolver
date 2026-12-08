@@ -57,6 +57,7 @@ import {
 import { MeasureSelect } from "../components/charts/MeasureSelect";
 import { BenchmarkSetup, entryForRow } from "../components/BenchmarkSetup";
 import { CnfFeaturesSection } from "../components/CnfFeaturesSection";
+import { ExportButtons } from "../components/ExportButtons";
 import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
@@ -100,6 +101,7 @@ export default function BenchmarkResults() {
 
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
   const comparing = compare.length > 0;
+  const exportIds = useMemo(() => [jobId, ...compare.map(Number)], [jobId, compare]);
   const suite = isGraphSuite(ownRows);
   const rows = useMemo(
     () =>
@@ -181,15 +183,7 @@ export default function BenchmarkResults() {
               </Button>
             </>
           )}
-          <Button
-            component="a"
-            href={comparing ? urls.exportMany([jobId, ...compare.map(Number)]) : urls.exportCsv(jobId)}
-            variant="light"
-            leftSection={<IconDownload size={16} />}
-            disabled={!done}
-          >
-            CSV
-          </Button>
+          <ExportButtons jobIds={exportIds} hasRows={done > 0} />
           {!active ? (
             <Tooltip label="Delete this benchmark and its results">
               <Button variant="subtle" color="red" aria-label="Delete benchmark" onClick={() => actions.remove.mutate(job.id, { onSuccess: () => navigate("/benchmarks") })}>

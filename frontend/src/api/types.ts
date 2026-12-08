@@ -165,6 +165,49 @@ export interface JobSummary {
   verified: boolean | null;
   elapsed: number | null;
   error: string | null;
+  /** An export job's request (which benchmarks, which files); null for the other kinds. */
+  export: ExportRequest | null;
+  /** An export whose sources changed after it was made (plan benchmark-export, MUST 14); false for the other kinds. */
+  outdated: boolean;
+}
+
+/** The body of an export job and of POST /api/exports/estimate. `files` holds the checkbox keys (`choice`) of ExportFile. */
+export interface ExportRequest {
+  jobs: number[];
+  files: string[];
+}
+
+/** An export job's result. `files` names the files of the zip; `mismatched_cases` counts the cases whose rebuilt formula differed. */
+export interface ExportResult {
+  fingerprint: string;
+  files: string[];
+  cases: number;
+  runs: number;
+  mismatched_cases: number;
+  outdated?: boolean;
+}
+
+/** One file of the extended export, as POST /api/exports/estimate lists it. */
+export interface ExportFile {
+  name: string;
+  /** What the file holds: the hover text of its name. */
+  holds: string;
+  /** The key of the checkbox that adds it; null for a file the zip always has. */
+  choice: string | null;
+  /** "always", "default" (checked at first) or "optional" (unchecked at first). */
+  in_zip: "always" | "default" | "optional";
+  /** Its size before the zip compresses it. */
+  bytes: number;
+  included: boolean;
+}
+
+export interface ExportEstimate {
+  files: ExportFile[];
+  total_bytes: number;
+  snapshot_bytes: number;
+  runs: number;
+  formulas: number;
+  unknown_formulas: number;
 }
 
 export interface Fact {
@@ -251,7 +294,7 @@ export interface RunEnvironment {
 
 interface JobDetailFields extends Omit<JobSummary, "kind"> {
   instance: InstanceInfo | null;
-  result: SolveResult | BenchmarkResult | null;
+  result: SolveResult | BenchmarkResult | ExportResult | null;
   errors: Record<string, string> | null;
   /** Null until the worker has started, and for jobs stored before it was recorded. */
   environment: RunEnvironment | null;
@@ -265,7 +308,8 @@ interface JobDetailFields extends Omit<JobSummary, "kind"> {
  */
 export type JobDetail =
   | (JobDetailFields & { kind: "solve" | "generate"; request: SolveRequest })
-  | (JobDetailFields & { kind: "benchmark"; request: BenchmarkRequest });
+  | (JobDetailFields & { kind: "benchmark"; request: BenchmarkRequest })
+  | (JobDetailFields & { kind: "export"; request: ExportRequest });
 
 export interface BenchmarkRow {
   index: number;

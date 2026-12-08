@@ -20,8 +20,9 @@ export function renderWithApp(ui: ReactElement, { queryData = [], ...options }: 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   for (const [key, data] of queryData) queryClient.setQueryData(key, data);
   function Wrapper({ children }: { children: ReactNode }) {
+    // env="test" turns transitions off: a popover's content stays hidden until a transition that jsdom may never end.
     return (
-      <MantineProvider theme={theme}>
+      <MantineProvider theme={theme} env="test">
         <QueryClientProvider client={queryClient}>
           <MemoryRouter>{children}</MemoryRouter>
         </QueryClientProvider>

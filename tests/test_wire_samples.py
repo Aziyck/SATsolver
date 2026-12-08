@@ -2,7 +2,8 @@
 The JSON the server sends, as real samples, checked against frontend/src/api/types.ts (ARCH-8).
 
 This test builds one sample of each payload the frontend reads (a job summary,
-a solve job detail (with its instance and result), a benchmark job detail, a benchmark row) and writes them as a
+a solve job detail (with its instance and result), a benchmark job detail, an export job detail, a benchmark
+row) and writes them as a
 TypeScript file, frontend/src/api/wireSamples.ts, where each one is declared
 `satisfies <its type>`. Two checks keep the sides together:
 
@@ -19,13 +20,17 @@ diff. The timings are zeroed: they are the only values that change between runs.
 
 import json
 import os
+import tempfile
 import unittest
 from collections import deque
 from pathlib import Path
 from typing import Any
 
-from sat_core.benchmark import parse_request
+from problems import get_problem
+from sat_core.benchmark import parse_cases, parse_request
+from sat_core.cnf_features import cnf_features
 from sat_core.environment import run_environment
+from sat_core.export import SNAPSHOT_FILE, write_snapshot
 from sat_core.jobs import execute_job, parse_solve_request
 from sat_core.runtime import EVENT_INSTANCE, EVENT_RESULT, EVENT_ROW, RunToken
 from sat_web.manager import Job
@@ -61,8 +66,12 @@ def sample_environment() -> dict[str, Any]:
 
 
 def run_events(kind: str, request: dict[str, Any]) -> list:
+    return run_events_in(kind, request, None)
+
+
+def run_events_in(kind: str, request: dict[str, Any], workdir: str | None) -> list:
     events: list = []
-    execute_job(kind, request, None, events.append, RunToken())
+    execute_job(kind, request, workdir, events.append, RunToken())
     return events
 
 
@@ -131,11 +140,43 @@ def build_samples() -> dict[str, tuple[str, Any]]:
         rev=3,
     )
 
+    # An export job of that benchmark, run here on a snapshot as the server writes it (ADR 0010).
+    export_request = {"jobs": [8], "files": ["instances"]}
+    with tempfile.TemporaryDirectory() as folder:
+        entries = {}
+        for case in parse_cases(bench_request):
+            entry = cnf_features(get_problem(case.problem).build(case.params))
+            entries[(entry["cnf_sha256"], entry["version"])] = entry
+        version = next(iter(entries))[1]
+        source = {"label": "J8", "id": 8, "request": bench_request, "cnf_features_version": version, "environment": sample_environment()}
+        rows = [event.payload["row"] for event in bench_events if event.type == EVENT_ROW]
+        write_snapshot(Path(folder) / SNAPSHOT_FILE, [source], lambda job_id: rows, lambda sha, v: entries.get((sha, v)))
+        export_result = payload_of(run_events_in("export", export_request, folder), EVENT_RESULT)
+    # The snapshot holds the rows' timings, so the fingerprint differs between runs.
+    export_result["fingerprint"] = "0" * 64
+    export_job = Job(
+        id=9,
+        kind="export",
+        title="Export J8",
+        status="done",
+        request=export_request,
+        created_at="2026-11-19T10:02:00.000+00:00",
+        workdir=Path("."),
+        started_at="2026-11-19T10:02:00.100+00:00",
+        finished_at="2026-11-19T10:02:00.300+00:00",
+        progress={"current": 1, "total": 1, "message": "1/1 cases"},
+        # Marked as the server marks it once its source has changed (MUST 14).
+        result={**export_result, "outdated": True},
+        environment=sample_environment(),
+        rev=5,
+    )
+
     return {
         "jobSummary": ("JobSummary", job.summary()),
         # The detail holds the instance, the result and the environment, so they are checked here too.
         "jobDetail": ("JobDetail", job.detail()),
         "benchmarkJobDetail": ("JobDetail", bench_job.detail()),
+        "exportJobDetail": ("JobDetail", export_job.detail()),
         "benchmarkRow": ("BenchmarkRow", row),
     }
 

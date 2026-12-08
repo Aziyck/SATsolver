@@ -265,6 +265,9 @@ class Job:
             "verified": result.get("verified"),
             "elapsed": result.get("elapsed"),
             "error": self.error,
+            # An export's choice and its mark, so the Results page's dialog finds earlier exports in the job list.
+            "export": request if self.kind == "export" else None,
+            "outdated": bool(result.get("outdated")),
         }
 
     def detail(self, log_tail: int = 400) -> dict[str, Any]:
@@ -594,6 +597,8 @@ class JobManager:
             job.result = {**job.result, "outdated": True}
             self.store.update_job(job.id, result=job.result)
             self.publish({"type": "result", "job_id": job.id, "result": job.result})
+            # The summary carries the mark too (EXP-7): the job list updates live.
+            self.publish_job(job)
 
     def _write_snapshot(self, sources: list[dict[str, Any]]) -> tuple[Path, str]:
         """The export job's snapshot, in a temporary file, and its fingerprint (ADR 0010).

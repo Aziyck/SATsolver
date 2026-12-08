@@ -30,11 +30,23 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    no dependency list, or removed and re-added on every render: a key press or
    event during the re-render is lost (#212). No lint rule catches it, so
    `code-review` may not either. Each one is a finding.
-5. Return `code-review`'s findings unchanged: every finding with its
+5. Check the choices the session settled (its `Ruling:` lines, and any
+   workaround the diff shows). Each of these is a finding, because the owner
+   reverses it later at the cost of one more change (#346, #364):
+   - A ruling whose reason is a difficulty level or a hard trigger ("a hard
+     area", "needs a `JobManager` method"), or the cost of the change.
+   - A choice that avoids changing a shared catalogue, an API shape or a
+     stored format: a value read from a sample where a field would hold it,
+     one call per item where the request could take a list.
+   - A review finding left for a new issue only because its fix touches a
+     hard trigger file.
+6. Return `code-review`'s findings unchanged: every finding with its
    severity, file, line, summary and failure scenario, leaving out nothing it
    reported. Add only step 3's findings, under the heading `CI and test-setup
-   checks`, and step 4's, under `Frontend checks`; a heading is absent when
-   the diff touches none of its files.
+   checks`, step 4's, under `Frontend checks`, and step 5's, under `Ruling
+   checks`; the first two headings are absent when the diff touches none of
+   their files, and the third when the session sent no rulings and the diff
+   shows no such choice.
 
 You review only: the working tree and the index stay exactly as you found
 them. If no level was named, the review cannot run, or it runs without

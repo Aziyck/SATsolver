@@ -24,7 +24,7 @@ export default function JobsPage() {
       ),
     [jobs, kind, query],
   );
-  const finished = list.filter((job) => !isActive(job.status)).length;
+  const finished = list.filter((job) => !isActive(job.status));
   const total = Object.keys(jobs).length;
 
   return (
@@ -40,10 +40,11 @@ export default function JobsPage() {
             variant="default"
             color="red"
             leftSection={<IconTrash size={16} />}
-            disabled={!finished}
-            onClick={() => actions.clear.mutate(kind === "all" ? undefined : [kind])}
+            disabled={!finished.length}
+            loading={actions.clear.isPending}
+            onClick={() => actions.clear.mutate(finished.map((job) => job.id))}
           >
-            Delete finished ({finished})
+            Delete finished ({finished.length})
           </Button>
         </Group>
       </Group>

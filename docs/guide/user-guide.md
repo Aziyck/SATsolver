@@ -378,9 +378,10 @@ result, duration and start time. A job set to run on PyPy carries a *PyPy* badge
 here and in the Jobs drawer; the *Machine* block of the job says which
 interpreter really ran it. Filter by kind or search by title; click a row to
 open it: benchmarks on their results page, solves, encodings and exports on
-their job page. **Delete finished** removes all finished jobs of the chosen
-kind and their files: with **Exports** chosen, it removes every finished
-export and its zip. Running jobs can be cancelled from the Jobs drawer.
+their job page. **Delete finished** removes the finished jobs that the list
+shows, and their files. The number on the button counts them: with
+**Exports** chosen and a search that leaves one finished export, it removes
+that export and its zip, and no other. Running jobs can be cancelled from the Jobs drawer.
 
 The page of an export job shows the benchmarks it came from, as links to
 their results. A benchmark deleted since then shows as *deleted*, and the

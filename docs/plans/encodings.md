@@ -7,7 +7,7 @@
   [Adding a problem](../guide/adding-a-problem.md),
   [Benchmarking](../guide/benchmarking.md),
   [CNF features](done/cnf-features.md) (the CNF hash tells encodings apart)
-- **Issues:** none yet
+- **Issues:** #379
 
 Related future plans, separate from this one: a preprocessor that rewrites
 any CNF before solving, and a pattern library that detects constraint shapes

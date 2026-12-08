@@ -5,7 +5,7 @@ One format for every problem: base columns, one column per parameter, the
 statistics the catalog marks for the CSV (sat_core.solver_registry), the error
 message and last the machine the run happened on.
 
-The extended export (docs/plans/benchmark-export.md) adds `write_runs_csv`
+The extended export (docs/plans/done/benchmark-export.md) adds `write_runs_csv`
 (the same columns, then the CNF features of each row's formula) and
 `write_instances_csv` (one row per formula). Both are pure: they read rows and
 features table entries and write to a text stream.

@@ -337,11 +337,39 @@ benchmark and keeps the rows so far.
 
 Header buttons: **Rerun** (same request again), **Edit as new** (open the
 request in the builder), **Export**, and delete. A click on **Export** shows
-**Benchmark CSV** (download all rows; with comparisons it includes the compared
-benchmarks too) and **Extended export**, which opens the dialog of the extended
-export: one zip of chosen files, made by an export job. **Extended export** is
-greyed out while a benchmark runs, or for a benchmark that ran before CNF
-features were computed; its tooltip names that benchmark.
+two buttons. A second click on **Export**, or a click anywhere else on the
+page, hides them.
+
+- **Benchmark CSV** downloads all rows as one CSV file. With comparisons it
+  includes the compared benchmarks too.
+- **Extended export** opens a dialog for one zip of chosen files, made for
+  statistical analysis ([Benchmarking](benchmarking.md#extended-export)). With
+  comparisons the zip covers all the compared benchmarks. The button is greyed
+  out, with a tooltip that says why, when the benchmark is queued or running,
+  or ran before the CNF features were computed. With comparisons, the tooltip
+  names the benchmark that blocks it.
+
+The dialog lists the files of the zip. Each file shows its name, underlined:
+hover it to see what the file holds. It also shows the estimated size of the
+file, before the zip compresses it. A checkbox adds or removes `instances.csv`,
+the dictionary (`dictionary.json` and `README.md`, one checkbox) and the CNF
+files (`cnf/`, unchecked at first). `runs.csv` and `manifest.json` have no
+checkbox, as they are always in the zip. **Total** follows the boxes. The CNF
+files are the large ones: the dialog shows their size before you choose them.
+
+**Start export** starts an export job. The dialog then shows the job's
+progress bar (cases done of cases total) and a **Stop** button. When the job is
+done, the browser downloads the zip. You can close the dialog while the export
+runs: the job goes on, and its page in the [Jobs](#jobs) tab keeps the zip.
+When the CNF files were chosen and a rebuilt formula did not match the stored
+one, the dialog shows how many cases, and the manifest lists them.
+
+When a done export has the same benchmarks, the same files and the same
+data, **Start export** downloads its zip and starts no job: the dialog says
+which job it was. The line **Earlier exports of this choice** lists these jobs,
+each with an *outdated* badge when the benchmarks' rows or CNF features
+changed after the export was made. An outdated export is not reused: **Start
+export** makes a new one.
 
 ## Jobs
 

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, when the plan's pull request merges)
 - **Decided by:** the repository owner
-- **Plan:** [benchmark-export.md](../plans/benchmark-export.md)
+- **Plan:** [benchmark-export.md](../plans/done/benchmark-export.md)
 
 ## Context
 

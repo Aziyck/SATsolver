@@ -282,7 +282,7 @@ registered.
 
 ## Jobs
 
-Solving, encoding and benchmarks always run as a **job** in its own process,
+Solving, encoding, benchmarks and exports always run as a **job** in its own process,
 however small the input is. The kind of work decides this, not the measured
 time: these are the operations that can take minutes. The server process
 answers quick requests itself, on one of its pool threads: the catalog, the

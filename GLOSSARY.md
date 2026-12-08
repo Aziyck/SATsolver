@@ -21,6 +21,8 @@ documents; this file only pins the meaning.
 | encoding | Turning a problem (a Sudoku, a graph question) into CNF. See [encodings](docs/algorithms/encodings.md). |
 | decoding | Turning a model back into the problem's answer (a grid, a coloring). |
 | readable variable numbers | The encoders' numbering where the digits spell the meaning (`10203` = row 1, column 2, value 3). Sparse on purpose. |
+| at-most-one encoding | The clauses that allow at most one true literal in a group: pairwise, sequential counter, commander, product or binary. Chosen per problem with `amo_encoding`. See [encodings](docs/algorithms/encodings.md). |
+| helper variable | A variable an encoding adds that is not part of the answer. Numbered after the readable variables; the decoder ignores it. |
 
 ## Answers
 

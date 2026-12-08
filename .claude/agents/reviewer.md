@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "Runs /code-review at the level it is given (medium or high) on the working tree's diff, on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item and /do-item-hard."
+description: "Runs /code-review at the level it is given (medium or high) on everything the branch changed since it left `origin/main`, committed or not, on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item and /do-item-hard."
 model: opus
 tools: Bash, Read, Grep, Glob, Skill
 ---
@@ -13,8 +13,13 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
 1. Start your reply with `Model: <the exact model ID from your system
    prompt>`.
 2. Run the `code-review` skill through the Skill tool at the level named in
-   your instructions (`medium` or `high`), with no target, so it reviews the
-   current diff of the working tree.
+   your instructions (`medium` or `high`). Its target is the diff
+   `git diff $(git merge-base origin/main HEAD)`: every commit of the branch
+   and every uncommitted change in one diff. A cloud session commits when
+   its Stop hook asks, also during your review, so the working tree alone
+   can miss the committed part. The sending session has run `git add -N .`,
+   which puts untracked files in that diff. Run `git diff --stat` on the
+   same base first, and name its files in your reply.
 3. When the diff touches CI (`.github/`), test fixtures or an environment
    variable a test reads (`WIZSAT_*`), answer two questions from the diff,
    with Read and Bash, before you reply. A check passes for the wrong reason
@@ -32,11 +37,11 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    `code-review` may not either. Each one is a finding.
 5. Return `code-review`'s findings unchanged: every finding with its
    severity, file, line, summary and failure scenario, leaving out nothing it
-   reported. Add only step 3's findings, under the heading `CI and test-setup
+   reported. Add only the list of changed files from step 2, step 3's findings, under the heading `CI and test-setup
    checks`, and step 4's, under `Frontend checks`; a heading is absent when
    the diff touches none of its files.
 
-You review only: the working tree and the index stay exactly as you found
+You review only: the commits, the working tree and the index stay exactly as you found
 them. If no level was named, the review cannot run, or it runs without
 seeing a diff, the second line of your reply is `REVIEW FAILED: <reason>`,
 and nothing follows it.

@@ -43,6 +43,9 @@ class TempRepo(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
+        # The script commits with plain `git`, and a CI runner has no global identity.
+        git(self.repo, "config", "user.name", "t")
+        git(self.repo, "config", "user.email", "t@example.com")
         git(self.repo, "remote", "add", "origin", "https://github.com/OWNER/REPO.git")
         (self.repo / "README").write_text("x")
         git(self.repo, "add", ".")

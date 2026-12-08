@@ -48,9 +48,11 @@ text under each field. A few special inputs:
   Cells that break a rule turn red before you solve.
 - **At-most-one encoding** (Sudoku): how each "at most one of these" group
   becomes clauses. *Pairwise* forbids every pair. *Sequential* adds a chain
-  of helper variables and needs far fewer clauses. Both give the same
-  solutions; the answer reads only the cell variables. The size badge counts
-  the helper variables. See [encodings](../algorithms/encodings.md).
+  of helper variables, and needs fewer clauses for groups of 5 or more (so
+  from 9x9 up). Both give the same solutions; the answer reads only the cell
+  variables. The size badge counts the helper variables. A benchmark can
+  sweep it, and a case label names any encoding other than *Pairwise*. See
+  [encodings](../algorithms/encodings.md).
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
   name the line. Files exported by WizSAT remember which problem they came
   from; after solving one, **Open as that problem** reloads its parameters.

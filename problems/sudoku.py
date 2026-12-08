@@ -229,9 +229,13 @@ class Sudoku(ProblemSpec):
         size = params["size"]
         if params["source"] == "manual":
             givens = sum(1 for row in params["grid"] for value in row if value)
-            return f"{size}x{size} manual, {givens} givens"
-        seed = params.get("seed")
-        return f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
+            label = f"{size}x{size} manual, {givens} givens"
+        else:
+            seed = params.get("seed")
+            label = f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
+        # The default keeps today's labels; another encoding must not share them in a sweep.
+        encoding = params.get("amo_encoding", "pairwise")
+        return label if encoding == "pairwise" else f"{label} amo={encoding}"
 
     def puzzle_for(self, params: dict[str, Any]) -> tuple[list[list[int]], list[list[int]] | None]:
         if params["source"] == "manual":

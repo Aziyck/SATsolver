@@ -49,9 +49,11 @@ clauses are cheap for unit propagation, so it is the default.
 
 A problem that offers the field `amo_encoding` ("At-most-one encoding")
 writes every at-most-one group in the chosen encoding. Today Sudoku offers
-it. The encodings live once, in `at_most_one(literals, encoding, helpers)`
-in `problems/encoding.py`; `at_most_one_size(k, encoding)` gives the counts
-that `estimate()` uses.
+it. The encodings live once, in the table `AMO_ENCODINGS` in
+`problems/encoding.py`: each entry has its form choice, its clauses and its
+size. `at_most_one(literals, encoding, helpers)` gives the clauses,
+`at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
+`amo_encoding_field()` the field. A new encoding is one more entry.
 
 | Encoding | Helper variables | Clauses | Clauses for k = 9 |
 |---|---|---|---|

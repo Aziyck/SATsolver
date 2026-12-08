@@ -19,6 +19,9 @@ helpers.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import NamedTuple
+
 from sat_core.params import Choice, ParamField
 
 
@@ -88,7 +91,33 @@ def sequential_at_most_one(literals: list[int], helpers: HelperVars) -> list[lis
     return clauses
 
 
-AMO_ENCODINGS = ("pairwise", "sequential")
+class AmoEncoding(NamedTuple):
+    """One at-most-one encoding: its form choice, its clauses and its size for a group of n >= 3 literals."""
+
+    choice: Choice
+    clauses: Callable[[list[int], HelperVars], list[list[int]]]
+    size: Callable[[int], tuple[int, int]]  # (helper variables, clauses)
+
+
+# The one list of encodings: at_most_one, at_most_one_size and the field's choices all read it.
+AMO_ENCODINGS: dict[str, AmoEncoding] = {
+    "pairwise": AmoEncoding(
+        Choice("pairwise", "Pairwise", "Forbids every pair: no helper variables, n(n-1)/2 clauses per group."),
+        lambda literals, _helpers: pairwise_at_most_one(literals),
+        lambda n: (0, comb2(n)),
+    ),
+    "sequential": AmoEncoding(
+        Choice("sequential", "Sequential", "A counter along the group: n-1 helper variables, 3n-4 clauses per group."),
+        sequential_at_most_one,
+        lambda n: (n - 1, 3 * n - 4),
+    ),
+}
+
+
+def amo_encoding(name: str) -> AmoEncoding:
+    if name not in AMO_ENCODINGS:
+        raise ValueError(f"Unknown at-most-one encoding {name!r}")
+    return AMO_ENCODINGS[name]
 
 
 def at_most_one(literals: list[int], encoding: str, helpers: HelperVars) -> list[list[int]]:
@@ -99,19 +128,17 @@ def at_most_one(literals: list[int], encoding: str, helpers: HelperVars) -> list
     encoding with helper variables beats.
     """
 
-    if encoding not in AMO_ENCODINGS:
-        raise ValueError(f"Unknown at-most-one encoding {encoding!r}")
-    if encoding == "pairwise" or len(literals) <= 2:
+    chosen = amo_encoding(encoding)
+    if len(literals) <= 2:
         return pairwise_at_most_one(literals)
-    return sequential_at_most_one(literals, helpers)
+    return chosen.clauses(literals, helpers)
 
 
 def at_most_one_size(n: int, encoding: str) -> tuple[int, int]:
     """(helper variables, clauses) that at_most_one adds for a group of n literals, for estimate()."""
 
-    if encoding == "pairwise" or n <= 2:
-        return 0, comb2(n)
-    return n - 1, 3 * n - 4
+    chosen = amo_encoding(encoding)
+    return (0, comb2(n)) if n <= 2 else chosen.size(n)
 
 
 def amo_encoding_field() -> ParamField:
@@ -122,10 +149,8 @@ def amo_encoding_field() -> ParamField:
         "At-most-one encoding",
         "choice",
         default="pairwise",
-        choices=(
-            Choice("pairwise", "Pairwise", "Forbids every pair: no helper variables, n(n-1)/2 clauses per group."),
-            Choice("sequential", "Sequential", "A counter along the group: n-1 helper variables, 3n-4 clauses per group."),
-        ),
+        choices=tuple(encoding.choice for encoding in AMO_ENCODINGS.values()),
+        sweepable=True,
         help="How each \"at most one of these\" group becomes clauses. Every choice has the same solutions.",
     )
 

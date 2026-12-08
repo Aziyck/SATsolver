@@ -10,7 +10,7 @@ import itertools
 import unittest
 
 from problems import get_problem
-from problems.encoding import AMO_ENCODINGS, HelperVars, at_most_one, at_most_one_size
+from problems.encoding import AMO_ENCODINGS, HelperVars, amo_encoding_field, at_most_one, at_most_one_size
 from sat_core.solver_registry import run_solver
 
 
@@ -108,6 +108,11 @@ class AtMostOneTests(unittest.TestCase):
     def test_an_unknown_encoding_is_refused(self):
         with self.assertRaises(ValueError):
             at_most_one([1, 2, 3], "magic", HelperVars(3))
+        with self.assertRaises(ValueError):
+            at_most_one_size(3, "magic")
+
+    def test_every_encoding_is_a_choice_of_the_field(self):
+        self.assertEqual(amo_encoding_field().choice_values(), tuple(AMO_ENCODINGS))
 
 
 class ProblemEncodingTests(unittest.TestCase):
@@ -178,6 +183,24 @@ class ProblemEncodingTests(unittest.TestCase):
                 spec, instance = build("sudoku", params)
                 grid, _solution = spec.puzzle_for(spec.parse(params))
                 self.assertEqual(sorted(instance.clauses), sorted(fixed_sudoku_clauses(grid)))
+
+    def test_the_default_keeps_the_clause_order_of_the_fixed_encoding(self):
+        # The order steers the solvers, so the CNF hash and the timings depend on it.
+        spec, instance = build("sudoku", {})
+        grid, _solution = spec.puzzle_for(spec.parse({}))
+        self.assertEqual(
+            instance.clauses,
+            fixed_sudoku_clauses(grid),
+            "the default's clause order changed: run scripts/solver_timings.py, update docs/guide/performance.md, then this test",
+        )
+
+    def test_each_choice_has_its_own_case_label(self):
+        for key, field_name, _default in ENCODING_FIELDS:
+            for params in AGREEMENT_CASES[key]:
+                with self.subTest(problem=key, params=params):
+                    spec = get_problem(key)
+                    labels = {spec.case_label(spec.parse({**params, field_name: choice})) for choice in choices_of(key, field_name)}
+                    self.assertEqual(len(labels), len(choices_of(key, field_name)))
 
     def test_estimate_equals_the_built_instance_or_is_at_most_5_percent_above(self):
         for key, field_name, _default in ENCODING_FIELDS:

@@ -5,10 +5,28 @@ Usage: python .claude/skills/retro/digest.py SESSION.jsonl [--width N]
 A transcript is one JSON object per line. This keeps a retro from reading
 megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
+Text that the harness sends as a user message is left out: the entry is
+flagged isMeta or isCompactSummary, or a text block starts with one of the
+AUTOMATED markers.
 """
 
 import argparse
 import json
+import re
+
+# Hook feedback, skill text, a subagent's hand-back, a task notification and
+# an interrupt notice are user messages in the transcript, but no person typed them.
+# The subagent prompt in SKILL.md step 1 lists the same markers: change both.
+AUTOMATED = (
+    "Stop hook feedback",
+    "Base directory for this skill",
+    "Another Claude session sent a message",
+    "<task-notification>",
+    "[Request interrupted by user",
+)
+
+# The harness can put context in front of a typed message; it would fill the width cut.
+LEADING_REMINDERS = re.compile(r"^(\s*<system-reminder>.*?</system-reminder>)+", re.S)
 
 
 def text_of(content):
@@ -42,7 +60,7 @@ def digest(lines, width):
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     tool_names[block.get("id")] = block.get("name", "?")
             continue
-        if entry.get("type") != "user":
+        if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
             continue
         failed = [
             b for b in blocks
@@ -53,7 +71,12 @@ def digest(lines, width):
             text = " ".join(text_of(block.get("content")).split())
             yield f"{number:>5} FAIL {name}: {text[:width]}"
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
-            text = " ".join(text_of(content).split())
+            # Check each text block alone: a typed block can follow an automated one.
+            parts = (
+                " ".join(LEADING_REMINDERS.sub("", text_of([b])).split())
+                for b in (blocks or [content])
+            )
+            text = " ".join(p for p in parts if p and not p.startswith(AUTOMATED))
             if text:
                 yield f"{number:>5} OWNER: {text[:width]}"
 

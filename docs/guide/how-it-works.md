@@ -295,6 +295,14 @@ preview, a benchmark plan, validation.
 | `benchmark` | expand the plan; per case, encode, compute the CNF features once, run every solver | a result event with `cnf_features_version`, one `cnf_features` event per case, one row event per run |
 | `export` | read `snapshot.jsonl`, which the server wrote into the job's folder when the export was submitted (the source rows and their CNF feature entries); write the zip, rebuilding each case when CNF files are chosen; delete the snapshot | progress by case, a result event with the fingerprint and the count of mismatched cases, `export.zip` |
 
+An export is submitted in a different order from the other kinds. The server
+first writes the snapshot to a temporary file in the jobs folder and takes its
+fingerprint. When a done export of the same benchmarks, files and fingerprint
+exists, the server deletes the file and answers with that job. Otherwise it
+creates the job and moves the file into the job's folder. A matched export so
+uses up no job number. The next start deletes a temporary file that a crash
+left.
+
 Before the body runs, `execute_job` sends one environment event. This event
 records the machine and the software that the job process runs on
 (`run_environment()` in `sat_core/environment.py`). It goes first, before

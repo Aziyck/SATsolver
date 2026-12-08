@@ -1014,9 +1014,11 @@ def write_snapshot(
     sources: Iterable[dict[str, Any]],
     load_rows: Callable[[int], list[dict[str, Any]]],
     load_entry: Callable[[str, int], dict[str, Any] | None],
-) -> None:
+) -> str:
     """
-    Write the export job's snapshot: JSON lines, one per source benchmark, one per stored row, then one per distinct hash.
+    Write the export job's snapshot and return its fingerprint, as read_snapshot gives it.
+
+    JSON lines: one per source benchmark, one per stored row, then one per distinct hash.
 
     Each source is {label, id, request (with its formula texts), cnf_features_version, environment}.
     `load_rows(id)` gives a benchmark's stored rows, read one benchmark at a time; `load_entry(sha256,
@@ -1026,23 +1028,28 @@ def write_snapshot(
 
     path = Path(path)
     pairs: dict[tuple[str, int], None] = {}  # the distinct (hash, version) pairs, in first-seen order
+    hasher = hashlib.sha256()
     try:
-        with open(path, "w", encoding="utf-8", newline="\n") as out:
+        with open(path, "wb") as out:
+
+            def write(item: dict[str, Any]) -> None:
+                line = _snapshot_line(item).encode("ascii")
+                hasher.update(line)
+                out.write(line)
+
             for source in sources:
-                out.write(_snapshot_line({"type": "benchmark", **source}))
+                write({"type": "benchmark", **source})
                 version = source["cnf_features_version"]
                 for row in load_rows(source["id"]):
-                    out.write(_snapshot_line({"type": "row", "benchmark": source["id"], "row": row}))
+                    write({"type": "row", "benchmark": source["id"], "row": row})
                     if row.get("cnf_sha256"):
                         pairs[(row["cnf_sha256"], version)] = None
             for sha256, version in pairs:
-                entry = load_entry(sha256, version)
-                out.write(
-                    _snapshot_line({"type": "features", "cnf_sha256": sha256, "cnf_features_version": version, "entry": entry})
-                )
+                write({"type": "features", "cnf_sha256": sha256, "cnf_features_version": version, "entry": load_entry(sha256, version)})
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+    return hasher.hexdigest()
 
 
 def read_snapshot(path: str | Path) -> tuple[list[ExportSource], dict[tuple[str, int], dict[str, Any]], str]:

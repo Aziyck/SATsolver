@@ -449,13 +449,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         normalized, title = await run_in_threadpool(validate_job, body.kind, body.request, body.title, pypy_available())
         return await submit(request, body.kind, normalized, title)
 
-    async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str) -> dict[str, Any]:
+    async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True) -> dict[str, Any]:
         manager = manager_of(request)
         if kind != "export":
             return manager.summary(manager.submit(kind, normalized, title))
         # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
         try:
-            job = await run_in_threadpool(manager.submit, kind, normalized, title)
+            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
         except OSError as exc:
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             raise HTTPException(507 if full else 500, f"The export's snapshot could not be written: {exc}") from None
@@ -518,7 +518,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stored = await saved_request(request, job)
         saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))
         normalized, title = await run_in_threadpool(validate_job, job.kind, saved, job.title, pypy_available())
-        return await submit(request, job.kind, normalized, title)
+        # Rerun makes the export again even when a done one of the same data exists (plan MUST 13).
+        return await submit(request, job.kind, normalized, title, reuse=False)
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:

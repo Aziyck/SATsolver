@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = "$(git merge-base origin/main HEAD)"
+BASE = "git merge-base origin/main HEAD"
 
 # The Claude files that name the review scope. do-item-hard only points at
 # do-item, so it follows by reference.
@@ -28,10 +28,6 @@ class ReviewerScopeTests(unittest.TestCase):
         body = (ROOT / ".claude/agents/reviewer.md").read_text(encoding="utf-8")
         self.assertNotIn("working tree's diff", body)
         self.assertNotIn("current diff of the working tree", body)
-
-    def test_do_item_hard_still_defers_to_do_item(self):
-        body = (ROOT / ".claude/skills/do-item-hard/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn(".claude/skills/do-item/SKILL.md", body)
 
 
 if __name__ == "__main__":

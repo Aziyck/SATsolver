@@ -115,7 +115,9 @@ validator includes an input it must reject.
 
 **A change a user sees** also gets its **before** screenshots now, while
 the problem still shows: the addresses that show it, into the scratchpad,
-with `python scripts/screenshots.py shoot main <dir> <path>...` (it builds
+with `python scripts/screenshots.py shoot main <dir> <path>...`, plus
+`--setup <file.json>` for a page that needs data and `--script <file.mjs>`
+for one that needs clicks (it builds
 and serves `main` in a temporary worktree, and cleans up; `frontend/AGENTS.md`
 has the options). Note each address; `write-pr` takes the after screenshots
 at the same ones. After the fix, the before state is gone. An item with

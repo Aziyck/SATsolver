@@ -45,17 +45,18 @@ the change, and `## Evidence`, nothing else.
    `Fixes #<parent>` line when the change closes a plan's last sub-issue);
    then one or two lines: what was wrong or missing, what is true now.
 2. `## Screenshots` (a change a user sees, at any difficulty), the first
-   section after the opening line. Before: the screenshots from `$do-item`
-   step 2. After: the same addresses on this branch's build, the same size
-   and colour scheme. Take both with `scripts/screenshots.py shoot` (`main`
-   for before, `HEAD` for after; `frontend/AGENTS.md` gives the options).
-   Save them in `docs/images/` as `<N>-<what>-before.png` and
-   `<N>-<what>-after.png` (`N` the issue), then commit and push them.
-   Paste the output of
-   `python scripts/screenshots.py print <N> <what>=<address>...` unchanged:
-   one address line and one `| Before | After |` table per pair, each image
-   linked by the last commit that changed it (a branch link breaks when the
-   branch is deleted after the merge). A pair is always before and after;
+   section after the opening line. Take before and after at the addresses
+   of `$do-item` step 2 with
+   `python scripts/screenshots.py pair <N> <what>=<address>... [--setup <file.json>] [--script <file.mjs>]`
+   (`--setup` makes the data a page needs, `--script` clicks first;
+   `frontend/AGENTS.md` gives the options). It shoots `main` and this
+   branch, commits `docs/images/<N>-<what>-before.png` and
+   `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
+   the commit, then paste the section unchanged: one address line and one
+   `| Before | After |` table per pair, each image linked by the last
+   commit that changed it (a branch link breaks when the branch is
+   deleted after the merge). A pair it flags as identical shows no change:
+   fix the address, or write `No visible change: <reason>` instead. A pair is always before and after;
    a new page has a before shot too.
    A change of wording (text before and after) puts its table right after
    `## Screenshots`, under the one heading `## Wording, before and after`.

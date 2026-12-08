@@ -34,8 +34,13 @@
   and take the screenshots with `frontend/e2e/screenshot.mjs`
   (`frontend/AGENTS.md`). A flow that needs clicks first starts from a copy
   of `screenshot.mjs`, which imports the pinned Playwright. For a pull
-  request, `scripts/screenshots.py` builds, serves and shoots `main` or
-  `HEAD` in one command. Mantine's SegmentedControl
+  request, `scripts/screenshots.py pair` shoots `main` and `HEAD` in one
+  command, saves and commits the images and prints the `## Screenshots`
+  section; `--setup <file.json>` makes the data a page needs (a finished
+  benchmark: `scripts/screenshot_setups/finished_benchmark.json`) and
+  `--script <file.mjs>` runs a click script (`frontend/AGENTS.md`). A change
+  that is truly not visible writes `No visible change: <reason>` in the
+  section instead of images. Mantine's SegmentedControl
   and Switch hide their inputs: click `label[for$="-<value>"]`, or the
   switch role with `{ force: true }`.
 - A push to `main` starts two workflows: "CI" (the tests) and "pages build

@@ -47,8 +47,10 @@
   `02-...png` in the order of the paths. Copy `e2e/screenshot.mjs` into
   `frontend/e2e/` and add the clicks, so that it imports the pinned Playwright.
 - The builds are kept. The build of a commit other than `HEAD` goes to
-  `output/screenshot-builds/<commit>` and is reused (the newest five stay),
-  so a second run on the same `main` commit builds nothing. The build of
+  `wizsat-screenshot-builds/<commit>` in the clone's shared git folder
+  (`git rev-parse --git-common-dir`), so every worktree of the clone reuses
+  it, and a second run on the same `main` commit builds nothing. The newest
+  five stay; a build used in the last hour is never removed. The build of
   `HEAD` is skipped when `frontend/dist` is fresh (the check of
   `python -m sat_web`). A ref with another `package-lock.json` gets its own
   `npm ci` instead of the link to this `frontend/node_modules`.

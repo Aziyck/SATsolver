@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 import zlib
@@ -410,6 +411,47 @@ class BuildCacheTests(unittest.TestCase):
             self.assertEqual(script.cached_dist(cache, "abc123", lambda t: (t / "index.html").write_text("ok")) / "index.html", cache / "abc123" / "index.html")
             self.assertEqual((cache / "abc123" / "index.html").read_text(), "ok")
             self.assertFalse((cache / "abc123" / "half.js").exists())
+
+    def test_two_runs_that_build_the_same_commit_keep_one_build(self):
+        script = load()
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / "cache"
+
+            def build(target: Path) -> None:
+                # Each run builds into a folder of its own process.
+                self.assertEqual(target.name, f"abc123.partial-{os.getpid()}")
+                (target / "index.html").write_text("mine")
+                # The other run finishes first.
+                (cache / "abc123").mkdir()
+                (cache / "abc123" / "index.html").write_text("other")
+
+            result = script.cached_dist(cache, "abc123", build)
+
+            self.assertEqual((result / "index.html").read_text(), "other")
+            self.assertEqual([p.name for p in cache.iterdir()], ["abc123"])
+
+    def test_a_build_used_in_the_last_hour_is_never_removed(self):
+        # Another run may serve it right now.
+        script = load()
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / "cache"
+            two_hours_ago = time.time() - 7200
+            for key in ("old", "busy"):
+                script.cached_dist(cache, key, lambda t: (t / "index.html").write_text("x"))
+                os.utime(cache / key, (two_hours_ago, two_hours_ago))
+            os.utime(cache / "busy")  # used just now by another run
+            (cache / "crashed.partial-1").mkdir()
+            os.utime(cache / "crashed.partial-1", (two_hours_ago, two_hours_ago))
+
+            script.cached_dist(cache, "new", lambda t: (t / "index.html").write_text("x"), keep=1)
+
+            self.assertEqual(sorted(p.name for p in cache.iterdir()), ["busy", "new"])
+
+    def test_the_cache_is_in_the_shared_git_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            git(repo, "init", "-q")
+            self.assertEqual(load().build_cache(repo), (repo / ".git").resolve() / "wizsat-screenshot-builds")
 
     def test_old_entries_are_removed(self):
         script = load()

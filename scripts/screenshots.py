@@ -17,8 +17,9 @@ section instead (scripts/check_pull_request.py).
 folder, runs frontend/e2e/screenshot.mjs and stops everything again. A ref
 other than HEAD gets a temporary `git worktree`; HEAD is the working tree.
 `main` means where this branch left origin/main, fetched first. The build of
-a ref other than HEAD is kept in output/screenshot-builds/<commit> and reused
-(the newest five stay). The build of HEAD is skipped when frontend/dist is
+a ref other than HEAD is kept in <git common dir>/wizsat-screenshot-builds/<commit>
+and reused by every worktree of the clone (the newest five stay, and none used
+in the last hour is removed). The build of HEAD is skipped when frontend/dist is
 fresh, by the check `python -m sat_web` uses.
 
 `--setup` names a JSON list of steps that run on each server before the shots
@@ -66,7 +67,8 @@ if str(ROOT) not in sys.path:
 
 from sat_web.__main__ import frontend_is_stale  # noqa: E402
 
-BUILD_CACHE = ROOT / "output" / "screenshot-builds"
+# A build younger than this may be in use by another run: it is never pruned.
+BUILD_MIN_AGE = 3600
 IMAGE_LINK = "https://github.com/{repo}/blob/{sha}/docs/images/{name}?raw=true"
 
 
@@ -245,25 +247,45 @@ def run_setup(url: str, steps: list[dict], poll: float = 0.25, timeout: float = 
                 time.sleep(poll)
 
 
+def build_cache(repo: Path) -> Path:
+    """The builds live in the clone's shared git folder, so every worktree of the clone reuses them."""
+
+    return (repo / _git(repo, "rev-parse", "--git-common-dir")).resolve() / "wizsat-screenshot-builds"
+
+
 def cached_dist(cache: Path, key: str, build: Callable[[Path], None], keep: int = 5) -> Path:
-    """The built frontend of `key` (a commit): `build(folder)` fills a folder once, later calls reuse it."""
+    """The built frontend of `key` (a commit): `build(folder)` fills a folder once, later calls reuse it.
+
+    Two runs may build the same commit at once: each builds into its own folder, and the
+    second to finish drops its copy (os.replace onto an existing folder fails on Windows).
+    """
 
     final = cache / key
     if final.is_dir():
-        os.utime(final)  # a build in use stays among the newest
+        os.utime(final)  # a build in use stays among the newest, and young
         return final
-    partial = cache / f"{key}.partial"
+    partial = cache / f"{key}.partial-{os.getpid()}"
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True)
     try:
         build(partial)
-    except BaseException:
+        if not final.is_dir():
+            try:
+                os.replace(partial, final)
+            except OSError:
+                if not final.is_dir():  # not the other run's finished build: a real failure
+                    raise
+    finally:
         shutil.rmtree(partial, ignore_errors=True)
-        raise
-    os.replace(partial, final)
-    entries = sorted((p for p in cache.iterdir() if p.is_dir() and p.suffix != ".partial"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in entries[keep:]:
-        shutil.rmtree(old, ignore_errors=True)
+    os.utime(final)
+    young = time.time() - BUILD_MIN_AGE
+    entries = sorted((p for p in cache.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True)
+    builds = [p for p in entries if ".partial-" not in p.name]
+    # A partial folder older than the limit belongs to a run that crashed.
+    stale = [p for p in entries if ".partial-" in p.name] + builds[keep:]
+    for old in stale:
+        if old.stat().st_mtime < young:
+            shutil.rmtree(old, ignore_errors=True)
     return final
 
 
@@ -393,7 +415,7 @@ def shoot(ref: str, out_dir: Path, paths: list[str], dark: bool, setup: Path | N
                 subprocess.run([npm, "run", "build"], cwd=frontend, check=True)
                 shutil.copytree(frontend / "dist", target, dirs_exist_ok=True)
 
-            dist = cached_dist(BUILD_CACHE, commit, build_into)
+            dist = cached_dist(build_cache(ROOT), commit, build_into)
         with server(tree, Path(data), dist) as (url, _pid):
             run_setup(url, steps)
             program = str(Path(script).resolve()) if script else "e2e/screenshot.mjs"

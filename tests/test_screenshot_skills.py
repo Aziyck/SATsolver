@@ -1,7 +1,8 @@
 """The Claude and Codex copies of the item skills give the same screenshot steps (#337).
 
 The Codex copies in .agents/skills/ may lag behind in other ways; this pins
-only the one step that has a script (scripts/screenshots.py).
+only the steps that have a script (scripts/screenshots.py): `pair` in
+write-pr, `shoot main` with its options in do-item.
 """
 
 import unittest
@@ -28,8 +29,9 @@ class ScreenshotSkillTests(unittest.TestCase):
         for path in WRITE_PR:
             body = text(path)
             for needle in (
-                "scripts/screenshots.py shoot",
-                "scripts/screenshots.py print",
+                "scripts/screenshots.py pair",
+                "--setup",
+                "--script",
                 "## Screenshots",
                 "## Wording, before and after",
                 "<N>-<what>-before.png",
@@ -45,7 +47,8 @@ class ScreenshotSkillTests(unittest.TestCase):
 
     def test_do_item_takes_the_before_shots_with_the_script(self):
         for path in DO_ITEM:
-            self.assertIn("scripts/screenshots.py shoot main", text(path), path)
+            for needle in ("scripts/screenshots.py shoot main", "--setup", "--script"):
+                self.assertIn(needle, text(path), path)
 
 
 if __name__ == "__main__":

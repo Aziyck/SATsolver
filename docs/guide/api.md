@@ -218,11 +218,15 @@ is the size before the zip compresses it, also for a file that `files` leaves
 out; `included` says whether the zip has it, and `total_bytes` adds those.
 `snapshot_bytes` is the temporary disk space of the job's snapshot. The CSV
 files and the manifest are measured on a sample of their lines, each CNF file
-is computed from the counts in the newest features table entry of its hash.
+is computed from the counts in the features table entry of its hash at the
+benchmark's `cnf_features_version`, the entry the export's snapshot holds.
+When that entry holds an error, the newest entry of the hash sizes the file,
+because the zip rebuilds every case and writes its file anyway.
 The texts of pasted formulas count in the manifest and the snapshot, as there.
 `unknown_formulas` counts the formulas that have no usable entry: they add
-nothing to the CNF files. A source that cannot be exported, also one whose
-formula file is missing, gets the same 422 on `jobs` as an export job.
+nothing to the CNF files. The estimate checks the sources with the export
+job's own check (`JobManager.export_sources`): a source that cannot be
+exported, also one whose formula file is missing, gets the same 422 on `jobs`.
 
 A **SolveRequest**:
 

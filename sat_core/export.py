@@ -878,25 +878,26 @@ def _cnf_size(entry: dict[str, Any]) -> int | None:
 
 
 def estimate_export(
-    sources: Sequence[ExportSource], load_entry: Callable[[str], dict[str, Any] | None], files: Iterable[str]
+    sources: Sequence[ExportSource], load_entry: Callable[[str, int | None], dict[str, Any] | None], files: Iterable[str]
 ) -> dict[str, Any]:
     """
     The size of each file of an extended export and of its snapshot, without rebuilding a case.
 
-    `load_entry(sha256)` gives the features table entry of a formula, or None. Each file's `bytes` is its
+    `load_entry(sha256, version)` gives the features table entry of a formula at a benchmark's
+    `cnf_features_version`, or None, as write_snapshot reads it; with version None, the newest entry. Each file's `bytes` is its
     size before the zip compresses it, given also for a file that `files` (the dialog's choices) leaves
     out; `included` says whether the zip has it, and `total_bytes` adds the included ones. The CSV files
     and the manifest are measured on a sample of their lines, the dictionary is made as the export makes
     it, and each CNF file is computed from its entry's counts. Each source's `request` is counted as given:
     pass the full request, with the texts of pasted formulas, as the snapshot and the manifest hold it.
-    `unknown_formulas` counts the formulas with no usable entry: they add nothing to the CNF files.
+    `unknown_formulas` counts the formulas with no usable entry at any of their versions: they add
+    nothing to the CNF files.
     """
 
     choices = set(files)
     rows: list[dict[str, Any]] = []
     features: dict[tuple[str, int], dict[str, Any]] = {}
-    formulas: dict[str, dict[str, Any] | None] = {}  # distinct hash -> its entry
-    pairs: dict[tuple[str, Any], None] = {}  # distinct (hash, features version): one snapshot line each
+    entries: dict[tuple[str, Any], dict[str, Any] | None] = {}  # distinct (hash, features version): one snapshot line each
     first_of_pair: dict[tuple[Any, ...], dict[str, Any]] = {}  # the rows write_instances_csv keeps
     for source in sources:
         for row in source.rows:
@@ -904,11 +905,11 @@ def estimate_export(
             data = {**row, "benchmark_label": source.label, "environment": source.environment, "cnf_features_version": source.cnf_features_version}
             rows.append(data)
             if sha256:
-                if sha256 not in formulas:
-                    formulas[sha256] = load_entry(sha256)
-                pairs[(sha256, source.cnf_features_version)] = None
-                if formulas[sha256] is not None and source.cnf_features_version is not None:
-                    features[(sha256, source.cnf_features_version)] = formulas[sha256]
+                pair = (sha256, source.cnf_features_version)
+                if pair not in entries:
+                    entries[pair] = load_entry(*pair)
+                if entries[pair] is not None and source.cnf_features_version is not None:
+                    features[pair] = entries[pair]
             key = (sha256, source.cnf_features_version) if sha256 else (None, source.cnf_features_version, source.label, row["case_index"])
             first_of_pair.setdefault(key, data)
 
@@ -916,9 +917,18 @@ def estimate_export(
         "runs.csv": _csv_size(lambda out, part: write_runs_csv(out, part, features), rows),
         "instances.csv": _csv_size(lambda out, part: write_instances_csv(out, part, features), list(first_of_pair.values())),
     }
-    entries = [_cnf_size(entry) for entry in formulas.values() if entry is not None]
-    sizes["cnf/<cnf_sha256>.cnf"] = sum(size for size in entries if size is not None)
-    unknown = len(formulas) - sum(size is not None for size in entries)
+    # One CNF file per hash, whatever its versions: the zip rebuilds every case, so any version with
+    # usable counts sizes it. Without one at the benchmarks' versions, the newest entry (version None) does.
+    cnf_sizes: dict[str, int | None] = {}
+    for (sha256, _), entry in entries.items():
+        if cnf_sizes.get(sha256) is None:
+            cnf_sizes[sha256] = None if entry is None else _cnf_size(entry)
+    for sha256, size in cnf_sizes.items():
+        if size is None:
+            newest = load_entry(sha256, None)
+            cnf_sizes[sha256] = None if newest is None else _cnf_size(newest)
+    sizes["cnf/<cnf_sha256>.cnf"] = sum(size for size in cnf_sizes.values() if size is not None)
+    unknown = sum(size is None for size in cnf_sizes.values())
     # The dictionary is exact: it costs one pass over the rows' parameter names, as in the export itself.
     sizes["dictionary.json"] = len(dictionary_json(rows=rows).encode("utf-8"))
     sizes["README.md"] = len(readme_text(rows=rows).encode("utf-8"))
@@ -960,14 +970,14 @@ def estimate_export(
             "benchmark", label=source.label, id=source.id, request=source.request,
             cnf_features_version=source.cnf_features_version, environment=source.environment,
         )
-    for sha256, version in pairs:
-        snapshot += _snapshot_size("features", cnf_sha256=sha256, cnf_features_version=version, entry=formulas[sha256])
+    for (sha256, version), entry in entries.items():
+        snapshot += _snapshot_size("features", cnf_sha256=sha256, cnf_features_version=version, entry=entry)
     return {
         "files": listed,
         "total_bytes": sum(file["bytes"] for file in listed if file["included"]),
         "snapshot_bytes": snapshot,
         "runs": len(rows),
-        "formulas": len(formulas),
+        "formulas": len(cnf_sizes),
         "unknown_formulas": unknown,
     }
 

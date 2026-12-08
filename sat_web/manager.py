@@ -457,10 +457,12 @@ class JobManager:
                 job.row_count = len(job.rows)
             return list(job.rows)
 
-    def cnf_features(self, sha256: str) -> dict[str, Any] | None:
+    def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
+        """The entry of the hash at `version`, or the newest one when it is None."""
+
         # Under the lock like every Store call of the manager (the process map draws it so).
         with self.lock:
-            return self.store.load_cnf_features(sha256)
+            return self.store.load_cnf_features(sha256, version)
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -475,7 +477,7 @@ class JobManager:
 
         if kind != "export":
             return self._create(kind, request, title)
-        sources = self._export_sources(request)
+        sources = self.export_sources(request)
         # Until the job is listed, reset_numbering must not delete its folder: exports_in_submit stops it.
         with self.lock:
             self.exports_in_submit += 1
@@ -540,8 +542,12 @@ class JobManager:
         self._schedule()
         return job
 
-    def _export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:
-        """The snapshot's line of each source benchmark; ParamError on "jobs" when one cannot be exported."""
+    def export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        """The snapshot's line of each source benchmark; ParamError on "jobs" when one cannot be exported.
+
+        The export job (submit) and the size estimate (POST /api/exports/estimate) both call it, so both
+        refuse the same sources in the same words. submit can still fail later, while it writes the snapshot.
+        """
 
         sources = []
         for job_id in request["jobs"]:
@@ -601,7 +607,7 @@ class JobManager:
             rows = self.store.load_rows(job_id)
             with self.lock:
                 if job_id not in self.jobs:
-                    # Deleted since _export_sources checked it: its rows may be gone already.
+                    # Deleted since export_sources checked it: its rows may be gone already.
                     raise ParamError({"jobs": f"J{job_id} was deleted while the export was being created"})
             return rows
 

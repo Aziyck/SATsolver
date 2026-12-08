@@ -50,7 +50,7 @@ def source(job_id=1):
 
 def estimate(sources, files, entries=None):
     table = ENTRIES if entries is None else entries
-    return estimate_export(sources, table.get, files)
+    return estimate_export(sources, lambda sha, version: table.get(sha), files)
 
 
 def by_name(result):
@@ -129,6 +129,30 @@ class SizeEstimateCase(unittest.TestCase):
         self.assertEqual(result["unknown_formulas"], 1)
         self.assertEqual(estimate([source()], ["cnf"])["unknown_formulas"], 0)
         self.assertLess(by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"], by_name(estimate([source()], ["cnf"]))["cnf/<cnf_sha256>.cnf"]["bytes"])
+
+    def test_each_formula_is_read_at_its_benchmarks_version(self):
+        # A later version failed on every formula: a benchmark of the earlier version still counts their CNF files.
+        failed = {sha: {"cnf_sha256": sha, "version": VERSION + 1, "error": "failed"} for sha in ENTRIES}
+        asked = []
+
+        def load_entry(sha, version):
+            asked.append(version)
+            return ENTRIES.get(sha) if version == VERSION else failed.get(sha)
+
+        result = estimate_export([source()], load_entry, ["cnf"])
+        self.assertEqual(set(asked), {VERSION})  # a usable entry at the version: no fallback read
+        self.assertEqual(result["unknown_formulas"], 0)
+        self.assertEqual(by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"], by_name(estimate([source()], ["cnf"]))["cnf/<cnf_sha256>.cnf"]["bytes"])
+        later = source(2)
+        later.cnf_features_version = VERSION + 1
+        both = estimate_export([source(1), later], load_entry, ["cnf"])
+        self.assertEqual((both["formulas"], both["unknown_formulas"]), (len(ENTRIES), 0))
+        # The zip writes the CNF files of an error version too: the newest usable entry sizes them.
+        alone = estimate_export([later], lambda sha, version: failed.get(sha) if version == VERSION + 1 else ENTRIES.get(sha), ["cnf"])
+        self.assertEqual(alone["unknown_formulas"], 0)
+        self.assertEqual(by_name(alone)["cnf/<cnf_sha256>.cnf"]["bytes"], by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"])
+        nowhere = estimate_export([later], lambda sha, version: failed.get(sha), ["cnf"])
+        self.assertEqual(nowhere["unknown_formulas"], len(ENTRIES))
 
     def test_the_estimate_does_not_rebuild_a_case(self):
         with mock.patch.object(export, "_default_build", side_effect=AssertionError("rebuilt a case")):

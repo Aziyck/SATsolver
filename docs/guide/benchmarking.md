@@ -387,7 +387,9 @@ are always in) and the fingerprint of the snapshot.
   (`POST /api/exports/estimate`, [API](api.md)). It rebuilds no case. It
   measures `runs.csv`, `instances.csv` and `manifest.json` on a sample of at
   most 200 lines, writes the dictionary as the export does, and computes each
-  CNF file from the counts of its entry in the features table: the header, the
+  CNF file from the counts of its entry in the features table, at the
+  benchmark's features version as the snapshot reads it (the newest entry
+  when that one holds an error): the header, the
   digits of each literal, its space and minus sign, and `0` and a newline per
   clause. On the test benchmarks every estimate is within 10 % of the real
   file (`tests/test_export_estimate.py`); the plan asks for a factor of two.

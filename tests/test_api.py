@@ -42,6 +42,7 @@ from fake_python import write_fake_python
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.export import EXPORT_FILES
 from sat_core.models import ProblemInstance
+from sat_core.params import ParamError
 from sat_web.api import create_app
 from sat_web.config import Settings
 
@@ -573,6 +574,10 @@ class JobTests(ApiTestCase):
             self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], revs[-1])
 
 
+def by_file(estimate):
+    return {file["name"]: file["bytes"] for file in estimate["files"]}
+
+
 class ExportJobTests(ApiTestCase):
     BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}
 
@@ -798,6 +803,28 @@ class ExportJobTests(ApiTestCase):
         self.client.app.state.manager.get(source["id"]).result = None  # run before the CNF features
         response = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]})
         self.assertIn("CNF features", response.json()["errors"]["jobs"])
+
+    def test_the_estimate_reads_each_formulas_entry_at_the_benchmarks_version(self):
+        source = self.benchmark()
+        manager = self.client.app.state.manager
+        before = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]], "files": ["cnf"]}).json()
+        version = manager.get(source["id"]).result["cnf_features_version"]
+        # A later features version failed on every formula; the export still reads the entries of this version.
+        for sha256 in {row["cnf_sha256"] for row in manager.rows(manager.get(source["id"]))}:
+            manager.store.add_cnf_features({"cnf_sha256": sha256, "version": version + 1, "error": "failed"}, "2026-01-01T00:00:00+00:00")
+        after = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]], "files": ["cnf"]}).json()
+        self.assertEqual(after["unknown_formulas"], 0)
+        self.assertEqual(by_file(after)["cnf/<cnf_sha256>.cnf"], by_file(before)["cnf/<cnf_sha256>.cnf"])
+        self.assertGreater(by_file(after)["cnf/<cnf_sha256>.cnf"], 0)
+
+    def test_the_estimate_and_the_export_refuse_through_the_same_check(self):
+        source = self.benchmark()
+        refusal = ParamError({"jobs": "refused by the one check"})
+        with mock.patch.object(type(self.client.app.state.manager), "export_sources", side_effect=refusal):
+            estimate = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]})
+            self.assertEqual(estimate.status_code, 422)
+            self.assertEqual(estimate.json()["errors"]["jobs"], "refused by the one check")
+            self.assertEqual(self.submit("export", {"jobs": [source["id"]]}, status=422)["errors"]["jobs"], "refused by the one check")
 
     def test_a_running_source_is_refused(self):
         slow = self.submit(

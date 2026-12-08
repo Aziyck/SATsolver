@@ -39,7 +39,6 @@ from sat_core.params import ParamError
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
-from sat_web.lifecycle import ACTIVE
 from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
 
@@ -390,28 +389,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         def work() -> dict[str, Any]:
             sources = []
-            for job_id in normalized["jobs"]:
-                # The same refusals as JobManager.submit makes for an export job, in the same words.
-                with manager.lock:
-                    job = manager.jobs.get(job_id)
-                    if job is None or job.kind != "benchmark":
-                        raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
-                    if job.status in ACTIVE:
-                        raise ParamError({"jobs": f"{job.label} is {job.status}: export it once it has finished"})
-                    version = (job.result or {}).get("cnf_features_version")
-                    if version is None:
-                        raise ParamError({"jobs": f"{job.label} has no CNF features: it ran before they were computed"})
-                    label, environment = job.label, job.environment
+            # The export job's own check (JobManager.submit calls it too): the same refusals and the same lines.
+            for line in manager.export_sources(normalized):
                 try:
-                    # With the formula texts, as the snapshot and the manifest hold the request.
-                    full = manager.full_request(job)
-                except MissingFormula as exc:
-                    raise ParamError({"jobs": f"{label}: the formula file {exc} is missing from its folder"}) from None
-                if full is None:
-                    raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+                    job = manager.get(line["id"])
+                except KeyError:
+                    raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
                 # Cached in job.rows like the Results page's /rows, which has loaded them before the dialog opens.
-                sources.append(ExportSource(label, job_id, full, version, manager.rows(job), environment))
-            # The latest stored entry of a hash, whatever the benchmark's version: its counts do not change between versions.
+                rows = manager.rows(job)
+                sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
+            # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
             return estimate_export(sources, manager.cnf_features, normalized["files"])
 
         return await run_in_threadpool(work)

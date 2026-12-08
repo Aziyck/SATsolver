@@ -6,7 +6,9 @@ Two rules, both from `.claude/skills/do-item/SKILL.md` and `write-pr`:
    section with a Before image and an After image. A change is visible when
    it touches a non-test `.tsx` or `.css` file under `frontend/src/`, or any
    non-test file under `frontend/src/processes/` (its narration text is in
-   `.ts` files). Plain `.ts` logic elsewhere does not count.
+   `.ts` files). Plain `.ts` logic elsewhere does not count. A line
+   `No visible change: <reason>` in the section, with a reason, stands in
+   for the images; the check prints the reason.
 2. When the issue in the first `Fixes #N` line has a title that starts with
    an ID (`A4.`, `PLP-3.`), the pull request title starts with `<ID> (#N):`.
 
@@ -29,6 +31,8 @@ from typing import Callable
 FIXES = re.compile(r"^\s*fixes\s+#(\d+)", re.IGNORECASE | re.MULTILINE)
 ISSUE_ID = re.compile(r"([A-Z]+-?\d+)\. ")
 IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
+# A line that starts with the words (after an optional list marker); the reason is the rest of the line.
+NO_CHANGE = re.compile(r"^\s*(?:[-*]\s+)?no visible change:[ \t]*(\S.*?)\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 def is_test(path: str) -> bool:
@@ -57,17 +61,24 @@ def has_before_and_after(section: str) -> bool:
     return "before" in text and "after" in text and len(IMAGE.findall(section)) >= 2
 
 
+def no_visible_change_reason(section: str) -> str | None:
+    found = NO_CHANGE.search(section)
+    # The placeholder `<reason>` copied from the docs is no reason.
+    return found.group(1) if found and not re.fullmatch(r"<[^>]*>", found.group(1)) else None
+
+
 def check(title: str, body: str | None, files: list[str], issue_title: Callable[[int], str]) -> list[str]:
     """Return one message per broken rule; an empty list means the pull request passes."""
     body = body or ""
     problems = []
     if any(changes_what_a_user_sees(path) for path in files):
         section = screenshots_section(body)
-        if section is None or not has_before_and_after(section):
+        if section is None or not (has_before_and_after(section) or no_visible_change_reason(section)):
             problems.append(
                 "The diff changes what a user sees (a non-test .tsx or .css file under frontend/src/, or "
                 "a file under frontend/src/processes/). Add a `## Screenshots` section with a Before image "
-                "and an After image. `## Known gaps` is not a place to skip them."
+                "and an After image, or the line `No visible change: <reason>` with a reason. "
+                "`## Known gaps` is not a place to skip them."
             )
     fixes = FIXES.search(body)
     if fixes:
@@ -98,6 +109,10 @@ def main(argv: list[str]) -> int:
         problems = check(os.environ["PR_TITLE"], os.environ.get("PR_BODY"), files, gh_issue_title)
     except IssueLookupError as error:
         problems = [str(error)]
+    section = screenshots_section(os.environ.get("PR_BODY") or "")
+    reason = no_visible_change_reason(section) if section is not None else None
+    if reason and not has_before_and_after(section):
+        print(f"::notice::No visible change: {reason}")
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

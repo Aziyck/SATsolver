@@ -1,0 +1,4 @@
+[
+  {"post": "/api/jobs", "body": {"kind": "benchmark", "request": {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}}},
+  {"wait": 1}
+]

@@ -96,6 +96,42 @@ class ScreenshotRuleTests(unittest.TestCase):
         self.assertTrue(run("A4 (#5): x", None, ["frontend/src/pages/Solve.tsx"]))
 
 
+class NoVisibleChangeTests(unittest.TestCase):
+    """`No visible change: <reason>` in the section stands in for the images (#368)."""
+
+    FILES = ["frontend/src/pages/Solve.tsx"]
+
+    def body(self, section: str) -> str:
+        return f"Fixes #6\n\n## Screenshots\n\n{section}\n\n## Evidence\n\nOk.\n"
+
+    def test_a_reason_replaces_the_images(self):
+        body = self.body("No visible change: only a comment changed in Solve.tsx.")
+        self.assertEqual(run("#6: x", body, self.FILES), [])
+
+    def test_an_empty_reason_fails(self):
+        for section in ("No visible change:", "No visible change:   ", "No visible change", "No visible change -", "No visible change: <reason>"):
+            self.assertTrue(run("#6: x", self.body(section), self.FILES), section)
+
+    def test_the_reason_must_be_in_the_screenshots_section(self):
+        body = "Fixes #6\n\nNo visible change: x.\n\n## Screenshots\n\nSoon.\n"
+        self.assertTrue(run("#6: x", body, self.FILES))
+        elsewhere = "Fixes #6\n\n## Screenshots\n\nSoon.\n\n## Evidence\n\nNo visible change: x.\n"
+        self.assertTrue(run("#6: x", elsewhere, self.FILES))
+
+    def test_the_words_inside_a_sentence_do_not_count(self):
+        body = self.body("I saw No visible change: nothing.")
+        self.assertTrue(run("#6: x", body, self.FILES))
+
+    def test_case_and_list_marker_do_not_matter(self):
+        self.assertEqual(run("#6: x", self.body("- no visible change: text only"), self.FILES), [])
+
+    def test_the_reason_is_read_from_the_body(self):
+        reason = load().no_visible_change_reason
+        self.assertEqual(reason("\nNo visible change:  only a comment. \n"), "only a comment.")
+        self.assertIsNone(reason("No visible change:  \n"))
+        self.assertIsNone(reason("Before and after look the same."))
+
+
 class TitleRuleTests(unittest.TestCase):
     def test_an_id_issue_needs_the_id_in_the_title(self):
         problems = run("#272: x", "Fixes #272\n")

@@ -1,13 +1,36 @@
 """Screenshots for a pull request: take the shots, and print the `## Screenshots` section.
 
-    python scripts/screenshots.py shoot [--dark] <main|HEAD|ref> <out-dir> <path>...
+    python scripts/screenshots.py pair [options] <issue> <what>=<path>...
+    python scripts/screenshots.py shoot [options] <main|HEAD|ref> <out-dir> <path>...
     python scripts/screenshots.py print <issue> [<what>=<path>]...
+    options: [--dark] [--setup <file.json>] [--script <file.mjs>]
 
-`shoot` builds the frontend of the ref, starts its server on a temporary
-data folder, runs frontend/e2e/screenshot.mjs and stops everything again. A
-ref other than HEAD gets a temporary `git worktree`; HEAD is the working
-tree. Take the "before" shots from `main` and the "after" shots from `HEAD`;
-`main` means where this branch left origin/main, fetched first.
+`pair` is the whole job of a pull request: it shoots `main` and `HEAD` with
+the same paths and setup, saves docs/images/<issue>-<what>-before.png and
+`-after.png`, commits those files, and prints the `## Screenshots` section.
+It prints the size of each image, and leaves out and flags a pair with the
+same bytes: such a page shows no change (or the address is wrong). When the
+change is truly not visible, write `No visible change: <reason>` in the
+section instead (scripts/check_pull_request.py).
+
+`shoot` takes one ref. It starts the ref's server on a temporary data
+folder, runs frontend/e2e/screenshot.mjs and stops everything again. A ref
+other than HEAD gets a temporary `git worktree`; HEAD is the working tree.
+`main` means where this branch left origin/main, fetched first. The build of
+a ref other than HEAD is kept in output/screenshot-builds/<commit> and reused
+(the newest five stay). The build of HEAD is skipped when frontend/dist is
+fresh, by the check `python -m sat_web` uses.
+
+`--setup` names a JSON list of steps that run on each server before the shots
+(a page that needs data), for example scripts/screenshot_setups/finished_benchmark.json:
+    {"post": "/api/jobs", "body": {...}}    send a request; the job gets the next id, 1 on a fresh folder
+    {"wait": 1}                              wait until job 1 is done (an error when it fails)
+    {"delete": "/api/jobs/1"}                delete a job
+`--script` runs a click script in place of frontend/e2e/screenshot.mjs. It gets
+the same arguments (`[--dark] <url> <out-dir> <path>...`) and writes one PNG
+per path, named `01-...png`, `02-...png`, in the order of the paths. Keep it
+under frontend/ so it imports the pinned Playwright.
+
 In Git Bash, set MSYS_NO_PATHCONV=1 so a path such as `/jobs` stays as typed.
 
 `print` reads docs/images/<issue>-<what>-before.png and `-after.png`, which
@@ -21,18 +44,29 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
+import json
 import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import struct
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from sat_web.__main__ import frontend_is_stale  # noqa: E402
+
+BUILD_CACHE = ROOT / "output" / "screenshot-builds"
 IMAGE_LINK = "https://github.com/{repo}/blob/{sha}/docs/images/{name}?raw=true"
 
 
@@ -156,15 +190,154 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
+STEP_KEYS = ("post", "delete", "wait")
+# The job statuses of sat_web/lifecycle.py after which a job never changes again.
+FAILED_STATUSES = ("failed", "cancelled", "interrupted")
+
+
+def load_setup(path: Path) -> list[dict]:
+    """Read a setup file: a JSON list of {"post", "body"}, {"delete"} and {"wait"} steps."""
+
+    steps = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(steps, list):
+        raise ValueError(f"{path}: a setup file holds a list of steps")
+    for step in steps:
+        keys = [key for key in STEP_KEYS if isinstance(step, dict) and key in step]
+        extra = set(step) - {"body", *keys} if isinstance(step, dict) else set()
+        if len(keys) != 1 or extra:
+            raise ValueError(f"{path}: {step!r} is not one of {{\"post\": path, \"body\": {{...}}}}, {{\"delete\": path}}, {{\"wait\": job id}}")
+        kind = keys[0]
+        if kind == "wait" and (not isinstance(step["wait"], int) or isinstance(step["wait"], bool)):
+            raise ValueError(f"{path}: {step!r}: wait takes a job id (a number)")
+        if kind != "wait" and not isinstance(step[kind], str):
+            raise ValueError(f"{path}: {step!r}: {kind} takes a path such as /api/jobs")
+        if "body" in step and kind != "post":
+            raise ValueError(f"{path}: {step!r}: only post takes a body")
+    return steps
+
+
+def _call(url: str, method: str, path: str, body: object = None):
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            raw = reply.read()
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"{method} {path}: HTTP {exc.code} {exc.read().decode(errors='replace')}") from None
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise ValueError(f"{method} {path}: no answer ({exc})") from None
+    return json.loads(raw) if raw else None  # a reply that is not JSON raises JSONDecodeError, a ValueError
+
+
+def run_setup(url: str, steps: list[dict], poll: float = 0.25, timeout: float = 180) -> None:
+    for step in steps:
+        if "post" in step:
+            _call(url, "POST", step["post"], step.get("body"))
+        elif "delete" in step:
+            _call(url, "DELETE", step["delete"])
+        else:
+            job, deadline = step["wait"], time.monotonic() + timeout
+            while (status := _call(url, "GET", f"/api/jobs/{job}")["status"]) != "done":
+                if status in FAILED_STATUSES:
+                    raise ValueError(f"setup: job {job} ended as {status}, not done")
+                if time.monotonic() > deadline:
+                    raise ValueError(f"setup: job {job} not finished after {timeout:g} s (status {status})")
+                time.sleep(poll)
+
+
+def cached_dist(cache: Path, key: str, build: Callable[[Path], None], keep: int = 5) -> Path:
+    """The built frontend of `key` (a commit): `build(folder)` fills a folder once, later calls reuse it."""
+
+    final = cache / key
+    if final.is_dir():
+        os.utime(final)  # a build in use stays among the newest
+        return final
+    partial = cache / f"{key}.partial"
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir(parents=True)
+    try:
+        build(partial)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    os.replace(partial, final)
+    entries = sorted((p for p in cache.iterdir() if p.is_dir() and p.suffix != ".partial"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in entries[keep:]:
+        shutil.rmtree(old, ignore_errors=True)
+    return final
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    head = Path(path).read_bytes()[:24]
+    if head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        raise ValueError(f"{path} is not a PNG file")
+    return struct.unpack(">II", head[16:24])
+
+
+class PairReport(NamedTuple):
+    saved: list[str]
+    identical: list[str]
+    lines: list[str]
+    removed: list[str]  # file names an earlier run saved for a pair that is identical now
+
+
+def save_pairs(issue: int, whats: list[str], before_dir: Path, after_dir: Path, images: Path) -> PairReport:
+    """Copy the shots into docs/images as <issue>-<what>-before.png and -after.png; leave out equal pairs.
+
+    The shot files are numbered in the order of the paths, so the nth file belongs to the nth `what`.
+    """
+
+    befores, afters = sorted(Path(before_dir).glob("*.png")), sorted(Path(after_dir).glob("*.png"))
+    if not len(whats) == len(befores) == len(afters):
+        raise ValueError(f"{len(whats)} addresses gave {len(befores)} image(s) before and {len(afters)} after")
+    images.mkdir(parents=True, exist_ok=True)
+    report = PairReport([], [], [], [])
+    for what, before, after in zip(whats, befores, afters):
+        if hashlib.sha256(before.read_bytes()).digest() == hashlib.sha256(after.read_bytes()).digest():
+            report.identical.append(what)
+            report.lines.append(
+                f"WARNING: {what}: before and after are identical (same bytes), so the pair is left out. "
+                "The page shows no change, or the address is wrong."
+            )
+            for kind in ("before", "after"):
+                stale = images / f"{issue}-{what}-{kind}.png"
+                if stale.exists():
+                    stale.unlink()
+                    report.removed.append(stale.name)
+            continue
+        report.saved.append(what)
+        for kind, source in (("before", before), ("after", after)):
+            target = images / f"{issue}-{what}-{kind}.png"
+            shutil.copyfile(source, target)
+            width, height = png_size(target)
+            report.lines.append(f"{target.name}: {width}x{height} px, {target.stat().st_size:,} bytes")
+    return report
+
+
+def commit_images(repo: Path, issue: int, names: list[str]) -> None:
+    """Commit only these files of docs/images (what is staged elsewhere stays staged); skip when nothing changed."""
+
+    # A removed file that git never knew needs no commit (and `git add` would refuse its path).
+    paths = [p for p in (f"docs/images/{name}" for name in names) if (repo / p).exists() or _git(repo, "ls-files", "--", p)]
+    if not paths:
+        return
+    _git(repo, "add", "-A", "--", *paths)
+    if _git(repo, "status", "--porcelain", "--", *paths):
+        _git(repo, "commit", "-q", "-m", f"#{issue}: screenshots", "--", *paths)
+
+
 @contextlib.contextmanager
-def server(tree: Path, data_dir: Path):
-    """Run `python -m sat_web` of `tree` on a free port; yield (url, pid); stop it by PID."""
+def server(tree: Path, data_dir: Path, dist: Path | None = None):
+    """Run `python -m sat_web` of `tree` on a free port; yield (url, pid); stop it by PID.
+
+    It serves `dist`, by default the build in the tree.
+    """
 
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
     command = [sys.executable, "-m", "sat_web", "--skip-build", "--no-browser", "--strict-port", "--port", str(port)]
     # The dist folder is set too: an inherited WIZSAT_FRONTEND_DIST would serve another build.
-    env = {**os.environ, "WIZSAT_DATA_DIR": str(data_dir), "WIZSAT_FRONTEND_DIST": str(tree / "frontend" / "dist")}
+    env = {**os.environ, "WIZSAT_DATA_DIR": str(data_dir), "WIZSAT_FRONTEND_DIST": str(dist or tree / "frontend" / "dist")}
     proc = subprocess.Popen(command, cwd=tree, env=env)
     try:
         deadline = time.monotonic() + 60
@@ -188,28 +361,72 @@ def server(tree: Path, data_dir: Path):
             proc.wait()
 
 
-def shoot(ref: str, out_dir: Path, paths: list[str], dark: bool) -> None:
+def _install(npm: str, frontend: Path) -> None:
+    # The build and the screenshot script both need it, also when the build is reused.
+    if not os.path.lexists(frontend / "node_modules"):
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
+
+
+def shoot(ref: str, out_dir: Path, paths: list[str], dark: bool, setup: Path | None = None, script: Path | None = None) -> None:
     out_dir = out_dir.resolve()
+    steps = load_setup(setup) if setup else []  # read first: a wrong file costs no build
     npm, node = shutil.which("npm"), shutil.which("node")
     if npm is None or node is None:
         raise SystemExit("Node.js (npm and node) was not found on the PATH.")
     if ref == "main" and subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=ROOT).returncode != 0:
         print("warning: git fetch origin main failed; the before shots use the origin/main this clone has", file=sys.stderr)
-    with checkout(ROOT, resolve_ref(ROOT, ref)) as tree, tempfile.TemporaryDirectory(prefix="wizsat-data-") as data:
+    resolved = resolve_ref(ROOT, ref)
+    with checkout(ROOT, resolved) as tree, tempfile.TemporaryDirectory(prefix="wizsat-data-") as data:
         frontend = tree / "frontend"
-        if not os.path.lexists(frontend / "node_modules"):
-            subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=frontend, check=True)
-        subprocess.run([npm, "run", "build"], cwd=frontend, check=True)
-        with server(tree, Path(data)) as (url, _pid):
-            command = [node, "e2e/screenshot.mjs", *(["--dark"] if dark else []), url, str(out_dir), *paths]
+        _install(npm, frontend)
+        if ref == "HEAD":
+            dist = frontend / "dist"
+            if frontend_is_stale():
+                subprocess.run([npm, "run", "build"], cwd=frontend, check=True)
+            else:
+                print("HEAD: frontend/dist is fresh, build skipped")
+        else:
+            commit = _git(ROOT, "rev-parse", resolved)
+
+            def build_into(target: Path) -> None:
+                print(f"{ref}: building {commit[:12]}")
+                subprocess.run([npm, "run", "build"], cwd=frontend, check=True)
+                shutil.copytree(frontend / "dist", target, dirs_exist_ok=True)
+
+            dist = cached_dist(BUILD_CACHE, commit, build_into)
+        with server(tree, Path(data), dist) as (url, _pid):
+            run_setup(url, steps)
+            program = str(Path(script).resolve()) if script else "e2e/screenshot.mjs"
+            command = [node, program, *(["--dark"] if dark else []), url, str(out_dir), *paths]
             subprocess.run(command, cwd=frontend, check=True)
+
+
+def pair(issue: int, addresses: dict[str, str], dark: bool, setup: Path | None, script: Path | None) -> None:
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="wizsat-pair-") as folder:
+        before, after = Path(folder) / "before", Path(folder) / "after"
+        for ref, out in (("main", before), ("HEAD", after)):
+            shoot(ref, out, list(addresses.values()), dark, setup, script)
+        report = save_pairs(issue, list(addresses), before, after, ROOT / "docs" / "images")
+    print("\n".join(report.lines))
+    commit_images(ROOT, issue, [f"{issue}-{what}-{kind}.png" for what in report.saved for kind in ("before", "after")] + report.removed)
+    if not report.saved:
+        raise ValueError("nothing saved. When the change is truly not visible, write `No visible change: <reason>` under `## Screenshots`.")
+    print(f"\n(took {time.monotonic() - started:.0f} s)\n")
+    print(screenshots_section(ROOT, issue, {what: addresses[what] for what in report.saved}), end="")
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
+    pair_parser = commands.add_parser("pair", help="shoot main and HEAD, save and commit the images, print the section")
     shoot_parser = commands.add_parser("shoot", help="screenshot pages of a ref")
-    shoot_parser.add_argument("--dark", action="store_true")
+    for each in (pair_parser, shoot_parser):
+        each.add_argument("--dark", action="store_true")
+        each.add_argument("--setup", type=Path, help="JSON list of API steps that run before the shots")
+        each.add_argument("--script", type=Path, help="a click script in place of frontend/e2e/screenshot.mjs")
+    pair_parser.add_argument("issue", type=int)
+    pair_parser.add_argument("addresses", nargs="+", metavar="what=path")
     shoot_parser.add_argument("ref", help="main, HEAD or any git ref")
     shoot_parser.add_argument("out_dir", type=Path)
     shoot_parser.add_argument("paths", nargs="+")
@@ -219,8 +436,10 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv[1:])
 
     try:
-        if args.command == "shoot":
-            shoot(args.ref, args.out_dir, args.paths, args.dark)
+        if args.command == "pair":
+            pair(args.issue, parse_addresses(args.addresses), args.dark, args.setup, args.script)
+        elif args.command == "shoot":
+            shoot(args.ref, args.out_dir, args.paths, args.dark, args.setup, args.script)
         else:
             print(screenshots_section(ROOT, args.issue, parse_addresses(args.addresses)), end="")
     except ValueError as exc:

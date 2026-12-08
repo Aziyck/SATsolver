@@ -23,17 +23,39 @@
   `eslint.config.js` say why there.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
-- To take screenshots of a ref in one command, run from the repository root:
-  `python scripts/screenshots.py shoot [--dark] <main|HEAD> <out-dir> <path>...`.
-  It builds that ref (`main` in a temporary `git worktree` that links this
-  `frontend/node_modules`), serves it on a free port and a temporary data
-  dir, writes the PNGs and stops the server and removes the worktree. Use
-  `main` for the "before" shots of a pull request and `HEAD` for the "after"
-  shots. `main` means the commit where this branch left `origin/main`,
-  fetched first, so the shots differ only by this branch. A ref with another
-  `package-lock.json` gets its own `npm ci` instead of the link. `python scripts/screenshots.py print <issue> <what>=<path>...`
-  prints the pull request's `## Screenshots` section from the committed
-  `docs/images/<issue>-<what>-before.png` and `-after.png` files.
+- For the shots of a pull request, run from the repository root:
+  `python scripts/screenshots.py pair [--dark] [--setup <file.json>] [--script <file.mjs>] <issue> <what>=<path>...`.
+  It shoots `main` (the commit where this branch left `origin/main`, fetched
+  first) and `HEAD` (the working tree) with the same paths and setup, saves
+  `docs/images/<issue>-<what>-before.png` and `-after.png`, commits only
+  those files, and prints the `## Screenshots` section. Paste it unchanged.
+  It also prints the size of each image. Open an image only when a size or
+  a flag looks wrong. A pair with the same bytes is flagged and left out
+  (its images of an earlier run are deleted): the page shows no change, or
+  the address is wrong. When no pair is left, the command ends with an error. When the change is truly not visible, write
+  `No visible change: <reason>` under `## Screenshots` instead; the "Pull
+  request check" accepts it and prints the reason. A page whose numbers
+  change on each run (times) never gives a pair with the same bytes.
+- A page that needs data: `--setup` names a JSON list of API steps that run
+  on each server before the shots, `{"post": "/api/jobs", "body": {...}}`,
+  `{"wait": <job id>}` (until it is `done`; an error when it fails) and
+  `{"delete": "/api/jobs/<id>"}`. A fresh data dir gives the first job the id 1.
+  `scripts/screenshot_setups/finished_benchmark.json` makes a finished
+  benchmark, so `<what>=/benchmarks/1` shows its results page. A page that
+  needs clicks: `--script` runs your Playwright script in place of
+  `e2e/screenshot.mjs`, with the same arguments, and it writes `01-...png`,
+  `02-...png` in the order of the paths. Copy `e2e/screenshot.mjs` into
+  `frontend/e2e/` and add the clicks, so that it imports the pinned Playwright.
+- The builds are kept. The build of a commit other than `HEAD` goes to
+  `output/screenshot-builds/<commit>` and is reused (the newest five stay),
+  so a second run on the same `main` commit builds nothing. The build of
+  `HEAD` is skipped when `frontend/dist` is fresh (the check of
+  `python -m sat_web`). A ref with another `package-lock.json` gets its own
+  `npm ci` instead of the link to this `frontend/node_modules`.
+- `python scripts/screenshots.py shoot [options] <main|HEAD|ref> <out-dir> <path>...`
+  takes the shots of one ref into a folder (the "before" shots at the start
+  of an item). `python scripts/screenshots.py print <issue> <what>=<path>...`
+  prints the section again from the committed images.
 - To check a UI change by eye against a server you started yourself, start
   it on a temp data dir
   (`--skip-build --no-browser --strict-port`, after `npm run build`), then

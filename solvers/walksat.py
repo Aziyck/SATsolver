@@ -319,13 +319,12 @@ def walksat(
             (
                 "      WalkSAT progress: "
                 f"tries={stats['tries']}, flips={stats['flips']}, "
-                f"unsatisfied={len(state.unsat) if state else '-'}, "
+                f"unsatisfied={len(state.unsat)}, "
                 f"best_unsatisfied={stats['best_unsatisfied']}, "
                 f"{strategy_text()}, last_break={stats['last_break']}"
             ),
         )
 
-    state = None
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 

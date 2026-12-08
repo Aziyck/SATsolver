@@ -13,8 +13,8 @@ retro_digest = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(retro_digest)
 
 
-def user(content):
-    return json.dumps({"type": "user", "message": {"content": content}})
+def user(content, **flags):
+    return json.dumps({"type": "user", "message": {"content": content}, **flags})
 
 
 def tool_call(call_id, name):
@@ -46,6 +46,19 @@ class DigestTests(unittest.TestCase):
         for text in AUTOMATED:
             self.assertEqual(self.rows([user(text)]), [], text)
             self.assertEqual(self.rows([user([{"type": "text", "text": text}])]), [], text)
+
+    def test_entries_the_harness_flags_are_left_out(self):
+        # Claude Code marks text it injects with isMeta, and a compaction summary with isCompactSummary.
+        self.assertEqual(self.rows([user("<system-reminder>tools</system-reminder>", isMeta=True)]), [])
+        summary = "This session is being continued from a previous conversation."
+        self.assertEqual(self.rows([user(summary, isCompactSummary=True)]), [])
+
+    def test_a_typed_block_stays_next_to_an_automated_block(self):
+        content = [
+            {"type": "text", "text": AUTOMATED[3]},
+            {"type": "text", "text": "no, use the other port"},
+        ]
+        self.assertEqual(self.rows([user(content)]), ["    1 OWNER: no, use the other port"])
 
     def test_a_typed_message_stays_also_when_it_names_a_marker(self):
         lines = [

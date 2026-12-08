@@ -195,6 +195,35 @@ does not stop the export. Its progress counts cases, and its `result` is
 a count). A snapshot the disk has no room for gives a 507; another write
 error gives a 500.
 
+### `POST /api/exports/estimate`
+
+```json
+{"jobs": [12, 15], "files": ["instances", "dictionary", "cnf"]}
+```
+
+The same body as an export job's request. It answers the size of each file of
+the extended export without starting a job and without rebuilding a case:
+
+```json
+{"files": [{"name": "runs.csv", "holds": "One line per run: ...", "choice": null,
+            "in_zip": "always", "bytes": 175289, "included": true}, ...],
+ "total_bytes": 311000, "snapshot_bytes": 305376,
+ "runs": 744, "formulas": 6, "unknown_formulas": 0}
+```
+
+`files` has one entry for every file of the zip, in the order of the dialog,
+with `holds` (what the file holds) and `in_zip` taken from the dictionary
+source `EXPORT_FILES` in `sat_core/export.py`, so the text exists once. `bytes`
+is the size before the zip compresses it, also for a file that `files` leaves
+out; `included` says whether the zip has it, and `total_bytes` adds those.
+`snapshot_bytes` is the temporary disk space of the job's snapshot. The CSV
+files and the manifest are measured on a sample of their lines, each CNF file
+is computed from the counts in the newest features table entry of its hash.
+The texts of pasted formulas count in the manifest and the snapshot, as there.
+`unknown_formulas` counts the formulas that have no usable entry: they add
+nothing to the CNF files. A source that cannot be exported, also one whose
+formula file is missing, gets the same 422 on `jobs` as an export job.
+
 A **SolveRequest**:
 
 ```json

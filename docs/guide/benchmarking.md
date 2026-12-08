@@ -375,6 +375,16 @@ are always in) and the fingerprint of the snapshot.
   files. A stop deletes the partial zip and returns `None`; a failed write
   deletes it and raises.
 
+- **The size estimate.** `estimate_export()` in `sat_core/export.py` gives the
+  size of each file, and of the job's snapshot, before the export starts
+  (`POST /api/exports/estimate`, [API](api.md)). It rebuilds no case. It
+  measures `runs.csv`, `instances.csv` and `manifest.json` on a sample of at
+  most 200 lines, writes the dictionary as the export does, and computes each
+  CNF file from the counts of its entry in the features table: the header, the
+  digits of each literal, its space and minus sign, and `0` and a newline per
+  clause. On the test benchmarks every estimate is within 10 % of the real
+  file (`tests/test_export_estimate.py`); the plan asks for a factor of two.
+
 Download a single benchmark with **CSV** on its results page, or several at
 once by comparing them first; the API also offers
 `GET /api/export.csv?jobs=3,4,5`.

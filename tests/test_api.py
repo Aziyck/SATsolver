@@ -40,6 +40,7 @@ except ImportError as exc:  # pragma: no cover
 import process_table
 from fake_python import write_fake_python
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
+from sat_core.export import EXPORT_FILES
 from sat_core.models import ProblemInstance
 from sat_web.api import create_app
 from sat_web.config import Settings
@@ -657,6 +658,73 @@ class ExportJobTests(ApiTestCase):
         errors = self.submit("export", {"jobs": [source["id"]]}, status=422)["errors"]
         self.assertIn("CNF features", errors["jobs"])
         self.assertEqual([job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export"), 0)
+
+    def test_the_estimate_gives_each_file_a_size_close_to_the_real_one_and_its_description(self):
+        source = self.benchmark()
+        files = ["instances", "dictionary", "cnf"]
+        before = len(self.client.get("/api/jobs").json()["jobs"])
+        response = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]], "files": files})
+        self.assertEqual(response.status_code, 200, response.text)
+        estimate = response.json()
+        self.assertEqual(len(self.client.get("/api/jobs").json()["jobs"]), before)  # an estimate starts no job
+
+        job = self.submit("export", {"jobs": [source["id"]], "files": files})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        with zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").content)) as archive:
+            real = {info.filename: info.file_size for info in archive.infolist()}
+            archive_dictionary = archive.read("dictionary.json")
+        real["cnf/<cnf_sha256>.cnf"] = sum(size for name, size in real.items() if name.startswith("cnf/"))
+
+        self.assertEqual([file["name"] for file in estimate["files"]], [file.name for file in EXPORT_FILES])
+        for file in estimate["files"]:
+            with self.subTest(file=file["name"]):
+                self.assertTrue(file["included"])
+                self.assertAlmostEqual(file["bytes"] / real[file["name"]], 1, delta=0.5)  # the plan asks for a factor of two
+        self.assertEqual(estimate["total_bytes"], sum(file["bytes"] for file in estimate["files"]))
+        self.assertEqual(estimate["runs"], 6)
+        # The descriptions are the ones the zip's own dictionary.json carries: written once.
+        self.assertEqual([file["holds"] for file in estimate["files"]], [file["holds"] for file in json.loads(archive_dictionary)["files"]])
+
+        fewer = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]}).json()
+        self.assertEqual([file["name"] for file in fewer["files"] if file["included"]], ["runs.csv", "manifest.json"])
+        self.assertLess(fewer["total_bytes"], estimate["total_bytes"])
+
+    def test_the_estimate_of_compared_benchmarks_counts_their_rows_and_shares_their_formulas(self):
+        first, second = self.benchmark(), self.benchmark()
+        one = self.client.post("/api/exports/estimate", json={"jobs": [first["id"]], "files": ["cnf"]}).json()
+        both = self.client.post("/api/exports/estimate", json={"jobs": [first["id"], second["id"]], "files": ["cnf"]}).json()
+        self.assertEqual(both["runs"], 2 * one["runs"])
+        self.assertEqual(both["formulas"], one["formulas"])
+
+    def test_the_estimate_counts_a_pasted_formula_in_the_snapshot_and_refuses_one_whose_file_is_gone(self):
+        text = big_dimacs_text()
+        source = self.benchmark({"problems": ["dimacs"], "segments": [{"cnf": [{"name": "a.cnf", "text": text}]}], "solvers": ["cdcl"]})
+        estimate = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]}).json()
+        # The snapshot holds the full request, the formula's text included.
+        self.assertGreater(estimate["snapshot_bytes"], len(text))
+        for path in (self.client.app.state.manager.get(source["id"]).workdir / "inputs").iterdir():
+            path.unlink()
+        response = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("missing", response.json()["errors"]["jobs"])
+
+    def test_an_estimate_that_cannot_be_made_is_refused_with_the_field_that_says_why(self):
+        solve = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
+        self.wait(solve["id"])
+        source = self.benchmark()
+        for body, field in (
+            ({"jobs": [999]}, "jobs"),
+            ({"jobs": [solve["id"]]}, "jobs"),
+            ({"jobs": []}, "jobs"),
+            ({"jobs": [source["id"]], "files": ["everything"]}, "files"),
+        ):
+            with self.subTest(body=body):
+                response = self.client.post("/api/exports/estimate", json=body)
+                self.assertEqual(response.status_code, 422)
+                self.assertIn(field, response.json()["errors"])
+        self.client.app.state.manager.get(source["id"]).result = None  # run before the CNF features
+        response = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]})
+        self.assertIn("CNF features", response.json()["errors"]["jobs"])
 
     def test_a_running_source_is_refused(self):
         slow = self.submit(

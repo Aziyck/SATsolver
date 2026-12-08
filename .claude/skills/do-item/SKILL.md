@@ -181,15 +181,18 @@ baseline, the tests pass and the conflicts column matches it.
 
 ## 5. Verify
 
-1. **Re-rate from the diff.** `git add -N .`, then `git diff --stat`. If a
-   file in it matches a hard trigger and the item is not hard, re-rate it as
-   in step 1. In `/do-item`, stop there and hand over to `/do-item-hard`;
-   the work stays in the tree for it.
+1. **Re-rate from the diff.** `git add -N .`, then
+   `git merge-base origin/main HEAD`, then `git diff --stat <that ID>`: the
+   whole branch, committed or not. If a file in it matches a hard trigger
+   and the item is not hard, re-rate it as in step 1. In `/do-item`, stop there and hand over
+   to `/do-item-hard`; the work stays in the tree for it.
 2. **Review** a medium or hard item: dispatch the `reviewer` agent with the
    level (`medium` or `high`, as `CLAUDE.md` gives), the `Ruling:` lines of
    step 4 and no `model` argument, and leave the working tree alone until it
-   replies. Its reply starts with
-   the model it ran on; check that it is the one in `CLAUDE.md`. If the
+   replies. It reviews that same diff, everything since the branch left
+   `origin/main`, so a commit made before or during the review (the cloud
+   Stop hook asks for one) stays in it. Its reply starts with the model it
+   ran on; check that it is the one in `CLAUDE.md`. If the
    agent is unavailable, says `REVIEW FAILED`, or ran on another model, ask
    the owner to run `/code-review <level>` on that model and wait for the
    findings. Check each finding against the code: fix the ones that hold,

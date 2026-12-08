@@ -173,7 +173,7 @@ needs a routine edit.
 | launcher, settings, dependencies, CI | `README.md`, this file |
 | the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
-| a term's meaning, or a new term | `GLOSSARY.md` |
+| a term's meaning, or a new term | `GLOSSARY.md`; when a term is renamed, rename it in the open issues that use it (search them with the REST call in `CLAUDE.md`) |
 | the workflow | `docs/plans/README.md` |
 | the issue format or the labels | `.claude/skills/to-issues/ISSUE-FORMAT.md` and the labels' descriptions on GitHub |
 | `docs/report/` | thesis material: edit only when the owner asks |

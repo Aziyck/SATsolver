@@ -87,6 +87,35 @@ test("a solve job has a full page with the log", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Solve", exact: true })).toBeVisible();
 });
 
+test("Delete on a solve job's page goes back to the Jobs list", async ({ page, browserErrors }) => {
+  // The delete drops the job from the cache and unmounts the panel before a per-call onSuccess runs (#358).
+  await page.goto("/solve/n_queens");
+  await page.getByRole("button", { name: "Solve", exact: true }).click();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Full page" }).click();
+  await expect(page).toHaveURL(/\/jobs\/\d+$/);
+  const jobUrl = page.url();
+  const apiUrl = jobUrl.replace("/jobs/", "/api/jobs/");
+  const refetches: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() === 404 && response.url() === apiUrl) refetches.push(response.url());
+  });
+
+  await page.getByRole("button", { name: "Delete job" }).click();
+  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(page.getByText("Job not found")).toHaveCount(0);
+  expect((await page.request.get(apiUrl)).status()).toBe(404);
+
+  // Known (#363): the delete lets the page refetch the deleted job, and each call answers 404.
+  // Drop exactly those console errors; a 404 for any other address still fails the test.
+  await page.waitForLoadState("networkidle");
+  const is404 = (error: string) => /status of 404/.test(error);
+  await expect.poll(() => browserErrors.filter(is404).length).toBe(refetches.length);
+  for (let i = browserErrors.length - 1; i >= 0; i--) {
+    if (is404(browserErrors[i])) browserErrors.splice(i, 1);
+  }
+});
+
 test("solver options reset to their defaults and show up in the job's settings", async ({ page }) => {
   await page.goto("/solve/n_queens");
   await page.locator('label[for$="-walksat"]').click();

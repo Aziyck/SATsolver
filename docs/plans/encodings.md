@@ -129,7 +129,7 @@ def exactly_k(literals: list[int], k: int, helpers: HelperVars) -> list[list[int
 
 `HelperVars` hands out the next free variable number, starting above the
 instance's highest readable number. The existing `pairwise_at_most_one` keeps
-its output and its order, so the default stays byte-for-byte the same.
+its output, so the default gives the same set of clauses (MUST 3).
 
 ### Data
 

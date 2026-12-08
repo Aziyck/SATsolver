@@ -157,10 +157,19 @@ task skips this step.
 - **Rulings, not stalls.** Where the item is silent on a detail and the
   choice is cheap to undo, decide it and record
   `Ruling: <what> - <why> - <what it costs if wrong>` for the commit message.
-- Stop and ask only for: a `Needs decision`; an action that can lose data or
-  cannot be undone; anything security-sensitive; something a plan's
-  Non-goals exclude; or a design that turns out not to work (say what you
-  found).
+  A choice that would avoid changing a shared catalogue, an API shape or a
+  stored format is not cheap to undo: later work builds on the workaround
+  (#346, #364). Ask the owner one short question with a recommendation, then
+  continue. The cost of the change, a difficulty level or a hard trigger is
+  never the reason for a ruling.
+- **A fix in a hard area.** When the right fix needs a file that matches a
+  hard trigger, do not design around it. In `/do-item`, stop before building
+  it and name `/do-item-hard <ID>`, as step 5 does; the work done so far
+  stays in the tree. In `/do-item-hard`, build the right fix.
+- Stop and ask only for: a `Needs decision`; a choice that no ruling may
+  settle (above); an action that can lose data or cannot be undone; anything
+  security-sensitive; something a plan's Non-goals exclude; or a design that
+  turns out not to work (say what you found).
 - Stay inside the item. Each other problem you meet, file now as a **new
   finding** and carry on: through the `to-issues` skill, a standalone
   `type: fix` issue whose body says `Found while #N`. It goes into the pull
@@ -178,12 +187,12 @@ baseline, the tests pass and the conflicts column matches it.
    and the item is not hard, re-rate it as in step 1. In `/do-item`, stop there and hand over
    to `/do-item-hard`; the work stays in the tree for it.
 2. **Review** a medium or hard item: dispatch the `reviewer` agent with the
-   level (`medium` or `high`, as `CLAUDE.md` gives) and no `model` argument,
-   and leave the working tree alone until it replies. It reviews that same
-   diff, everything since the branch left `origin/main`, so a commit made
-   before or during the review (the cloud Stop hook asks for one) stays in
-   it. Its reply starts with the model it ran on; check that it is the one in
-   `CLAUDE.md`. If the
+   level (`medium` or `high`, as `CLAUDE.md` gives), the `Ruling:` lines of
+   step 4 and no `model` argument, and leave the working tree alone until it
+   replies. It reviews that same diff, everything since the branch left
+   `origin/main`, so a commit made before or during the review (the cloud
+   Stop hook asks for one) stays in it. Its reply starts with the model it
+   ran on; check that it is the one in `CLAUDE.md`. If the
    agent is unavailable, says `REVIEW FAILED`, or ran on another model, ask
    the owner to run `/code-review <level>` on that model and wait for the
    findings. Check each finding against the code: fix the ones that hold,

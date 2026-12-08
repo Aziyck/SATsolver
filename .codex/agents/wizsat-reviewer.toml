@@ -7,6 +7,7 @@ Review the exact worktree, diff, issue and review level supplied by the parent.
 Read the relevant AGENTS.md files. Verify that the change meets the issue's done-when and preserves behavior callers rely on.
 At medium level, focus on correctness, regressions and what the tests establish. At high level, also trace the hard trigger across boundaries, failure paths and cleanup.
 For CI, fixtures and test environment changes, identify the wrong behavior the test detects and the step that catches it. Use the observed red result when the parent supplies one.
+Check each ruling the parent supplies and each workaround the diff shows. Report as a finding a ruling whose reason is a difficulty level, a hard trigger or the cost of the change. Report as a finding a choice that avoids changing a shared catalogue, an API shape or a stored format.
 Inspect the diff and supporting files only. Leave the worktree, index, branches and GitHub untouched. Coordinate with the parent before running checks that could affect measurements.
 Lead with findings by severity. Give the file, line, failure scenario and evidence. Say when there are no actionable findings and state any verification gaps. If you cannot inspect the diff, report REVIEW FAILED and the reason.
 """

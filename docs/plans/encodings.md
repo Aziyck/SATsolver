@@ -39,11 +39,13 @@ encodings on the same instances, for every solver.
    variable per node and a sequential counter that allows exactly k chosen
    nodes.
 3. The default of each field is today's encoding (`pairwise`, `slots`). With
-   the default, an encoder produces the same clauses in the same order as
-   before this plan: the CNF hash of a fixed set of instances is unchanged,
-   and the conflict counts of `scripts/solver_timings.py` are unchanged.
-4. A request, job, preset or stored row without the field reads as the
-   default. Rerun of an old job builds the same CNF as before.
+   the default, an encoder produces the same set of clauses as before this
+   plan, compared after sorting. The clause order may change, so the CNF hash
+   and the conflict counts may change too. If they change, the task runs
+   `scripts/solver_timings.py` once and updates `docs/guide/performance.md`.
+4. A request, job or preset without the field reads as the default. Old
+   stored jobs and rows need not stay comparable with new ones: the app is in
+   development.
 5. Both fields are sweepable: a benchmark segment with
    `"amo_encoding": "pairwise, sequential"` makes one case per value, and the
    CSV export has a column for the field.
@@ -71,13 +73,12 @@ encodings on the same instances, for every solver.
 
 1. The help text of each choice says in one line what it does (for example
    "n-1 helper variables, about 3n clauses").
-2. Only `pairwise` is offered for a group too small to gain anything, without
-   an error: an encoding falls back to pairwise for a group of at most 2
-   literals, and the docs say so.
+2. Every choice stays offered for every instance. A group of at most 2
+   literals is written pairwise, whatever the choice, and the docs say so.
 
 ### MUST NOT
 
-1. Change the clauses or their order for the default choice.
+1. Change the set of clauses of the default choice.
 2. Change a problem's `check`, its result view or its decoded answer shape.
 3. Add a runtime or dev dependency.
 4. Touch the solvers.
@@ -85,10 +86,12 @@ encodings on the same instances, for every solver.
 ## Non-goals
 
 - **Redundant and symmetry-breaking clauses.** They are in the extension
-  section below. Each is one more choice of a field this plan adds.
-- **Graph Coloring.** It has no at-most-one clauses (a node with two colours
-  drops one), so it has nothing to choose yet. Symmetry breaking for it is in
-  the extension.
+  section below, as separate on/off fields of a later plan.
+- **Graph Coloring in `amo_encoding`.** Its at-most-one groups are one per
+  node, with only k colours (usually 3 to 5), so the other encodings gain
+  nothing over pairwise. Also, these clauses are optional for correctness: a
+  node with two colours could drop one. The extension lists a field to leave
+  them out.
 - **Totalizer and sorting-network counters.** Tempting for Independent Set and
   Clique, but one counter is enough to show the effect of removing the slots.
   A later item can add them as more choices of `set_encoding`.
@@ -106,10 +109,12 @@ encodings on the same instances, for every solver.
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` | `pairwise`, `sequential`, `commander`, `product`, `binary` |
 | Independent Set, Clique | `set_encoding` | `slots`, `counter` |
 
-Two field names, not one shared `encoding`: the graph suite runs several graph
-problems in one benchmark, and a sweep of `encoding: counter` would be invalid
-for Hamiltonian Path. With two names, each value is valid wherever its field
-exists, and the CSV has one column per field.
+Two field names, not one shared `encoding`. A custom benchmark can hold a
+Hamiltonian Path segment and a Clique segment. With one name, its CSV column
+`encoding` would mix values of two different meanings (`sequential` and
+`counter`), and a sweep copied from one segment to the other would be invalid.
+With two names, each value is valid wherever its field exists, and each CSV
+column has one meaning.
 
 ### Shared encodings (`problems/encoding.py`)
 
@@ -163,7 +168,7 @@ Failure paths:
   variable, and answers go wrong silently. MUST 7 has its own test: every
   helper number is above every readable number of the instance.
 - **An old job or preset.** It has no field. Parsing fills the default
-  (MUST 4), so it rebuilds the same CNF.
+  (MUST 4), so it rebuilds the same set of clauses, maybe in another order.
 
 ## Solutions and decision
 
@@ -180,16 +185,16 @@ every problem.
 The deciding reason: only A lets one benchmark sweep the encoding on the same
 instances, with the answers in one column. B splits one question into many
 problem cards and cannot sweep. C offers choices that do not exist for a
-problem (`counter` for Sudoku), and the graph suite would need a rule per
-problem. ADR 0014 records the decision.
+problem (`counter` for Sudoku), and a benchmark with several problems would
+need a rule per problem. ADR 0014 records the decision.
 
 **Downside of A:** each problem's encoder and `estimate()` gain one branch per
 choice, and each new choice touches every problem that offers it.
 
 ### Considered and rejected
 
-- **One field name `encoding` for all problems.** Rejected: in the graph suite
-  a value valid for one problem is invalid for the next (see "Fields").
+- **One field name `encoding` for all problems.** Rejected: in a benchmark
+  with several problems, one CSV column would mix two meanings (see "Fields").
 - **Helper variables numbered from 1,000,000.** Rejected: `run_solver`
   renumbers formulas whose numbers are above 1,000,000 and mostly unused, so
   the readable numbers would be renumbered too.
@@ -201,8 +206,8 @@ choice, and each new choice touches every problem that offers it.
 
 | Measure | Target | Condition |
 |---|---|---|
-| CNF hash with the default choice | unchanged | the instances of the agreement test, before and after |
-| Conflict counts in `scripts/solver_timings.py` | unchanged | default choice, `workers` 1 |
+| Clauses of the default choice, sorted | unchanged | the instances of the agreement test, before and after |
+| Conflict counts and times in `scripts/solver_timings.py` | recorded in `docs/guide/performance.md` when they change | default choice, `workers` 1, run alone |
 | Estimate of each choice | equal to the built instance, or above it by at most 5% | the instances of the agreement test |
 
 This plan makes no speed claim. Which encoding is faster is the question the
@@ -210,14 +215,17 @@ benchmarks answer after it.
 
 ## Extension: redundant and symmetry-breaking clauses (not in this plan)
 
-Listed so the fields leave room for them. Once a field exists, each of these
-is one more choice of it.
+Listed so this plan leaves room for them. They are orthogonal to
+`amo_encoding`: a benchmark should compare, for example, the extended Sudoku
+clauses with `sequential`. So each one becomes a separate on/off field later,
+not a choice of `amo_encoding`.
 
 | Addition | What it adds | Evidence so far |
 |---|---|---|
 | Sudoku extended encoding | "each digit at least once per row, column and box": 243 clauses for 9x9, which propagation cannot derive | A quick test on generated 9x9 puzzles (seed 1): at 30% givens, CDCL went from 32 decisions / 13 conflicts to 14 / 2; little effect at 20% and 40%. The generated puzzles have many solutions (7 to 140,000+), which hides the effect; expect more on 16x16 or unique-solution puzzles |
 | Graph Coloring symmetry breaking | fix the colours of a clique, or give node 1 colour 1 | none yet; expected on UNSAT instances |
 | N-Queens "each column has a queen" | n clauses; today only rows have an at-least-one clause | none yet |
+| Graph Coloring without at-most-one clauses | leaves out the pairwise clauses per node; the decoder picks one colour (the lowest) when a node has several | none yet; benchmark with and without |
 
 Hamiltonian Path already has "each node has a position", so it needs nothing
 here.
@@ -228,7 +236,7 @@ here.
 |---|---|---|---|
 | The exact clause and variable counts of each encoding | `estimate()` and the docs need them | to confirm: a colleague researches them; the tests of MUST 10 check them against the built CNF | no |
 | A later pattern-library preprocessor detects "exactly one" groups from pairwise clauses | it does not see the groups of `sequential`, `commander`, `product` or `binary` | note it in that plan; it can detect each encoding's shape, or read the group from the problem | no |
-| Clause order changes the search | a refactor onto the shared functions changes the default's numbers | MUST 3: the CNF hash and conflict counts are checked before and after | no |
+| Clause order changes the search | a refactor onto the shared functions changes the default's conflict counts and times | allowed (MUST 3): the sorted clauses are compared, and `docs/guide/performance.md` gets the new numbers | no |
 | Limit rules count helper variables | the same case can be capped for one encoding and not another | say it in `docs/guide/benchmarking.md`; a user sets the rule per solver as today | no |
 | Old rows have no column value for the new field | a CSV that mixes old and new rows has empty cells | the export leaves them empty; the docs say empty means the default | no |
 | Correctness of each encoding (no lost models, no extra models) | a wrong encoding gives wrong UNSAT answers | MUST 8 tests it; a proof per encoding is a question for the thesis partner | no |

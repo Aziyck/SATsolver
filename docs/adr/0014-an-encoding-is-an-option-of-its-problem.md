@@ -17,8 +17,8 @@ every solver. Benchmarks compare what a parameter field sweeps.
   for Sudoku, N-Queens and Hamiltonian Path, `set_encoding` for Independent
   Set and Clique. Each problem offers only the choices that make sense for it.
 - The default is the encoding from before the field existed, with the same
-  clauses in the same order. A request or row without the field means the
-  default.
+  set of clauses; their order may change. A request without the field means
+  the default. Old stored data need not stay comparable.
 - The encodings are written once, in `problems/encoding.py`. Helper variables
   are numbered after the instance's highest readable variable number.
 - A new problem picks from the shared encodings, or adds a new one there
@@ -29,10 +29,10 @@ every solver. Benchmarks compare what a parameter field sweeps.
 - **Each encoding as its own registered problem.** Set aside: it multiplies
   the problem cards, and a benchmark cannot sweep the encoding.
 - **One encoding setting per job, for every problem.** Set aside: most choices
-  exist only for some problems, and the graph suite would need a rule per
-  problem.
-- **One shared field name `encoding`.** Set aside: in the graph suite a value
-  valid for one problem is invalid for the next.
+  exist only for some problems, and a benchmark with several problems would
+  need a rule per problem.
+- **One shared field name `encoding`.** Set aside: in a benchmark with several
+  problems, one CSV column would mix two meanings.
 
 ## Consequences
 

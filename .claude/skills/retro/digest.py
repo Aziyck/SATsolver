@@ -5,10 +5,22 @@ Usage: python .claude/skills/retro/digest.py SESSION.jsonl [--width N]
 A transcript is one JSON object per line. This keeps a retro from reading
 megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
+Text that the harness sends as a user message is left out: it starts with
+one of the AUTOMATED markers.
 """
 
 import argparse
 import json
+
+# Hook feedback, skill text, a subagent's hand-back, a task notification and
+# an interrupt notice are user messages in the transcript, but no person typed them.
+AUTOMATED = (
+    "Stop hook feedback",
+    "Base directory for this skill",
+    "Another Claude session sent a message",
+    "<task-notification>",
+    "[Request interrupted by user",
+)
 
 
 def text_of(content):
@@ -54,7 +66,7 @@ def digest(lines, width):
             yield f"{number:>5} FAIL {name}: {text[:width]}"
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             text = " ".join(text_of(content).split())
-            if text:
+            if text and not text.startswith(AUTOMATED):
                 yield f"{number:>5} OWNER: {text[:width]}"
 
 

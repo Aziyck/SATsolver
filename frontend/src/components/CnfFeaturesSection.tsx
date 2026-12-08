@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api, ApiError } from "../api/client";
 import { useCatalog } from "../api/queries";
-import type { CnfFeatures, InstanceInfo } from "../api/types";
+import type { CnfFeatureSpec, CnfFeatures, InstanceInfo } from "../api/types";
 import { formatStat } from "../lib/format";
 
 /**
@@ -67,7 +67,7 @@ function FeaturesBody({ sha256, live }: { sha256: string | null; live: CnfFeatur
               </Tooltip>
             </Table.Td>
             <Table.Td className="wz-num" style={{ wordBreak: "break-all" }}>
-              {formatValue(features[spec.key])}
+              {formatValue(features[spec.key], spec.type)}
             </Table.Td>
             <Table.Td c="dimmed">{spec.unit}</Table.Td>
           </Table.Tr>
@@ -79,10 +79,12 @@ function FeaturesBody({ sha256, live }: { sha256: string | null; live: CnfFeatur
 
 const fraction = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
 
-function formatValue(value: CnfFeatures[string] | undefined): string {
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  // Shares and ratios without formatStat's trailing zeros (0.25, not 0.2500).
-  if (typeof value === "number" && !Number.isInteger(value)) return fraction.format(value);
+function formatValue(value: CnfFeatures[string] | undefined, type: CnfFeatureSpec["type"]): string {
+  if (value === null || value === undefined) return "-";
+  if (type === "boolean") return value ? "yes" : "no";
+  // A number is a float, also when it is whole: four significant digits, without formatStat's
+  // trailing zeros (0.25, not 0.2500). A count is shown in full.
+  if (type === "number" && typeof value === "number") return fraction.format(value);
   return formatStat(value);
 }
 

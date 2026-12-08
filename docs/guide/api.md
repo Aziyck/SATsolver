@@ -89,8 +89,9 @@ solver reports: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the
 log summary and the CSV columns. A `CnfFeatureSpec` declares one CNF
-feature: `key` (starts with `cnf_`), `label`, `unit`, `group` and `meaning`
-(one line), in the order the features are listed (`CNF_FEATURE_SPECS` in
+feature: `key` (starts with `cnf_`), `label`, `unit`, `type` (`text`, `integer`,
+`number` or `boolean`), `group` and `meaning` (one line), in the order the
+features are listed (`CNF_FEATURE_SPECS` in
 `sat_core/cnf_features.py`). Each field:
 
 ```json

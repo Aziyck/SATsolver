@@ -220,7 +220,8 @@ class CatalogTests(ApiTestCase):
         features = self.client.get("/api/catalog").json()["cnf_features"]
 
         self.assertEqual([entry["key"] for entry in features], [spec.key for spec in CNF_FEATURE_SPECS])
-        self.assertEqual(set(features[0]), {"key", "label", "unit", "group", "meaning"})
+        self.assertEqual(set(features[0]), {"key", "label", "unit", "type", "group", "meaning"})
+        self.assertEqual([entry["type"] for entry in features], [spec.type for spec in CNF_FEATURE_SPECS])
 
     def test_cnf_features_are_read_by_hash(self):
         features = cnf_features(ProblemInstance(name="t", problem_type="test", clauses=[[1, 2], [-1]]))

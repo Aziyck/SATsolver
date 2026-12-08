@@ -109,6 +109,8 @@ export interface CnfFeatureSpec {
   key: string;
   label: string;
   unit: string;
+  /** How a consumer formats the value: a JSON number can be a count or a float that happens to be whole. */
+  type: "text" | "integer" | "number" | "boolean";
   group: string;
   meaning: string;
 }

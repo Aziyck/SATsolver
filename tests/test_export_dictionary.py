@@ -10,7 +10,6 @@ import csv
 import io
 import json
 import unittest
-from unittest import mock
 
 from problems import all_problems
 from problems.base import ProblemSpec
@@ -20,7 +19,6 @@ from sat_core.export import (
     EXPORT_FORMAT_VERSION,
     FORMAT_CHANGES,
     UNKNOWN_PARAMETER,
-    _feature_types,
     dictionary,
     dictionary_json,
     readme_text,
@@ -125,8 +123,11 @@ class DictionarySourceTests(unittest.TestCase):
             with self.subTest(key=spec.key):
                 self.assertEqual((entry["unit"], entry["group"], entry["meaning"]), (spec.unit, spec.group, spec.meaning))
 
-    def test_feature_types_follow_the_values_the_catalogue_computes(self):
+    def test_feature_types_are_the_types_of_the_catalogue(self):
         types = {entry["name"]: entry["type"] for entry in dictionary()["columns"]["instances.csv"]}
+
+        for spec in CNF_FEATURE_SPECS:
+            self.assertEqual(types[spec.key], spec.type, spec.key)
 
         self.assertEqual(types["cnf_sha256"], "text")
         self.assertEqual(types["cnf_clauses"], "integer")
@@ -193,14 +194,6 @@ class DictionarySourceTests(unittest.TestCase):
         self.assertIn("For sudoku: Size. Values: 4, 9, 16, 25.", size["meaning"])
         self.assertIn("For n_queens: Board size n.", size["meaning"])
         self.assertNotIn("Used by", size["meaning"])
-
-    def test_a_feature_the_sample_formula_leaves_empty_raises_instead_of_guessing_a_type(self):
-        _feature_types.cache_clear()
-        self.addCleanup(_feature_types.cache_clear)
-        empty = {spec.key: None for spec in CNF_FEATURE_SPECS}
-        with mock.patch("sat_core.export.cnf_features", return_value=empty):
-            with self.assertRaisesRegex(ValueError, "cnf_sha256"):
-                _feature_types()
 
     def test_a_parameter_named_like_another_column_is_listed_under_its_prefixed_name(self):
         class Odd(ProblemSpec):

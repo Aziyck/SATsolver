@@ -293,6 +293,7 @@ preview, a benchmark plan, validation.
 | `generate` | build the instance, compute its CNF features | instance event (with the features), `instance.cnf` |
 | `solve` | build, compute the CNF features, run the solver, judge the answer (`sat_core/answers.py`) | instance (with the features) and result events, `instance.cnf`, `model.txt` |
 | `benchmark` | expand the plan; per case, encode, compute the CNF features once, run every solver | a result event with `cnf_features_version`, one `cnf_features` event per case, one row event per run |
+| `export` | read `snapshot.jsonl`, which the server wrote into the job's folder when the export was submitted (the source rows and their CNF feature entries); write the zip, rebuilding each case when CNF files are chosen; delete the snapshot | progress by case, a result event with the fingerprint and the count of mismatched cases, `export.zip` |
 
 Before the body runs, `execute_job` sends one environment event. This event
 records the machine and the software that the job process runs on

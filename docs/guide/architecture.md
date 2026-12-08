@@ -73,7 +73,7 @@ flowchart LR
 | Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once), and is the only writer of the database | while the app runs |
 | Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
 | Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`) | until the job is deleted |
-| Job process (`sat_core/jobs.py`) | Runs one solve, encode or benchmark: builds the instance, runs the solver, judges the answer, sends events up its queue. It never touches the database or a socket | one job |
+| Job process (`sat_core/jobs.py`) | Runs one solve, encode, benchmark or export: builds the instance, runs the solver, judges the answer, sends events up its queue. An export reads the snapshot the server wrote into its folder and writes the zip there. It never touches the database or a socket | one job |
 | Pool workers (`sat_core/parallel.py`) | Run the cases of a benchmark with `workers` above 1, one case at a time each, and send rows back to the job process | one benchmark |
 | Solver child (`sat_core/solver_process.py`) | Runs one solver run under PyPy and answers with log lines and a result, as JSON lines | one run |
 
@@ -498,7 +498,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | Column | Holds |
 |---|---|
 | `id` | the job number, J7 is 7 |
-| `kind`, `title`, `status` | `solve`, `generate` or `benchmark`; the name shown in the UI; one of the [statuses](#statuses) |
+| `kind`, `title`, `status` | `solve`, `generate`, `benchmark` or `export`; the name shown in the UI; one of the [statuses](#statuses) |
 | `created_at`, `started_at`, `finished_at` | ISO times |
 | `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here) |
 | `progress` | the last progress report: current step, total, message |

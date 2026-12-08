@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -571,6 +572,135 @@ class JobTests(ApiTestCase):
             self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], revs[-1])
 
 
+class ExportJobTests(ApiTestCase):
+    BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}
+
+    def benchmark(self, request=None):
+        job = self.submit("benchmark", request or self.BENCHMARK)
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        return job
+
+    def test_an_export_job_writes_a_zip_that_can_be_downloaded_and_leaves_the_sources_as_they_were(self):
+        source = self.benchmark()
+        rows_before = self.client.get(f"/api/jobs/{source['id']}/rows").json()["rows"]
+        hashes = sorted({row["cnf_sha256"] for row in rows_before})
+        features_before = [self.client.get(f"/api/cnf-features/{sha}").json() for sha in hashes]
+
+        job = self.submit("export", {"jobs": [source["id"]], "files": ["instances", "cnf"]})
+        self.assertEqual(job["kind"], "export")
+        self.assertEqual(job["title"], f"Export {source['label']}")
+        detail = self.wait(job["id"])
+        self.assertEqual(detail["status"], "done", detail["logs"])
+        self.assertEqual(detail["request"], {"jobs": [source["id"]], "files": ["instances", "cnf"]})
+        self.assertEqual(detail["progress"]["current"], 3)
+        self.assertEqual(detail["progress"]["total"], 3)
+        self.assertEqual(detail["result"]["mismatched_cases"], 0)
+        self.assertEqual(detail["result"]["runs"], 6)
+
+        response = self.client.get(f"/api/jobs/{job['id']}/files/export.zip")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "application/zip")
+        self.assertIn(f"{job['label']}_export.zip", response.headers["content-disposition"])
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            names = set(archive.namelist())
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual(names, {"runs.csv", "manifest.json", "instances.csv"} | {f"cnf/{sha}.cnf" for sha in hashes})
+        self.assertEqual([b["id"] for b in manifest["benchmarks"]], [source["id"]])
+        self.assertEqual(manifest["fingerprint"], detail["result"]["fingerprint"])
+        # Only the zip is left in the job's folder: the snapshot is gone.
+        workdir = self.client.app.state.manager.get(job["id"]).workdir
+        self.assertEqual(sorted(path.name for path in workdir.iterdir()), ["export.zip"])
+
+        self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/rows").json()["rows"], rows_before)
+        self.assertEqual([self.client.get(f"/api/cnf-features/{sha}").json() for sha in hashes], features_before)
+
+    def test_only_an_export_job_s_finished_zip_can_be_downloaded(self):
+        source = self.benchmark()
+        self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/files/export.zip").status_code, 404)
+        job = self.submit("export", {"jobs": [source["id"]]})
+        self.wait(job["id"])
+        workdir = self.client.app.state.manager.get(job["id"]).workdir
+        (workdir / "export.zip.part").write_bytes(b"half")
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/files/export.zip.part").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/files/snapshot.jsonl").status_code, 404)
+
+    def test_an_export_of_a_source_deleted_while_it_is_queued_or_running_still_finishes(self):
+        source = self.benchmark()
+        job = self.submit("export", {"jobs": [source["id"]], "files": ["cnf"]})
+        self.assertEqual(self.client.delete(f"/api/jobs/{source['id']}").status_code, 204)
+        detail = self.wait(job["id"])
+        self.assertEqual(detail["status"], "done", detail["logs"])
+        self.assertEqual(detail["result"]["runs"], 6)
+
+    def test_two_benchmarks_are_exported_in_the_order_given(self):
+        first, second = self.benchmark(), self.benchmark()
+        job = self.submit("export", {"jobs": [second["id"], first["id"]]})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        with zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").content)) as archive:
+            runs = list(csv.DictReader(io.StringIO(archive.read("runs.csv").decode("utf-8"))))
+        self.assertEqual([row["benchmark"] for row in runs], [second["label"]] * 6 + [first["label"]] * 6)
+
+    def test_an_export_that_cannot_be_made_is_refused_with_the_field_that_says_why(self):
+        solve = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
+        self.wait(solve["id"])
+        source = self.benchmark()
+        for request, field in (
+            ({"jobs": [999]}, "jobs"),
+            ({"jobs": [solve["id"]]}, "jobs"),
+            ({"jobs": []}, "jobs"),
+            ({"jobs": [source["id"]], "files": ["everything"]}, "files"),
+        ):
+            with self.subTest(request=request):
+                self.assertIn(field, self.submit("export", request, status=422)["errors"])
+        # A benchmark run before the CNF features (no cnf_features_version in its result).
+        self.client.app.state.manager.get(source["id"]).result = None
+        errors = self.submit("export", {"jobs": [source["id"]]}, status=422)["errors"]
+        self.assertIn("CNF features", errors["jobs"])
+        self.assertEqual([job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export"), 0)
+
+    def test_a_running_source_is_refused(self):
+        slow = self.submit(
+            "benchmark",
+            {"problems": ["random_3sat"], "segments": [{"variables": 250, "ratio": 4.26, "mode": "random", "seed": 3}], "solvers": ["dpll"], "timeout": None},
+        )
+        errors = self.submit("export", {"jobs": [slow["id"]]}, status=422)["errors"]
+        self.assertIn(slow["label"], errors["jobs"])
+        self.client.post(f"/api/jobs/{slow['id']}/cancel")
+        self.wait(slow["id"], timeout=15)
+
+    def test_a_source_deleted_while_the_snapshot_is_written_refuses_the_export_and_numbering_cannot_restart(self):
+        source = self.benchmark()
+        manager = self.client.app.state.manager
+        load_rows = manager.store.load_rows
+        refused = []
+
+        def delete_then_load(job_id):
+            manager.delete(job_id)
+            try:
+                manager.reset_numbering()  # the job list is empty now, but the export's folder exists
+            except RuntimeError as exc:
+                refused.append(str(exc))
+            return load_rows(job_id)
+
+        with mock.patch.object(manager.store, "load_rows", side_effect=delete_then_load):
+            errors = self.submit("export", {"jobs": [source["id"]]}, status=422)["errors"]
+        self.assertIn("deleted", errors["jobs"])
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [])
+        self.assertEqual(list(manager.settings.jobs_dir.iterdir()), [])
+
+    def test_stopping_a_queued_export_deletes_its_snapshot(self):
+        source = self.benchmark()
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):  # no slot frees up: the export stays queued
+            job = self.submit("export", {"jobs": [source["id"]]})
+        workdir = manager.get(job["id"]).workdir
+        self.assertTrue((workdir / "snapshot.jsonl").is_file())
+        self.client.post(f"/api/jobs/{job['id']}/cancel")
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["status"], "cancelled")
+        self.assertFalse((workdir / "snapshot.jsonl").exists())
+
+
 def work(stats):
     """A run's statistics without its times and memory: the same search gives the same work.
 
@@ -972,6 +1102,30 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(jobs["ghost"]["status"], "interrupted")
                 restored = client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
                 self.assertEqual(len(restored), 2)
+
+    def test_a_partial_zip_and_a_snapshot_left_by_an_export_are_deleted_at_the_next_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = make_settings(folder)
+            settings.ensure_dirs()
+            from sat_web.store import Store
+
+            store = Store(settings.db_path)
+            folders = {}
+            for status in ("running", "failed", "done"):
+                job_id = store.insert_job({"kind": "export", "title": status, "status": status, "request": {"jobs": [1], "files": []}})
+                folders[status] = settings.jobs_dir / str(job_id)
+                folders[status].mkdir(parents=True)
+                store.update_job(job_id, workdir=str(folders[status]))
+                for name in ("snapshot.jsonl", "export.zip.part"):
+                    (folders[status] / name).write_text("left over")
+            (folders["done"] / "export.zip").write_bytes(b"a finished zip")
+            store.close()
+
+            with local_client(make_settings(folder)):
+                for status, workdir in folders.items():
+                    with self.subTest(status=status):
+                        expected = ["export.zip"] if status == "done" else []
+                        self.assertEqual(sorted(path.name for path in workdir.iterdir()), expected)
 
     def test_restarting_numbering_gives_the_space_of_deleted_jobs_back_to_the_disk(self):
         # A job saved before #255 kept its pasted formula in the database (#259).

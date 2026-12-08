@@ -15,7 +15,8 @@ How jobs, locks and live updates work: `docs/guide/how-it-works.md` ("Jobs",
   The frontend drops copies older than the one it has, and merges events that
   arrive while a fetch is in flight (`frontend/src/api/live.ts`).
 - Logs are throttled per job; row and summary events are batched.
-- Only `instance.cnf` and `model.txt` can be downloaded from a job folder.
+- Only `instance.cnf`, `model.txt` and an export job's finished `export.zip`
+  can be downloaded from a job folder.
 - The server binds to `127.0.0.1` by default. Keep it that way.
 - The server has no login. The middleware `LocalOnlyGuard`
   (`sat_web/api.py`) refuses a foreign `Host` (400) and a foreign `Origin`

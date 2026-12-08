@@ -134,7 +134,7 @@ export interface Catalog {
   defaults: { solve_timeout: number; benchmark_timeout: number; benchmark_rules: Rule[] };
 }
 
-export type JobKind = "solve" | "generate" | "benchmark";
+export type JobKind = "solve" | "generate" | "benchmark" | "export";
 export type JobStatus = "queued" | "running" | "cancelling" | "done" | "failed" | "cancelled" | "interrupted";
 export type RunStatus = "SAT" | "UNSAT" | "UNKNOWN" | "TIMEOUT" | "CANCELLED" | "SKIPPED" | "ERROR";
 

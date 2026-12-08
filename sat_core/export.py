@@ -812,3 +812,102 @@ def write_export_zip(
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+
+
+# ---------------------------------------------------------------------------
+# The export job's request and snapshot (plan benchmark-export, MUST 12; ADR 0010)
+# ---------------------------------------------------------------------------
+
+# In the export job's folder. The snapshot is written by the server when the job is created and
+# deleted by the job when it ends; the zip is written under PARTIAL_ZIP and renamed to ZIP_FILE once
+# complete, so a half-written zip is never served.
+SNAPSHOT_FILE = "snapshot.jsonl"
+ZIP_FILE = "export.zip"
+PARTIAL_ZIP = "export.zip.part"
+EXPORT_CHOICES = tuple(dict.fromkeys(file.choice for file in EXPORT_FILES if file.choice))
+
+
+def parse_export_request(raw: dict[str, Any]) -> dict[str, Any]:
+    """
+    Check an export request and return it normalized: {"jobs": [ids], "files": [choices]}.
+
+    `jobs` keeps its order (the order of runs.csv) without repeats; `files` follows the order of
+    EXPORT_FILES. runs.csv and manifest.json are always written, so they are not choices. Raises
+    ParamError naming "jobs" or "files". Whether each job can be exported is the server's check.
+    """
+
+    jobs = raw.get("jobs")
+    if not isinstance(jobs, list) or not jobs or not all(type(job) is int for job in jobs):
+        raise ParamError({"jobs": "must be a non-empty list of benchmark job ids"})
+    files = raw.get("files", [])
+    if not isinstance(files, list) or any(choice not in EXPORT_CHOICES for choice in files):
+        raise ParamError({"files": f"must be a list of: {', '.join(EXPORT_CHOICES)}"})
+    return {"jobs": list(dict.fromkeys(jobs)), "files": [choice for choice in EXPORT_CHOICES if choice in files]}
+
+
+def _snapshot_line(item: dict[str, Any]) -> str:
+    # Sorted keys: the same data always gives the same bytes, so the same fingerprint. ASCII: a pasted
+    # formula may hold a lone surrogate, which UTF-8 cannot encode (manager.write_inputs).
+    return json.dumps(item, sort_keys=True, ensure_ascii=True, separators=(",", ":")) + "\n"
+
+
+def write_snapshot(
+    path: str | Path,
+    sources: Iterable[dict[str, Any]],
+    load_rows: Callable[[int], list[dict[str, Any]]],
+    load_entry: Callable[[str, int], dict[str, Any] | None],
+) -> None:
+    """
+    Write the export job's snapshot: JSON lines, one per source benchmark, one per stored row, then one per distinct hash.
+
+    Each source is {label, id, request (with its formula texts), cnf_features_version, environment}.
+    `load_rows(id)` gives a benchmark's stored rows, read one benchmark at a time; `load_entry(sha256,
+    version)` gives a features table entry, or None, which is written as a line with "entry": null.
+    A failed write deletes the file and raises.
+    """
+
+    path = Path(path)
+    pairs: dict[tuple[str, int], None] = {}  # the distinct (hash, version) pairs, in first-seen order
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as out:
+            for source in sources:
+                out.write(_snapshot_line({"type": "benchmark", **source}))
+                version = source["cnf_features_version"]
+                for row in load_rows(source["id"]):
+                    out.write(_snapshot_line({"type": "row", "benchmark": source["id"], "row": row}))
+                    if row.get("cnf_sha256"):
+                        pairs[(row["cnf_sha256"], version)] = None
+            for sha256, version in pairs:
+                entry = load_entry(sha256, version)
+                out.write(
+                    _snapshot_line({"type": "features", "cnf_sha256": sha256, "cnf_features_version": version, "entry": entry})
+                )
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def read_snapshot(path: str | Path) -> tuple[list[ExportSource], dict[tuple[str, int], dict[str, Any]], str]:
+    """The sources, the features table entries by (hash, version), and the fingerprint (SHA-256 of the file's bytes)."""
+
+    hasher = hashlib.sha256()
+    sources: dict[int, ExportSource] = {}
+    features: dict[tuple[str, int], dict[str, Any]] = {}
+    with open(path, "rb") as handle:
+        for raw in handle:
+            hasher.update(raw)
+            item = json.loads(raw)
+            if item["type"] == "benchmark":
+                sources[item["id"]] = ExportSource(
+                    label=item["label"],
+                    id=item["id"],
+                    request=item["request"],
+                    cnf_features_version=item["cnf_features_version"],
+                    rows=[],
+                    environment=item.get("environment"),
+                )
+            elif item["type"] == "row":
+                sources[item["benchmark"]].rows.append(item["row"])
+            elif item["entry"] is not None:
+                features[(item["cnf_sha256"], item["cnf_features_version"])] = item["entry"]
+    return list(sources.values()), features, hasher.hexdigest()

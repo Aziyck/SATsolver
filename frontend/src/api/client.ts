@@ -3,6 +3,8 @@ import type {
   BenchmarkRow,
   Catalog,
   CnfFeatures,
+  ExportEstimate,
+  ExportRequest,
   JobDetail,
   JobKind,
   JobSummary,
@@ -82,12 +84,14 @@ export const api = {
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
+  exportEstimate: (body: ExportRequest) => post<ExportEstimate>("/api/exports/estimate", body),
 };
 
 export const urls = {
   file: (id: number, name: string) => `/api/jobs/${id}/files/${name}`,
   exportCsv: (id: number) => `/api/jobs/${id}/export.csv`,
   exportMany: (ids: number[]) => `/api/export.csv?jobs=${ids.join(",")}`,
+  exportZip: (id: number) => `/api/jobs/${id}/files/export.zip`,
   rowCnf: (id: number, index: number) => `/api/jobs/${id}/rows/${index}/cnf`,
   media: (name: string) => `/media/${name}`,
 };

@@ -89,7 +89,7 @@ export function SolveResultPanel({
   const instance = job.instance;
   const elapsed = duration(job.started_at, job.finished_at);
   const status = result?.status;
-  const request = job.kind === "benchmark" ? undefined : job.request;
+  const request = job.kind === "solve" || job.kind === "generate" ? job.request : undefined;
   const solverSpec = catalog?.solvers.find((solver) => solver.key === (result?.solver ?? request?.solver));
   const timeLimit = result ? result.timeout : (request?.timeout ?? null);
   const appHeader = instance?.visual?.app_header as { problem?: string; params?: Record<string, unknown> } | undefined;

@@ -312,9 +312,15 @@ The response is the job summary.
   "row_count": 0,
   "problems": ["graph_coloring"], "solver": "cdcl", "interpreter": "python",
   "result_status": "SAT", "verified": true, "elapsed": 0.0012,
-  "error": null
+  "error": null, "export": null, "outdated": false
 }
 ```
+
+`export` is an export job's request, `{"jobs", "files"}`, and `null` for the
+other kinds. `outdated` is `true` for an export job whose result has the
+outdated mark (see the export job above), and `false` otherwise. With the two,
+the Results page finds the earlier exports of the same benchmarks and files in
+the job list. Marking an export outdated also publishes its summary.
 
 `interpreter` is the interpreter the job chose for its solvers: `"python"` or
 `"pypy"`, from the request, or for a job saved before requests carried it, `"pypy"` when its

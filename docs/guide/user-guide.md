@@ -336,8 +336,12 @@ benchmark and keeps the rows so far.
 - **Log** tab: the benchmark log.
 
 Header buttons: **Rerun** (same request again), **Edit as new** (open the
-request in the builder), **CSV** (download all rows; with comparisons it
-includes the compared benchmarks too), and delete.
+request in the builder), **Export**, and delete. A click on **Export** shows
+**Benchmark CSV** (download all rows; with comparisons it includes the compared
+benchmarks too) and **Extended export**, which opens the dialog of the extended
+export: one zip of chosen files, made by an export job. **Extended export** is
+greyed out while a benchmark runs, or for a benchmark that ran before CNF
+features were computed; its tooltip names that benchmark.
 
 ## Jobs
 

@@ -24,8 +24,28 @@ test("run a preset benchmark and read the results", async ({ page }) => {
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /CSV/ }).first().click()]);
+  await page.getByRole("button", { name: "Export" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Benchmark CSV" }).click()]);
   expect(download.suggestedFilename()).toMatch(/\.csv$/);
+});
+
+test("the extended export starts an export job and downloads its zip", async ({ page }) => {
+  const created = await page.request.post("/api/jobs", {
+    data: { kind: "benchmark", request: { problems: ["n_queens"], segments: [{ size: "4..5" }], solvers: ["cdcl"] } },
+  });
+  const { id } = await created.json();
+  await page.goto(`/benchmarks/${id}`);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("button", { name: "Extended export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Extended export" });
+  await expect(dialog.getByText("manifest.json")).toBeVisible();
+  // force: Mantine draws its own box over the input, which Playwright then sees as covered.
+  await dialog.getByRole("checkbox", { name: "cnf/<cnf_sha256>.cnf" }).check({ force: true });
+  const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Start export" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/_export\.zip$/);
+  await expect(dialog.getByText(/is done: its zip is downloading/)).toBeVisible();
 });
 
 test("jobs and learn pages", async ({ page }) => {

@@ -18,6 +18,19 @@ export function formatCount(value: number | null | undefined, style: "grouped" |
   return style === "compact" && Math.abs(value) >= 10_000 ? compact.format(value) : grouped.format(value);
 }
 
+/** A file size: one decimal below 10 units, none above, so "1.5 KB" and "171 KB". */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${value} B`;
+  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}
+
 export function formatStat(value: unknown): string {
   if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "number") return Number.isInteger(value) ? grouped.format(value) : value.toPrecision(4);

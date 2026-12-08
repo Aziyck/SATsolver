@@ -706,6 +706,31 @@ class ExportJobTests(ApiTestCase):
         self.assertTrue(self.client.get(f"/api/jobs/{both['id']}").json()["result"]["outdated"])
         self.assertNotIn("outdated", self.client.get(f"/api/jobs/{only_second['id']}").json()["result"])
 
+    def test_the_job_list_says_what_an_export_holds_and_when_it_is_outdated(self):
+        # The Results page's dialog finds earlier exports of the same choice in the job list (EXP-7).
+        source = self.benchmark()
+        export = self.submit("export", {"jobs": [source["id"]], "files": ["instances"]})
+        self.wait(export["id"])
+
+        def summaries():
+            return {job["id"]: job for job in self.client.get("/api/jobs").json()["jobs"]}
+
+        listed = summaries()
+        self.assertEqual(listed[export["id"]]["export"], {"jobs": [source["id"]], "files": ["instances"]})
+        self.assertIs(listed[export["id"]]["outdated"], False)
+        self.assertIsNone(listed[source["id"]]["export"])
+        self.assertIs(listed[source["id"]]["outdated"], False)
+
+        manager = self.client.app.state.manager
+        published = []
+        manager.publish = published.append
+        self.assertEqual(self.client.delete(f"/api/jobs/{source['id']}").status_code, 204)
+        self.assertIs(summaries()[export["id"]]["outdated"], True)
+        # Published live too, as a newer summary, so an open job list updates without a reload.
+        live = [message["job"] for message in published if message["type"] == "job" and message["job"]["id"] == export["id"]]
+        self.assertEqual([job["outdated"] for job in live], [True])
+        self.assertGreater(live[0]["rev"], listed[export["id"]]["rev"])
+
     def test_two_benchmarks_are_exported_in_the_order_given(self):
         first, second = self.benchmark(), self.benchmark()
         job = self.submit("export", {"jobs": [second["id"], first["id"]]})

@@ -23,6 +23,8 @@ function summary(partial: Partial<JobSummary>): JobSummary {
     verified: null,
     elapsed: null,
     error: null,
+    export: null,
+    outdated: false,
     ...partial,
   };
 }

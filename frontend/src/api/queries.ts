@@ -26,17 +26,21 @@ export function useSolverSpecs(): Record<string, SolverSpec> {
   return Object.fromEntries((data?.solvers ?? []).map((solver) => [solver.key, solver]));
 }
 
-export function useJob(id: number | null | undefined) {
-  const seedLogs = useLive((state) => state.seedLogs);
-  return useQuery({
+/** The detail of job `id`, for useQuery and useQueries alike; live events patch it (api/live.ts). */
+export function jobOptions(id: number | null | undefined) {
+  return queryOptions({
     queryKey: ["job", id],
     queryFn: async () => {
       const job = mergeJobSnapshot(await trackFetch(id as number, () => api.job(id as number)));
-      seedLogs(job.id, job.logs);
+      useLive.getState().seedLogs(job.id, job.logs);
       return job;
     },
     enabled: typeof id === "number" && id > 0,
   });
+}
+
+export function useJob(id: number | null | undefined) {
+  return useQuery(jobOptions(id));
 }
 
 /**

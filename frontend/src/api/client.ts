@@ -78,7 +78,6 @@ export const api = {
   skip: (id: number) => post<JobSummary>(`/api/jobs/${id}/skip`),
   rerun: (id: number) => post<JobSummary>(`/api/jobs/${id}/rerun`),
   remove: (id: number) => request<void>(`/api/jobs/${id}`, { method: "DELETE" }),
-  clear: (kinds?: JobKind[]) => post<{ deleted: number[] }>("/api/jobs/clear", { kinds: kinds ?? null }),
   resetNumbering: () => post<void>("/api/jobs/reset-numbering"),
   cnf: (id: number, offset: number, limit: number) =>
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),

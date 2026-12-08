@@ -83,19 +83,31 @@ export function useJobActions() {
   const cancel = useMutation({ mutationFn: api.cancel, onSuccess: upsertJob, onError: notifyError("Could not cancel") });
   const skip = useMutation({ mutationFn: api.skip, onSuccess: upsertJob, onError: notifyError("Could not skip") });
   const rerun = useMutation({ mutationFn: api.rerun, onSuccess: upsertJob, onError: notifyError("Could not rerun") });
-  const remove = useMutation({
-    mutationFn: api.remove,
-    onSuccess: (_data, id) => {
-      removeJob(id);
-      queryClient.removeQueries({ queryKey: ["job", id] });
-      queryClient.removeQueries({ queryKey: ["rows", id] });
-    },
-    onError: notifyError("Could not delete"),
-  });
+  const forget = (id: number) => {
+    removeJob(id);
+    queryClient.removeQueries({ queryKey: ["job", id] });
+    queryClient.removeQueries({ queryKey: ["rows", id] });
+  };
+  const remove = useMutation({ mutationFn: api.remove, onSuccess: (_data, id) => forget(id), onError: notifyError("Could not delete") });
+  // One DELETE per job, not POST /api/jobs/clear: the clear endpoint knows only the kind, so it
+  // would also delete the finished jobs that the page's search hides (#359).
   const clear = useMutation({
-    mutationFn: api.clear,
-    onSuccess: (data) => data.deleted.forEach((id) => removeJob(id)),
-    onError: notifyError("Could not clear jobs"),
+    mutationFn: async (ids: number[]) => {
+      const results = await Promise.allSettled(
+        ids.map(async (id) => {
+          try {
+            await api.remove(id);
+          } catch (error) {
+            // 404: another tab or a WebSocket event deleted it first, which is what the user wants.
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+          }
+          forget(id);
+        }),
+      );
+      const failed = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failed.length) throw new Error(`${failed.length} of ${ids.length} jobs were not deleted: ${failed[0].reason instanceof Error ? failed[0].reason.message : failed[0].reason}`);
+    },
+    onError: notifyError("Could not delete every job"),
   });
   const resetNumbering = useMutation({ mutationFn: api.resetNumbering, onError: notifyError("Could not restart the numbering") });
   return { cancel, skip, rerun, remove, clear, resetNumbering };

@@ -58,10 +58,10 @@ flowchart LR
     user -->|"Uses"| browser
     browser -->|"HTTP requests; WebSocket for live events"| server
     server -->|"Saves and loads jobs and rows"| db
-    server -->|"Writes pasted formulas; serves instance.cnf and model.txt; deletes with the job"| folders
+    server -->|"Writes pasted formulas and an export's snapshot; serves instance.cnf, model.txt and export.zip; deletes with the job"| folders
     server -->|"Starts; raises Stop and Skip flags"| job
     job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
-    job -->|"Writes instance.cnf and model.txt"| folders
+    job -->|"Writes instance.cnf and model.txt; an export reads snapshot.jsonl and writes export.zip"| folders
     job -->|"Case numbers out, rows back; Stop and Skip"| workers
     job -->|"Request on stdin; lines back"| child
     workers -->|"Request on stdin; lines back"| child
@@ -72,7 +72,7 @@ flowchart LR
 | Browser (`frontend/`) | The pages the user works in. Server data is kept in the React Query cache; pages read only the cache, and live events patch it (`frontend/src/api/live.ts`) | the open tab |
 | Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once), and is the only writer of the database | while the app runs |
 | Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
-| Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`) | until the job is deleted |
+| Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`); for an export job, the snapshot of its sources (`snapshot.jsonl`, deleted when the job ends) and its zip (`export.zip`) | until the job is deleted |
 | Job process (`sat_core/jobs.py`) | Runs one solve, encode, benchmark or export: builds the instance, runs the solver, judges the answer, sends events up its queue. An export reads the snapshot the server wrote into its folder and writes the zip there. It never touches the database or a socket | one job |
 | Pool workers (`sat_core/parallel.py`) | Run the cases of a benchmark with `workers` above 1, one case at a time each, and send rows back to the job process | one benchmark |
 | Solver child (`sat_core/solver_process.py`) | Runs one solver run under PyPy and answers with log lines and a result, as JSON lines | one run |
@@ -503,7 +503,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here) |
 | `progress` | the last progress report: current step, total, message |
 | `instance` | the encoded formula's summary: size, facts, the picture to draw (`InstanceSummary` in `sat_core/models.py`) |
-| `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`) |
+| `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`); a benchmark's `cnf_features_version`; an export's `fingerprint`, files, counts and, once its sources changed, the `outdated` mark |
 | `error`, `errors` | why a job failed, and the per-field messages of a request that was refused in the job |
 | `logs` | the last 1000 log lines, written when the job ends |
 | `workdir` | the job's folder, `output/jobs/<id>/` |
@@ -529,6 +529,17 @@ and `model.txt`, which can be downloaded or read in pieces, and `inputs/`,
 the formulas the user pasted or dropped, which Edit and rerun read back
 through `JobManager.full_request`; the benchmark row view reads only its own
 row's file.
+
+**The export job** is the fourth job kind, `export`
+([ADR 0010](../adr/0010-an-export-is-a-job.md)). It has no database access, so
+the server first writes `snapshot.jsonl` into the job's folder: the source
+benchmarks, their rows and the `cnf_features` entries of their hashes. The job
+process reads that file, writes `export.zip` into the folder and deletes the
+snapshot. A done export keeps its folder and its zip until it is deleted.
+Because the job reads a copy, a benchmark deleted meanwhile does not stop it.
+Deleting a source benchmark marks its done exports outdated. How the server submits it, and what a
+matching done export does, is in [How it works](how-it-works.md#jobs); the
+benchmark side is in [Benchmarking](benchmarking.md#extended-export).
 
 The JSON columns are not split into SQL columns, so a new field in a result
 or a row needs no migration. A new column on `jobs` is added with

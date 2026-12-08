@@ -1,14 +1,15 @@
 # Plan: extended export of benchmarks
 
 - **Written:** 2026-12-01
-- **Related:** [cnf-features.md](done/cnf-features.md)
+- **Status:** done (2026-12-08; EXP-1 to EXP-9)
+- **Related:** [cnf-features.md](cnf-features.md)
   (the features and the CNF hash this export carries),
-  [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md) (the hash
-  rule), [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)
+  [ADR 0009](../../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md) (the hash
+  rule), [ADR 0011](../../adr/0011-cnf-features-are-stored-once-per-formula.md)
   (features stored once per formula in the `cnf_features` table; rows carry
   only `cnf_sha256`),
-  [ADR 0010](../adr/0010-an-export-is-a-job.md) (an export is a job),
-  [Benchmarking](../guide/benchmarking.md) ("CSV columns"),
+  [ADR 0010](../../adr/0010-an-export-is-a-job.md) (an export is a job),
+  [Benchmarking](../../guide/benchmarking.md) ("Extended export"),
   issue #104 (A6, rows kept in server memory)
 - **Issues:** #163
 

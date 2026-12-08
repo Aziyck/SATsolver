@@ -295,10 +295,72 @@ cell is empty when the fact could not be read, and all six are empty for a
 benchmark stored before the environment was recorded. The computer's name is
 not recorded, so a shared file does not say whose machine it came from.
 
+Download a single benchmark with **Benchmark CSV** (under **Export**) on its
+results page, or several at once by comparing them first; the API also offers
+`GET /api/export.csv?jobs=3,4,5`. This file never changes with the extended
+export below.
+
+## Extended export
+
+The CSV holds the runs and nothing else. For statistical analysis, the
+**extended export** is one zip with more: the runs with the CNF features of
+their formulas, one row per distinct formula, the formulas themselves, a data
+dictionary, and a manifest that says how the data was made
+([plan](../plans/done/benchmark-export.md)). A reader can check the analysis
+and repeat it from the zip alone. The Results page starts it, under **Export**
+([user guide](user-guide.md#benchmarks)); an **export job** builds it.
+
+| File | Holds | In the zip |
+|---|---|---|
+| `runs.csv` | one line per run: the CSV above, then the CNF feature columns and `cnf_match` | always |
+| `manifest.json` | how the data was made: time, app commit, each benchmark with its full request, which run used which formula, the mismatched cases | always |
+| `instances.csv` | one line per distinct formula: hash, problem, parameters, features; no solver results | checked at first |
+| `dictionary.json` and `README.md` | what every column of the two CSVs means: the JSON for a program, the README for a person (one checkbox) | checked at first |
+| `cnf/<cnf_sha256>.cnf` | one DIMACS file per distinct formula, named by its hash | unchecked at first |
+
+`EXPORT_FILES` in `sat_core/export.py` holds the exact description of each
+file. The README, `dictionary.json`, the size estimate and the hover texts of
+the dialog all read it, so no text exists twice. The meaning of each column is
+in the generated dictionary, not here.
+
+With benchmarks compared on the Results page, the export covers all of them.
+`runs.csv` has their rows, and the `benchmark` column tells them apart. A
+formula that several benchmarks share is one row of `instances.csv` and one CNF
+file.
+
+### The export job
+
+- **When it is possible.** A benchmark can be exported when it is finished and
+  its stored result has a `cnf_features_version`, which a benchmark that ran
+  before the CNF features does not have. The button is greyed out otherwise,
+  and the server refuses such a source with a 422.
+- **Snapshot.** When the owner starts an export, the server writes
+  `snapshot.jsonl` into the job's folder: one line per source benchmark (label,
+  id, request, features version), one per row as stored, and one per distinct
+  hash with its features table entry, or a line that says the hash has none. A
+  job process has no database access, so it reads only this file. The job
+  deletes the file when it ends. The file takes about 5 KB per row while the job
+  runs; the size estimate shows it as `snapshot_bytes`. A benchmark deleted
+  during the export does not stop it.
+- **Job.** It has the kind `export` ([ADR 0010](../adr/0010-an-export-is-a-job.md)).
+  It waits for a free job slot like any job, runs in its own process and reports
+  progress as cases done of cases total. **Stop** cancels it: the job deletes
+  the partial zip and the snapshot. The job reads the rows and the features
+  table and never changes them.
+- **Memory and disk.** The job holds the snapshot and at most the formula of
+  one case in memory. It writes the zip to disk one entry at a time, under the
+  name `export.zip.part`, and renames it to `export.zip` when it is complete.
+  So no half-written zip can be downloaded, also after a crash: the next
+  start of the server deletes the leftovers of an export job.
+- **Where to find it.** The export is an ordinary job in the Jobs tab. It keeps
+  its zip in its folder until the job is deleted, so the browser can close
+  while it runs ([user guide](user-guide.md#jobs)).
+- **The same export twice** and **outdated**: see
+  [The zip](#the-zip-of-the-extended-export), below.
+
 ### Columns of the extended export
 
-The extended export ([plan](../plans/benchmark-export.md)) writes two more
-CSV files, built by `write_runs_csv` and `write_instances_csv` in
+The extended export writes two more CSV files, built by `write_runs_csv` and `write_instances_csv` in
 `sat_core/export.py`. The "CSV" above stays as it is.
 
 - `runs.csv` has every column above, in the same order. Then it has one
@@ -393,10 +455,6 @@ are always in) and the fingerprint of the snapshot.
   digits of each literal, its space and minus sign, and `0` and a newline per
   clause. On the test benchmarks every estimate is within 10 % of the real
   file (`tests/test_export_estimate.py`); the plan asks for a factor of two.
-
-Download a single benchmark with **CSV** on its results page, or several at
-once by comparing them first; the API also offers
-`GET /api/export.csv?jobs=3,4,5`.
 
 ## Running a benchmark from a script
 

@@ -85,8 +85,8 @@ documents; this file only pins the meaning.
 | workers | How many cases a benchmark solves at the same time (default 1). Changes the measured times and the order in which rows arrive, never which rows exist, their indices or their answers. |
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |
-| export job | The job that builds an extended export. It is listed with the other jobs and keeps the zip. |
-| outdated export | An extended export whose source rows changed after it was made. |
+| export job | The job (kind `export`) that builds an extended export. It reads a snapshot of the source rows that the server wrote into its folder, is listed with the other jobs and keeps the zip. |
+| outdated export | A done extended export whose source rows or their CNF features changed after it was made, or whose source benchmark was deleted. An outdated export is never reused: the same export starts a new job. |
 
 ## Search solvers (DPLL, CDCL)
 

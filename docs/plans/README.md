@@ -56,9 +56,8 @@ every issue it is blocked by is closed, and it has no `needs-decision`
 label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
-1. **Features:** [benchmark-export.md](benchmark-export.md), which exports
-   the CNF features of [cnf-features](done/cnf-features.md) (read by
-   `cnf_sha256` from the features table).
+No plan is in progress at the moment. A plan whose tasks are open is listed
+here, with its place in the order, until its last task closes.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

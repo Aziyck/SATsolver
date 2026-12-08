@@ -168,8 +168,8 @@ case's first row, and its rows carry only the hash.
 
 ## Jobs
 
-A job is one solve, one encoding (`generate`) or one benchmark. Jobs run in
-background worker processes; at most `WIZSAT_MAX_JOBS` run at once and the
+A job is one solve, one encoding (`generate`), one benchmark or
+one extended export (`export`). Jobs run in background worker processes; at most `WIZSAT_MAX_JOBS` run at once and the
 rest are `queued`.
 
 Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,

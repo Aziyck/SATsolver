@@ -60,6 +60,12 @@ class DigestTests(unittest.TestCase):
         ]
         self.assertEqual(self.rows([user(content)]), ["    1 OWNER: no, use the other port"])
 
+    def test_leading_system_reminders_are_cut_from_a_typed_message(self):
+        reminder = "<system-reminder>\n" + "context " * 60 + "\n</system-reminder>\n"
+        rows = self.rows([user(reminder + reminder + "use port 8800")])
+        self.assertEqual(rows, ["    1 OWNER: use port 8800"])
+        self.assertEqual(self.rows([user(reminder)]), [])
+
     def test_a_typed_message_stays_also_when_it_names_a_marker(self):
         lines = [
             user("fix the retro"),

@@ -12,6 +12,7 @@ AUTOMATED markers.
 
 import argparse
 import json
+import re
 
 # Hook feedback, skill text, a subagent's hand-back, a task notification and
 # an interrupt notice are user messages in the transcript, but no person typed them.
@@ -23,6 +24,9 @@ AUTOMATED = (
     "<task-notification>",
     "[Request interrupted by user",
 )
+
+# The harness can put context in front of a typed message; it would fill the width cut.
+LEADING_REMINDERS = re.compile(r"^(\s*<system-reminder>.*?</system-reminder>)+", re.S)
 
 
 def text_of(content):
@@ -68,7 +72,10 @@ def digest(lines, width):
             yield f"{number:>5} FAIL {name}: {text[:width]}"
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             # Check each text block alone: a typed block can follow an automated one.
-            parts = (" ".join(text_of([b]).split()) for b in (blocks or [content]))
+            parts = (
+                " ".join(LEADING_REMINDERS.sub("", text_of([b])).split())
+                for b in (blocks or [content])
+            )
             text = " ".join(p for p in parts if p and not p.startswith(AUTOMATED))
             if text:
                 yield f"{number:>5} OWNER: {text[:width]}"

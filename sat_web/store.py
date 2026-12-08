@@ -212,14 +212,15 @@ class Store:
                 raise
         return write
 
-    def load_cnf_features(self, sha256: str) -> dict[str, Any] | None:
-        """The entry of the highest features version stored for the hash, or None."""
+    def load_cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
+        """The entry of the hash at `version`, or of the highest version stored when it is None; None when there is none."""
 
         with self._lock:
             if self._closed:  # a read racing the server's shutdown answers "none", not a 500
                 return None
             record = self._db.execute(
-                "SELECT data FROM cnf_features WHERE sha256 = ? ORDER BY version DESC LIMIT 1", (sha256,)
+                "SELECT data FROM cnf_features WHERE sha256 = ? AND (? IS NULL OR version = ?) ORDER BY version DESC LIMIT 1",
+                (sha256, version, version),
             ).fetchone()
         return json.loads(record["data"]) if record else None
 

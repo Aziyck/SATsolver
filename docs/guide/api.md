@@ -181,7 +181,19 @@ Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,
 {"kind": "solve", "title": "optional", "request": SolveRequest}
 {"kind": "generate", "request": {"problem": "sudoku", "params": {...}}}
 {"kind": "benchmark", "request": BenchmarkRequest}
+{"kind": "export", "request": {"jobs": [12, 15], "files": ["instances", "dictionary", "cnf"]}}
 ```
+
+An **export** job writes the extended export of finished benchmark jobs
+(`jobs`, in the order of `runs.csv`) into `export.zip`. `files` holds any of
+`instances`, `dictionary` and `cnf`; `runs.csv` and `manifest.json` are always
+in the zip. A source that is not a benchmark, has not finished, or has no CNF
+features is refused with a 422 on `jobs`. The server writes a snapshot of the
+source rows into the job's folder before it answers, so a source deleted later
+does not stop the export. Its progress counts cases, and its `result` is
+`{"fingerprint", "files", "cases", "runs", "mismatched_cases"}` (the last one
+a count). A snapshot the disk has no room for gives a 507; another write
+error gives a 500.
 
 A **SolveRequest**:
 
@@ -386,6 +398,7 @@ Cancel, skip and rerun return a job summary.
 |---|---|
 | `GET /api/jobs/{id}/files/instance.cnf` | the job's DIMACS file |
 | `GET /api/jobs/{id}/files/model.txt` | the SAT model as `s SATISFIABLE` and `v` lines |
+| `GET /api/jobs/{id}/files/export.zip` | an export job's zip, once the job is done |
 | `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000) |
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `benchmark` column tells them apart) |
@@ -395,7 +408,7 @@ Cancel, skip and rerun return a job summary.
 The two row endpoints rebuild the case from the saved request, reading and
 parsing only that row's formula; when that file is missing they return 409.
 
-Only `instance.cnf` and `model.txt` can be downloaded from a job folder. The
+Only `instance.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both
 CSV endpoints end every row with the machine columns of the job that row
 belongs to, so a combined export keeps each row's own machine.

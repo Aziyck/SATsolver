@@ -10,6 +10,7 @@ the right input. See docs/guide/api.md for the full reference.
 from __future__ import annotations
 
 import asyncio
+import errno
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -32,7 +33,7 @@ from sat_core.benchmark import DEFAULT_TIMEOUT, DPLL_FALLBACK_RULE, MAX_BENCHMAR
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
-from sat_core.export import rows_to_csv
+from sat_core.export import ZIP_FILE, parse_export_request, rows_to_csv
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError
 from sat_core.presets import all_presets
@@ -42,11 +43,13 @@ from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, wit
 from sat_web.store import Store
 
 
-DOWNLOADABLE_FILES = ("instance.cnf", "model.txt")
+# The files of a job's folder that can be downloaded, and their media types. export.zip exists only
+# once complete: the export job writes it under another name and renames it at the end.
+DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
 
 
 class JobBody(BaseModel):
-    kind: Literal["solve", "generate", "benchmark"]
+    kind: Literal["solve", "generate", "benchmark", "export"]
     request: dict[str, Any] = Field(default_factory=dict)
     title: str | None = None
 
@@ -139,6 +142,10 @@ def _validate_job(kind: str, request: dict[str, Any], title: str | None) -> tupl
         spec = get_problem(normalized["problem"])
         label = spec.case_label(spec.parse(normalized["params"]))
         return normalized, title or f"{spec.title}: {label} ({get_solver(normalized['solver']).title})"
+    if kind == "export":
+        # Whether each job can be exported is checked by JobManager.submit, which reads the jobs.
+        normalized = parse_export_request(request)
+        return normalized, title or "Export " + " + ".join(f"J{job_id}" for job_id in normalized["jobs"])
 
     plan = parse_request(request)
     titles = " + ".join(get_problem(key).title for key in plan.problems)
@@ -399,8 +406,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/jobs", status_code=201)
     async def create_job(request: Request, body: JobBody) -> dict[str, Any]:
         normalized, title = await run_in_threadpool(validate_job, body.kind, body.request, body.title, pypy_available())
+        return await submit(request, body.kind, normalized, title)
+
+    async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str) -> dict[str, Any]:
         manager = manager_of(request)
-        return manager.summary(manager.submit(body.kind, normalized, title))
+        if kind != "export":
+            return manager.summary(manager.submit(kind, normalized, title))
+        # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
+        try:
+            job = await run_in_threadpool(manager.submit, kind, normalized, title)
+        except OSError as exc:
+            full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
+            raise HTTPException(507 if full else 500, f"The export's snapshot could not be written: {exc}") from None
+        return manager.summary(job)
 
     @app.get("/api/jobs/{job_id}")
     async def get_job(request: Request, job_id: int) -> dict[str, Any]:
@@ -459,8 +477,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stored = await saved_request(request, job)
         saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))
         normalized, title = await run_in_threadpool(validate_job, job.kind, saved, job.title, pypy_available())
-        manager = manager_of(request)
-        return manager.summary(manager.submit(job.kind, normalized, title))
+        return await submit(request, job.kind, normalized, title)
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:
@@ -490,7 +507,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         path = job.workdir / name
         if name not in DOWNLOADABLE_FILES or not path.is_file():
             raise HTTPException(404, "File not found")
-        return FileResponse(path, filename=f"{job.label}_{name}", media_type="text/plain")
+        return FileResponse(path, filename=f"{job.label}_{name}", media_type=DOWNLOADABLE_FILES[name])
 
     @app.get("/api/jobs/{job_id}/cnf")
     async def cnf_lines(

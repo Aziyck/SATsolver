@@ -1,5 +1,5 @@
 """
-Job manager: runs solve/generate/benchmark jobs in worker processes.
+Job manager: runs solve/generate/benchmark/export jobs in worker processes.
 
 - Each job runs in its own process (spawn start method on every OS), so a
   CPU-heavy solver never blocks the server and can be stopped for good.
@@ -27,7 +27,9 @@ from typing import Any, Callable
 
 from problems import get_problem
 from sat_core.environment import machine_facts
+from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, write_snapshot
 from sat_core.jobs import recorded_interpreter, run_job
+from sat_core.params import ParamError
 from sat_core.runtime import (
     EVENT_CANCELLED,
     EVENT_CNF_FEATURES,
@@ -291,6 +293,8 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
+        # Exports whose snapshot is being written: their folder exists before the job is listed.
+        self.exports_in_submit = 0
         self._load()
 
     # -- persistence ---------------------------------------------------------
@@ -323,6 +327,8 @@ class JobManager:
                 row_count=counts.get(record["id"], 0),
             )
             job.logs = deque(record.get("logs") or [], maxlen=self.settings.log_lines_per_job)
+            # A worker that died or was terminated left them; a half-written zip is never served.
+            self._drop_export_leftovers(job)
             self.jobs[job.id] = job
 
     def _persist(self, job: Job, **extra: Any) -> None:
@@ -449,6 +455,13 @@ class JobManager:
     # -- lifecycle ------------------------------------------------------------
 
     def submit(self, kind: str, request: dict[str, Any], title: str) -> Job:
+        """Store, list and queue a job. Call it off the event loop: an export writes its snapshot here.
+
+        An export whose sources cannot be exported raises ParamError, and one whose snapshot cannot
+        be written raises OSError; neither leaves a job behind.
+        """
+
+        sources = self._export_sources(request) if kind == "export" else None
         created = now_iso()
         stored, files = split_cnf_text(request)
         job_id = self.store.insert_job(
@@ -456,6 +469,20 @@ class JobManager:
         )
         workdir = self.settings.jobs_dir / str(job_id)
         self.store.update_job(job_id, workdir=str(workdir))
+        if sources is not None:
+            # Before the job is listed, so _schedule cannot start it while the file is incomplete.
+            # Meanwhile reset_numbering must not delete the folder: exports_in_submit stops it.
+            with self.lock:
+                self.exports_in_submit += 1
+            try:
+                self._write_snapshot(workdir, sources)
+            except BaseException:
+                shutil.rmtree(workdir, ignore_errors=True)
+                self.store.delete_job(job_id)
+                raise
+            finally:
+                with self.lock:
+                    self.exports_in_submit -= 1
         job = Job(
             id=job_id,
             kind=kind,
@@ -482,6 +509,62 @@ class JobManager:
         self.publish_job(job)
         self._schedule()
         return job
+
+    def _export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:
+        """The snapshot's line of each source benchmark; ParamError on "jobs" when one cannot be exported."""
+
+        sources = []
+        for job_id in request["jobs"]:
+            with self.lock:
+                source = self.jobs.get(job_id)
+                if source is None or source.kind != "benchmark":
+                    raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+                if source.status in ACTIVE:
+                    raise ParamError({"jobs": f"{source.label} is {source.status}: export it once it has finished"})
+                version = (source.result or {}).get("cnf_features_version")
+                if version is None:
+                    raise ParamError({"jobs": f"{source.label} has no CNF features: it ran before they were computed"})
+                header = {"label": source.label, "id": source.id, "cnf_features_version": version, "environment": source.environment}
+            try:
+                # With the formula texts: the zip rebuilds the cases from it, and the manifest keeps it.
+                full = self.full_request(source)
+            except MissingFormula as exc:
+                raise ParamError({"jobs": f"{source.label}: the formula file {exc} is missing from its folder"}) from None
+            if full is None:
+                raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+            sources.append({**header, "request": full})
+        return sources
+
+    def _write_snapshot(self, workdir: Path, sources: list[dict[str, Any]]) -> None:
+        """The export job's snapshot: the rows as stored and their features table entries (ADR 0010)."""
+
+        def load_rows(job_id: int) -> list[dict[str, Any]]:
+            # From the store, not job.rows: the rows of every source would otherwise stay in memory (#104).
+            # Outside self.lock, like full_request: parsing many rows must not hold up every other job.
+            rows = self.store.load_rows(job_id)
+            with self.lock:
+                if job_id not in self.jobs:
+                    # Deleted since _export_sources checked it: its rows may be gone already.
+                    raise ParamError({"jobs": f"J{job_id} was deleted while the export was being created"})
+            return rows
+
+        def load_entry(sha256: str, version: int) -> dict[str, Any] | None:
+            with self.lock:
+                return self.store.load_cnf_features(sha256, version)
+
+        workdir.mkdir(parents=True, exist_ok=True)
+        write_snapshot(workdir / SNAPSHOT_FILE, sources, load_rows, load_entry)
+
+    @staticmethod
+    def _drop_export_leftovers(job: Job) -> None:
+        """Delete the snapshot and the partial zip of an export job that ended without its own clean-up."""
+
+        if job.kind == "export":
+            for name in (SNAPSHOT_FILE, PARTIAL_ZIP):
+                try:
+                    (job.workdir / name).unlink(missing_ok=True)
+                except OSError:
+                    pass  # the next start tries again
 
     def _schedule(self) -> None:
         with self.lock:
@@ -668,6 +751,8 @@ class JobManager:
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
             job.process = None
             self.publish_job(job)
+        # A worker terminated after a Stop, or killed, did not delete them itself.
+        self._drop_export_leftovers(job)
         self._schedule()
 
     # -- actions --------------------------------------------------------------
@@ -683,6 +768,7 @@ class JobManager:
                 self._log(job, "Cancelled before it started.")
                 self._persist(job)
                 self.publish_job(job)
+                self._drop_export_leftovers(job)
                 return job
             job.cancel_event.set()
             self._log(job, "Cancel requested; stopping at the next solver checkpoint.")
@@ -725,7 +811,7 @@ class JobManager:
         """Start job numbers from J1 again; refused while any job exists."""
 
         with self.lock:
-            if self.jobs:
+            if self.jobs or self.exports_in_submit:
                 raise RuntimeError("Delete every job first: numbers restart only when the job list is empty.")
             # Leftover folders (a delete that could not remove its folder)
             # would otherwise end up inside the new J1, J2, ...

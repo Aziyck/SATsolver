@@ -165,7 +165,7 @@ DISKS.push(
     id: "job-folder",
     zone: "server",
     label: "Job folders",
-    explain: "One folder per job for its large files, the formula and the model, kept outside the database; the folder is deleted with the job.",
+    explain: "One folder per job for its large files, kept outside the database: the formula and the model, or an export's snapshot and zip. The folder is deleted with the job.",
     sub: "output/jobs/N: instance.cnf, model.txt",
     lifetime: "kept until the job is deleted",
     icon: "folder",
@@ -282,7 +282,7 @@ worker("2", 600);
 
 // Chips (labels and messages) stay clear of each other and of a box's text ("no chip covers" in
 // frontend/e2e/visualisation.spec.ts). A chip may lie over a box's border on purpose: put(), token,
-// patch, lines, results, "cnf view, inputs, delete" and the label of the cancel flag sit on the edge
+// patch, lines, results, "cnf view, inputs, snapshot, delete" and the label of the cancel flag sit on the edge
 // of a row or a disk, because the lines they name start or end there and the gap has no room.
 
 channel("http", "http", ["page", "r"], ["event-loop", "l"], { label: "HTTP", both: true });
@@ -303,15 +303,16 @@ channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
 
 // Every server thread that reads or changes jobs takes JobManager.lock first
-// (sat_web/manager.py: submit and cancel on the event loop, rows and delete on
-// the endpoint pool, _apply on the reader thread, force_stop on the Stop timer).
+// (sat_web/manager.py: submit and cancel on the event loop, rows, delete and an
+// export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer).
 channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
-// The manager calls the Store while it holds its lock; the Store never calls back. Two calls skip
+// The manager calls the Store while it holds its lock; the Store never calls back. Three calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
 // folder (stored_request loads it without them: the row view then reads only its row's file);
+// an export's submit loads its sources' rows for the snapshot;
 // compact, after Restart numbering, rewrites the file under the Store's own lock only.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
 
@@ -319,14 +320,16 @@ channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offs
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });
 // The mirror reads the same run token the main thread asks (stop_requested).
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
-// A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder
-// (sat_core/jobs.py). The server writes a pasted formula to inputs/ when the job is
-// submitted (JobManager.submit, on the event loop), serves the two files for download on
-// the event loop, and on the endpoint pool reads instance.cnf for the CNF viewer, reads
-// inputs/ back (full_request) and deletes the folder with the job (sat_web/api.py, manager.py).
-channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "write", lane: 0.75 });
+// A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder; an
+// export job reads snapshot.jsonl, writes export.zip and deletes the snapshot (sat_core/jobs.py).
+// The server writes a pasted formula to inputs/ when the job is submitted (JobManager.submit,
+// on the event loop), and an export's snapshot when the export is submitted (on the endpoint
+// pool). It serves the three downloads on the event loop, and on the endpoint pool reads
+// instance.cnf for the CNF viewer, reads inputs/ back (full_request) and deletes the folder
+// with the job (sat_web/api.py, manager.py).
+channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "read, write", lane: 0.75 });
 channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "inputs, download", offset: 52, labelAt: 0.75 });
-channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, inputs, delete", offset: 62, labelAt: 0.25 });
+channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, inputs, snapshot, delete", offset: 62, labelAt: 0.25 });
 
 // -- layout ------------------------------------------------------------------------
 

@@ -29,6 +29,16 @@ from sat_core.benchmark import display_params, parse_request, parse_timeout, run
 from sat_core.cnf_features import CNF_FEATURES_VERSION, cnf_features
 from sat_core.dimacs import app_header_comment, save_dimacs
 from sat_core.environment import UNKNOWN_INTERPRETER, pypy_path, run_environment
+from sat_core.export import (
+    MACHINE_COLUMNS,
+    PARTIAL_ZIP,
+    SNAPSHOT_FILE,
+    ZIP_FILE,
+    machine_cells,
+    parse_export_request,
+    read_snapshot,
+    write_export_zip,
+)
 from sat_core.models import STATUS_CANCELLED, InstanceSummary, ProblemInstance, SolveOutcome
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -293,7 +303,52 @@ def benchmark_job(request: dict[str, Any], workdir: str | None, emit_event: Emit
     return len(run_benchmark(plan, event_callback=emit_event, cancel_token=token)) == plan.total_runs
 
 
-JOB_FUNCTIONS = {"solve": solve_job, "generate": generate_job, "benchmark": benchmark_job}
+def export_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken) -> bool:
+    """
+    Write the extended export of the snapshot in `workdir` to export.zip there (plan benchmark-export, MUST 12).
+
+    The server wrote the snapshot when it created the job; this process reads only that file, never
+    the database (ADR 0010). The snapshot is deleted when the job ends, however it ends. Progress
+    counts cases; only the CNF files rebuild cases, so without them it jumps from 0 to the end.
+    """
+
+    files = parse_export_request(request)["files"]
+    folder = Path(workdir or ".")
+    snapshot, partial = folder / SNAPSHOT_FILE, folder / PARTIAL_ZIP
+    try:
+        sources, features, fingerprint = read_snapshot(snapshot)
+        cases = len({(source.id, row["case_index"]) for source in sources for row in source.rows})
+        runs = sum(len(source.rows) for source in sources)
+        emit_event(RunEvent(EVENT_LOG, f"Exporting {runs} runs of {cases} cases from {', '.join(s.label for s in sources)}"))
+        emit_event(RunEvent(EVENT_PROGRESS, f"0/{cases} cases", current=0, total=cases))
+
+        def progress(done: int, total: int) -> None:
+            emit_event(RunEvent(EVENT_PROGRESS, f"{done}/{total} cases", current=done, total=total))
+
+        # The commit of the code that writes the zip, as runs.csv writes it ("-dirty" for changed code).
+        commit = machine_cells(run_environment({}))[MACHINE_COLUMNS.index("wizsat_commit")]
+        manifest = write_export_zip(
+            partial, sources, features, files, commit=commit, fingerprint=fingerprint, token=token, progress=progress
+        )
+        if manifest is None:
+            return False  # stopped: write_export_zip deleted the partial zip
+        partial.replace(folder / ZIP_FILE)
+    finally:
+        snapshot.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
+    mismatched = len(manifest["mismatched_cases"])
+    if mismatched:
+        emit_event(RunEvent(EVENT_LOG, f"{mismatched} case{'s' if mismatched != 1 else ''} did not match the stored hash; their CNF files are left out"))
+    emit_event(
+        RunEvent(
+            EVENT_RESULT,
+            payload={"fingerprint": fingerprint, "files": manifest["files"], "cases": cases, "runs": runs, "mismatched_cases": mismatched},
+        )
+    )
+    return True
+
+
+JOB_FUNCTIONS = {"solve": solve_job, "generate": generate_job, "benchmark": benchmark_job, "export": export_job}
 # The kinds whose work runs in run_solver, so under WIZSAT_SOLVER_PYTHON when it is set.
 SOLVER_KINDS = {"solve", "benchmark"}
 

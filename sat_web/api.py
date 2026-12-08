@@ -33,12 +33,13 @@ from sat_core.benchmark import DEFAULT_TIMEOUT, DPLL_FALLBACK_RULE, MAX_BENCHMAR
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
-from sat_core.export import ZIP_FILE, parse_export_request, rows_to_csv
+from sat_core.export import ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
+from sat_web.lifecycle import ACTIVE
 from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
 
@@ -60,6 +61,11 @@ class ParamsBody(BaseModel):
 
 class PlanBody(BaseModel):
     request: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExportEstimateBody(BaseModel):
+    jobs: Any = None  # checked by parse_export_request, so a bad value is a 422 naming the field
+    files: Any = Field(default_factory=list)
 
 
 class ClearBody(BaseModel):
@@ -374,6 +380,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if entry is None:
             raise HTTPException(404, "No CNF features are stored for this hash")
         return entry
+
+    @app.post("/api/exports/estimate")
+    async def estimate_export_size(request: Request, body: ExportEstimateBody) -> dict[str, Any]:
+        """The size of each file of an extended export, for the dialog. It rebuilds no case and starts no job."""
+
+        normalized = parse_export_request(body.model_dump())
+        manager = manager_of(request)
+
+        def work() -> dict[str, Any]:
+            sources = []
+            for job_id in normalized["jobs"]:
+                # The same refusals as JobManager.submit makes for an export job, in the same words.
+                with manager.lock:
+                    job = manager.jobs.get(job_id)
+                    if job is None or job.kind != "benchmark":
+                        raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+                    if job.status in ACTIVE:
+                        raise ParamError({"jobs": f"{job.label} is {job.status}: export it once it has finished"})
+                    version = (job.result or {}).get("cnf_features_version")
+                    if version is None:
+                        raise ParamError({"jobs": f"{job.label} has no CNF features: it ran before they were computed"})
+                    label, environment = job.label, job.environment
+                try:
+                    # With the formula texts, as the snapshot and the manifest hold the request.
+                    full = manager.full_request(job)
+                except MissingFormula as exc:
+                    raise ParamError({"jobs": f"{label}: the formula file {exc} is missing from its folder"}) from None
+                if full is None:
+                    raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+                # Cached in job.rows like the Results page's /rows, which has loaded them before the dialog opens.
+                sources.append(ExportSource(label, job_id, full, version, manager.rows(job), environment))
+            # The latest stored entry of a hash, whatever the benchmark's version: its counts do not change between versions.
+            return estimate_export(sources, manager.cnf_features, normalized["files"])
+
+        return await run_in_threadpool(work)
 
     @app.post("/api/problems/{key}/preview")
     async def preview(key: str, body: ParamsBody) -> dict[str, Any]:

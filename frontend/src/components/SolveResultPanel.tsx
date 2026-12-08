@@ -75,6 +75,10 @@ export function SolveResultPanel({
     setTab(value);
   };
 
+  // The delete drops this job from the cache, and the page unmounts this panel before a per-call
+  // onSuccess could run; the promise still resolves. A failure is shown by useJobActions.
+  const remove = (id: number) => actions.remove.mutateAsync(id).then(onDeleted, () => undefined);
+
   if (isLoading) return <Loader />;
   if (isError || !job) {
     return (
@@ -140,7 +144,7 @@ export function SolveResultPanel({
                     color="red"
                     size="xs"
                     aria-label="Delete job"
-                    onClick={() => actions.remove.mutate(job.id, { onSuccess: onDeleted })}
+                    onClick={() => remove(job.id)}
                   >
                     <IconTrash size={14} />
                   </Button>

@@ -163,9 +163,9 @@ task skips this step.
   continue. The cost of the change, a difficulty level or a hard trigger is
   never the reason for a ruling.
 - **A fix in a hard area.** When the right fix needs a file that matches a
-  hard trigger, build the right fix and do not design around it. In
-  `/do-item`, stop and name `/do-item-hard <ID>` as step 5 does; the work
-  stays in the tree.
+  hard trigger, do not design around it. In `/do-item`, stop before building
+  it and name `/do-item-hard <ID>`, as step 5 does; the work done so far
+  stays in the tree. In `/do-item-hard`, build the right fix.
 - Stop and ask only for: a `Needs decision`; a choice that no ruling may
   settle (above); an action that can lose data or cannot be undone; anything
   security-sensitive; something a plan's Non-goals exclude; or a design that

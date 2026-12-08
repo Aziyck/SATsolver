@@ -23,13 +23,12 @@ import io
 import json
 import re
 from dataclasses import asdict, dataclass
-from functools import lru_cache
 from typing import Any, Iterable, Mapping, Sequence, TextIO
 
 from problems import all_problems
 from problems.base import ProblemSpec
-from sat_core.cnf_features import CNF_FEATURE_SPECS, cnf_features
-from sat_core.models import ENCODING_FAILED, STATUSES, BenchmarkRow, ProblemInstance
+from sat_core.cnf_features import CNF_FEATURE_SPECS
+from sat_core.models import ENCODING_FAILED, STATUSES, BenchmarkRow
 from sat_core.params import ParamField
 from sat_core.solver_registry import STAT_SPECS
 
@@ -421,39 +420,8 @@ _PARAMETER_NOTES = {
 }
 
 
-@lru_cache(maxsize=1)
-def _feature_types() -> dict[str, str]:
-    """The type of each feature column, read from the values the catalogue computes for a sample formula.
-
-    The catalogue gives a unit but no type, and a unit does not tell a count from a mean. The type of a
-    field does not depend on the formula, and the sample is chosen so that no field is empty (a
-    random 3-SAT problem type has a threshold ratio, and the formula has no conflict). A field that is
-    empty for the sample has no type to read, so it raises: extend the sample.
-    """
-
-    sample = ProblemInstance(
-        name="sample", problem_type="random_3sat", clauses=[[1, 2, 3], [-1, 2], [-2, -3, 1], [3, -1, 2]]
-    )
-    values = cnf_features(sample)
-    types = {}
-    for key in FEATURE_KEYS:
-        value = values[key]
-        if value is None:
-            raise ValueError(f"The sample formula gives no value for {key}, so its type is unknown")
-        if isinstance(value, bool):
-            types[key] = "boolean"
-        elif isinstance(value, int):
-            types[key] = "integer"
-        elif isinstance(value, float):
-            types[key] = "number"
-        else:
-            types[key] = "text"
-    return types
-
-
 def _feature_columns() -> list[Column]:
-    types = _feature_types()
-    return [Column(spec.key, types[spec.key], spec.unit, spec.group, spec.meaning) for spec in CNF_FEATURE_SPECS]
+    return [Column(spec.key, spec.type, spec.unit, spec.group, spec.meaning) for spec in CNF_FEATURE_SPECS]
 
 
 def _statistic_columns() -> list[Column]:

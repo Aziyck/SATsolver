@@ -9,8 +9,8 @@ const SHA = "ab".repeat(32);
 
 const CATALOG = catalog({
   cnf_features: [
-    { key: "cnf_clauses", label: "Clauses", unit: "clauses", group: "Size", meaning: "Number of clauses." },
-    { key: "cnf_unit_share", label: "Unit clauses", unit: "fraction", group: "Clause lengths", meaning: "Share of unit clauses." },
+    { key: "cnf_clauses", label: "Clauses", unit: "clauses", type: "integer", group: "Size", meaning: "Number of clauses." },
+    { key: "cnf_unit_share", label: "Unit clauses", unit: "fraction", type: "number", group: "Clause lengths", meaning: "Share of unit clauses." },
   ],
 });
 
@@ -39,6 +39,14 @@ describe("CnfFeaturesSection", () => {
     expect(screen.getByText("Unit clauses")).toBeTruthy();
     expect(screen.getByText("0.25")).toBeTruthy();
     expect(screen.getByText("fraction")).toBeTruthy();
+  });
+
+  it("formats a value by the type of its spec, not by the type of the JSON value", () => {
+    // 12345 is whole, yet a number is shown to four significant digits and a count in full.
+    renderSection({ cnf_sha256: SHA, cnf_features: features({ cnf_clauses: 12345, cnf_unit_share: 12345 }) });
+    open();
+    expect(screen.getByText("12,345")).toBeTruthy();
+    expect(screen.getByText("12,350")).toBeTruthy();
   });
 
   it("explains a feature when its name is hovered", async () => {

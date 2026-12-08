@@ -9,9 +9,13 @@ page defines every field: what it counts, how, its unit and range, and why
 it is worth having in a statistical analysis of solver performance.
 
 The code is `sat_core/cnf_features.py`. Its catalogue, `CNF_FEATURE_SPECS`,
-holds each field's key, label, unit, group and a one-line meaning; the Solve
+holds each field's key, label, unit, type, group and a one-line meaning; the Solve
 page and the benchmark run drawer read labels, units and hover texts from
-it. `tests/test_cnf_features.py` checks that this page has one entry per
+it. The type is `text`, `integer`, `number` or `boolean`, the four types of the
+export's data dictionary: a `number` is a float even when its value is whole.
+The browser formats a value by it, and the export reads it for `dictionary.json`.
+`tests/test_cnf_features.py` checks that each computed value has the type of its
+spec, and that this page has one entry per
 catalogue key and works every field out by hand on small formulas.
 
 Related notes: [encodings](encodings.md), [CDCL](cdcl.md),
@@ -79,6 +83,8 @@ catalogue:
 **CNF hash.** The SHA-256 of the canonical DIMACS text, as 64 lowercase
 hexadecimal characters (rule above). No unit.
 
+Type: text.
+
 Why: it is the join key between runs and formulas. Runs of the same formula
 across solvers, repeats and benchmarks share it, so an analysis can group by
 formula, and `sha256sum` of an exported CNF file equals the hash in its rows.
@@ -90,6 +96,8 @@ formula, and `sha256sum` of an exported CNF file equals the hash in its rows.
 **Variables.** `n`, the number of distinct variables that occur in at least
 one clause. Unit: variables. Range: integer, 0 or more.
 
+Type: integer.
+
 Why: the basic size of the search space (2^n assignments). Equal to the
 row's `variables`.
 
@@ -97,6 +105,8 @@ row's `variables`.
 
 **Largest variable.** The largest variable number used, 0 for a formula
 without literals. No unit. Range: integer, at least `cnf_variables`.
+
+Type: integer.
 
 Why: when it is above `cnf_variables`, the numbering has gaps. Solvers that
 size their arrays by it (CDCL does) pay memory for unused numbers, and it is
@@ -107,6 +117,8 @@ the number in the canonical header.
 **Clauses.** `m`, the number of clauses, duplicates and empty clauses
 included. Unit: clauses. Range: integer, 0 or more.
 
+Type: integer.
+
 Why: the second size measure; propagation cost grows with it. Equal to the
 row's `clauses`.
 
@@ -115,6 +127,8 @@ row's `clauses`.
 **Literal occurrences.** `L`, the total length of all clauses. Unit:
 literals. Range: integer, 0 or more.
 
+Type: integer.
+
 Why: the size of the formula as a solver stores it; memory and the cost of
 one pass over the clauses are proportional to it.
 
@@ -122,6 +136,8 @@ one pass over the clauses are proportional to it.
 
 **Clauses per variable.** `m / n`; `null` when `n` is 0. Unit:
 clauses/variable. Range: 0 or more.
+
+Type: number.
 
 Why: the classic predictor of hardness for random formulas. For uniform
 random 3-SAT, formulas are almost always satisfiable well below about 4.27
@@ -138,6 +154,8 @@ count). The shares below divide by `m` and are `null` for the empty formula.
 **Shortest clause.** The fewest literals in a clause; 0 when an empty clause
 is present. Unit: literals. Range: integer, 0 or more; `null` when `m` is 0.
 
+Type: integer.
+
 Why: 0 means the formula is trivially UNSAT; 1 means unit clauses that
 propagation acts on at once.
 
@@ -145,6 +163,8 @@ propagation acts on at once.
 
 **Mean clause length.** `L / m`. Unit: literals. Range: 0 or more; `null`
 when `m` is 0.
+
+Type: number.
 
 Why: separates mostly binary encodings (cheap propagation) from formulas of
 long clauses (weak propagation, large learned clauses).
@@ -154,6 +174,8 @@ long clauses (weak propagation, large learned clauses).
 **Longest clause.** The most literals in a clause. Unit: literals. Range:
 integer, 0 or more; `null` when `m` is 0.
 
+Type: integer.
+
 Why: one very long clause (an "at least one of" over many variables) is a
 typical mark of an encoding, and it costs every pass that scans clauses.
 
@@ -161,6 +183,8 @@ typical mark of an encoding, and it costs every pass that scans clauses.
 
 **Unit clauses.** Clauses with exactly one literal, divided by `m`. Unit:
 fraction. Range: [0, 1]; `null` when `m` is 0.
+
+Type: number.
 
 Why: unit clauses fix variables before any decision (see
 `cnf_root_units`); fixed givens of a puzzle show up here. Part of the
@@ -171,6 +195,8 @@ clause-length features of SATzilla [3, 4].
 **Binary clauses.** Clauses with exactly two literals, divided by `m`. Unit:
 fraction. Range: [0, 1]; `null` when `m` is 0.
 
+Type: number.
+
 Why: 2-SAT is solvable in linear time [5], and binary clauses drive most of
 the propagation in structured formulas (the "at most one" constraints of
 Sudoku, N-Queens and colouring encodings) [3].
@@ -180,6 +206,8 @@ Sudoku, N-Queens and colouring encodings) [3].
 **Ternary clauses.** Clauses with exactly three literals, divided by `m`.
 Unit: fraction. Range: [0, 1]; `null` when `m` is 0.
 
+Type: number.
+
 Why: 1 for random 3-SAT; any other value says the formula is not a plain
 3-CNF [3].
 
@@ -188,6 +216,8 @@ Why: 1 for random 3-SAT; any other value says the formula is not a plain
 **Horn clauses.** Clauses with at most one positive literal, divided by `m`.
 An empty clause and a clause of negative literals only are Horn. Unit:
 fraction. Range: [0, 1]; `null` when `m` is 0.
+
+Type: number.
 
 Why: a formula of Horn clauses only is solvable in linear time by unit
 propagation [6]; a high share hints that propagation will do much of the
@@ -203,6 +233,8 @@ and `q(v)` of `-v`.
 **Positive literals.** Positive literal occurrences divided by `L`. Unit:
 fraction. Range: [0, 1]; `null` when `L` is 0.
 
+Type: number.
+
 Why: a strong skew towards one sign makes "set everything false" (or true)
 a good first guess, which decision heuristics and phase saving exploit. The
 counterpart of SATzilla's positive/negative ratio [3].
@@ -211,6 +243,8 @@ counterpart of SATzilla's positive/negative ratio [3].
 
 **Pure variables.** Variables with `p(v) = 0` or `q(v) = 0`, that is,
 occurring with one sign only. Unit: variables. Range: integer, 0 to `n`.
+
+Type: integer.
 
 Why: a pure literal can be set true without losing any model, which removes
 all its clauses (the pure literal rule of DPLL [7]).
@@ -223,6 +257,8 @@ repeat until no literal is pure. The field is the number of variables that
 no longer occur in any remaining clause, whichever way they lost their
 clauses. Unit: variables. Range: integer, from `cnf_pure_variables` to `n`.
 
+Type: integer.
+
 Why: measures how far the cheapest simplification alone shrinks the
 formula. Equal to `n`, with no empty clause, means pure literal elimination
 alone satisfies the formula.
@@ -234,6 +270,8 @@ alone satisfies the formula.
 variable is pure. The field is the mean over the `n` variables. Unit: ratio.
 Range: [0, 1]; `null` when `n` is 0.
 
+Type: number.
+
 Why: balanced variables give a decision heuristic no hint which value to
 try, and random formulas are balanced while encodings usually are not. A
 variable-level version of SATzilla's balance features [3].
@@ -243,6 +281,8 @@ variable-level version of SATzilla's balance features [3].
 **Polarity balance, std.** Population standard deviation of the
 per-variable balance. Unit: ratio. Range: [0, 0.5]; `null` when `n` is 0.
 
+Type: number.
+
 Why: tells a formula of uniformly balanced variables from one that mixes
 balanced and one-sided variables with the same mean.
 
@@ -251,12 +291,16 @@ balanced and one-sided variables with the same mean.
 **Polarity balance, min.** The lowest per-variable balance. Unit: ratio.
 Range: [0, 1]; `null` when `n` is 0.
 
+Type: number.
+
 Why: 0 exactly when some variable is pure.
 
 ### `cnf_polarity_balance_max`
 
 **Polarity balance, max.** The highest per-variable balance. Unit: ratio.
 Range: [0, 1]; `null` when `n` is 0.
+
+Type: number.
 
 Why: below 1, no variable occurs equally often in both signs.
 
@@ -272,6 +316,8 @@ literal.
 **Variable degree, mean.** `L / n`. Unit: occurrences. Range: at least 1;
 `null` when `n` is 0.
 
+Type: number.
+
 Why: how many clauses a decision on a typical variable touches. For random
 k-SAT it is `k * m / n` [3].
 
@@ -280,6 +326,8 @@ k-SAT it is `k * m / n` [3].
 **Variable degree, std.** Population standard deviation of the degrees.
 Unit: occurrences. Range: 0 or more; `null` when `n` is 0.
 
+Type: number.
+
 Why: near 0 for random formulas, where all variables look alike; large when
 a few variables appear everywhere [3].
 
@@ -287,6 +335,8 @@ a few variables appear everywhere [3].
 
 **Variable degree, max.** The highest degree. Unit: occurrences. Range:
 integer, 1 or more; `null` when `n` is 0.
+
+Type: integer.
 
 Why: a variable in a large share of the clauses is a natural first
 decision, and a hub that heuristics such as VSIDS find quickly.
@@ -304,6 +354,8 @@ Unit: ratio. Range: [0, 1 - 1/n]: 0 when every variable has the same
 degree, towards 1 when a few variables carry most occurrences; `null` when
 `n` is 0.
 
+Type: number.
+
 Why: one scale-free number for how uneven the degrees are. Industrial
 formulas have heavy-tailed (power-law-like) degree distributions, random
 ones do not, and solvers behave differently on the two [9].
@@ -316,6 +368,8 @@ ones do not, and solvers behave differently on the two [9].
 in which two variables are joined when some clause holds both. Unit:
 components. Range: integer, 0 to `n`.
 
+Type: integer.
+
 Why: separate components are independent subproblems; the formula is
 satisfiable exactly when each of them is. More than 1 usually means a
 generator glued unrelated parts, or a variable occurs only in unit clauses.
@@ -324,6 +378,8 @@ generator glued unrelated parts, or a variable occurs only in unit clauses.
 
 **Largest component.** Variables in the largest component divided by `n`.
 Unit: fraction. Range: (0, 1]; `null` when `n` is 0.
+
+Type: number.
 
 Why: 1 means one connected problem. A small share means the solver works
 on many small problems, which a solver that does not split the formula
@@ -339,6 +395,8 @@ is no unit clause; `null` when propagation meets a conflict (which variables
 were fixed before the conflict depends on clause order, and the features
 must not). Unit: variables. Range: integer, 0 to `n`, or `null`.
 
+Type: integer.
+
 Why: these variables are decided before the search starts; `n` minus this
 count is the part left for search. A cheap version of SATzilla's
 unit-propagation probing [3, 4].
@@ -349,6 +407,8 @@ unit-propagation probing [3, 4].
 decisions falsifies a clause, including when the formula contains an empty
 clause or two opposite unit clauses. No unit. Range: `true` or `false`
 (`null` only with `error`).
+
+Type: boolean.
 
 Why: `true` proves the formula UNSAT without search; every complete solver
 answers at once. `false` proves nothing.
@@ -363,6 +423,8 @@ graph is symmetric under negating every literal, so each such component has
 a mirror image (its literals negated); a component and its mirror count
 once. Unit: classes. Range: integer, 0 or more.
 
+Type: integer.
+
 Why: each class can be replaced by one literal without changing
 satisfiability, which preprocessors do (equivalent literal substitution
 [11]). A class that holds both `x` and `-x` (its own mirror image) proves
@@ -373,6 +435,8 @@ the binary clauses, and so the formula, UNSAT [5].
 **Equivalent variables.** Variables that lie in an implication class
 together with a different variable: each is equal to that variable, or to
 its negation, in every model. Unit: variables. Range: integer, 0 to `n`.
+
+Type: integer.
 
 Why: counts the variables that equivalent literal substitution would
 remove, so the formula's effective size is smaller by up to this many [11].
@@ -387,6 +451,8 @@ for an instance of the Random 3-SAT problem (`random_3sat`), `null` for
 every other problem. 4.267 is the satisfiability threshold of uniform random
 3-SAT predicted by statistical physics [2]. Unit: ratio. Range: 0 or more,
 or `null`.
+
+Type: number.
 
 Why: puts formulas of different sizes on one axis where 1 is the
 phase transition: below it formulas are mostly satisfiable and easy, near
@@ -409,6 +475,8 @@ comparable only between formulas compressed at the same level).
 Unit: ratio. Range: above 0, usually below 1 (a very short text can
 compress to slightly more than its size).
 
+Type: number.
+
 Why: an informal, cheap measure of regularity: structured encodings repeat
 the same clause patterns and compress well (low ratio), random formulas do
 not. There is no standard reference for it as a SAT feature; treat it as an
@@ -420,6 +488,8 @@ exploratory variable.
 
 **Time to compute.** Wall-clock seconds spent computing all the features of
 this formula. Unit: s. Range: 0 or more.
+
+Type: number.
 
 Why: it shows what the features cost. It is never part of a run's `elapsed`
 and never counts against a run's time limit. It is the one field that

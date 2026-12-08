@@ -13,6 +13,8 @@ import unittest
 import zlib
 from unittest import mock
 
+import problems  # noqa: F401  (registers every problem)
+from problems.base import all_problems
 from problems.random_3sat import Random3SAT
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.dimacs import canonical_dimacs
@@ -64,6 +66,34 @@ class CatalogueTests(unittest.TestCase):
             self.assertIsInstance(spec.unit, str, spec.key)
         self.assertNotIn("version", KEYS)
         self.assertNotIn("error", KEYS)
+
+    def test_every_spec_has_one_of_the_four_types_of_the_data_dictionary(self):
+        for spec in CNF_FEATURE_SPECS:
+            self.assertIn(spec.type, {"text", "integer", "number", "boolean"}, spec.key)
+
+    def test_a_spec_with_an_unknown_type_fails_when_it_is_declared(self):
+        from sat_core.cnf_features import _spec
+
+        with self.assertRaisesRegex(ValueError, "cnf_x: unknown feature type 'float'"):
+            _spec("cnf_x", "X", "", "float", "Size", "A misspelt type.")
+
+    def test_every_computed_value_has_the_type_of_its_spec(self):
+        # A type is what a consumer formats by, so a value of another type (a float where the
+        # spec says integer, a bool where it says integer) must fail here.
+        python_type = {"text": str, "integer": int, "number": float, "boolean": bool}
+        formulas = [(problem.key, problem.build(problem.parse({}))) for problem in all_problems() if problem.key != "dimacs"]
+        formulas.append(("empty", instance([])))
+        formulas.append(("conflict", instance([[1], [-1], []], problem_type=Random3SAT.key)))
+        formulas.append(("random_3sat", instance([[a, b, c] for a in (1, -1) for b in (2, -2) for c in (3, -3)], problem_type=Random3SAT.key)))
+        self.assertGreater(len(formulas), 5)  # the problems differ in shape, so their values differ in type
+        for name, built in formulas:
+            values = cnf_features(built)
+            for spec in CNF_FEATURE_SPECS:
+                value = values[spec.key]
+                if value is None:
+                    continue
+                with self.subTest(formula=name, key=spec.key):
+                    self.assertIs(type(value), python_type[spec.type])
 
     def test_the_doc_page_has_one_entry_per_catalogue_key(self):
         # MUST 9: each key is a "### `cnf_...`" heading, and no heading names a key the catalogue lost.

@@ -2,8 +2,9 @@
 CNF features: a stable identity and cheap structural measures of a formula.
 
 `cnf_features(instance)` is the one entry point; `CNF_FEATURE_SPECS` is the
-one description of every field (key, label, unit, group, meaning), so labels
-and units are read from it and never hard-coded elsewhere. Every field is
+one description of every field (key, label, unit, type, group, meaning), so
+labels, units and types are read from it and never hard-coded elsewhere; a
+consumer formats a value by its spec's type, not by the value. Every field is
 defined in docs/algorithms/cnf-features.md.
 
 Terms used in the definitions below: a *literal occurrence* is one literal in
@@ -29,7 +30,7 @@ import hashlib
 import math
 from operator import mul
 from time import perf_counter
-from typing import Any
+from typing import Any, Literal, get_args
 import zlib
 
 from sat_core.dimacs import canonical_dimacs_lines
@@ -41,86 +42,95 @@ from sat_core.runtime import EVENT_LOG, EventCallback, RunToken, cancel_requeste
 CNF_FEATURES_VERSION = 1
 
 
+# The four types of the export's data dictionary. A "number" is a float, also when its value is
+# whole, so a mean of exactly 3 is not formatted like a count.
+FeatureType = Literal["text", "integer", "number", "boolean"]
+
+
 @dataclass(frozen=True)
 class CnfFeatureSpec:
     key: str
     label: str
     unit: str
+    type: FeatureType
     group: str
     meaning: str
 
 
-def _spec(key: str, label: str, unit: str, group: str, meaning: str) -> CnfFeatureSpec:
-    return CnfFeatureSpec(key, label, unit, group, meaning)
+def _spec(key: str, label: str, unit: str, value_type: FeatureType, group: str, meaning: str) -> CnfFeatureSpec:
+    # Checked here, so a misspelt type fails when the module loads, not in a consumer.
+    if value_type not in get_args(FeatureType):
+        raise ValueError(f"{key}: unknown feature type {value_type!r}")
+    return CnfFeatureSpec(key, label, unit, value_type, group, meaning)
 
 
 # `version` and `error` are bookkeeping, not features: they are not listed here.
 CNF_FEATURE_SPECS: tuple[CnfFeatureSpec, ...] = (
-    _spec("cnf_sha256", "CNF hash", "", "Identity",
+    _spec("cnf_sha256", "CNF hash", "", "text", "Identity",
           "SHA-256 of the canonical DIMACS text; equal hashes mean the same clauses."),
-    _spec("cnf_variables", "Variables", "variables", "Size",
+    _spec("cnf_variables", "Variables", "variables", "integer", "Size",
           "Distinct variables that occur in a clause."),
-    _spec("cnf_max_variable", "Largest variable", "", "Size",
+    _spec("cnf_max_variable", "Largest variable", "", "integer", "Size",
           "The largest variable number used; above the variable count when numbers are skipped."),
-    _spec("cnf_clauses", "Clauses", "clauses", "Size",
+    _spec("cnf_clauses", "Clauses", "clauses", "integer", "Size",
           "Number of clauses, duplicates and empty clauses included."),
-    _spec("cnf_literals", "Literal occurrences", "literals", "Size",
+    _spec("cnf_literals", "Literal occurrences", "literals", "integer", "Size",
           "Total length of all clauses."),
-    _spec("cnf_clause_variable_ratio", "Clauses per variable", "clauses/variable", "Size",
+    _spec("cnf_clause_variable_ratio", "Clauses per variable", "clauses/variable", "number", "Size",
           "Clauses divided by distinct variables; empty when no variable occurs."),
-    _spec("cnf_clause_length_min", "Shortest clause", "literals", "Clause lengths",
+    _spec("cnf_clause_length_min", "Shortest clause", "literals", "integer", "Clause lengths",
           "Fewest literals in a clause; 0 for an empty clause."),
-    _spec("cnf_clause_length_mean", "Mean clause length", "literals", "Clause lengths",
+    _spec("cnf_clause_length_mean", "Mean clause length", "literals", "number", "Clause lengths",
           "Literal occurrences divided by clauses."),
-    _spec("cnf_clause_length_max", "Longest clause", "literals", "Clause lengths",
+    _spec("cnf_clause_length_max", "Longest clause", "literals", "integer", "Clause lengths",
           "Most literals in a clause."),
-    _spec("cnf_unit_share", "Unit clauses", "fraction", "Clause lengths",
+    _spec("cnf_unit_share", "Unit clauses", "fraction", "number", "Clause lengths",
           "Share of clauses with exactly one literal."),
-    _spec("cnf_binary_share", "Binary clauses", "fraction", "Clause lengths",
+    _spec("cnf_binary_share", "Binary clauses", "fraction", "number", "Clause lengths",
           "Share of clauses with exactly two literals."),
-    _spec("cnf_ternary_share", "Ternary clauses", "fraction", "Clause lengths",
+    _spec("cnf_ternary_share", "Ternary clauses", "fraction", "number", "Clause lengths",
           "Share of clauses with exactly three literals."),
-    _spec("cnf_horn_share", "Horn clauses", "fraction", "Clause lengths",
+    _spec("cnf_horn_share", "Horn clauses", "fraction", "number", "Clause lengths",
           "Share of clauses with at most one positive literal."),
-    _spec("cnf_positive_share", "Positive literals", "fraction", "Polarity",
+    _spec("cnf_positive_share", "Positive literals", "fraction", "number", "Polarity",
           "Share of literal occurrences that are positive."),
-    _spec("cnf_pure_variables", "Pure variables", "variables", "Polarity",
+    _spec("cnf_pure_variables", "Pure variables", "variables", "integer", "Polarity",
           "Variables that occur with one sign only."),
-    _spec("cnf_pure_fixpoint_variables", "Pure variables after elimination", "variables", "Polarity",
+    _spec("cnf_pure_fixpoint_variables", "Pure variables after elimination", "variables", "integer", "Polarity",
           "Variables absent from the formula left once pure literal elimination is repeated until nothing changes."),
-    _spec("cnf_polarity_balance_mean", "Polarity balance, mean", "ratio", "Polarity",
+    _spec("cnf_polarity_balance_mean", "Polarity balance, mean", "ratio", "number", "Polarity",
           "Mean over variables of the rarer sign's occurrences divided by the commoner sign's: 1 balanced, 0 pure."),
-    _spec("cnf_polarity_balance_std", "Polarity balance, std", "ratio", "Polarity",
+    _spec("cnf_polarity_balance_std", "Polarity balance, std", "ratio", "number", "Polarity",
           "Population standard deviation of the per-variable polarity balance."),
-    _spec("cnf_polarity_balance_min", "Polarity balance, min", "ratio", "Polarity",
+    _spec("cnf_polarity_balance_min", "Polarity balance, min", "ratio", "number", "Polarity",
           "Lowest per-variable polarity balance."),
-    _spec("cnf_polarity_balance_max", "Polarity balance, max", "ratio", "Polarity",
+    _spec("cnf_polarity_balance_max", "Polarity balance, max", "ratio", "number", "Polarity",
           "Highest per-variable polarity balance."),
-    _spec("cnf_degree_mean", "Variable degree, mean", "occurrences", "Variable degree",
+    _spec("cnf_degree_mean", "Variable degree, mean", "occurrences", "number", "Variable degree",
           "Mean over variables of the degree, the number of literal occurrences of the variable in either sign."),
-    _spec("cnf_degree_std", "Variable degree, std", "occurrences", "Variable degree",
+    _spec("cnf_degree_std", "Variable degree, std", "occurrences", "number", "Variable degree",
           "Population standard deviation of the variable degree."),
-    _spec("cnf_degree_max", "Variable degree, max", "occurrences", "Variable degree",
+    _spec("cnf_degree_max", "Variable degree, max", "occurrences", "integer", "Variable degree",
           "The highest variable degree."),
-    _spec("cnf_degree_gini", "Variable degree, Gini", "ratio", "Variable degree",
+    _spec("cnf_degree_gini", "Variable degree, Gini", "ratio", "number", "Variable degree",
           "Gini coefficient of the variable degrees: 0 when every variable has the same degree, towards 1 when a few carry most occurrences."),
-    _spec("cnf_components", "Connected components", "components", "Structure",
+    _spec("cnf_components", "Connected components", "components", "integer", "Structure",
           "Connected components of the variable graph, where two variables are joined when they share a clause."),
-    _spec("cnf_largest_component_share", "Largest component", "fraction", "Structure",
+    _spec("cnf_largest_component_share", "Largest component", "fraction", "number", "Structure",
           "Variables in the largest connected component divided by the variable count."),
-    _spec("cnf_root_units", "Variables fixed by unit propagation", "variables", "Structure",
+    _spec("cnf_root_units", "Variables fixed by unit propagation", "variables", "integer", "Structure",
           "Variables whose value unit propagation forces with no decisions; empty when propagation meets a conflict."),
-    _spec("cnf_root_conflict", "Conflict by unit propagation", "", "Structure",
+    _spec("cnf_root_conflict", "Conflict by unit propagation", "", "boolean", "Structure",
           "True when unit propagation with no decisions falsifies a clause (an empty clause included): the formula is UNSAT."),
-    _spec("cnf_implication_sccs", "Implication classes", "classes", "Structure",
+    _spec("cnf_implication_sccs", "Implication classes", "classes", "integer", "Structure",
           "Strongly connected components of two or more literals in the binary implication graph; a component and its mirror image (every literal negated) count once."),
-    _spec("cnf_equivalent_variables", "Equivalent variables", "variables", "Structure",
+    _spec("cnf_equivalent_variables", "Equivalent variables", "variables", "integer", "Structure",
           "Variables that lie in an implication class together with a different variable: equal to it or to its negation in every model."),
-    _spec("cnf_threshold_ratio", "Distance to the 3-SAT threshold", "ratio", "Random 3-SAT",
+    _spec("cnf_threshold_ratio", "Distance to the 3-SAT threshold", "ratio", "number", "Random 3-SAT",
           "Clauses per variable divided by 4.267, the satisfiability threshold of uniform random 3-SAT; empty for every other problem."),
-    _spec("cnf_compression_ratio", "Compression ratio", "ratio", "Regularity",
+    _spec("cnf_compression_ratio", "Compression ratio", "ratio", "number", "Regularity",
           "zlib-compressed size of the canonical DIMACS text divided by its size; low means a regular formula."),
-    _spec("cnf_seconds", "Time to compute", "s", "Bookkeeping",
+    _spec("cnf_seconds", "Time to compute", "s", "number", "Bookkeeping",
           "Seconds spent computing the features; not part of any run's elapsed time."),
 )
 

@@ -339,6 +339,42 @@ list and the changes between format versions (`FORMAT_CHANGES`). A test
 `EXPORT_FILES` holds what each file of the zip contains, for the README and
 for the hover texts of the export dialog.
 
+### The zip of the extended export
+
+`write_export_zip()` in `sat_core/export.py` writes the zip to disk, one entry
+at a time: it never holds the whole zip, and holds the formula of one case at
+a time. Its inputs are one `ExportSource` per benchmark (label, id, the full
+stored request with the text of each pasted formula, the features version, the
+rows and the job's environment), the features table entries, the files the
+owner chose (`instances`, `dictionary`, `cnf`; `runs.csv` and `manifest.json`
+are always in) and the fingerprint of the snapshot.
+
+- **CNF files.** With `cnf` chosen, the writer rebuilds each case from its
+  benchmark's request, as "Download CNF" does, and hashes the rebuilt formula.
+  When the hash equals the `cnf_sha256` of every row of the case, it adds
+  `cnf/<cnf_sha256>.cnf`. The file holds the canonical DIMACS text of
+  [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md), so
+  `sha256sum` of the file equals its name. Cases that share a formula, also
+  across benchmarks, share one file.
+- **Mismatch.** When the hashes differ, or the case fails to encode (a
+  generator changed), the case gets no CNF file. Its runs get `cnf_match`
+  `false` in `runs.csv` (`true` for the others), and the manifest lists the
+  case with the stored hashes, the rebuilt hash and the error, if any. The
+  export goes on. A request that no longer parses fails all the cases of its
+  benchmark in the same way. Without `cnf` chosen nothing is rebuilt:
+  `cnf_match` is empty and no case is listed.
+- **Order.** The CNF files are written first, because `runs.csv` needs the
+  result of the check. Then come `runs.csv`, `instances.csv`, the dictionary
+  and README, and last `manifest.json`.
+- **`manifest.json`** has `format_version`, `exported_at`, `wizsat_commit`,
+  `fingerprint`, `files` (the files chosen, by their names in the list of
+  files), `benchmarks` (label, id, `cnf_features_version` and the full request
+  of each), `runs` (one entry per run: its benchmark's label and id, its row
+  index and its `cnf_sha256`) and `mismatched_cases`.
+- **Stop and failure.** The writer checks the token between cases and between
+  files. A stop deletes the partial zip and returns `None`; a failed write
+  deletes it and raises.
+
 Download a single benchmark with **CSV** on its results page, or several at
 once by comparing them first; the API also offers
 `GET /api/export.csv?jobs=3,4,5`.

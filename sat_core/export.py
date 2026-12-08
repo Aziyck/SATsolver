@@ -10,6 +10,10 @@ The extended export (docs/plans/benchmark-export.md) adds `write_runs_csv`
 `write_instances_csv` (one row per formula). Both are pure: they read rows and
 features table entries and write to a text stream.
 
+`write_export_zip` writes the whole zip to disk, entry by entry: it rebuilds each
+case, checks its hash, adds its CNF file, and then writes the CSV files, the
+dictionary and the manifest.
+
 The data dictionary (`dictionary`, `dictionary_json`, `readme_text`) describes
 every column of those two files and every file of the zip. It is built from the
 catalogues that own the columns, so a new statistic, parameter or feature shows
@@ -19,17 +23,24 @@ up in it without an edit here.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import re
+import zipfile
 from dataclasses import asdict, dataclass
-from typing import Any, Iterable, Mapping, Sequence, TextIO
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, TextIO
 
 from problems import all_problems
-from problems.base import ProblemSpec
+from problems.base import ProblemSpec, get_problem
+from sat_core.benchmark import BenchmarkCase, parse_cases
 from sat_core.cnf_features import CNF_FEATURE_SPECS
+from sat_core.dimacs import canonical_dimacs_lines
 from sat_core.models import ENCODING_FAILED, STATUSES, BenchmarkRow
-from sat_core.params import ParamField
+from sat_core.params import ParamError, ParamField
+from sat_core.runtime import RunToken, stop_requested
 from sat_core.solver_registry import STAT_SPECS
 
 
@@ -559,3 +570,245 @@ def _cell(text: str) -> str:
     """A table cell: a pipe would end it, so it is escaped."""
 
     return text.replace("|", "\\|")
+
+
+# ---------------------------------------------------------------------------
+# The zip (plan benchmark-export, MUST 6, 7 and 9)
+# ---------------------------------------------------------------------------
+
+# Lines of the canonical text held at once while it is hashed or written (about 100 KB).
+_CNF_CHUNK_LINES = 4096
+
+
+@dataclass
+class ExportSource:
+    """
+    One source benchmark of an export, as the job's snapshot holds it.
+
+    `request` is the benchmark's full stored request, with the text of each pasted formula in it
+    (the zip rebuilds the cases from it, and the manifest keeps it so the benchmark can run again).
+    `rows` are the stored rows (dicts), each with its `cnf_sha256`. `environment` is the job's
+    run_environment(), for the machine columns of runs.csv.
+    """
+
+    label: str
+    id: int
+    request: dict[str, Any]
+    cnf_features_version: int | None
+    rows: Sequence[dict[str, Any]]
+    environment: dict[str, Any] | None = None
+
+
+class _Stopped(Exception):
+    """The token asked the export to stop."""
+
+
+def _default_build(case: BenchmarkCase) -> list[list[int]]:
+    """The clauses of a case, built as "Download CNF" builds them (sat_web/api.py _rebuild_case)."""
+
+    return get_problem(case.problem).build(case.params).clauses
+
+
+def _error_text(exc: Exception) -> str:
+    # The same text a run's row gets when its encoding fails (sat_core.benchmark.run_case).
+    return str(exc) if isinstance(exc, ParamError) else f"{type(exc).__name__}: {exc}"
+
+
+def _canonical_chunks(clauses: list[list[int]]) -> Iterator[bytes]:
+    """The canonical DIMACS text of ADR 0009 as chunks of bytes; only a sorted copy of the clauses is held."""
+
+    chunk: list[str] = []
+    for line in canonical_dimacs_lines(clauses):
+        chunk.append(line)
+        if len(chunk) >= _CNF_CHUNK_LINES:
+            yield "".join(chunk).encode("ascii")
+            chunk.clear()
+    if chunk:
+        yield "".join(chunk).encode("ascii")
+
+
+def _canonical_sha256(clauses: list[list[int]]) -> str:
+    hasher = hashlib.sha256()
+    for data in _canonical_chunks(clauses):
+        hasher.update(data)
+    return hasher.hexdigest()
+
+
+def _check_stop(token: RunToken | None) -> None:
+    if stop_requested(token):
+        raise _Stopped
+
+
+def _write_cnf_files(
+    archive: zipfile.ZipFile,
+    sources: Sequence[ExportSource],
+    build_case: Callable[[BenchmarkCase], list[list[int]]],
+    token: RunToken | None,
+    progress: Callable[[int, int], None] | None,
+) -> list[dict[str, Any]]:
+    """
+    Rebuild each case, compare its hash with its rows', and add its CNF file when they agree.
+
+    Returns the mismatched cases (the manifest's list). Only one case's formula is alive at a time.
+    """
+
+    jobs = []  # (source, case index, the stored hashes of its rows), in the order of the sources
+    for source in sources:
+        hashes: dict[int, list[str | None]] = {}
+        for row in source.rows:
+            hashes.setdefault(row["case_index"], []).append(row.get("cnf_sha256"))
+        jobs += [(source, index, hashes[index]) for index in sorted(hashes)]
+
+    mismatches: list[dict[str, Any]] = []
+    written: set[str] = set()
+    cases: dict[int, BenchmarkCase] = {}
+    cases_of: ExportSource | None = None
+    parse_error: str | None = None
+    for done, (source, index, stored) in enumerate(jobs, start=1):
+        _check_stop(token)
+        if source is not cases_of:  # the jobs are grouped by source: parse each request once
+            cases_of, cases, parse_error = source, {}, None
+            try:
+                # Unchecked, as "Download CNF" lists them (#260): a check would parse every pasted formula
+                # up front, without a stop check. build_case checks the one case it builds.
+                cases = {case.index: case for case in parse_cases(source.request, validate=False)}
+            except Exception as exc:  # noqa: BLE001 - a request that does not read any more fails each of its cases
+                parse_error = _error_text(exc)
+        error = rebuilt = None
+        try:
+            if parse_error is not None:
+                error = parse_error
+            elif index not in cases:
+                error = f"the request has no case {index + 1}"
+            else:
+                clauses = build_case(cases[index])
+                rebuilt = _canonical_sha256(clauses)
+        except Exception as exc:  # noqa: BLE001 - one bad case must not stop the export
+            error = _error_text(exc)
+        if error is None and set(stored) == {rebuilt}:
+            if rebuilt not in written:
+                written.add(rebuilt)
+                # Two passes (hash, then write) so a case that does not match leaves no file in the zip.
+                with archive.open(f"cnf/{rebuilt}.cnf", "w", force_zip64=True) as entry:
+                    for data in _canonical_chunks(clauses):
+                        entry.write(data)
+        else:
+            mismatches.append(
+                {
+                    "benchmark": source.label,
+                    "benchmark_id": source.id,
+                    "case": index + 1,
+                    "stored_sha256": sorted({sha for sha in stored if sha}),
+                    "rebuilt_sha256": rebuilt,
+                    "error": error,
+                }
+            )
+        clauses = None  # the next case is built with no earlier formula alive
+        if progress is not None:
+            progress(done, len(jobs))
+    return mismatches
+
+
+def _write_text(archive: zipfile.ZipFile, name: str, write: Callable[[TextIO], None]) -> None:
+    # The size of an entry is not known before it is written; without zip64 one over 2 GiB fails at close.
+    with archive.open(name, "w", force_zip64=True) as entry, io.TextIOWrapper(entry, encoding="utf-8", newline="") as out:
+        write(out)
+
+
+def write_export_zip(
+    path: str | Path,
+    sources: Sequence[ExportSource],
+    features: FeatureTable,
+    files: Iterable[str],
+    *,
+    commit: str,
+    fingerprint: str,
+    exported_at: str | None = None,
+    build_case: Callable[[BenchmarkCase], list[list[int]]] | None = None,
+    token: RunToken | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> dict[str, Any] | None:
+    """
+    Write the extended export of `sources` to the zip at `path`, one entry at a time, and return its manifest.
+
+    `files` are the dialog's choices ("instances", "dictionary", "cnf"); runs.csv and manifest.json are
+    always written. With "cnf", each case is rebuilt from its benchmark's request, and its hash is compared
+    with the hashes of its rows: when they agree the case's file `cnf/<sha256>.cnf` is added (one file per
+    distinct hash), otherwise no file is added, the runs of the case get `cnf_match` false and the case is
+    listed in the manifest. A case that fails to encode counts as a mismatch, with its error. Without
+    "cnf" nothing is rebuilt and `cnf_match` stays empty.
+
+    The CNF files come first because runs.csv carries `cnf_match`. `fingerprint` is the SHA-256 of the
+    snapshot, taken by the caller. `progress(done, total)` is called after each case of the CNF check, so
+    only with "cnf"; the CSV files and the rest take little time next to it. When `token` asks to
+    stop, the partial zip is deleted and the result is None; a failed write deletes it and raises.
+    """
+
+    choices = set(files)
+    path = Path(path)
+    archive_files = [file for file in EXPORT_FILES if file.choice is None or file.choice in choices]
+    try:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            mismatches: list[dict[str, Any]] = []
+            if "cnf" in choices:
+                mismatches = _write_cnf_files(archive, sources, build_case or _default_build, token, progress)
+            _check_stop(token)
+            failed = {(entry["benchmark_id"], entry["case"] - 1) for entry in mismatches}
+
+            def export_rows() -> Iterator[dict[str, Any]]:
+                for source in sources:
+                    for row in source.rows:
+                        match = None if "cnf" not in choices else (source.id, row["case_index"]) not in failed
+                        yield {
+                            **row,
+                            "benchmark_label": source.label,
+                            "environment": source.environment,
+                            "cnf_features_version": source.cnf_features_version,
+                            "cnf_match": match,
+                        }
+
+            _write_text(archive, "runs.csv", lambda out: write_runs_csv(out, export_rows(), features))
+            if "instances" in choices:
+                _check_stop(token)
+                _write_text(archive, "instances.csv", lambda out: write_instances_csv(out, export_rows(), features))
+            if "dictionary" in choices:
+                _check_stop(token)
+                all_rows = [row for source in sources for row in source.rows]
+                archive.writestr("dictionary.json", dictionary_json(rows=all_rows))
+                archive.writestr("README.md", readme_text(rows=all_rows))
+            _check_stop(token)
+            manifest = {
+                "format_version": EXPORT_FORMAT_VERSION,
+                "exported_at": exported_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "wizsat_commit": commit,
+                "fingerprint": fingerprint,
+                "files": [file.name for file in archive_files],
+                "benchmarks": [
+                    {
+                        "label": source.label,
+                        "id": source.id,
+                        "cnf_features_version": source.cnf_features_version,
+                        "request": source.request,
+                    }
+                    for source in sources
+                ],
+                "runs": [
+                    {
+                        "benchmark": source.label,
+                        "benchmark_id": source.id,
+                        "row": row.get("index"),
+                        "cnf_sha256": row.get("cnf_sha256"),
+                    }
+                    for source in sources
+                    for row in source.rows
+                ],
+                "mismatched_cases": mismatches,
+            }
+            archive.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        return manifest
+    except _Stopped:
+        path.unlink(missing_ok=True)
+        return None
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise

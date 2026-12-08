@@ -637,6 +637,79 @@ class ExportJobTests(ApiTestCase):
         detail = self.wait(job["id"])
         self.assertEqual(detail["status"], "done", detail["logs"])
         self.assertEqual(detail["result"]["runs"], 6)
+        # The delete came before or after the result event; either way the export is outdated.
+        self.assertTrue(detail["result"]["outdated"])
+
+    def export_count(self):
+        return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")
+
+    def test_the_same_export_again_returns_the_done_job(self):
+        source = self.benchmark()
+        request = {"jobs": [source["id"]], "files": ["instances"]}
+        first = self.submit("export", request)
+        self.assertEqual(self.wait(first["id"])["status"], "done")
+
+        again = self.submit("export", request)
+        self.assertEqual((again["id"], again["status"]), (first["id"], "done"))
+        self.assertEqual(self.export_count(), 1)
+        # No snapshot is left behind by the export that was not made.
+        jobs_dir = self.client.app.state.manager.settings.jobs_dir
+        self.assertTrue(all(path.is_dir() for path in jobs_dir.iterdir()))
+
+        # Other file choices are another export.
+        other = self.submit("export", {"jobs": [source["id"]], "files": []})
+        self.assertNotEqual(other["id"], first["id"])
+        self.wait(other["id"])
+        # A done export whose zip is gone cannot be downloaded again: a new one is made.
+        (self.client.app.state.manager.get(first["id"]).workdir / "export.zip").unlink()
+        remade = self.submit("export", request)
+        self.assertNotIn(remade["id"], (first["id"], other["id"]))
+        self.wait(remade["id"])
+        self.assertEqual(self.export_count(), 3)
+
+    def test_an_export_whose_feature_entry_was_repaired_is_outdated_and_a_new_one_is_made(self):
+        source = self.benchmark()
+        manager = self.client.app.state.manager
+        sha = self.client.get(f"/api/jobs/{source['id']}/rows").json()["rows"][0]["cnf_sha256"]
+        good = self.client.get(f"/api/cnf-features/{sha}").json()
+        # The entry held an error when the export was made; a later computation replaces it (MUST 14).
+        manager.store._execute("DELETE FROM cnf_features WHERE sha256 = ?", (sha,))
+        manager.store.add_cnf_features({"cnf_sha256": sha, "version": good["version"], "error": "timed out"}, "2026-12-08T00:00:00")
+        request = {"jobs": [source["id"]], "files": []}
+        first = self.submit("export", request)
+        self.assertEqual(self.wait(first["id"])["status"], "done")
+        self.assertNotIn("outdated", self.client.get(f"/api/jobs/{first['id']}").json()["result"])
+        self.assertTrue(manager.store.add_cnf_features(good, "2026-12-08T00:00:01"))
+
+        second = self.submit("export", request)
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertEqual(self.wait(second["id"])["status"], "done")
+        self.assertTrue(self.client.get(f"/api/jobs/{first['id']}").json()["result"]["outdated"])
+        self.assertNotIn("outdated", self.client.get(f"/api/jobs/{second['id']}").json()["result"])
+        # The mark is stored with the job, so it is still there after a restart.
+        stored = {record["id"]: record for record in manager.store.load_jobs()}
+        self.assertTrue(stored[first["id"]]["result"]["outdated"])
+        self.assertEqual(self.submit("export", request)["id"], second["id"])
+
+    def test_rerun_makes_the_same_export_again(self):
+        source = self.benchmark()
+        first = self.submit("export", {"jobs": [source["id"]]})
+        self.wait(first["id"])
+        rerun = self.client.post(f"/api/jobs/{first['id']}/rerun")
+        self.assertEqual(rerun.status_code, 201, rerun.text)
+        self.assertNotEqual(rerun.json()["id"], first["id"])
+        self.assertEqual(self.wait(rerun.json()["id"])["status"], "done")
+        self.assertNotIn("outdated", self.client.get(f"/api/jobs/{first['id']}").json()["result"])
+
+    def test_deleting_a_source_marks_its_done_export_outdated(self):
+        first, second = self.benchmark(), self.benchmark()
+        both = self.submit("export", {"jobs": [first["id"], second["id"]]})
+        only_second = self.submit("export", {"jobs": [second["id"]]})
+        self.wait(both["id"])
+        self.wait(only_second["id"])
+        self.assertEqual(self.client.delete(f"/api/jobs/{first['id']}").status_code, 204)
+        self.assertTrue(self.client.get(f"/api/jobs/{both['id']}").json()["result"]["outdated"])
+        self.assertNotIn("outdated", self.client.get(f"/api/jobs/{only_second['id']}").json()["result"])
 
     def test_two_benchmarks_are_exported_in_the_order_given(self):
         first, second = self.benchmark(), self.benchmark()
@@ -1215,12 +1288,22 @@ class PersistenceTests(unittest.TestCase):
                     (folders[status] / name).write_text("left over")
             (folders["done"] / "export.zip").write_bytes(b"a finished zip")
             store.close()
+            # A "Start export" stopped by a crash before its job was created; one more that cannot be deleted.
+            (settings.jobs_dir / ".export-snapshot-crashed").write_text("left over")
+            (settings.jobs_dir / ".export-snapshot-locked").write_text("left over")
+            unlink = Path.unlink
 
-            with local_client(make_settings(folder)):
+            def locked(path, *args, **kwargs):
+                if path.name.endswith("-locked"):
+                    raise PermissionError("in use")
+                return unlink(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "unlink", locked), local_client(make_settings(folder)):
                 for status, workdir in folders.items():
                     with self.subTest(status=status):
                         expected = ["export.zip"] if status == "done" else []
                         self.assertEqual(sorted(path.name for path in workdir.iterdir()), expected)
+                self.assertFalse((settings.jobs_dir / ".export-snapshot-crashed").exists())
 
     def test_restarting_numbering_gives_the_space_of_deleted_jobs_back_to_the_disk(self):
         # A job saved before #255 kept its pasted formula in the database (#259).

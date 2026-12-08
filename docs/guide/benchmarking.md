@@ -374,6 +374,13 @@ are always in) and the fingerprint of the snapshot.
 - **Stop and failure.** The writer checks the token between cases and between
   files. A stop deletes the partial zip and returns `None`; a failed write
   deletes it and raises.
+- **The same export twice.** The fingerprint is the SHA-256 of the snapshot:
+  the source benchmarks, their rows and their feature entries.
+  `write_snapshot()` returns it, and "Start export" compares it with the done
+  exports of the same benchmarks and files. An equal fingerprint gives the done
+  job back, so its zip downloads again. A different fingerprint marks the done
+  job outdated, and a new export starts. Data changes, for example, when a
+  feature entry that held an error is replaced by a successful one.
 
 - **The size estimate.** `estimate_export()` in `sat_core/export.py` gives the
   size of each file, and of the job's snapshot, before the export starts

@@ -18,8 +18,10 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 import multiprocessing as mp
+import os
 import queue as queue_module
 import shutil
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -27,7 +29,7 @@ from typing import Any, Callable
 
 from problems import get_problem
 from sat_core.environment import machine_facts
-from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, write_snapshot
+from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, write_snapshot
 from sat_core.jobs import recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -62,6 +64,8 @@ def now_iso() -> str:
 # A pasted or dropped formula is kept in its job's folder, not in the database (#255):
 # the stored request holds {name, text_length, file} where the text was.
 INPUTS_DIR = "inputs"
+# An export's snapshot while "Start export" looks for a done export of the same data: a file in the jobs folder.
+SNAPSHOT_PREFIX = ".export-snapshot-"
 
 
 class MissingFormula(Exception):
@@ -330,6 +334,12 @@ class JobManager:
             # A worker that died or was terminated left them; a half-written zip is never served.
             self._drop_export_leftovers(job)
             self.jobs[job.id] = job
+        # Snapshots of a "Start export" that a crash interrupted before its job was created.
+        for leftover in self.settings.jobs_dir.glob(SNAPSHOT_PREFIX + "*"):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass  # the next start tries again
 
     def _persist(self, job: Job, **extra: Any) -> None:
         values = {
@@ -456,14 +466,40 @@ class JobManager:
 
     # -- lifecycle ------------------------------------------------------------
 
-    def submit(self, kind: str, request: dict[str, Any], title: str) -> Job:
+    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True) -> Job:
         """Store, list and queue a job. Call it off the event loop: an export writes its snapshot here.
+
+        An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
 
         An export whose sources cannot be exported raises ParamError, and one whose snapshot cannot
         be written raises OSError; neither leaves a job behind.
         """
 
-        sources = self.export_sources(request) if kind == "export" else None
+        if kind != "export":
+            return self._create(kind, request, title)
+        sources = self.export_sources(request)
+        # Until the job is listed, reset_numbering must not delete its folder: exports_in_submit stops it.
+        with self.lock:
+            self.exports_in_submit += 1
+        try:
+            # Written before the job exists, so an export that matches a done one uses up no job number.
+            snapshot, fingerprint = self._write_snapshot(sources)
+            try:
+                with self.lock:
+                    done = self._same_export(request, fingerprint)
+                if done is not None and reuse:
+                    return done
+                # Moved into the folder before the job is listed, so _schedule cannot start it without it.
+                return self._create(kind, request, title, lambda workdir: snapshot.replace(workdir / SNAPSHOT_FILE))
+            finally:
+                snapshot.unlink(missing_ok=True)
+        finally:
+            with self.lock:
+                self.exports_in_submit -= 1
+
+    def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], None] | None = None) -> Job:
+        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed."""
+
         created = now_iso()
         stored, files = split_cnf_text(request)
         job_id = self.store.insert_job(
@@ -471,20 +507,14 @@ class JobManager:
         )
         workdir = self.settings.jobs_dir / str(job_id)
         self.store.update_job(job_id, workdir=str(workdir))
-        if sources is not None:
-            # Before the job is listed, so _schedule cannot start it while the file is incomplete.
-            # Meanwhile reset_numbering must not delete the folder: exports_in_submit stops it.
-            with self.lock:
-                self.exports_in_submit += 1
+        if prepare is not None:
             try:
-                self._write_snapshot(workdir, sources)
+                workdir.mkdir(parents=True, exist_ok=True)
+                prepare(workdir)
             except BaseException:
                 shutil.rmtree(workdir, ignore_errors=True)
                 self.store.delete_job(job_id)
                 raise
-            finally:
-                with self.lock:
-                    self.exports_in_submit -= 1
         job = Job(
             id=job_id,
             kind=kind,
@@ -541,8 +571,35 @@ class JobManager:
             sources.append({**header, "request": full})
         return sources
 
-    def _write_snapshot(self, workdir: Path, sources: list[dict[str, Any]]) -> None:
-        """The export job's snapshot: the rows as stored and their features table entries (ADR 0010)."""
+    def _same_export(self, request: dict[str, Any], fingerprint: str) -> Job | None:
+        """The done export of the same sources, files and data, if its zip is there (MUST 14). Call it under the lock.
+
+        A done export of the same sources and files whose data has changed since is marked outdated.
+        Exports still queued or running are not matched: two identical ones may both run.
+        """
+
+        for job in self.jobs.values():
+            if job.kind != "export" or job.status != "done" or job.request != request or not job.result:
+                continue
+            if job.result.get("fingerprint") != fingerprint:
+                self._mark_outdated(job)
+            elif not job.result.get("outdated") and (job.workdir / ZIP_FILE).is_file():
+                return job
+        return None
+
+    def _mark_outdated(self, job: Job) -> None:
+        """Store that `job`'s export no longer matches its sources. Call it under the lock."""
+
+        if job.result is not None and not job.result.get("outdated"):
+            job.result = {**job.result, "outdated": True}
+            self.store.update_job(job.id, result=job.result)
+            self.publish({"type": "result", "job_id": job.id, "result": job.result})
+
+    def _write_snapshot(self, sources: list[dict[str, Any]]) -> tuple[Path, str]:
+        """The export job's snapshot, in a temporary file, and its fingerprint (ADR 0010).
+
+        It holds the rows as stored and their features table entries.
+        """
 
         def load_rows(job_id: int) -> list[dict[str, Any]]:
             # From the store, not job.rows: the rows of every source would otherwise stay in memory (#104).
@@ -558,8 +615,12 @@ class JobManager:
             with self.lock:
                 return self.store.load_cnf_features(sha256, version)
 
-        workdir.mkdir(parents=True, exist_ok=True)
-        write_snapshot(workdir / SNAPSHOT_FILE, sources, load_rows, load_entry)
+        self.settings.jobs_dir.mkdir(parents=True, exist_ok=True)
+        # A file, not a folder, so reset_numbering leaves it; the next start deletes one left by a crash.
+        handle, name = tempfile.mkstemp(prefix=SNAPSHOT_PREFIX, dir=self.settings.jobs_dir)
+        os.close(handle)
+        path = Path(name)
+        return path, write_snapshot(path, sources, load_rows, load_entry)
 
     @staticmethod
     def _drop_export_leftovers(job: Job) -> None:
@@ -693,6 +754,9 @@ class JobManager:
                 return
             if kind == EVENT_RESULT:
                 job.result = event.payload
+                if job.kind == "export" and any(source not in self.jobs for source in job.request["jobs"]):
+                    # A source was deleted while the export ran: delete() found no result to mark.
+                    job.result = {**job.result, "outdated": True}
                 self.store.update_job(job.id, result=job.result)
                 self.publish({"type": "result", "job_id": job.id, "result": job.result})
                 job.dirty = True
@@ -809,6 +873,10 @@ class JobManager:
             if job.status in ("running", "cancelling"):
                 raise RuntimeError("Cancel the job before deleting it.")
             del self.jobs[job_id]
+            if job.kind == "benchmark":
+                for export in self.jobs.values():
+                    if export.kind == "export" and job_id in export.request["jobs"]:
+                        self._mark_outdated(export)
         self.store.delete_job(job_id)
         shutil.rmtree(job.workdir, ignore_errors=True)
         self.publish({"type": "deleted", "job_id": job_id})

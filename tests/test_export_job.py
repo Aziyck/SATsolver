@@ -63,7 +63,7 @@ class SnapshotCase(unittest.TestCase):
 
     def write(self, headers=None, rows=None):
         rows_of = rows or {}
-        write_snapshot(self.snapshot, headers or [header()], lambda job_id: copy.deepcopy(rows_of.get(job_id, ROWS)), self.entry)
+        return write_snapshot(self.snapshot, headers or [header()], lambda job_id: copy.deepcopy(rows_of.get(job_id, ROWS)), self.entry)
 
     def run_job(self, files=("instances", "dictionary", "cnf"), token=None):
         events = []
@@ -113,8 +113,10 @@ class SnapshotTests(SnapshotCase):
         self.assertEqual(read_snapshot(self.snapshot)[0][0].request["title"], "odd \ud800 text")
 
     def test_the_same_data_gives_the_same_fingerprint(self):
-        self.write()
+        written = self.write()
         first = read_snapshot(self.snapshot)[2]
+        # The server matches a done export by the fingerprint write_snapshot gives (MUST 14).
+        self.assertEqual(written, first)
         self.write()
         self.assertEqual(read_snapshot(self.snapshot)[2], first)
         rows = copy.deepcopy(ROWS)

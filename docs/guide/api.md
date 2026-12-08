@@ -195,6 +195,18 @@ does not stop the export. Its progress counts cases, and its `result` is
 a count). A snapshot the disk has no room for gives a 507; another write
 error gives a 500.
 
+The same export twice gives one job. When a `done` export job has the same
+`jobs`, the same `files` and the same fingerprint, and its zip is still in its
+folder, the reply is that job, with its own title, and no job starts. A new
+job is never `done` in the reply, so the status tells the two apart. A done
+export of the same `jobs` and `files` whose fingerprint differs gets
+`"outdated": true` in its `result`, and a new job starts. Deleting a source
+benchmark also marks its exports outdated. The mark is set at these two
+moments only: a feature entry that changes later marks nothing until the same
+export is started again. Queued and running exports are never matched: two
+identical exports started together both run. Rerun
+(`POST /api/jobs/{id}/rerun`) of an export always starts a new job.
+
 ### `POST /api/exports/estimate`
 
 ```json
@@ -466,7 +478,7 @@ and then batches of events:
 | `{"type": "log", "job_id", "line": [time, text]}` | a log line; at most 60 per second per job are streamed, the rest are summarised in a synthetic line and kept in the job log |
 | `{"type": "environment", "job_id", "environment": {...}}` | the worker of a job started and reported the machine and software it runs on; sent once per job, as the first event the worker itself emits |
 | `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash) |
-| `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer; a benchmark job sends its `{"cnf_features_version"}` when it starts |
+| `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer; a benchmark job sends its `{"cnf_features_version"}` when it starts; an export job has finished, or was marked outdated |
 | `{"type": "row", "job_id", "row": BenchmarkRow}` | a benchmark run finished |
 | `{"type": "deleted", "job_id"}` | a job was deleted |
 | `{"type": "numbering_reset"}` | job numbers restart at 1; drop anything cached by job id |

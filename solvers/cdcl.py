@@ -207,7 +207,6 @@ def cdcl(
     random_seed = logging_options.get("random_seed")
     rng = make_rng(random_seed)
     last_progress_work = 0
-    learned_sequence = 0
 
     if restarts_enabled:
         restart_text = f"{restart_strategy}x{restart_interval}"
@@ -224,8 +223,9 @@ def cdcl(
 
     # Learned-clause statistics are kept as running totals. (Recomputing them
     # by scanning every clause after each conflict used to take 40% of the
-    # time on large formulas.)
-    learned_count = 0
+    # time on large formulas.) The count is len(learned_db), kept here so that
+    # finish() can read it on every path, also before the formula is read.
+    learned_db = []
     learned_lbd_sum = 0
     # Literals stored in clauses (input plus learned) and their running
     # maximum: the solver's own memory measure, independent of Python. Updated
@@ -235,6 +235,7 @@ def cdcl(
     stored_literals_peak = None
 
     def refresh_learned_stats():
+        learned_count = len(learned_db)
         stats["active_learned_clauses"] = learned_count
         stats["avg_lbd"] = learned_lbd_sum / learned_count if learned_count else 0.0
         if stored_literals_peak is not None:
@@ -307,7 +308,6 @@ def cdcl(
     watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
 
     original_clauses = []
-    learned_db = []
     cancelled = object()
     countdown = CHECK_EVERY
 
@@ -451,16 +451,16 @@ def cdcl(
         just became false. That avoids scanning every clause after every
         assignment, which is the main practical speedup over simple DPLL.
         """
-        nonlocal learned_sequence, learned_count, learned_lbd_sum, stored_literals, stored_literals_peak
-        if learnt:
-            learned_sequence += 1
-        clause = Clause(list(lits), learnt=learnt, created=learned_sequence if learnt else 0, lbd=lbd)
+        nonlocal learned_lbd_sum, stored_literals, stored_literals_peak
+        # The caller counts a learned clause in stats["learned_clauses"] after
+        # this call, so the new clause is number learned_clauses + 1.
+        created = stats["learned_clauses"] + 1 if learnt else 0
+        clause = Clause(list(lits), learnt=learnt, created=created, lbd=lbd)
         watches[offset + clause.lits[0]].append(clause)
         if len(clause.lits) > 1:
             watches[offset + clause.lits[1]].append(clause)
         if learnt:
             learned_db.append(clause)
-            learned_count += 1
             learned_lbd_sum += lbd or 0
             # Input clauses were counted when the formula was read.
             stored_literals += len(clause.lits)
@@ -700,7 +700,7 @@ def cdcl(
         Deleted clauses are only flagged here; propagate drops them from the
         watch lists when it next meets them, so no watch list is rebuilt.
         """
-        nonlocal learned_db, learned_count, learned_lbd_sum, stored_literals
+        nonlocal learned_db, learned_lbd_sum, stored_literals
         if protect_glue:
             candidates = [
                 clause for clause in learned_db
@@ -716,7 +716,6 @@ def cdcl(
 
         for clause in remove_set:
             clause.deleted = True
-            learned_count -= 1
             learned_lbd_sum -= clause.lbd or 0
             # Counted as gone now, though propagate drops the clause from its
             # watch lists only when it next meets it.
@@ -724,7 +723,7 @@ def cdcl(
         learned_db = [clause for clause in learned_db if not clause.deleted]
         stats["deleted_learned_clauses"] += len(remove_set)
         stats["reductions"] += 1
-        log_debug(f"cleanup removed {len(remove_set)} learned clauses, {learned_count} left")
+        log_debug(f"cleanup removed {len(remove_set)} learned clauses, {len(learned_db)} left")
 
     def unresolved_clause_lits():
         """Yield the still-unresolved literals of clauses not yet satisfied."""
@@ -875,7 +874,7 @@ def cdcl(
                 reduce_learned(0, protect_glue=True)
                 reduce_interval += REDUCE_STEP
                 next_reduce = stats["conflicts"] + reduce_interval
-            elif learned_clause_limit is not None and learned_count > learned_clause_limit:
+            elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
                 reduce_learned(learned_clause_limit // 2, protect_glue=False)
 
             if restarts_enabled and conflicts_since_restart >= restart_limit:

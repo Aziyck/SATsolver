@@ -91,7 +91,8 @@ class AtMostOneTests(unittest.TestCase):
             for n in (10, 17, 26):
                 with self.subTest(encoding=encoding, n=n):
                     clauses = at_most_one(list(range(1, n + 1)), encoding, HelperVars(n))
-                    self.assertEqual(run_solver(clauses, "cdcl").status, "SAT")
+                    none_true = [[-literal] for literal in range(1, n + 1)]
+                    self.assertEqual(run_solver(clauses + none_true, "cdcl").status, "SAT")
                     for first in range(1, n + 1):
                         self.assertEqual(run_solver(clauses + [[first]], "cdcl").status, "SAT")
                         for second in range(first + 1, n + 1):

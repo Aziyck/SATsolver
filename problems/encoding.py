@@ -208,17 +208,17 @@ AMO_ENCODINGS: dict[str, AmoEncoding] = {
         lambda n: (n - 1, 3 * n - 4),
     ),
     "commander": AmoEncoding(
-        Choice("commander", "Commander", "A leader per group of 3, then the leaders: about n/2 helper variables, 3n clauses per group."),
+        Choice("commander", "Commander", "A leader per group of 3, then the leaders: about n/2 helper variables, about 3n clauses per group."),
         commander_at_most_one,
         commander_size,
     ),
     "product": AmoEncoding(
-        Choice("product", "Product", "The literals in a grid, one variable per row and column: about 2 sqrt(n) helper variables, 2n clauses per group."),
+        Choice("product", "Product", "The literals in a grid, one variable per row and column: about 2 sqrt(n) helper variables, a little over 2n clauses per group."),
         product_at_most_one,
         product_size,
     ),
     "binary": AmoEncoding(
-        Choice("binary", "Binary", "Helper bits spell the index of the true literal: log2(n) helper variables, n log2(n) clauses per group."),
+        Choice("binary", "Binary", "Helper bits spell the index of the true literal: ceil(log2 n) helper variables, n ceil(log2 n) clauses per group."),
         binary_at_most_one,
         lambda n: (binary_bit_count(n), n * binary_bit_count(n)),
     ),

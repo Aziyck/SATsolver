@@ -98,8 +98,9 @@ following the recursion; the formulas show only how they grow.
   bit j, the clause is `not x or bj` when bit j of i is 1 and `not x or not
   bj` when it is 0. Two different numbers differ in one bit, so two true
   literals would need that bit both true and false. Helper variables: b.
-  Clauses: k b. It has the fewest helper variables. For k = 9 it has as many
-  clauses as `pairwise`, and for k = 10 and more it has fewer.
+  Clauses: k b. It has the fewest helper variables. Against `pairwise`, it
+  has as many clauses for k = 7 and k = 9, and fewer for k = 8 and for k = 10
+  and more.
 
 A group of at most 2 literals is always written pairwise, whatever the
 choice: one clause, with no helper variables, beats every other encoding.

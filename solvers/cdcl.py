@@ -290,7 +290,6 @@ def cdcl(
     # Per-variable arrays, indexed by variable number. reasons[var] is the
     # clause that forced var; None means it was a decision (or is unassigned).
     max_var = variables[-1]
-    assignment = [None] * (max_var + 1)   # None, True, or False
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
     saved_phase = [None] * (max_var + 1)  # last value used for each variable
@@ -300,7 +299,9 @@ def cdcl(
 
     # Per-literal arrays, indexed by offset + lit so that -max_var..max_var fit
     # in one list. val[offset + lit] is TRUE, FALSE or UNASSIGNED: checking a
-    # literal is one list lookup instead of a function call.
+    # literal is one list lookup instead of a function call. It is the only
+    # record of the assignment: variable var is unassigned when
+    # val[offset + var] is UNASSIGNED.
     offset = max_var
     val = [UNASSIGNED] * (2 * max_var + 1)
     watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
@@ -424,14 +425,12 @@ def cdcl(
         reason=None means this is a decision. Otherwise reason is the clause
         that became unit and forced the assignment.
         """
+        current = val[offset + lit]
+        if current != UNASSIGNED:
+            return current == TRUE
+
         var = abs(lit)
-        current = assignment[var]
-
-        if current is not None:
-            return current == (lit > 0)
-
         value = lit > 0
-        assignment[var] = value
         val[offset + lit] = TRUE
         val[offset - lit] = FALSE
         levels[var] = len(trail_lim)
@@ -674,7 +673,6 @@ def cdcl(
 
         for lit in trail[start:]:
             var = abs(lit)
-            assignment[var] = None
             val[offset + lit] = UNASSIGNED
             val[offset - lit] = UNASSIGNED
             reasons[var] = None
@@ -747,7 +745,7 @@ def cdcl(
         """VSIDS / most frequent: the unassigned variable with the best score."""
         while heap:
             var = heap_pop()
-            if assignment[var] is None:
+            if val[offset + var] == UNASSIGNED:
                 return var
         return None
 
@@ -793,7 +791,7 @@ def cdcl(
 
     def pick_random_var():
         """Random branch choice, useful as a baseline heuristic."""
-        candidates = [var for var in variables if assignment[var] is None]
+        candidates = [var for var in variables if val[offset + var] == UNASSIGNED]
         return rng.choice(candidates) if candidates else None
 
     def pick_branch_decision():
@@ -903,7 +901,7 @@ def cdcl(
             # as no unresolved clause is left, and the variables that are
             # still free can take any value, so they get their preferred one.)
             solution = {
-                var: assignment[var] if assignment[var] is not None else preferred_phase[var]
+                var: val[offset + var] == TRUE if val[offset + var] != UNASSIGNED else preferred_phase[var]
                 for var in variables
             }
             return finish(solution, "SAT")

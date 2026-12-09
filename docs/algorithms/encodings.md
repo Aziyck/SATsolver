@@ -165,11 +165,21 @@ satisfiable, though not necessarily with a unique solution.
 - Each row has **at least one** queen and **at most one** queen.
 - Each column has **at most one** queen (n queens in n rows then fill every
   column exactly once).
-- For every pair of cells on a common diagonal: `not x(r1,c1) or not
-  x(r2,c2)`.
+- Each diagonal, in both directions, has **at most one** queen.
 
-Size: n^2 variables; n + 2 n C(n,2) + (pairs of cells sharing a diagonal)
-clauses, about 5n^3/3 for large n. The expected answer is UNSAT for n = 2 and
+The at-most-one groups are the n rows and the n columns, n literals each,
+and the 4n - 6 diagonals of 2 or more cells. A diagonal of length k is a
+group of k literals; each direction has two diagonals of each length 2 to
+n-1 and one of length n. The groups are written in the
+[at-most-one encoding](#at-most-one-encodings) chosen by `amo_encoding`.
+
+Size with `pairwise`: n^2 variables; n + 2 n C(n,2) + (pairs of cells
+sharing a diagonal) clauses, about 5n^3/3 for large n. With `sequential`, a
+group of k literals adds k-1 helper variables and 3k-4 clauses, so the
+clauses grow as about 10n^2 instead of n^3. For 8x8, `pairwise` gives 64
+variables and 736 clauses, and `sequential` 270 variables and 592 clauses.
+For 40x40, `pairwise` gives 1,600 variables and 103,520 clauses, and
+`sequential` 7,758 variables and 18,288 clauses. The expected answer is UNSAT for n = 2 and
 n = 3 and SAT otherwise, which benchmarks use as a correctness check.
 
 ## Graph coloring

@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import register_problem
-from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, readable_pair_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, readable_pair_var
 from problems.graph import Graph, GraphProblemSpec, expected_edges, graph_fields
 from sat_core.models import ProblemInstance
 
@@ -85,10 +85,7 @@ class HamiltonianPath(GraphProblemSpec):
         return {"variables": n * n + 2 * n * helpers, "clauses": int(clauses)}
 
     def case_label(self, params: dict[str, Any]) -> str:
-        label = super().case_label(params)
-        # The default keeps today's labels; another encoding must not share them in a sweep.
-        encoding = params.get("amo_encoding", "pairwise")
-        return label if encoding == "pairwise" else f"{label} amo={encoding}"
+        return label_with_amo(super().case_label(params), params)
 
     def encode_graph(self, graph: Graph, params: dict[str, Any]) -> ProblemInstance:
         nodes = graph.nodes

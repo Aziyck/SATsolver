@@ -742,7 +742,8 @@ export const benchmarkRow = {
   "problem": "n_queens",
   "case_label": "n=4",
   "params": {
-    "size": 4
+    "size": 4,
+    "amo_encoding": "pairwise"
   },
   "repeat": 1,
   "solver": "cdcl",

@@ -7,6 +7,7 @@ import { api, urls } from "../api/client";
 import { useLive } from "../api/live";
 import type { Estimate, Fact, LogLine } from "../api/types";
 import { formatCount } from "../lib/format";
+import { countLines, withLiveTail } from "../lib/logLines";
 
 export function FactsList({ facts }: { facts: Fact[] }) {
   return (
@@ -103,15 +104,35 @@ function VirtualLines({
   );
 }
 
+/** The full log of one job, and the last live line when it was requested (see withLiveTail). */
+interface FullLog {
+  jobId: number;
+  lines: LogLine[];
+  counts: Map<string, number>;
+  after: LogLine | undefined;
+}
+
 /** Live log of a job: streamed lines, with a search box and a "full log" loader. */
 export function LogViewer({ jobId, height = 280, initial }: { jobId: number; height?: number; initial?: LogLine[] }) {
   const live = useLive((state) => state.logs[jobId]);
-  const [full, setFull] = useState<LogLine[] | null>(null);
+  // Both are tagged with their job: the component stays mounted when the page moves to another job.
+  const [full, setFull] = useState<FullLog | null>(null);
+  const [failure, setFailure] = useState<{ jobId: number; message: string } | null>(null);
   const [query, setQuery] = useState("");
+  const fullLog = full?.jobId === jobId ? full : null;
+  const error = failure?.jobId === jobId ? failure.message : null;
   const filtered = useMemo(() => {
-    const lines = full ?? live ?? initial ?? [];
+    const lines = fullLog ? withLiveTail(fullLog.lines, fullLog.counts, fullLog.after, live ?? []) : (live ?? initial ?? []);
     return query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines;
-  }, [full, live, initial, query]);
+  }, [fullLog, live, initial, query]);
+  const loadFull = () => {
+    const after = live?.at(-1);
+    setFailure(null);
+    api.logs(jobId).then(
+      (lines) => setFull({ jobId, lines, counts: countLines(lines), after }),
+      (reason: unknown) => setFailure({ jobId, message: reason instanceof Error ? reason.message : String(reason) }),
+    );
+  };
   return (
     <Stack gap={6}>
       <Group gap="xs">
@@ -124,10 +145,15 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
           style={{ flex: 1 }}
           aria-label="Filter log"
         />
-        <Button size="compact-sm" variant="default" onClick={() => api.logs(jobId).then(setFull)}>
+        <Button size="compact-sm" variant="default" onClick={loadFull}>
           Load full log
         </Button>
       </Group>
+      {error ? (
+        <Text size="xs" c="red" role="alert">
+          The full log could not be loaded: {error}
+        </Text>
+      ) : null}
       <VirtualLines
         count={filtered.length}
         height={height}

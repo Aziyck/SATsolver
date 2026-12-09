@@ -7,13 +7,15 @@ for every choice of the field.
 """
 
 import itertools
+import json
 import unittest
 
 from problems import get_problem
-from problems.encoding import AMO_ENCODINGS, HelperVars, amo_encoding_field, at_most_one, at_most_one_size
+from problems.encoding import AMO_ENCODINGS, HelperVars, amo_encoding_field, at_most_one, at_most_one_size, exactly_k, exactly_k_size
 from sat_core.solver_registry import run_solver
 
 
+PATH_5 = {"graph_mode": "manual", "nodes": 5, "edges": [[1, 2], [2, 3], [3, 4], [4, 5]]}
 FIRST_ROW_ONLY = [[1, 2, 3, 4]] + [[0] * 4 for _ in range(3)]
 CONTRADICTION = [[1, 1, 0, 0]] + [[0] * 4 for _ in range(3)]
 
@@ -25,6 +27,14 @@ AGREEMENT_CASES = {
         {"source": "generated", "size": 4, "givens": 25, "seed": 3},
         {"source": "generated", "size": 9, "givens": 40, "seed": 2},
         {},
+    ],
+    "independent_set": [
+        {**PATH_5, "target": 2},
+        {**PATH_5, "target": 3},
+        {**PATH_5, "target": 4},
+        {"graph_mode": "manual", "nodes": 4, "edges": [[1, 2], [2, 3], [3, 4], [4, 1], [1, 3]], "target": 2},
+        {"graph_mode": "gnm", "nodes": 9, "edge_count": 12, "target": 3, "seed": 4},
+        {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "target": 5, "seed": 1},
     ],
     "hamiltonian_path": [
         {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # SAT, a cycle
@@ -40,6 +50,7 @@ AGREEMENT_CASES = {
 # Instances with few enough models to list them all.
 ENUMERABLE_CASES = {
     "sudoku": {"size": 4, "grid": FIRST_ROW_ONLY},  # 12 solutions
+    "independent_set": {**PATH_5, "target": 2},  # 6 node sets
     "hamiltonian_path": {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # 8 paths
     "n_queens": {"size": 6},  # 4 solutions
 }
@@ -49,7 +60,19 @@ ENCODING_FIELDS = [
     ("sudoku", "amo_encoding", "pairwise"),
     ("hamiltonian_path", "amo_encoding", "pairwise"),
     ("n_queens", "amo_encoding", "pairwise"),
+    ("independent_set", "set_encoding", "slots"),
 ]
+
+
+def readable_variables(key, params, field_name, choice):
+    """The variables a decoder reads. An at-most-one choice keeps those of the default; a set choice has its own."""
+
+    if key == "independent_set" and choice == "counter":
+        from problems.independent_set import node_var
+
+        return {node_var(node) for node in range(1, get_problem(key).parse(params)["nodes"] + 1)}
+    default = next(default for k, f, default in ENCODING_FIELDS if (k, f) == (key, field_name))
+    return variables_of(build(key, {**params, field_name: default})[1])
 
 
 def choices_of(key, field_name):
@@ -184,40 +207,44 @@ class ProblemEncodingTests(unittest.TestCase):
                                 self.assertEqual(spec.check(instance, spec.decode(instance, result.solution)), [])
 
     def test_a_sat_answer_decodes_from_the_readable_variables_only(self):
-        for key, field_name, default in ENCODING_FIELDS:
+        for key, field_name, _default in ENCODING_FIELDS:
             params = ENUMERABLE_CASES[key]
-            _spec, reference = build(key, {**params, field_name: default})
-            readable = variables_of(reference)
             for choice in choices_of(key, field_name):
                 with self.subTest(problem=key, choice=choice):
+                    readable = readable_variables(key, params, field_name, choice)
                     spec, instance = build(key, {**params, field_name: choice})
                     result = run_solver(instance.clauses, "cdcl")
                     readable_part = {var: value for var, value in result.solution.items() if var in readable}
-                    self.assertEqual(spec.decode(instance, result.solution), spec.decode(instance, readable_part))
+                    decoded = spec.decode(instance, result.solution)
+                    self.assertEqual(decoded, spec.decode(instance, readable_part))
+                    self.assertEqual(spec.check(instance, decoded), [])
 
-    def test_every_choice_has_the_same_models_on_the_readable_variables(self):
+    def test_every_choice_has_the_same_decoded_answers(self):
+        # Each choice lists its models on its own readable variables; the decoded answers must be the same set.
         for key, field_name, default in ENCODING_FIELDS:
             params = ENUMERABLE_CASES[key]
-            _spec, reference = build(key, {**params, field_name: default})
-            readable = sorted(variables_of(reference))
-            expected = projected_models(reference, readable)
-            self.assertGreater(len(expected), 1)
+            answers = {}
             for choice in choices_of(key, field_name):
+                spec, instance = build(key, {**params, field_name: choice})
+                models = projected_models(instance, sorted(readable_variables(key, params, field_name, choice)))
+                answers[choice] = {
+                    json.dumps(spec.decode(instance, {abs(lit): lit > 0 for lit in model}), sort_keys=True) for model in models
+                }
+            self.assertGreater(len(answers[default]), 1)
+            for choice, decoded in answers.items():
                 with self.subTest(problem=key, choice=choice):
-                    _spec, instance = build(key, {**params, field_name: choice})
-                    self.assertEqual(projected_models(instance, readable), expected)
+                    self.assertEqual(decoded, answers[default])
 
     def test_helper_numbers_are_above_every_readable_number(self):
         for key, field_name, default in ENCODING_FIELDS:
             for params in AGREEMENT_CASES[key]:
-                _spec, reference = build(key, {**params, field_name: default})
-                readable = variables_of(reference)
                 for choice in choices_of(key, field_name):
                     with self.subTest(problem=key, params=params, choice=choice):
+                        readable = readable_variables(key, params, field_name, choice)
                         spec, instance = build(key, {**params, field_name: choice})
                         variables = variables_of(instance)
                         helpers = variables - readable
-                        # The readable numbers do not change with the choice.
+                        # Every readable variable is in the formula, and nothing else sits among them.
                         self.assertEqual({var for var in variables if var <= max(readable)}, readable)
                         # Groups of 3 are pairwise in commander and product, so a 3x3 board has no helpers there.
                         if choice != default and spec.estimate(instance.params)["variables"] > len(readable):
@@ -248,6 +275,13 @@ class ProblemEncodingTests(unittest.TestCase):
             fixed_sudoku_clauses(grid),
             "the default's clause order changed: run scripts/solver_timings.py, update docs/guide/performance.md, then this test",
         )
+
+    def test_independent_set_slots_give_the_clauses_of_the_fixed_encoding(self):
+        for params in AGREEMENT_CASES["independent_set"]:
+            with self.subTest(params=params):
+                spec, instance = build("independent_set", params)
+                graph = spec.graph_of(instance)
+                self.assertEqual(instance.clauses, fixed_independent_set_clauses(graph.nodes, graph.edges, params["target"]))
 
     def test_the_hamiltonian_default_gives_the_clauses_of_the_fixed_encoding(self):
         for params in AGREEMENT_CASES["hamiltonian_path"]:
@@ -283,6 +317,67 @@ class ProblemEncodingTests(unittest.TestCase):
                         for measure, built in (("variables", instance.variable_count), ("clauses", instance.clause_count)):
                             self.assertGreaterEqual(estimate[measure], built, measure)
                             self.assertLessEqual(estimate[measure], built * 1.05, measure)
+
+
+class ExactlyKTests(unittest.TestCase):
+    def test_allows_exactly_the_assignments_with_k_true_and_fixes_the_helpers(self):
+        # Negative literals are in the group too. Each allowed assignment has exactly one helper assignment.
+        for n in range(1, 7):
+            for k in range(0, n + 1):
+                with self.subTest(n=n, k=k):
+                    group = [(i + 1) if i % 3 else -(i + 1) for i in range(n)]
+                    helpers = HelperVars(n)
+                    clauses = exactly_k(group, k, helpers)
+                    helper_vars = list(range(n + 1, helpers.last + 1))
+                    for values in itertools.product((False, True), repeat=n):
+                        fixed = clauses + [[i + 1] if values[i] else [-(i + 1)] for i in range(n)]
+                        true_literals = sum(1 for lit in group if values[abs(lit) - 1] == (lit > 0))
+                        result = run_solver(fixed, "cdcl")
+                        self.assertEqual(result.status, "SAT" if true_literals == k else "UNSAT", values)
+                        if result.status == "SAT" and helper_vars:
+                            other = [-var if result.solution.get(var, False) else var for var in helper_vars]
+                            self.assertEqual(run_solver(fixed + [other], "cdcl").status, "UNSAT", values)
+
+    def test_larger_groups_count_with_cdcl(self):
+        n = 20
+        for k in (1, 5, 19):
+            with self.subTest(k=k):
+                clauses = exactly_k(list(range(1, n + 1)), k, HelperVars(n))
+                exact = [[lit] for lit in range(1, k + 1)] + [[-lit] for lit in range(k + 1, n + 1)]
+                self.assertEqual(run_solver(clauses + exact, "cdcl").status, "SAT")
+                self.assertEqual(run_solver(clauses + [[lit] for lit in range(1, k + 2)], "cdcl").status, "UNSAT")
+                self.assertEqual(run_solver(clauses + [[-lit] for lit in range(1, n - k + 2)], "cdcl").status, "UNSAT")
+
+    def test_size_matches_the_clauses_and_helpers_produced(self):
+        for n in range(1, 25):
+            for k in range(0, n + 1):
+                with self.subTest(n=n, k=k):
+                    helpers = HelperVars(1000)
+                    clauses = exactly_k(list(range(1, n + 1)), k, helpers)
+                    self.assertEqual(exactly_k_size(n, k), (helpers.last - 1000, len(clauses)))
+
+    def test_k_above_the_group_size_is_refused(self):
+        with self.assertRaises(ValueError):
+            exactly_k([1, 2], 3, HelperVars(2))
+
+
+def fixed_independent_set_clauses(nodes, edges, target):
+    """The Independent Set clauses as written before the encoding became a choice: k slots."""
+
+    from problems.encoding import readable_pair_var
+
+    def x(slot, node):
+        return readable_pair_var(slot, node, nodes)
+
+    clauses = []
+    for s in range(1, target + 1):
+        clauses.append([x(s, v) for v in range(1, nodes + 1)])
+        clauses += [[-x(s, v1), -x(s, v2)] for v1 in range(1, nodes + 1) for v2 in range(v1 + 1, nodes + 1)]
+    for v in range(1, nodes + 1):
+        clauses += [[-x(s1, v), -x(s2, v)] for s1 in range(1, target + 1) for s2 in range(s1 + 1, target + 1)]
+    for u, v in edges:
+        clauses += [[-x(s1, u), -x(s2, v)] for s1 in range(1, target + 1) for s2 in range(1, target + 1)]
+    return clauses
 
 
 def fixed_sudoku_clauses(grid):

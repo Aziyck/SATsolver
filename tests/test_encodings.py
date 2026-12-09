@@ -26,15 +26,18 @@ AGREEMENT_CASES = {
         {"source": "generated", "size": 9, "givens": 40, "seed": 2},
         {},
     ],
+    # 3 and 2 are UNSAT; 3 is the smallest board whose rows reach 3 literals.
+    "n_queens": [{"size": 3}, {"size": 4}, {"size": 5}, {"size": 6}, {"size": 8}],
 }
 
 # Instances with few enough models to list them all.
 ENUMERABLE_CASES = {
     "sudoku": {"size": 4, "grid": FIRST_ROW_ONLY},  # 12 solutions
+    "n_queens": {"size": 6},  # 4 solutions
 }
 
 # (problem, name of its encoding field, the default choice)
-ENCODING_FIELDS = [("sudoku", "amo_encoding", "pairwise")]
+ENCODING_FIELDS = [("sudoku", "amo_encoding", "pairwise"), ("n_queens", "amo_encoding", "pairwise")]
 
 
 def choices_of(key, field_name):
@@ -199,12 +202,13 @@ class ProblemEncodingTests(unittest.TestCase):
                 readable = variables_of(reference)
                 for choice in choices_of(key, field_name):
                     with self.subTest(problem=key, params=params, choice=choice):
-                        _spec, instance = build(key, {**params, field_name: choice})
+                        spec, instance = build(key, {**params, field_name: choice})
                         variables = variables_of(instance)
                         helpers = variables - readable
                         # The readable numbers do not change with the choice.
                         self.assertEqual({var for var in variables if var <= max(readable)}, readable)
-                        if choice != default:
+                        # Groups of 3 are pairwise in commander and product, so a 3x3 board has no helpers there.
+                        if choice != default and spec.estimate(instance.params)["variables"] > len(readable):
                             self.assertTrue(helpers)
                         self.assertTrue(all(helper > max(readable) for helper in helpers))
 
@@ -215,6 +219,13 @@ class ProblemEncodingTests(unittest.TestCase):
                 spec, instance = build("sudoku", params)
                 grid, _solution = spec.puzzle_for(spec.parse(params))
                 self.assertEqual(sorted(instance.clauses), sorted(fixed_sudoku_clauses(grid)))
+
+    def test_n_queens_default_gives_the_clauses_of_the_fixed_encoding(self):
+        # Sorted: the diagonals are now written group by group, so their clause order changed.
+        for params in AGREEMENT_CASES["n_queens"]:
+            with self.subTest(params=params):
+                _spec, instance = build("n_queens", params)
+                self.assertEqual(sorted(instance.clauses), sorted(fixed_n_queens_clauses(params["size"])))
 
     def test_the_default_keeps_the_clause_order_of_the_fixed_encoding(self):
         # The order steers the solvers, so the CNF hash and the timings depend on it.
@@ -275,3 +286,28 @@ def fixed_sudoku_clauses(grid):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def fixed_n_queens_clauses(size):
+    """The N-Queens clauses as written before the encoding became a choice: every attacking pair forbidden."""
+
+    from problems.n_queens import n_queens_var
+
+    clauses = []
+    for row in range(1, size + 1):
+        clauses.append([n_queens_var(row, col, size) for col in range(1, size + 1)])
+        for c1 in range(1, size + 1):
+            for c2 in range(c1 + 1, size + 1):
+                clauses.append([-n_queens_var(row, c1, size), -n_queens_var(row, c2, size)])
+    for col in range(1, size + 1):
+        for r1 in range(1, size + 1):
+            for r2 in range(r1 + 1, size + 1):
+                clauses.append([-n_queens_var(r1, col, size), -n_queens_var(r2, col, size)])
+    for r1 in range(1, size + 1):
+        for c1 in range(1, size + 1):
+            for r2 in range(r1 + 1, size + 1):
+                delta = r2 - r1
+                for c2 in (c1 - delta, c1 + delta):
+                    if 1 <= c2 <= size:
+                        clauses.append([-n_queens_var(r1, c1, size), -n_queens_var(r2, c2, size)])
+    return clauses

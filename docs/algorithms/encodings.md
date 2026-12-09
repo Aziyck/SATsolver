@@ -43,9 +43,38 @@ of variables `x1..xk`:
 
 The pairwise at-most-one is the simplest encoding and adds no helper
 variables, at the cost of a quadratic number of binary clauses. Binary
-clauses are cheap for unit propagation, so this is a good trade-off for the
-sizes the app handles. (Larger solvers often use sequential-counter or
-commander encodings with auxiliary variables instead.)
+clauses are cheap for unit propagation, so it is the default.
+
+## At-most-one encodings
+
+A problem that offers the field `amo_encoding` ("At-most-one encoding")
+writes every at-most-one group in the chosen encoding. Today Sudoku offers
+it. The encodings live once, in the table `AMO_ENCODINGS` in
+`problems/encoding.py`: each entry has its form choice, its clauses and its
+size. `at_most_one(literals, encoding, helpers)` gives the clauses,
+`at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
+`amo_encoding_field()` the field. A new encoding is one more entry.
+
+| Encoding | Helper variables | Clauses | Clauses for k = 9 |
+|---|---|---|---|
+| `pairwise` (default) | 0 | k(k-1)/2 | 36 |
+| `sequential` | k-1 | 3k-4 | 23 |
+
+- **pairwise**: `not xi or not xj` for every pair i < j.
+- **sequential** (sequential counter, Sinz 2005): helper `si` means "one of
+  `x1..xi` is true". The clauses are `not x1 or s1`, then for 1 < i < k
+  `not xi or si`, `not s(i-1) or si` and `not xi or not s(i-1)`, and last
+  `not xk or not s(k-1)`. A second true literal meets a set `s` and fails.
+
+A group of at most 2 literals is always written pairwise, whatever the
+choice: one clause, with no helper variables, beats every other encoding.
+
+**Helper variables** are numbered by `HelperVars`, one after the other,
+starting right after the highest readable number of the instance (for a
+9x9 Sudoku, after 90909). So the readable numbers are the same for every
+choice, and a decoder that reads them ignores the helpers. Every choice has
+the same solutions on the readable variables; `tests/test_encodings.py`
+checks it for each problem that offers the field.
 
 ## Readable variable numbers
 
@@ -73,8 +102,14 @@ sqrt(n) x sqrt(n).
   appear exactly once per unit.)
 - Each given is a **unit clause** `x(r, c, v)`.
 
-Size: n^3 variables; n^2 + 4 n^2 C(n,2) + givens clauses. For 9x9 that is 729
-variables and 11,745 clauses plus the givens.
+The at-most-one groups are the 4 n^2 groups of n literals: each cell, and
+each value in each row, column and box. They are written in the
+[at-most-one encoding](#at-most-one-encodings) chosen by `amo_encoding`.
+
+Size with `pairwise`: n^3 variables; n^2 + 4 n^2 C(n,2) + givens clauses.
+For 9x9 that is 729 variables and 11,745 clauses plus the givens. With
+`sequential`: n^3 + 4 n^2 (n-1) variables and n^2 + 4 n^2 (3n-4) + givens
+clauses; for 9x9, 3,321 variables and 7,533 clauses plus the givens.
 
 Decoding reads, for every cell, the value whose variable is true. The check
 verifies the rows, columns, boxes and that the givens were kept.

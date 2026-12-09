@@ -9,6 +9,10 @@ Clauses:
 - every value appears at most once per row, column and box;
 - the givens are unit clauses.
 
+Each "at most one" group is written in the encoding chosen by the field
+amo_encoding (problems/encoding.py); helper variables come after
+sudoku_var(n, n, n), and the decoder reads only the readable numbers.
+
 Puzzles are typed in the editor, or generated: a random valid solution
 (a shuffled canonical grid) with a chosen percentage of cells kept as givens.
 Generated puzzles are always satisfiable but may have several solutions.
@@ -20,7 +24,7 @@ import math
 from typing import Any
 
 from problems.base import ProblemSpec, fact, register_problem
-from problems.encoding import comb2, sudoku_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, sudoku_var
 from sat_core.models import STATUS_SAT, STATUS_UNSAT, ProblemInstance
 from sat_core.params import Choice, ParamError, ParamField
 from sat_core.seeds import rng_for
@@ -45,38 +49,31 @@ def box_size(size: int) -> int:
     return int(math.isqrt(size))
 
 
-def sudoku_clauses(grid: list[list[int]]) -> list[list[int]]:
+def sudoku_clauses(grid: list[list[int]], amo_encoding: str = "pairwise") -> list[list[int]]:
     n = len(grid)
     k = box_size(n)
+    helpers = HelperVars(sudoku_var(n, n, n))
     clauses = []
 
     for r in range(1, n + 1):
         for c in range(1, n + 1):
-            clauses.append([sudoku_var(r, c, value) for value in range(1, n + 1)])
-            for v1 in range(1, n + 1):
-                for v2 in range(v1 + 1, n + 1):
-                    clauses.append([-sudoku_var(r, c, v1), -sudoku_var(r, c, v2)])
+            cell = [sudoku_var(r, c, value) for value in range(1, n + 1)]
+            clauses.append(cell)
+            clauses += at_most_one(cell, amo_encoding, helpers)
 
     for value in range(1, n + 1):
         for r in range(1, n + 1):
-            for c1 in range(1, n + 1):
-                for c2 in range(c1 + 1, n + 1):
-                    clauses.append([-sudoku_var(r, c1, value), -sudoku_var(r, c2, value)])
+            clauses += at_most_one([sudoku_var(r, c, value) for c in range(1, n + 1)], amo_encoding, helpers)
         for c in range(1, n + 1):
-            for r1 in range(1, n + 1):
-                for r2 in range(r1 + 1, n + 1):
-                    clauses.append([-sudoku_var(r1, c, value), -sudoku_var(r2, c, value)])
+            clauses += at_most_one([sudoku_var(r, c, value) for r in range(1, n + 1)], amo_encoding, helpers)
         for box_row in range(k):
             for box_col in range(k):
-                cells = [
-                    (r, c)
+                box = [
+                    sudoku_var(r, c, value)
                     for r in range(box_row * k + 1, (box_row + 1) * k + 1)
                     for c in range(box_col * k + 1, (box_col + 1) * k + 1)
                 ]
-                for i in range(len(cells)):
-                    for j in range(i + 1, len(cells)):
-                        (r1, c1), (r2, c2) = cells[i], cells[j]
-                        clauses.append([-sudoku_var(r1, c1, value), -sudoku_var(r2, c2, value)])
+                clauses += at_most_one(box, amo_encoding, helpers)
 
     for r in range(n):
         for c in range(n):
@@ -210,6 +207,7 @@ class Sudoku(ProblemSpec):
             placeholder="random",
             short="seed",
         ),
+        amo_encoding_field(),
     )
 
     def validate(self, params: dict[str, Any]) -> None:
@@ -222,15 +220,22 @@ class Sudoku(ProblemSpec):
             givens = sum(1 for row in params["grid"] for value in row if value)
         else:
             givens = round(n * n * params["givens"] / 100)
-        return {"variables": n ** 3, "clauses": n * n + 4 * n * n * comb2(n) + givens}
+        # 4n^2 groups of n literals: the cells, and each value in each row, column and box.
+        helpers, amo_clauses = at_most_one_size(n, params["amo_encoding"])
+        groups = 4 * n * n
+        return {"variables": n ** 3 + groups * helpers, "clauses": n * n + groups * amo_clauses + givens}
 
     def case_label(self, params: dict[str, Any]) -> str:
         size = params["size"]
         if params["source"] == "manual":
             givens = sum(1 for row in params["grid"] for value in row if value)
-            return f"{size}x{size} manual, {givens} givens"
-        seed = params.get("seed")
-        return f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
+            label = f"{size}x{size} manual, {givens} givens"
+        else:
+            seed = params.get("seed")
+            label = f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
+        # The default keeps today's labels; another encoding must not share them in a sweep.
+        encoding = params.get("amo_encoding", "pairwise")
+        return label if encoding == "pairwise" else f"{label} amo={encoding}"
 
     def puzzle_for(self, params: dict[str, Any]) -> tuple[list[list[int]], list[list[int]] | None]:
         if params["source"] == "manual":
@@ -244,7 +249,7 @@ class Sudoku(ProblemSpec):
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=sudoku_clauses(grid),
+            clauses=sudoku_clauses(grid, params["amo_encoding"]),
             metadata={
                 "size": size,
                 "box_size": box_size(size),

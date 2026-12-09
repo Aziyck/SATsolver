@@ -164,7 +164,8 @@ export const jobDetail = {
           7,
           9
         ]
-      ]
+      ],
+      "amo_encoding": "pairwise"
     },
     "interpreter": "python",
     "solver": "cdcl",
@@ -287,7 +288,8 @@ export const jobDetail = {
           7,
           9
         ]
-      ]
+      ],
+      "amo_encoding": "pairwise"
     },
     "variables": 729,
     "clauses": 11775,

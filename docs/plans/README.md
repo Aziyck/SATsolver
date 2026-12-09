@@ -56,11 +56,8 @@ every issue it is blocked by is closed, and it has no `needs-decision`
 label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
-A plan whose tasks are open is listed here, with its place in the order,
-until its last task closes.
-
-1. [encodings.md](encodings.md): choosable encodings per problem, parent
-   [#379](https://github.com/Aziyck/SATsolver/issues/379).
+No plan is in progress at the moment. A plan whose tasks are open is listed
+here, with its place in the order, until its last task closes.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

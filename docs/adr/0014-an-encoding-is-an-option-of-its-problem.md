@@ -1,7 +1,7 @@
 # 0014. An encoding is an option of its problem
 
 - **Status:** Proposed (2026-12-08), accepted with the merge of the
-  [encodings plan](../plans/encodings.md)
+  [encodings plan](../plans/done/encodings.md)
 - **Decided by:** the repository owner
 
 ## Context

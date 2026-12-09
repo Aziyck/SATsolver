@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -87,33 +88,70 @@ test("a solve job has a full page with the log", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Solve", exact: true })).toBeVisible();
 });
 
-test("Delete on a solve job's page goes back to the Jobs list", async ({ page, browserErrors }) => {
+/** The 404 replies the page receives from now on; the browser logs each one as a console error. */
+function notFound(page: Page): string[] {
+  const urls: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() === 404) urls.push(response.url());
+  });
+  return urls;
+}
+
+test("Delete on a solve job's page goes back to the Jobs list without fetching the job again", async ({ page }) => {
   // The delete drops the job from the cache and unmounts the panel before a per-call onSuccess runs (#358).
+  // The page must not fetch the deleted job again, which the browser logs as a 404 (#363).
   await page.goto("/solve/n_queens");
   await page.getByRole("button", { name: "Solve", exact: true }).click();
   await expect(page.getByText("Verified", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Full page" }).click();
   await expect(page).toHaveURL(/\/jobs\/\d+$/);
-  const jobUrl = page.url();
-  const apiUrl = jobUrl.replace("/jobs/", "/api/jobs/");
-  const refetches: string[] = [];
-  page.on("response", (response) => {
-    if (response.status() === 404 && response.url() === apiUrl) refetches.push(response.url());
-  });
+  const apiUrl = page.url().replace("/jobs/", "/api/jobs/");
+  const refetches = notFound(page);
 
   await page.getByRole("button", { name: "Delete job" }).click();
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(page.getByText("Job not found")).toHaveCount(0);
-  expect((await page.request.get(apiUrl)).status()).toBe(404);
-
-  // Known (#363): the delete lets the page refetch the deleted job, and each call answers 404.
-  // Drop exactly those console errors; a 404 for any other address still fails the test.
   await page.waitForLoadState("networkidle");
-  const is404 = (error: string) => /status of 404/.test(error);
-  await expect.poll(() => browserErrors.filter(is404).length).toBe(refetches.length);
-  for (let i = browserErrors.length - 1; i >= 0; i--) {
-    if (is404(browserErrors[i])) browserErrors.splice(i, 1);
-  }
+  expect(refetches).toEqual([]);
+  expect((await page.request.get(apiUrl)).status()).toBe(404);
+});
+
+test("Delete on an export job's page goes back to the Jobs list without fetching the job again", async ({ page }) => {
+  const source = await (
+    await page.request.post("/api/jobs", { data: { kind: "benchmark", request: { problems: ["n_queens"], segments: [{ size: "4..5" }], solvers: ["cdcl"] } } })
+  ).json();
+  await expect.poll(async () => (await (await page.request.get(`/api/jobs/${source.id}`)).json()).status, { timeout: 60_000 }).toBe("done");
+  const created = await page.request.post("/api/jobs", { data: { kind: "export", request: { jobs: [source.id], files: [] } } });
+  expect(created.status()).toBe(201);
+  const exported = await created.json();
+  await page.goto(`/jobs/${exported.id}`);
+  await expect(page.getByRole("link", { name: "Download zip" })).toBeVisible();
+  const refetches = notFound(page);
+
+  await page.getByRole("button", { name: "Delete job" }).click();
+  await expect(page).toHaveURL(/\/jobs$/);
+  await page.waitForLoadState("networkidle");
+  expect(refetches).toEqual([]);
+  expect((await page.request.get(`/api/jobs/${exported.id}`)).status()).toBe(404);
+});
+
+test("a job deleted right after it finishes stays out of the Jobs list", async ({ page }) => {
+  // #365: the server sent the job's final summary after its deleted event, and the row came back.
+  // The window lasts until the worker process exits, a few hundred ms: every step is quick.
+  await page.goto("/solve/n_queens");
+  const [created] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/jobs") && response.request().method() === "POST"),
+    page.getByRole("button", { name: "Solve", exact: true }).click(),
+  ]);
+  const { label } = await created.json();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Jobs" }).click();
+  await page.getByRole("button", { name: `Delete ${label}` }).click();
+
+  const rows = page.getByRole("row").filter({ has: page.getByRole("cell", { name: label, exact: true }) });
+  await expect(rows).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  await expect(rows).toHaveCount(0);
 });
 
 test("solver options reset to their defaults and show up in the job's settings", async ({ page }) => {

@@ -12,28 +12,22 @@ function job(id: number, partial: Partial<JobSummary> = {}): JobSummary {
 }
 
 /**
- * Stub the server: a DELETE removes one job; POST /api/jobs/clear removes every finished job of
- * the given kinds, as JobManager.clear_finished does. Each call is logged, so a test sees it.
+ * Stub the server: POST /api/jobs/clear deletes the finished jobs among `ids`, as
+ * JobManager.clear_finished does, except those in `gone` (another tab deleted them first).
+ * Each call is logged with its body, so a test sees it.
  */
-function stubServer(deleteStatus: Record<string, number> = {}) {
+function stubServer(gone: number[] = []) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-    calls.push(`${method} ${url}`);
-    if (method === "DELETE") {
-      const status = deleteStatus[url] ?? 204;
-      return new Response(status === 204 ? null : JSON.stringify({ detail: "refused" }), { status });
-    }
-    const { kinds } = JSON.parse(String(init?.body ?? "{}")) as { kinds: string[] | null };
-    const deleted = Object.values(useLive.getState().jobs)
-      .filter((j) => !isActive(j.status) && (!kinds || kinds.includes(j.kind)))
-      .map((j) => j.id);
+    calls.push(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`.trim());
+    const { ids } = JSON.parse(String(init?.body ?? "{}")) as { ids: number[] };
+    const deleted = ids.filter((id) => !gone.includes(id) && !isActive(useLive.getState().jobs[id].status));
     return new Response(JSON.stringify({ deleted }), { status: 200 });
   });
   return calls;
 }
 
-beforeEach(() => useLive.setState({ loaded: false, jobs: {} }));
+beforeEach(() => useLive.setState({ loaded: false, jobs: {}, deleted: {} }));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -59,7 +53,7 @@ describe("Delete finished", () => {
     fireEvent.click(button);
 
     await waitFor(() => expect(Object.keys(useLive.getState().jobs).sort()).toEqual(["17", "8", "9"]));
-    expect(calls.filter((call) => call.startsWith("DELETE") || call.includes("/clear"))).toEqual(["DELETE /api/jobs/7"]);
+    expect(calls).toEqual(['POST /api/jobs/clear {"ids":[7]}']);
   });
 
   it("deletes every finished job of the kind when no search is set", async () => {
@@ -70,15 +64,16 @@ describe("Delete finished", () => {
     fireEvent.click(screen.getByRole("button", { name: /Delete finished \(2\)/ }));
 
     await waitFor(() => expect(Object.keys(useLive.getState().jobs)).toEqual(["9"]));
-    expect(calls.filter((call) => call.startsWith("DELETE") || call.includes("/clear")).sort()).toEqual(["DELETE /api/jobs/7", "DELETE /api/jobs/8"]);
+    expect(calls).toEqual(['POST /api/jobs/clear {"ids":[8,7]}']);
   });
 
-  it("counts a job that is already gone as deleted and keeps one the server refused", async () => {
-    stubServer({ "/api/jobs/8": 404, "/api/jobs/9": 409 });
+  it("drops from the list only the jobs the server deleted", async () => {
+    stubServer([8]);
     useLive.getState().setJobs([job(7), job(8), job(9)]);
     renderWithApp(<JobsPage />);
     fireEvent.click(screen.getByRole("button", { name: /Delete finished \(3\)/ }));
 
-    await waitFor(() => expect(Object.keys(useLive.getState().jobs)).toEqual(["9"]));
+    // J8 went in another tab: its own deleted event removes it from this list.
+    await waitFor(() => expect(Object.keys(useLive.getState().jobs)).toEqual(["8"]));
   });
 });

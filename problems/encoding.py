@@ -19,6 +19,7 @@ helpers.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -91,6 +92,101 @@ def sequential_at_most_one(literals: list[int], helpers: HelperVars) -> list[lis
     return clauses
 
 
+COMMANDER_GROUP = 3
+
+
+def commander_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[int]]:
+    """
+    Commander encoding (Klieber and Kwon 2007), with groups of 3.
+
+    Each group gets a commander variable that every literal of the group sets
+    (a single literal is its own commander). The group is pairwise, and the
+    commanders are an at-most-one group of their own, one level up. Only
+    "literal implies commander" is needed: two true literals in one group
+    break the pairwise clause, and in two groups they set two commanders.
+    """
+
+    if len(literals) <= COMMANDER_GROUP:
+        return pairwise_at_most_one(literals)
+    clauses: list[list[int]] = []
+    commanders = []
+    for start in range(0, len(literals), COMMANDER_GROUP):
+        group = literals[start:start + COMMANDER_GROUP]
+        if len(group) == 1:
+            commanders.append(group[0])
+            continue
+        commander = helpers.new()
+        commanders.append(commander)
+        clauses += pairwise_at_most_one(group)
+        clauses += [[-literal, commander] for literal in group]
+    return clauses + commander_at_most_one(commanders, helpers)
+
+
+def commander_size(n: int) -> tuple[int, int]:
+    if n <= COMMANDER_GROUP:
+        return 0, comb2(n)
+    full, rest = divmod(n, COMMANDER_GROUP)
+    helper_count, clause_count = full, full * (comb2(COMMANDER_GROUP) + COMMANDER_GROUP)
+    if rest == 2:  # a group of 1 needs no commander
+        helper_count, clause_count = helper_count + 1, clause_count + 1 + 2
+    upper_helpers, upper_clauses = commander_size(full + (rest > 0))
+    return helper_count + upper_helpers, clause_count + upper_clauses
+
+
+def product_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[int]]:
+    """
+    Product encoding (Chen 2010): the literals sit in a grid of p rows and q = ceil(sqrt n) columns.
+
+    A literal sets the variable of its row and the variable of its column. The
+    row variables and the column variables are each an at-most-one group of
+    their own. Two true literals differ in a row or a column, so they set two
+    row variables or two column variables.
+    """
+
+    n = len(literals)
+    if n <= 3:
+        return pairwise_at_most_one(literals)
+    columns = math.isqrt(n - 1) + 1  # ceil(sqrt(n))
+    rows = -(-n // columns)
+    row_vars = [helpers.new() for _ in range(rows)]
+    column_vars = [helpers.new() for _ in range(columns)]
+    clauses = []
+    for index, literal in enumerate(literals):
+        clauses.append([-literal, row_vars[index // columns]])
+        clauses.append([-literal, column_vars[index % columns]])
+    return clauses + product_at_most_one(row_vars, helpers) + product_at_most_one(column_vars, helpers)
+
+
+def product_size(n: int) -> tuple[int, int]:
+    if n <= 3:
+        return 0, comb2(n)
+    columns = math.isqrt(n - 1) + 1
+    rows = -(-n // columns)
+    row_helpers, row_clauses = product_size(rows)
+    column_helpers, column_clauses = product_size(columns)
+    return rows + columns + row_helpers + column_helpers, 2 * n + row_clauses + column_clauses
+
+
+def binary_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[int]]:
+    """
+    Binary encoding (Frisch et al. 2005): ceil(log2 n) helper bits spell the index of the true literal.
+
+    Literal i forces every bit to its value in the binary form of i. Two
+    different indices differ in one bit, which would need both values.
+    """
+
+    bits = [helpers.new() for _ in range(binary_bit_count(len(literals)))]
+    return [
+        [-literal, bit if (index >> position) & 1 else -bit]
+        for index, literal in enumerate(literals)
+        for position, bit in enumerate(bits)
+    ]
+
+
+def binary_bit_count(n: int) -> int:
+    return (n - 1).bit_length()
+
+
 class AmoEncoding(NamedTuple):
     """One at-most-one encoding: its form choice, its clauses and its size for a group of n >= 3 literals."""
 
@@ -110,6 +206,21 @@ AMO_ENCODINGS: dict[str, AmoEncoding] = {
         Choice("sequential", "Sequential", "A counter along the group: n-1 helper variables, 3n-4 clauses per group."),
         sequential_at_most_one,
         lambda n: (n - 1, 3 * n - 4),
+    ),
+    "commander": AmoEncoding(
+        Choice("commander", "Commander", "A leader per group of 3, then the leaders: about n/2 helper variables, about 3n clauses per group."),
+        commander_at_most_one,
+        commander_size,
+    ),
+    "product": AmoEncoding(
+        Choice("product", "Product", "The literals in a grid, one variable per row and column: about 2 sqrt(n) helper variables, a little over 2n clauses per group."),
+        product_at_most_one,
+        product_size,
+    ),
+    "binary": AmoEncoding(
+        Choice("binary", "Binary", "Helper bits spell the index of the true literal: ceil(log2 n) helper variables, n ceil(log2 n) clauses per group."),
+        binary_at_most_one,
+        lambda n: (binary_bit_count(n), n * binary_bit_count(n)),
     ),
 }
 

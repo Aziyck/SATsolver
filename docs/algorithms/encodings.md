@@ -55,10 +55,16 @@ size. `at_most_one(literals, encoding, helpers)` gives the clauses,
 `at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
 `amo_encoding_field()` the field. A new encoding is one more entry.
 
-| Encoding | Helper variables | Clauses | Clauses for k = 9 |
-|---|---|---|---|
-| `pairwise` (default) | 0 | k(k-1)/2 | 36 |
-| `sequential` | k-1 | 3k-4 | 23 |
+| Encoding | Helper variables | Clauses | k = 9 (helpers, clauses) | k = 25 (helpers, clauses) |
+|---|---|---|---|---|
+| `pairwise` (default) | 0 | k(k-1)/2 | 0, 36 | 0, 300 |
+| `sequential` | k-1 | 3k-4 | 8, 23 | 24, 71 |
+| `commander` | about k/2 | about 3k | 3, 21 | 11, 69 |
+| `product` | about 2 sqrt(k) | about 2k | 6, 24 | 20, 78 |
+| `binary` | ceil(log2 k) | k ceil(log2 k) | 4, 36 | 5, 125 |
+
+The two "about" rows have exact counts, which `at_most_one_size` computes by
+following the recursion; the formulas show only how they grow.
 
 - **pairwise**: `not xi or not xj` for every pair i < j.
 - **sequential** (sequential counter, Sinz 2005): helper `si` means "one of
@@ -66,8 +72,41 @@ size. `at_most_one(literals, encoding, helpers)` gives the clauses,
   `not xi or si`, `not s(i-1) or si` and `not xi or not s(i-1)`, and last
   `not xk or not s(k-1)`. A second true literal meets a set `s` and fails.
 
+- **commander** (Klieber and Kwon 2007): cut the group into parts of 3
+  literals. Each part of 2 or 3 literals gets a commander variable `c`, with
+  the clauses `not xi or c` for each literal of the part and the pairwise
+  clauses of the part. A part of one literal is its own commander. The
+  commanders are an at-most-one group of their own, written the same way
+  until at most 3 remain, which are written pairwise. Two true literals in one
+  part break its pairwise clause; in two parts they set two commanders, which
+  break the next level. Only "literal implies commander" is written, so a
+  commander may be true while its part is empty. That does not change the
+  models of the readable variables. Helper variables: k/3 + k/9 + ..., about
+  k/2. Clauses: 6 per full part plus the next level, about 3k.
+- **product** (Chen 2010): put the literals in a grid with q = ceil(sqrt k)
+  columns and ceil(k/q) rows, numbered along the rows. Helper `ri` stands for
+  row i and `cj` for column j. The clauses are `not x or r(row of x)` and
+  `not x or c(column of x)` for each literal. The row variables and the column
+  variables are each an at-most-one group of their own, written with the
+  product encoding until at most 3 remain, which are written pairwise. Two
+  true literals differ in their row or in their column, so they set two row
+  variables or two column variables. Helper variables: rows + columns, plus
+  those of the two smaller groups, about 2 sqrt(k). Clauses: 2k plus those of
+  the two smaller groups.
+- **binary** (Frisch and others 2005): number the literals 0 to k-1. The
+  helpers are b = ceil(log2 k) bits `b1..bb`. For literal number i and each
+  bit j, the clause is `not x or bj` when bit j of i is 1 and `not x or not
+  bj` when it is 0. Two different numbers differ in one bit, so two true
+  literals would need that bit both true and false. Helper variables: b.
+  Clauses: k b. It has the fewest helper variables. Against `pairwise`, it
+  has as many clauses for k = 7 and k = 9, and fewer for k = 8 and for k = 10
+  and more.
+
 A group of at most 2 literals is always written pairwise, whatever the
 choice: one clause, with no helper variables, beats every other encoding.
+`commander` and `product` also write a group of 3 pairwise: their own clauses
+for 3 literals are more than the 3 pairwise ones. `sequential` and `binary`
+write it in their own way.
 
 **Helper variables** are numbered by `HelperVars`, one after the other,
 starting right after the highest readable number of the instance (for a

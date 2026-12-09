@@ -85,6 +85,19 @@ class AtMostOneTests(unittest.TestCase):
                         )
                         self.assertEqual(satisfiable, true_literals <= 1, values)
 
+    def test_larger_groups_refuse_every_pair_and_allow_every_single_literal(self):
+        # n = 10, 17 and 26 reach the second and third level of the commander and product encodings.
+        for encoding in AMO_ENCODINGS:
+            for n in (10, 17, 26):
+                with self.subTest(encoding=encoding, n=n):
+                    clauses = at_most_one(list(range(1, n + 1)), encoding, HelperVars(n))
+                    none_true = [[-literal] for literal in range(1, n + 1)]
+                    self.assertEqual(run_solver(clauses + none_true, "cdcl").status, "SAT")
+                    for first in range(1, n + 1):
+                        self.assertEqual(run_solver(clauses + [[first]], "cdcl").status, "SAT")
+                        for second in range(first + 1, n + 1):
+                            self.assertEqual(run_solver(clauses + [[first], [second]], "cdcl").status, "UNSAT", (first, second))
+
     def test_size_matches_the_clauses_and_helpers_produced(self):
         for encoding in AMO_ENCODINGS:
             for n in range(0, 30):
@@ -113,6 +126,25 @@ class AtMostOneTests(unittest.TestCase):
 
     def test_every_encoding_is_a_choice_of_the_field(self):
         self.assertEqual(amo_encoding_field().choice_values(), tuple(AMO_ENCODINGS))
+
+    def test_the_field_offers_the_five_encodings_each_with_a_one_line_help(self):
+        field = amo_encoding_field()
+        self.assertEqual(field.choice_values(), ("pairwise", "sequential", "commander", "product", "binary"))
+        for choice in field.choices:
+            with self.subTest(choice=choice.value):
+                self.assertTrue(choice.help)
+                self.assertNotIn("\n", choice.help)
+
+    def test_sizes_of_a_group_of_9_and_of_a_group_of_50(self):
+        # (helper variables, clauses). These are the numbers of docs/algorithms/encodings.md.
+        expected = {
+            9: {"pairwise": (0, 36), "sequential": (8, 23), "commander": (3, 21), "product": (6, 24), "binary": (4, 36)},
+            50: {"pairwise": (0, 1225), "sequential": (49, 146), "commander": (25, 145), "product": (27, 142), "binary": (6, 300)},
+        }
+        for n, sizes in expected.items():
+            for encoding, size in sizes.items():
+                with self.subTest(n=n, encoding=encoding):
+                    self.assertEqual(at_most_one_size(n, encoding), size)
 
 
 class ProblemEncodingTests(unittest.TestCase):

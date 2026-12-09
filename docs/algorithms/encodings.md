@@ -148,6 +148,28 @@ and k = 5: 90 helpers and 351 clauses.
 "At least k" alone would need fewer clauses, but the decoded set could then
 have more than k nodes, and each problem's check would have to change.
 
+## Set encodings
+
+A problem that offers the field `set_encoding` ("Set encoding") chooses how
+its k chosen nodes become clauses. Today Independent Set and Clique offer it.
+`set_encoding_field()` in `problems/independent_set.py` builds the field for
+both problems.
+
+| Encoding | Variables a decoder reads | Helper variables | Clauses per forbidden pair of nodes |
+|---|---|---|---|
+| `slots` (default) | `x(s, v)`: slot s holds node v, n k of them | 0 | k^2 (Independent Set) or k(k-1) (Clique) |
+| `counter` | one per node, numbers 1..n | n k - k(k-1)/2 | 1 |
+
+- **slots**: each of the k slots holds exactly one node, and no node fills
+  two slots. A forbidden pair of nodes is repeated for every pair of slots.
+- **counter**: [`exactly_k`](#exactly-k-the-sequential-counter) allows
+  exactly k chosen nodes. A forbidden pair of nodes is one clause.
+
+Unlike the at-most-one choices, the two choices read different variables.
+Both give the same decoded sets of nodes. The sections on
+[Independent Set](#independent-set) and [Clique](#clique) give the exact
+sizes.
+
 ## Readable variable numbers
 
 Variables are numbered so that a DIMACS file can be read by eye

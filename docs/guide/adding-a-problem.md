@@ -28,6 +28,35 @@ Size: `n*k` variables; `k` + `k*C(n,2)` + `n*C(k,2)` + `|E|` clauses. A cover
 of size k exists if and only if the formula is satisfiable (a smaller cover
 can always be padded with extra nodes).
 
+Build the clauses from the shared encodings in `problems/encoding.py`. Do not
+write the loops by hand:
+
+- "At most one of these": use `at_most_one(literals, encoding, helpers)`. To
+  let the user choose the encoding, add `amo_encoding_field()` to the fields,
+  as Sudoku, N-Queens and Hamiltonian Path do.
+- "Exactly k of these": use `exactly_k(literals, k, helpers)`. Independent
+  Set and Clique use it for their `counter` choice.
+- "Exactly k distinct nodes": reuse the slots of `problems/independent_set.py`
+  (`slot_clauses`, `slot_var`), as Vertex Cover does below.
+
+When none fits, add the new encoding to `problems/encoding.py`, next to the
+others, with its size function for `estimate()`. A new at-most-one encoding
+is one more entry in `AMO_ENCODINGS`.
+
+Helper variables are the variables that an encoding adds and that the answer
+does not read. Take them from one `HelperVars(highest_readable)` per instance.
+It numbers them one after the other, above the highest readable number. So
+the readable numbers are the same for every choice, and the decoder ignores
+the helpers. [Encodings](../algorithms/encodings.md#at-most-one-encodings)
+describes each choice and its size.
+
+If the problem offers an encoding field, add it to the tables of the tests.
+In `tests/test_encodings.py`, add the problem to `ENCODING_FIELDS`,
+`AGREEMENT_CASES` and `ENUMERABLE_CASES`. In `tests/test_encoding_sweep.py`,
+add it to `SWEEPS`. The tests then check every choice of the field: the same
+status and answers, helpers above the readable numbers, an `estimate()` that matches the instance,
+a case label per choice and a CSV column.
+
 ### 2. Write the module
 
 Create `problems/vertex_cover.py`:

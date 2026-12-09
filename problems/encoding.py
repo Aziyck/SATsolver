@@ -266,5 +266,57 @@ def amo_encoding_field() -> ParamField:
     )
 
 
+def exactly_k(literals: list[int], k: int, helpers: HelperVars) -> list[list[int]]:
+    """
+    Sequential counter (after Sinz 2005) that allows exactly k of the literals to be true.
+
+    Helper r(i, j), for j <= min(i, k), means "at least j of the first i
+    literals are true". The clauses fix it both ways: upward (a true literal
+    or an earlier register sets it) so that r(i-1, k) can refuse the next
+    literal, and downward (it needs an earlier register or the literal) so
+    that the final unit clause r(n, k) can ask for k. A register with j > i is
+    false and gets no variable. Each allowed assignment of the literals has
+    exactly one assignment of the helpers.
+    """
+
+    n = len(literals)
+    if not 0 <= k <= n:
+        raise ValueError(f"exactly {k} of {n} literals is not possible")
+    if k == 0:
+        return [[-literal] for literal in literals]
+    registers: list[dict[int, int]] = []
+    clauses = []
+    for i, literal in enumerate(literals):
+        earlier = registers[-1] if registers else {}
+        here = {j: helpers.new() for j in range(1, min(i + 1, k) + 1)}
+        for j, register in here.items():
+            same = earlier.get(j)  # at least j among the earlier literals
+            if j == 1:
+                clauses.append([-literal, register])
+            else:
+                clauses.append([-literal, -earlier[j - 1], register])
+                clauses.append([-register, earlier[j - 1]] + ([same] if same else []))
+            if same:
+                clauses.append([-same, register])
+            clauses.append([-register, literal] + ([same] if same else []))
+        if k in earlier:
+            clauses.append([-literal, -earlier[k]])
+        registers.append(here)
+    clauses.append([registers[-1][k]])
+    return clauses
+
+
+def exactly_k_size(n: int, k: int) -> tuple[int, int]:
+    """(helper variables, clauses) that exactly_k adds for n literals, for estimate()."""
+
+    if k == 0:
+        return 0, n
+    # Row i has min(i, k) registers, so n k - k(k-1)/2 in all. Each register has two clauses with
+    # its literal, one more down when j > 1, and one up from the earlier row when that has j; each
+    # row after the k-th refuses one literal; and the final unit clause. In all 4 H - 2k + 1.
+    helper_count = n * k - comb2(k)
+    return helper_count, 4 * helper_count - 2 * k + 1
+
+
 def comb2(n: int) -> int:
     return n * (n - 1) // 2 if n > 1 else 0

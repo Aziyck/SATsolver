@@ -115,6 +115,34 @@ choice, and a decoder that reads them ignores the helpers. Every choice has
 the same solutions on the readable variables; `tests/test_encodings.py`
 checks it for each problem that offers the field.
 
+## Exactly k: the sequential counter
+
+`exactly_k(literals, k, helpers)` in `problems/encoding.py` allows exactly k
+of n literals to be true. It extends the sequential counter of Sinz (2005)
+from "at most k" to "exactly k". Independent Set uses it for its `counter`
+choice. `exactly_k_size(n, k)` gives the counts for `estimate()`.
+
+- Helper `r(i, j)`, for 1 <= j <= min(i, k), means "at least j of `x1..xi`
+  are true". A register with j > i is always false and gets no variable.
+- Up: `not xi or r(i,1)`; `not xi or not r(i-1,j-1) or r(i,j)`;
+  `not r(i-1,j) or r(i,j)`. A true literal or an earlier register sets the
+  register.
+- Down: `not r(i,j) or xi or r(i-1,j)`, and for j > 1
+  `not r(i,j) or r(i-1,j-1) or r(i-1,j)`. A register is true only when the
+  count reaches j.
+- At most k: `not xi or not r(i-1,k)`, for each i > k.
+- At least k: the unit clause `r(n,k)`.
+
+The clauses fix every register both ways, so each allowed assignment of the
+literals has exactly one assignment of the helpers. For k = 0 the counter is
+n unit clauses `not xi`.
+
+Size: H = n k - k(k-1)/2 helper variables and 4H - 2k + 1 clauses. For n = 20
+and k = 5: 90 helpers and 351 clauses.
+
+"At least k" alone would need fewer clauses, but the decoded set could then
+have more than k nodes, and each problem's check would have to change.
+
 ## Readable variable numbers
 
 Variables are numbered so that a DIMACS file can be read by eye
@@ -205,7 +233,10 @@ size guard refuses instances that would be too large.
 ## Independent set
 
 `problems/independent_set.py`: are there k nodes with no edge between any
-two of them?
+two of them? The field `set_encoding` ("Set encoding") chooses between two
+encodings with the same solutions. A request without it reads as `slots`.
+
+**`slots`** (the default):
 
 - Variable `x(s, v)`: slot s (1..k) of the set holds node v.
 - Each slot holds **exactly one** node; each node fills **at most one** slot.
@@ -215,6 +246,17 @@ two of them?
   x(t,v)`.
 
 Size: n k variables; k + k C(n,2) + n C(k,2) + |E| k^2 clauses.
+
+**`counter`**:
+
+- Variable `v`: node v is chosen (numbers 1..n).
+- [`exactly_k`](#exactly-k-the-sequential-counter) allows exactly k chosen
+  nodes. Its helper variables come after n.
+- For every edge (u, v): `not u or not v`.
+
+Size: n + H variables, with H = n k - k(k-1)/2; 4H - 2k + 1 + |E| clauses.
+The slots repeat each edge k^2 times and each node k times; the counter
+writes each once. The answer reads only the node variables.
 
 ## Clique
 

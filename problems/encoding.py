@@ -93,6 +93,9 @@ def sequential_at_most_one(literals: list[int], helpers: HelperVars) -> list[lis
 
 
 COMMANDER_GROUP = 3
+# Up to these sizes a group is written pairwise: there pairwise has no more clauses and no helpers (#395).
+COMMANDER_PAIRWISE_UP_TO = 5
+PRODUCT_PAIRWISE_UP_TO = 6
 
 
 def commander_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[int]]:
@@ -106,7 +109,7 @@ def commander_at_most_one(literals: list[int], helpers: HelperVars) -> list[list
     break the pairwise clause, and in two groups they set two commanders.
     """
 
-    if len(literals) <= COMMANDER_GROUP:
+    if len(literals) <= COMMANDER_PAIRWISE_UP_TO:
         return pairwise_at_most_one(literals)
     clauses: list[list[int]] = []
     commanders = []
@@ -123,7 +126,7 @@ def commander_at_most_one(literals: list[int], helpers: HelperVars) -> list[list
 
 
 def commander_size(n: int) -> tuple[int, int]:
-    if n <= COMMANDER_GROUP:
+    if n <= COMMANDER_PAIRWISE_UP_TO:
         return 0, comb2(n)
     full, rest = divmod(n, COMMANDER_GROUP)
     helper_count, clause_count = full, full * (comb2(COMMANDER_GROUP) + COMMANDER_GROUP)
@@ -144,7 +147,7 @@ def product_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[i
     """
 
     n = len(literals)
-    if n <= 3:
+    if n <= PRODUCT_PAIRWISE_UP_TO:
         return pairwise_at_most_one(literals)
     columns = math.isqrt(n - 1) + 1  # ceil(sqrt(n))
     rows = -(-n // columns)
@@ -158,7 +161,7 @@ def product_at_most_one(literals: list[int], helpers: HelperVars) -> list[list[i
 
 
 def product_size(n: int) -> tuple[int, int]:
-    if n <= 3:
+    if n <= PRODUCT_PAIRWISE_UP_TO:
         return 0, comb2(n)
     columns = math.isqrt(n - 1) + 1
     rows = -(-n // columns)
@@ -208,12 +211,12 @@ AMO_ENCODINGS: dict[str, AmoEncoding] = {
         lambda n: (n - 1, 3 * n - 4),
     ),
     "commander": AmoEncoding(
-        Choice("commander", "Commander", "A leader per group of 3, then the leaders: about n/2 helper variables, about 3n clauses per group."),
+        Choice("commander", "Commander", "A leader per group of 3, then the leaders: about n/2 helper variables, under 3n clauses per group."),
         commander_at_most_one,
         commander_size,
     ),
     "product": AmoEncoding(
-        Choice("product", "Product", "The literals in a grid, one variable per row and column: about 2 sqrt(n) helper variables, a little over 2n clauses per group."),
+        Choice("product", "Product", "The literals in a grid, one variable per row and column: 2 sqrt(n) to 4 sqrt(n) helper variables, under 3n clauses per group."),
         product_at_most_one,
         product_size,
     ),

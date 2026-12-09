@@ -57,11 +57,12 @@ text under each field. A few special inputs:
   square or position variables. The size badge counts the helper
   variables. A benchmark can sweep it, and a case label names any encoding other than *Pairwise*. See
   [encodings](../algorithms/encodings.md).
-- **Set encoding** (Independent Set): how the k chosen nodes become clauses.
-  *Slots* gives the set k slots, each holding one node, and repeats each edge
-  rule for every pair of slots. *Counter* has one variable per node, a
-  counter of helper variables that allows exactly k chosen nodes, and one
-  clause per edge. Every choice gives the same solutions. The size badge
+- **Set encoding** (Independent Set, Clique): how the k chosen nodes become
+  clauses. *Slots* gives the set k slots, each holding one node, and repeats
+  each edge rule for every pair of slots. *Counter* has one variable per
+  node, a counter of helper variables that allows exactly k chosen nodes, and
+  one clause per edge rule: an edge for Independent Set, a missing edge for
+  Clique. Every choice gives the same solutions. The size badge
   counts the helper variables. A benchmark can sweep it, and a case label
   names *Counter* as `set=counter`. See
   [encodings](../algorithms/encodings.md#independent-set).

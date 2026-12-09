@@ -36,6 +36,14 @@ AGREEMENT_CASES = {
         {"graph_mode": "gnm", "nodes": 9, "edge_count": 12, "target": 3, "seed": 4},
         {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "target": 5, "seed": 1},
     ],
+    "clique": [
+        {**PATH_5, "target": 2},
+        {**PATH_5, "target": 3},  # UNSAT, a path has no triangle
+        {"graph_mode": "manual", "nodes": 4, "edges": [[1, 2], [2, 3], [3, 4], [4, 1], [1, 3]], "target": 3},
+        {"graph_mode": "manual", "nodes": 4, "edges": [[1, 2], [2, 3], [3, 4], [4, 1], [1, 3]], "target": 4},
+        {"graph_mode": "gnm", "nodes": 9, "edge_count": 24, "target": 4, "seed": 4},
+        {"graph_mode": "gnm", "nodes": 12, "edge_count": 45, "target": 5, "seed": 1},
+    ],
     "hamiltonian_path": [
         {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # SAT, a cycle
         {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 1-3, 1-4"},  # UNSAT, a star
@@ -51,6 +59,7 @@ AGREEMENT_CASES = {
 ENUMERABLE_CASES = {
     "sudoku": {"size": 4, "grid": FIRST_ROW_ONLY},  # 12 solutions
     "independent_set": {**PATH_5, "target": 2},  # 6 node sets
+    "clique": {**PATH_5, "target": 2},  # 4 node sets, the edges
     "hamiltonian_path": {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # 8 paths
     "n_queens": {"size": 6},  # 4 solutions
 }
@@ -61,13 +70,14 @@ ENCODING_FIELDS = [
     ("hamiltonian_path", "amo_encoding", "pairwise"),
     ("n_queens", "amo_encoding", "pairwise"),
     ("independent_set", "set_encoding", "slots"),
+    ("clique", "set_encoding", "slots"),
 ]
 
 
 def readable_variables(key, params, field_name, choice):
     """The variables a decoder reads. An at-most-one choice keeps those of the default; a set choice has its own."""
 
-    if key == "independent_set" and choice == "counter":
+    if field_name == "set_encoding" and choice == "counter":
         from problems.independent_set import node_var
 
         return {node_var(node) for node in range(1, get_problem(key).parse(params)["nodes"] + 1)}
@@ -296,6 +306,14 @@ class ProblemEncodingTests(unittest.TestCase):
                 graph = spec.graph_of(instance)
                 self.assertEqual(instance.clauses, fixed_independent_set_clauses(graph.nodes, graph.edges, params["target"]))
 
+    def test_clique_slots_give_the_clauses_of_the_fixed_encoding(self):
+        # Sorted, so a change of clause order alone does not fail it. The params name no set_encoding: it reads as slots.
+        for params in AGREEMENT_CASES["clique"]:
+            with self.subTest(params=params):
+                spec, instance = build("clique", params)
+                graph = spec.graph_of(instance)
+                self.assertEqual(sorted(instance.clauses), sorted(fixed_clique_clauses(graph.nodes, graph.edges, params["target"])))
+
     def test_the_hamiltonian_default_gives_the_clauses_of_the_fixed_encoding(self):
         for params in AGREEMENT_CASES["hamiltonian_path"]:
             with self.subTest(params=params):
@@ -390,6 +408,24 @@ def fixed_independent_set_clauses(nodes, edges, target):
         clauses += [[-x(s1, v), -x(s2, v)] for s1 in range(1, target + 1) for s2 in range(s1 + 1, target + 1)]
     for u, v in edges:
         clauses += [[-x(s1, u), -x(s2, v)] for s1 in range(1, target + 1) for s2 in range(1, target + 1)]
+    return clauses
+
+
+def fixed_clique_clauses(nodes, edges, target):
+    """The Clique clauses as written before the encoding became a choice: the slots of Independent Set, non-edges forbidden."""
+
+    from problems.encoding import readable_pair_var
+
+    adjacent = {frozenset(edge) for edge in edges}
+    clauses = fixed_independent_set_clauses(nodes, [], target)
+    for u, v in itertools.combinations(range(1, nodes + 1), 2):
+        if frozenset((u, v)) not in adjacent:
+            clauses += [
+                [-readable_pair_var(s1, u, nodes), -readable_pair_var(s2, v, nodes)]
+                for s1 in range(1, target + 1)
+                for s2 in range(1, target + 1)
+                if s1 != s2
+            ]
     return clauses
 
 

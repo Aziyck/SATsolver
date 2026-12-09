@@ -284,9 +284,6 @@ def fixed_sudoku_clauses(grid):
     return clauses
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def fixed_n_queens_clauses(size):
     """The N-Queens clauses as written before the encoding became a choice: every attacking pair forbidden."""
@@ -311,3 +308,7 @@ def fixed_n_queens_clauses(size):
                     if 1 <= c2 <= size:
                         clauses.append([-n_queens_var(r1, c1, size), -n_queens_var(r2, c2, size)])
     return clauses
+
+
+if __name__ == "__main__":
+    unittest.main()

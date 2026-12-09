@@ -347,6 +347,20 @@ the setting" column is that run's own.
 | 2,000,000 clauses of 3 literals, PyPy child, median of 3 (max) | 2.4 s (2.5 s) | 6.7 s (6.9 s) | 3.0 s (3.3 s) |
 | 2,000,000 clauses of 5 literals (86.6 MB), CPython child, median of 2 (max) | 4.6 s (5.3 s) | 13.5 s (14.6 s) | 7.4 s (8.3 s) |
 
+Measured on 2026-12-10 on the same laptop, Windows and Linux one after the
+other, nothing else running. The Linux side is Ubuntu in WSL2 (kernel
+6.18, 7 GB of memory given to the VM), with the repository cloned into the
+WSL file system, not under `/mnt`. PyPy is 8.0.1 (Python 3.12.15) on both
+sides; CPython is 3.13.14 on Windows and 3.14.4 in WSL2, as the parent and
+the child. Median of 20 for the Sudoku, of 3 at the clause limit (max):
+
+| Run | Windows, without | Windows, with | Windows, window | WSL2, without | WSL2, with | WSL2, window |
+|---|---:|---:|---:|---:|---:|---:|
+| 4x4 Sudoku, CPython child | 0.02 s (0.02 s) | 0.29 s (0.35 s) | 0.26 s (0.31 s) | 0.02 s (0.03 s) | 0.12 s (0.17 s) | 0.09 s (0.14 s) |
+| 4x4 Sudoku, PyPy child | same run | 0.40 s (0.51 s) | 0.37 s (0.48 s) | same run | 0.31 s (0.50 s) | 0.28 s (0.46 s) |
+| 2,000,000 clauses of 3 literals, CPython child | 2.3 s (2.4 s) | 6.8 s (7.2 s) | 3.7 s (3.8 s) | 2.5 s (2.8 s) | 7.1 s (7.1 s) | 4.1 s (4.2 s) |
+| 2,000,000 clauses of 3 literals, PyPy child | same run | 6.2 s (6.3 s) | 3.0 s (3.3 s) | same run | 6.0 s (6.1 s) | 3.0 s (3.0 s) |
+
 What the numbers say:
 
 - **About 0.3 s per run on Windows**, for a CPython child (0.32 s) and a
@@ -354,11 +368,16 @@ What the numbers say:
   `python -c pass` alone takes 0.3 s on this machine. A benchmark of many
   small cases pays it on every run, so on runs under a second the setting
   makes the total slower, before PyPy's own warm-up is counted.
-- **About 0.05 s per run on Linux**, for a CPython 3.11 child, measured on
-  2026-10-19 while the [memory plan](../plans/done/memory-measurement.md)
-  was written, before `scripts/child_cost.py` existed. Nobody has measured
-  a PyPy child on Linux. Starting a process costs less on Linux than on
-  Windows, so the two figures differ by machine, not by interpreter.
+- **About 0.1 s per run in WSL2 for a CPython child, 0.3 s for PyPy.** On
+  the same laptop, a CPython child starts in a third of its Windows time
+  (0.09 s window against 0.26 s). A PyPy child gains less (0.28 s against
+  0.37 s), so PyPy's start-up is mostly its own, not the operating
+  system's. An earlier figure of 0.05 s for a CPython 3.11 child came from
+  a different Linux machine on 2026-10-19, before `scripts/child_cost.py`
+  existed ([memory plan](../plans/done/memory-measurement.md)).
+- **At the clause limit, the operating system does not matter.** The window
+  is the same within 0.4 s on both sides: there, parsing the JSON and
+  counting the variables cost the time, not starting the process.
 - **Busy cores slow the start-up.** On 2026-12-06, on the same Windows
   machine with frontend tests running beside it, the script gave 0.54 s
   for a CPython child and 0.94 s for a PyPy child (median of 20).

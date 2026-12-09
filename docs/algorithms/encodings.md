@@ -11,6 +11,17 @@ NP-completeness.
 This page describes each encoding as implemented in `problems/`. Sizes are
 the ones `estimate()` reports.
 
+Some problems let the user choose how a part of the formula is written. The
+choice is a field of the problem:
+
+| Problem | Encoding field | Choices |
+|---|---|---|
+| Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
+| Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
+| Graph Coloring, Random 3-SAT, DIMACS input | none | one fixed encoding |
+
+Every choice of a field gives the same solutions.
+
 ## CNF in a nutshell
 
 A formula is a list of clauses; a clause is a list of literals; a literal is

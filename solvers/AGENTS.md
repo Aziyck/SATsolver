@@ -12,9 +12,8 @@ Solvers know nothing about problems, files or the web. They take
   move for a change that claims to keep the search.
 - Variable numbers can be sparse (encoders number them on purpose, see
   `problems/AGENTS.md`). A solver that keeps per-variable arrays renumbers
-  1..n internally and maps the model back (see `solvers/walksat.py`). For
-  CDCL and DPLL, `run_solver` renumbers formulas whose largest number is
-  above 1,000,000 and mostly unused.
+  1..n itself with `compact_numbering` (`solvers/formula.py`), and maps the
+  model and its debug lines back to the original numbers, as all three do.
 - Option parsing, the seeded generator and the debug-line limit are shared in
   `solvers/formula.py` (`positive_int`, `flag`, `make_rng`, `log_settings`,
   `DebugLog`, `solver_result`); a solver does not parse them itself. DPLL and

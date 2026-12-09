@@ -30,6 +30,7 @@ import time
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
 from solvers.formula import (
     DebugLog,
+    compact_numbering,
     flag,
     log_settings,
     make_rng,
@@ -342,12 +343,8 @@ def walksat(
         stats["best_assignment"] = dict(model)
         return finish(model, "SAT")
 
-    # Work on compact variable numbers 1..n. The app's encoders use sparse,
-    # readable numbers (a 9x9 Sudoku goes up to 90909 for 729 variables), and
-    # every per-variable array would otherwise be that long.
-    original = variables                      # compact v -> original variable
-    compact_of = {var: index + 1 for index, var in enumerate(original)}
-    formula = [[compact_of[lit] if lit > 0 else -compact_of[-lit] for lit in clause] for clause in formula]
+    # Work on compact variable numbers 1..n; original[v - 1] maps them back.
+    formula, original = compact_numbering(formula, variables)
     variables = list(range(1, len(original) + 1))
     values = [False] * (len(original) + 1)
     state = LocalSearchState(formula, variables, values)

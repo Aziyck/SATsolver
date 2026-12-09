@@ -17,7 +17,16 @@ from dataclasses import dataclass
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, flag, log_settings, make_rng, normalise_formula, positive_int, solver_result
+from solvers.formula import (
+    DebugLog,
+    compact_numbering,
+    flag,
+    log_settings,
+    make_rng,
+    normalise_formula,
+    positive_int,
+    solver_result,
+)
 
 
 # Asking the cancel token whether to stop is cheap but not free (it reads a
@@ -288,9 +297,19 @@ def cdcl(
         # Only tautologies (or nothing): any assignment works.
         return finish({var: True for var in variables}, "SAT")
 
+    # Work on compact variable numbers 1..n, so the arrays below are as long
+    # as the number of variables, not the largest number. original[v - 1]
+    # maps v back for the model and the debug lines.
+    normalised, original = compact_numbering(normalised, variables)
+    variables = range(1, len(original) + 1)
+
+    def name(lit):
+        """The caller's number of a compact literal, for debug lines."""
+        return original[lit - 1] if lit > 0 else -original[-lit - 1]
+
     # Per-variable arrays, indexed by variable number. reasons[var] is the
     # clause that forced var; None means it was a decision (or is unassigned).
-    max_var = variables[-1]
+    max_var = len(original)
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
     saved_phase = [None] * (max_var + 1)  # last value used for each variable
@@ -478,7 +497,7 @@ def cdcl(
         # contradict each other, the formula is UNSAT without any search.
         clause = add_clause(lits)
         if len(lits) == 1:
-            log_debug(f"unit clause forces {lits[0]}")
+            log_debug(f"unit clause forces {name(lits[0])}")
             if not enqueue(lits[0], clause):
                 return finish(None, "UNSAT")
 
@@ -900,7 +919,7 @@ def cdcl(
             # as no unresolved clause is left, and the variables that are
             # still free can take any value, so they get their preferred one.)
             solution = {
-                var: val[offset + var] == TRUE if val[offset + var] != UNASSIGNED else preferred_phase[var]
+                original[var - 1]: val[offset + var] == TRUE if val[offset + var] != UNASSIGNED else preferred_phase[var]
                 for var in variables
             }
             return finish(solution, "SAT")
@@ -912,6 +931,6 @@ def cdcl(
 
         value = choose_phase(decision_var, branch_phase)
 
-        log_debug(f"decision {stats['decisions']} at level {current_level()}: {decision_var}={value}")
+        log_debug(f"decision {stats['decisions']} at level {current_level()}: {name(decision_var)}={value}")
         log_progress()
         enqueue(decision_var if value else -decision_var, reason=None)

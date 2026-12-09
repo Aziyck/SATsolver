@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, log_settings, normalise_formula, occurrence_lists, solver_result
+from solvers.formula import DebugLog, compact_numbering, log_settings, normalise_formula, occurrence_lists, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -111,9 +111,14 @@ def dpll(
     if has_empty_clause:
         return finish(None, "UNSAT")
 
-    max_var = max(variables, default=0)
-    for var in (assignment or {}):
-        max_var = max(max_var, abs(int(var)))
+    # Work on compact variable numbers 1..n, so the arrays below are as long
+    # as the number of variables, not the largest number. Variables fixed by
+    # the caller get a number too. original[v - 1] maps v back for the model,
+    # the debug lines and the hooks.
+    numbers = sorted(set(variables).union(abs(int(var)) for var in (assignment or {})))
+    formula, original = compact_numbering(formula, numbers)
+    max_var = len(original)
+    compact_of = {var: index + 1 for index, var in enumerate(original)} if assignment or choose_var_fn else None
 
     # values[var]: None (free), True or False.
     values = [None] * (max_var + 1)
@@ -204,7 +209,8 @@ def dpll(
         recursive version.
         """
         if choose_var_fn is not None:
-            return choose_var_fn(remaining_clauses(), current_assignment())
+            chosen = choose_var_fn(remaining_clauses(), current_assignment())
+            return None if chosen is None else compact_of[abs(int(chosen))]
         best = None
         best_length = None
         for index in range(len(formula)):
@@ -224,17 +230,17 @@ def dpll(
 
     def remaining_clauses():
         return [
-            [lit for lit in clause if values[abs(lit)] is None]
+            [original[lit - 1] if lit > 0 else -original[-lit - 1] for lit in clause if values[abs(lit)] is None]
             for index, clause in enumerate(formula)
             if not true_count[index]
         ]
 
     def current_assignment():
-        return {var: values[var] for var in range(1, max_var + 1) if values[var] is not None}
+        return {original[var - 1]: values[var] for var in range(1, max_var + 1) if values[var] is not None}
 
     # Variables fixed by the caller are facts before the first decision.
     for var, value in (assignment or {}).items():
-        var = abs(int(var))
+        var = compact_of[abs(int(var))]
         if values[var] is None:
             assign(var if value else -var, forced=False)
         elif values[var] != bool(value):
@@ -264,11 +270,11 @@ def dpll(
                 var, value, position, flipped = decisions.pop()
                 undo(position)
                 if not flipped:
-                    log_debug(f"backtrack: try {var}={not value}")
+                    log_debug(f"backtrack: try {original[var - 1]}={not value}")
                     decisions.append([var, not value, position, True])
                     assign(var if not value else -var, forced=False)
                     break
-                log_debug(f"both values of {var} failed")
+                log_debug(f"both values of {original[var - 1]} failed")
             else:
                 # Every decision has been tried both ways.
                 return finish(None, "UNSAT")
@@ -277,15 +283,14 @@ def dpll(
         var = choose_variable()
         if var is None:
             # No clause is left unsatisfied. Variables that are still free can
-            # take any value; they get True, like CDCL's default phase.
-            solution = {v: values[v] if values[v] is not None else True for v in variables}
-            for v in (assignment or {}):
-                solution[abs(int(v))] = values[abs(int(v))]
+            # take any value; they get True, like CDCL's default phase. The
+            # caller's fixed variables are always assigned.
+            solution = {original[v - 1]: values[v] if values[v] is not None else True for v in range(1, max_var + 1)}
             return finish(solution, "SAT")
 
         stats["decisions"] += 1
         decisions.append([var, True, len(trail), False])
         stats["max_depth"] = max(stats["max_depth"], len(decisions))
-        log_debug(f"choose variable {var}, try {var}=True")
+        log_debug(f"choose variable {original[var - 1]}, try {original[var - 1]}=True")
         log_progress()
         assign(var, forced=False)

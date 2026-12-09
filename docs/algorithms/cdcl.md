@@ -74,16 +74,12 @@ Everything below explains one line of this loop.
 Literals are stored at index `max_var + literal`, so one list covers
 `-max_var .. max_var`.
 
-These lists are as long as the largest variable number, not the number of
-variables: a DIMACS file with one variable numbered 10,000,000 would cost
-seconds and gigabytes before the search starts.
-`run_solver()` therefore renumbers the variables 1..n for CDCL and DPLL, in
-the same order, when the largest number is above 1,000,000 and more than
-twice the number of variables, and maps the model back (`needs_renumbering`
-in `sat_core/solver_registry.py`). The search is the same; the log says when
-it happened, because debug lines then show the new numbers. The encoders'
-readable numbers stay below the threshold at the default clause limit, so
-they are kept.
+These lists are as long as the largest variable number. The encoders use
+sparse, readable numbers, and a DIMACS file can name one variable
+10,000,000, so `cdcl()` first renumbers the variables 1..n in the same order
+(`compact_numbering` in `solvers/formula.py`). The search is the same,
+because each heuristic breaks ties in the same order. The model and the
+debug lines use the original numbers again. DPLL and WalkSAT do the same.
 
 **Decision levels.** Level 0 holds facts that follow from the formula alone
 (unit clauses and what they force). Each decision opens a new level, and every

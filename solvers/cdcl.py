@@ -61,19 +61,6 @@ class Clause:
     deleted: bool = False
 
 
-def _dedupe_clause(lits):
-    """Remove repeated literals while preserving the clause order."""
-    clean = []
-    seen = set()
-
-    for lit in lits:
-        if lit not in seen:
-            clean.append(lit)
-            seen.add(lit)
-
-    return clean
-
-
 def clause_lbd(lits, levels):
     """Return the number of distinct decision levels touched by clause lits."""
     return len({levels[abs(lit)] for lit in lits})
@@ -640,7 +627,7 @@ def cdcl(
                 # returning a learned clause is better than hiding the failure.
                 for var in touched:
                     seen[var] = False
-                return _dedupe_clause(conflict_clause.lits), 0
+                return list(conflict_clause.lits), 0
 
             pivot_var = abs(pivot)
             seen[pivot_var] = False
@@ -658,7 +645,8 @@ def cdcl(
         for var in touched:
             seen[var] = False
 
-        learnt = _dedupe_clause(learnt)
+        # learnt has no repeated literal: seen[] admits each variable once, and
+        # only the asserting literal comes from the current level.
 
         # All literals except learnt[0] are false at the backjump level.
         # Jump to the highest of those levels so learnt[0] becomes unit.

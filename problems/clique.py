@@ -41,7 +41,7 @@ class Clique(GraphProblemSpec):
         "nodes, and one clause per missing edge."
     )
     image = "clique.jpg"
-    fields = graph_fields(default_mode="gnp") + (TARGET_FIELD, set_encoding_field("missing edge"))
+    fields = graph_fields(default_mode="gnp") + (TARGET_FIELD, set_encoding_field("missing edge", "k(k-1)"))
 
     def validate(self, params: dict[str, Any]) -> None:
         validate_target(params)

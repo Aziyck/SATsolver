@@ -65,7 +65,8 @@ text under each field. A few special inputs:
   Clique. Every choice gives the same solutions. The size badge
   counts the helper variables. A benchmark can sweep it, and a case label
   names *Counter* as `set=counter`. See
-  [encodings](../algorithms/encodings.md#independent-set).
+  encodings for [Independent Set](../algorithms/encodings.md#independent-set)
+  and [Clique](../algorithms/encodings.md#clique).
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
   name the line. Files exported by WizSAT remember which problem they came
   from; after solving one, **Open as that problem** reloads its parameters.

@@ -38,8 +38,8 @@ TARGET_FIELD = ParamField(
 )
 
 
-def set_encoding_field(pair: str) -> ParamField:
-    """The "Set encoding" field; pair names the node pair that the problem forbids ("edge", "missing edge")."""
+def set_encoding_field(pair: str, slot_cost: str) -> ParamField:
+    """The "Set encoding" field; pair names the node pair that the problem forbids, slot_cost its clauses with slots."""
 
     return ParamField(
         "set_encoding",
@@ -47,7 +47,7 @@ def set_encoding_field(pair: str) -> ParamField:
         "choice",
         default="slots",
         choices=(
-            Choice("slots", "Slots", f"k slots, each holding one node: n k variables, about k n^2/2 clauses, k^2 clauses per {pair}."),
+            Choice("slots", "Slots", f"k slots, each holding one node: n k variables, about k n^2/2 clauses, {slot_cost} clauses per {pair}."),
             Choice("counter", "Counter", f"One variable per node and a counter that allows exactly k: about n k helper variables, about 4 n k clauses, 1 clause per {pair}."),
         ),
         sweepable=True,
@@ -124,7 +124,7 @@ class IndependentSet(GraphProblemSpec):
         "Counter: one variable per node, a counter allows exactly k chosen nodes, and one clause per edge."
     )
     image = "independent_set.jpg"
-    fields = graph_fields() + (TARGET_FIELD, set_encoding_field("edge"))
+    fields = graph_fields() + (TARGET_FIELD, set_encoding_field("edge", "k^2"))
 
     def validate(self, params: dict[str, Any]) -> None:
         validate_target(params)

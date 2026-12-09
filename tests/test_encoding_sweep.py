@@ -16,11 +16,13 @@ from sat_core.models import STATUS_SAT, STATUS_SKIPPED
 # A 5-node path graph: small enough to solve at once, large enough that the
 # sequential encoding needs helper variables (groups of 5 literals).
 GRAPH = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5"}
-INDEPENDENT_SET = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5", "target": 2}
+# Independent Set and Clique: k = 2 on the same path, SAT for both.
+SET_K2 = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5", "target": 2}
 
 SWEEPS = [
     ("hamiltonian_path", "amo_encoding", "pairwise, sequential", GRAPH),
-    ("independent_set", "set_encoding", "slots, counter", INDEPENDENT_SET),
+    ("independent_set", "set_encoding", "slots, counter", SET_K2),
+    ("clique", "set_encoding", "slots, counter", SET_K2),
 ]
 
 

@@ -1,8 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./client";
-import { applyEvents } from "./live";
-import { rowsOptions } from "./queries";
+import { applyEvents, useLive } from "./live";
+import { jobOptions, rowsOptions } from "./queries";
 import type { BenchmarkRow } from "./types";
 
 type RowsReply = Awaited<ReturnType<typeof api.rows>>;
@@ -25,5 +25,25 @@ describe("rowsOptions", () => {
     await fetched;
 
     expect(client.getQueryData<RowsReply>(["rows", 7])?.rows.map((item) => item.index)).toEqual([0, 1, 2]);
+  });
+});
+
+describe("a deleted job", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useLive.setState({ deleted: {} });
+  });
+
+  // #363: a page still open after the delete fetches the job again; that fetch must not reach the server.
+  it("fails its job and row fetches without a request", async () => {
+    const job = vi.spyOn(api, "job");
+    const rows = vi.spyOn(api, "rows");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    applyEvents([{ type: "deleted", job_id: 7 }], client);
+
+    await expect(client.fetchQuery(jobOptions(7))).rejects.toMatchObject({ status: 404 });
+    await expect(client.fetchQuery(rowsOptions(7))).rejects.toMatchObject({ status: 404 });
+    expect(job).not.toHaveBeenCalled();
+    expect(rows).not.toHaveBeenCalled();
   });
 });

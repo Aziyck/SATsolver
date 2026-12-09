@@ -947,6 +947,13 @@ Two mechanisms make the result correct in any order:
   fetch of `useRows`, and the fetch of each benchmark compared on the
   results page.
 
+A deleted job stays deleted in the browser. `live.ts` records the id of each
+`deleted` event and of each delete this browser made. A later `job` event
+for that id is ignored, and a fetch of its detail or rows fails at once
+without a request. The record starts again when the WebSocket connects
+(the server then sends its full list) and when the numbering restarts. On the server, `publish_job` publishes only a job
+that is still in the job list, so no summary follows a `deleted` event.
+
 Logs use neither mechanism. `live.ts` adds live lines in the order they
 arrive, and a fetched log replaces the live log only when it is longer.
 

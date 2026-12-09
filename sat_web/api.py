@@ -69,6 +69,7 @@ class ExportEstimateBody(BaseModel):
 
 class ClearBody(BaseModel):
     kinds: list[str] | None = None
+    ids: list[int] | None = None  # only these jobs (the ones the Jobs list shows); None: every finished job
 
 
 # ---------------------------------------------------------------------------
@@ -509,16 +510,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:
-        job_or_404(request, job_id)
         try:
             await run_in_threadpool(manager_of(request).delete, job_id)
+        except KeyError:
+            # Unknown, or deleted by a request that ran at the same time (#362).
+            raise HTTPException(404, f"Job {job_id} not found") from None
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from None
         return Response(status_code=204)
 
     @app.post("/api/jobs/clear")
     async def clear_jobs(request: Request, body: ClearBody) -> dict[str, Any]:
-        deleted = await run_in_threadpool(manager_of(request).clear_finished, body.kinds)
+        deleted = await run_in_threadpool(manager_of(request).clear_finished, body.kinds, body.ids)
         return {"deleted": deleted}
 
     @app.post("/api/jobs/reset-numbering", status_code=204)

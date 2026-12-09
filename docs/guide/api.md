@@ -448,8 +448,8 @@ number: a live line with a number above the last line of the full log is new.
 | `POST /api/jobs/{id}/cancel` | stop a queued or running job (cooperative first, forced after 3 s) |
 | `POST /api/jobs/{id}/skip` | benchmarks: mark the current run SKIPPED and continue |
 | `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first |
-| `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs) |
-| `POST /api/jobs/clear` | body `{"kinds": ["solve", ...]}` or `{}`: delete all finished jobs of those kinds; returns `{"deleted": [ids]}`; the Jobs page does not call it, because it knows no search, and sends one `DELETE` per shown job |
+| `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs; 404 when it is unknown or another request deleted it first) |
+| `POST /api/jobs/clear` | body `{"kinds": ["solve", ...], "ids": [1, 2, ...]}`, both optional: delete the finished jobs of those kinds, only those in `ids` when it is given; returns `{"deleted": [ids]}`. An id of an active, unknown or already deleted job is skipped. **Delete finished** on the Jobs page sends the ids of the finished jobs that the list shows |
 | `POST /api/jobs/reset-numbering` -> 204 | make the next job J1 again and compact the database file; 409 while any job exists (ids are otherwise never reused) |
 
 Cancel, skip and rerun return a job summary.

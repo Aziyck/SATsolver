@@ -523,6 +523,40 @@ class JobTests(ApiTestCase):
         deleted = self.client.post("/api/jobs/clear", json={}).json()["deleted"]
         self.assertEqual(sorted(deleted), sorted(job["id"] for job in jobs))
 
+    def test_a_delete_that_loses_a_race_with_another_delete_answers_404(self):
+        # #362: the second of two concurrent deletes found the job, then the first removed it.
+        job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
+        self.wait(job["id"])
+        manager = self.client.app.state.manager
+        stale = manager.get(job["id"])
+        self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
+
+        with mock.patch.object(manager, "get", return_value=stale):
+            response = self.client.delete(f"/api/jobs/{job['id']}")
+
+        self.assertEqual(response.status_code, 404, response.text)
+
+    def test_clear_with_ids_deletes_those_finished_jobs_and_skips_the_rest(self):
+        # #367: one request for the finished jobs that the Jobs list shows.
+        request = {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"}
+        shown, hidden, gone = (self.submit("solve", request) for _ in range(3))
+        for job in (shown, hidden, gone):
+            self.wait(job["id"])
+        self.client.delete(f"/api/jobs/{gone['id']}")
+        active = self.submit(
+            "benchmark",
+            {"problems": ["random_3sat"], "segments": [{"variables": 250, "ratio": 4.26, "mode": "random", "seed": "1..20"}], "solvers": ["dpll"], "timeout": None, "rules": []},
+        )
+
+        response = self.client.post("/api/jobs/clear", json={"ids": [shown["id"], gone["id"], active["id"], 9999]})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["deleted"], [shown["id"]])
+        listed = {job["id"] for job in self.client.get("/api/jobs").json()["jobs"]}
+        self.assertEqual(listed, {hidden["id"], active["id"]})
+        self.client.post(f"/api/jobs/{active['id']}/cancel")
+        self.wait(active["id"])
+
     def test_numbering_restarts_only_when_no_jobs_are_left(self):
         request = {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"}
         first = self.submit("solve", request)

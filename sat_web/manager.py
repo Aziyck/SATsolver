@@ -406,6 +406,10 @@ class JobManager:
 
     def publish_job(self, job: Job) -> None:
         with self.lock:
+            # A deleted job is never published again: the browser would put it back in the
+            # Jobs list after its "deleted" event (#365). Deleting and this check share the lock.
+            if self.jobs.get(job.id) is not job:
+                return
             job.rev += 1
             job.dirty = False
             self.publish({"type": "job", "job": job.summary()})
@@ -825,25 +829,33 @@ class JobManager:
 
     def _finalize(self, job: Job, exitcode: int | None) -> None:
         with self.lock:
-            if self.closing and self._transition(job, "server_stopping"):
-                job.error = "The server stopped while this job was running."
-            # A stopped job ends cancelled, a worker that died without a final
-            # event ends failed (the lifecycle decides which).
-            if self._transition(job, "process_exited", terminal_seen=job.terminal_seen) and job.status == "failed":
-                job.error = f"The worker process stopped unexpectedly (exit code {exitcode})."
-            if job.status == "done" and job.progress.get("total"):
-                job.progress = {**job.progress, "current": job.progress["total"]}
-            job.finished_at = now_iso()
-            if job.log_suppressed:
-                self._log(job, f"({job.log_suppressed} log lines were not streamed live)")
-                job.log_suppressed = 0
-            self._log(job, f"Job {job.status}.")
-            self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
-            job.process = None
-            self.publish_job(job)
+            if self.jobs.get(job.id) is not job:
+                # Deleted after its done event, before its worker exited (#365): nothing to record.
+                job.process = None
+            else:
+                self._record_end(job, exitcode)
         # A worker terminated after a Stop, or killed, did not delete them itself.
         self._drop_export_leftovers(job)
         self._schedule()
+
+    def _record_end(self, job: Job, exitcode: int | None) -> None:
+        # Call under self.lock.
+        if self.closing and self._transition(job, "server_stopping"):
+            job.error = "The server stopped while this job was running."
+        # A stopped job ends cancelled, a worker that died without a final
+        # event ends failed (the lifecycle decides which).
+        if self._transition(job, "process_exited", terminal_seen=job.terminal_seen) and job.status == "failed":
+            job.error = f"The worker process stopped unexpectedly (exit code {exitcode})."
+        if job.status == "done" and job.progress.get("total"):
+            job.progress = {**job.progress, "current": job.progress["total"]}
+        job.finished_at = now_iso()
+        if job.log_suppressed:
+            self._log(job, f"({job.log_suppressed} log lines were not streamed live)")
+            job.log_suppressed = 0
+        self._log(job, f"Job {job.status}.")
+        self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+        job.process = None
+        self.publish_job(job)
 
     # -- actions --------------------------------------------------------------
 
@@ -888,8 +900,11 @@ class JobManager:
         return job
 
     def delete(self, job_id: int) -> None:
-        job = self.get(job_id)
         with self.lock:
+            # Looked up under the lock: a second delete of the same job raises KeyError (#362).
+            job = self.jobs.get(job_id)
+            if job is None:
+                raise KeyError(job_id)
             if job.status in ("running", "cancelling"):
                 raise RuntimeError("Cancel the job before deleting it.")
             del self.jobs[job_id]
@@ -922,16 +937,26 @@ class JobManager:
         # Store call waits for it, and with them the threads that hold self.lock meanwhile.
         self.store.compact()
 
-    def clear_finished(self, kinds: list[str] | None = None) -> list[int]:
+    def clear_finished(self, kinds: list[str] | None = None, ids: list[int] | None = None) -> list[int]:
+        """Delete the finished jobs of `kinds`, only those in `ids` when given; return the deleted ids.
+
+        An id that is active, unknown or already deleted is skipped (#367).
+        """
+        wanted = None if ids is None else set(ids)
         with self.lock:
-            ids = [
+            chosen = [
                 job.id
                 for job in self.jobs.values()
-                if job.status in FINISHED and (not kinds or job.kind in kinds)
+                if job.status in FINISHED and (not kinds or job.kind in kinds) and (wanted is None or job.id in wanted)
             ]
-        for job_id in ids:
-            self.delete(job_id)
-        return ids
+        deleted = []
+        for job_id in chosen:
+            try:
+                self.delete(job_id)
+            except KeyError:
+                continue  # another request deleted it meanwhile
+            deleted.append(job_id)
+        return deleted
 
     def shutdown(self) -> None:
         """Stop running jobs (they become "interrupted") and wait for their readers."""

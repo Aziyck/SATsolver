@@ -209,7 +209,11 @@ The **Result** tab shows:
     for a job run on PyPy, the solver child of the run; benchmark runs on
     PyPy show both in the run drawer too. A computer that cannot report
     memory shows neither; the rows are absent, never 0.
-  - **Log**: the solver log.
+  - **Log**: the solver log. The log shows the last lines; **Load full log**
+    loads every kept line. New lines of a running job still appear after it.
+    A fast job streams only some of its lines, and a line says how many it
+    held back; load the full log again to see them.
+    When the load fails, a red line under the button gives the reason.
 
 Buttons on the result: **Edit** loads the job's parameters back into the
 form, **Rerun** runs exactly the same job again (a job saved by an older

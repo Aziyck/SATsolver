@@ -21,12 +21,15 @@ export function countLines(lines: LogLine[]): Map<string, number> {
  * left out only while the full log has an unused copy of it. `after` is
  * missing from `live` when the live list dropped it (it keeps only the last
  * lines); then every live line is newer, and the same rule applies.
+ * The live lines up to the marker use up their copies in the full log first,
+ * so a new line with the same second and text as an older one still shows.
  */
 export function withLiveTail(full: LogLine[], fullCounts: Map<string, number>, after: LogLine | undefined, live: LogLine[]): LogLine[] {
   // Live lines keep their identity in the store, so the marker is found by reference.
-  const fresh = live.slice(after ? live.lastIndexOf(after) + 1 : 0);
+  const start = after ? live.lastIndexOf(after) + 1 : 0;
+  const fresh = live.slice(start);
   if (!fresh.length) return full;
-  const used = new Map<string, number>();
+  const used = countLines(live.slice(0, start));
   const tail = fresh.filter((line) => {
     const key = lineKey(line);
     const seen = used.get(key) ?? 0;

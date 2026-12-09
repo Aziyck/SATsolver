@@ -28,6 +28,11 @@ describe("withLiveTail", () => {
     expect(merged([a, tick], a, [a, ["10:00:03", "tick"], ["10:00:03", "tick"]])).toEqual(["a", "tick", "tick"]);
   });
 
+  it("keeps a new line equal to one shown before the marker", () => {
+    const tick: LogLine = ["10:00:03", "tick"];
+    expect(merged([a, tick], tick, [a, tick, ["10:00:03", "tick"]])).toEqual(["a", "tick", "tick"]);
+  });
+
   it("returns the full log itself when nothing is new", () => {
     const full = [a, b];
     expect(withLiveTail(full, countLines(full), b, [a, b])).toBe(full);

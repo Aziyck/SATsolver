@@ -125,12 +125,16 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
     const lines = fullLog ? withLiveTail(fullLog.lines, fullLog.counts, fullLog.after, live ?? []) : (live ?? initial ?? []);
     return query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines;
   }, [fullLog, live, initial, query]);
+  // Only the last request counts: an older answer that lands later is dropped.
+  const lastRequest = useRef(0);
   const loadFull = () => {
+    const request = ++lastRequest.current;
     const after = live?.at(-1);
     setFailure(null);
     api.logs(jobId).then(
-      (lines) => setFull({ jobId, lines, counts: countLines(lines), after }),
-      (reason: unknown) => setFailure({ jobId, message: reason instanceof Error ? reason.message : String(reason) }),
+      (lines) => request === lastRequest.current && setFull({ jobId, lines, counts: countLines(lines), after }),
+      (reason: unknown) =>
+        request === lastRequest.current && setFailure({ jobId, message: reason instanceof Error ? reason.message : String(reason) }),
     );
   };
   return (

@@ -500,11 +500,31 @@ To repeat the table, run a benchmark of those cases with **Measure memory**
 on and **Parallel cases** at 1, then read the `peak_memory_mb`,
 `baseline_memory_mb` and `peak_stored_literals` columns of its CSV.
 
+## N-Queens diagonal clause order
+
+N-Queens writes each diagonal as one at-most-one group
+([encodings](../algorithms/encodings.md#n-queens)). The default `pairwise`
+choice gives the same clauses as before, but the diagonal clauses come in a
+different order. The order steers the solvers, so the CNF hash changed.
+
+Measured on 2026-12-09: Linux, Intel Xeon 2.3 GHz, CPython 3.13.18, the
+N-Queens cases of `scripts/solver_timings.py`, two runs each, nothing else
+running:
+
+| Instance | Before: time, conflicts | After: time, conflicts |
+|---|---:|---:|
+| 40-Queens | 0.27 s, 0.27 s; 220 | 0.26 s, 0.24 s; 220 |
+| 60-Queens | 1.08 s, 1.17 s; 403 | 1.21 s, 1.09 s; 409 |
+| 25-Queens, DPLL | 1.54 s, 1.53 s; 7,255 | 1.56 s, 1.51 s; 7,255 |
+
+Only 60-Queens took a different path (6 more conflicts). The times stay
+within the run-to-run spread.
+
 ## Ideas for later
 
-- Compact cardinality encodings (sequential counters) to shrink the formulas
-  of large Sudoku and N-Queens instances (see
-  [encodings](../algorithms/encodings.md#three-reusable-patterns)).
+- Compact cardinality encodings (sequential counters) are now a choice for
+  Sudoku and N-Queens (`amo_encoding`). A benchmark that sweeps it shows
+  whether they shrink the solve time of large instances.
 - Learned-clause minimisation (removing redundant literals from learned
   clauses), as MiniSat does.
 - Clause weighting for local search (as in SAPS or PAWS), which helps on

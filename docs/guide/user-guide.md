@@ -46,16 +46,16 @@ text under each field. A few special inputs:
   whole puzzle as digits with `0` or `.` for empty cells, or switch the source
   to *Generated* to get a random puzzle with a chosen percentage of givens.
   Cells that break a rule turn red before you solve.
-- **At-most-one encoding** (Sudoku): how each "at most one of these" group
+- **At-most-one encoding** (Sudoku, N-Queens, Hamiltonian Path): how each "at most one of these" group
   becomes clauses. *Pairwise* forbids every pair and adds no helper
   variables. The other four add helper variables and need fewer clauses on
   large groups (on 9x9, all of them except *Binary*). *Sequential* adds a chain of helper
   variables. *Commander* gives each part of 3 literals a commander variable.
   *Product* puts the literals in a grid, with a variable per row and per
   column. *Binary* spells the number of the true literal in helper bits.
-  Every choice gives the same solutions; the answer reads only the cell
-  variables. The size badge counts the helper variables. A benchmark can
-  sweep it, and a case label names any encoding other than *Pairwise*. See
+  Every choice gives the same solutions; the answer reads only the cell,
+  square or position variables. The size badge counts the helper
+  variables. A benchmark can sweep it, and a case label names any encoding other than *Pairwise*. See
   [encodings](../algorithms/encodings.md).
 - **Set encoding** (Independent Set): how the k chosen nodes become clauses.
   *Slots* gives the set k slots, each holding one node, and repeats each edge

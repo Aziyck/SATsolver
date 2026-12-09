@@ -24,7 +24,7 @@ import math
 from typing import Any
 
 from problems.base import ProblemSpec, fact, register_problem
-from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, sudoku_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, sudoku_var
 from sat_core.models import STATUS_SAT, STATUS_UNSAT, ProblemInstance
 from sat_core.params import Choice, ParamError, ParamField
 from sat_core.seeds import rng_for
@@ -233,9 +233,7 @@ class Sudoku(ProblemSpec):
         else:
             seed = params.get("seed")
             label = f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
-        # The default keeps today's labels; another encoding must not share them in a sweep.
-        encoding = params.get("amo_encoding", "pairwise")
-        return label if encoding == "pairwise" else f"{label} amo={encoding}"
+        return label_with_amo(label, params)
 
     def puzzle_for(self, params: dict[str, Any]) -> tuple[list[list[int]], list[list[int]] | None]:
         if params["source"] == "manual":

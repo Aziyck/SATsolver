@@ -48,8 +48,8 @@ clauses are cheap for unit propagation, so it is the default.
 ## At-most-one encodings
 
 A problem that offers the field `amo_encoding` ("At-most-one encoding")
-writes every at-most-one group in the chosen encoding. Today Sudoku offers
-it. The encodings live once, in the table `AMO_ENCODINGS` in
+writes every at-most-one group in the chosen encoding. Today Sudoku and
+Hamiltonian Path offer it. The encodings live once, in the table `AMO_ENCODINGS` in
 `problems/encoding.py`: each entry has its form choice, its clauses and its
 size. `at_most_one(literals, encoding, helpers)` gives the clauses,
 `at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
@@ -193,11 +193,21 @@ satisfiable, though not necessarily with a unique solution.
 - Each row has **at least one** queen and **at most one** queen.
 - Each column has **at most one** queen (n queens in n rows then fill every
   column exactly once).
-- For every pair of cells on a common diagonal: `not x(r1,c1) or not
-  x(r2,c2)`.
+- Each diagonal, in both directions, has **at most one** queen.
 
-Size: n^2 variables; n + 2 n C(n,2) + (pairs of cells sharing a diagonal)
-clauses, about 5n^3/3 for large n. The expected answer is UNSAT for n = 2 and
+The at-most-one groups are the n rows and the n columns, n literals each,
+and the 4n - 6 diagonals of 2 or more cells. A diagonal of length k is a
+group of k literals; each direction has two diagonals of each length 2 to
+n-1 and one of length n. The groups are written in the
+[at-most-one encoding](#at-most-one-encodings) chosen by `amo_encoding`.
+
+Size with `pairwise`: n^2 variables; n + 2 n C(n,2) + (pairs of cells
+sharing a diagonal) clauses, about 5n^3/3 for large n. With `sequential`, a
+group of k literals adds k-1 helper variables and 3k-4 clauses, so the
+clauses grow as about 10n^2 instead of n^3. For 8x8, `pairwise` gives 64
+variables and 736 clauses, and `sequential` 270 variables and 592 clauses.
+For 40x40, `pairwise` gives 1,600 variables and 103,520 clauses, and
+`sequential` 7,758 variables and 18,288 clauses. The expected answer is UNSAT for n = 2 and
 n = 3 and SAT otherwise, which benchmarks use as a correctness check.
 
 ## Graph coloring
@@ -226,9 +236,19 @@ exactly once?
 - For every position i < n and every ordered pair (u, v) of distinct,
   **non-adjacent** nodes: `not x(i,u) or not x(i+1,v)`.
 
-Size: n^2 variables; 2 (n + n C(n,2)) + (n-1)(n(n-1) - 2|E|) clauses. Sparse
-graphs have many non-edges, so this grows like n^4 in the worst case; the
-size guard refuses instances that would be too large.
+The at-most-one groups are the 2n groups of n literals: each position, and
+each node. They are written in the
+[at-most-one encoding](#at-most-one-encodings) chosen by `amo_encoding`.
+Helper variables are numbered after `x(n, n)`; the decoder reads only the
+`x(i, v)` variables.
+
+Size with `pairwise`: n^2 variables; 2 (n + n C(n,2)) + (n-1)(n(n-1) - 2|E|)
+clauses. Sparse graphs have many non-edges, so this grows like n^4 in the
+worst case; the size guard refuses instances that would be too large.
+Another encoding adds 2n h helper variables and replaces the 2n C(n,2)
+pairwise clauses with 2n c clauses, where (h, c) is its size for a group of
+n in the table above. The non-edge clauses do not change, so on sparse
+graphs the gain is small.
 
 ## Independent set
 

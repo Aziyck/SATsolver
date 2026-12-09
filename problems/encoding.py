@@ -318,5 +318,12 @@ def exactly_k_size(n: int, k: int) -> tuple[int, int]:
     return helper_count, 4 * helper_count - 2 * k + 1
 
 
+def label_with_amo(label: str, params: dict) -> str:
+    """A case label with the encoding added: the default keeps today's labels, another encoding must not share them in a sweep."""
+
+    encoding = params.get("amo_encoding", "pairwise")
+    return label if encoding == "pairwise" else f"{label} amo={encoding}"
+
+
 def comb2(n: int) -> int:
     return n * (n - 1) // 2 if n > 1 else 0

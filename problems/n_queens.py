@@ -9,6 +9,11 @@ Clauses:
 - every column has at most one queen (with n queens in n rows this forces
   exactly one per column);
 - no two queens share a diagonal.
+
+Each row, column and diagonal is an "at most one" group, written in the
+encoding chosen by the field amo_encoding (problems/encoding.py); helper
+variables come after n_queens_var(n, n, n), and the decoder reads only the
+readable numbers.
 """
 
 from __future__ import annotations
@@ -16,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import ProblemSpec, fact, register_problem
-from problems.encoding import comb2, readable_pair_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, readable_pair_var
 from sat_core.models import STATUS_SAT, STATUS_UNSAT, ProblemInstance
 from sat_core.params import ParamField
 
@@ -25,32 +30,26 @@ def n_queens_var(row: int, col: int, size: int) -> int:
     return readable_pair_var(row, col, size)
 
 
-def n_queens_clauses(size: int) -> list[list[int]]:
+def diagonals(size: int) -> list[list[tuple[int, int]]]:
+    """Every diagonal of both directions with at least 2 cells, each cell list from the top row down."""
+
+    falling = [[(r, r - d) for r in range(1, size + 1) if 1 <= r - d <= size] for d in range(-(size - 1), size)]
+    rising = [[(r, s - r) for r in range(1, size + 1) if 1 <= s - r <= size] for s in range(2, 2 * size + 1)]
+    return [cells for cells in falling + rising if len(cells) > 1]
+
+
+def n_queens_clauses(size: int, amo_encoding: str = "pairwise") -> list[list[int]]:
+    helpers = HelperVars(n_queens_var(size, size, size))
     clauses = []
     for row in range(1, size + 1):
-        clauses.append([n_queens_var(row, col, size) for col in range(1, size + 1)])
-        for c1 in range(1, size + 1):
-            for c2 in range(c1 + 1, size + 1):
-                clauses.append([-n_queens_var(row, c1, size), -n_queens_var(row, c2, size)])
+        cells = [n_queens_var(row, col, size) for col in range(1, size + 1)]
+        clauses.append(cells)
+        clauses += at_most_one(cells, amo_encoding, helpers)
     for col in range(1, size + 1):
-        for r1 in range(1, size + 1):
-            for r2 in range(r1 + 1, size + 1):
-                clauses.append([-n_queens_var(r1, col, size), -n_queens_var(r2, col, size)])
-    for r1 in range(1, size + 1):
-        for c1 in range(1, size + 1):
-            for r2 in range(r1 + 1, size + 1):
-                delta = r2 - r1
-                for c2 in (c1 - delta, c1 + delta):
-                    if 1 <= c2 <= size:
-                        clauses.append([-n_queens_var(r1, c1, size), -n_queens_var(r2, c2, size)])
+        clauses += at_most_one([n_queens_var(row, col, size) for row in range(1, size + 1)], amo_encoding, helpers)
+    for cells in diagonals(size):
+        clauses += at_most_one([n_queens_var(row, col, size) for row, col in cells], amo_encoding, helpers)
     return clauses
-
-
-def diagonal_pairs(size: int) -> int:
-    """Pairs of cells sharing a diagonal, over both diagonal directions."""
-
-    one_direction = comb2(size) + 2 * sum(comb2(length) for length in range(1, size))
-    return 2 * one_direction
 
 
 def decode_queens(solution: dict[int, bool], size: int) -> dict[str, Any]:
@@ -77,18 +76,28 @@ class NQueens(ProblemSpec):
     result_view = "queens"
     fields = (
         ParamField("size", "Board size n", "int", default=8, minimum=1, maximum=300, sweepable=True, short="n"),
+        amo_encoding_field(),
     )
 
     def estimate(self, params: dict[str, Any]) -> dict[str, int]:
         n = params["size"]
-        return {"variables": n * n, "clauses": n + 2 * n * comb2(n) + diagonal_pairs(n)}
+        # 2n groups of n (rows, columns); per diagonal direction, two diagonals of each length 2..n-1 and one of n.
+        groups = [(n, 2 * n + 2)] + [(length, 4) for length in range(2, n)]
+        sizes = [(count, at_most_one_size(length, params["amo_encoding"])) for length, count in groups]
+        return {
+            "variables": n * n + sum(count * helpers for count, (helpers, _clauses) in sizes),
+            "clauses": n + sum(count * clauses for count, (_helpers, clauses) in sizes),
+        }
+
+    def case_label(self, params: dict[str, Any]) -> str:
+        return label_with_amo(super().case_label(params), params)
 
     def encode(self, params: dict[str, Any]) -> ProblemInstance:
         size = params["size"]
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=n_queens_clauses(size),
+            clauses=n_queens_clauses(size, params["amo_encoding"]),
             metadata={"size": size},
             decoder=lambda solution: decode_queens(solution, size),
         )

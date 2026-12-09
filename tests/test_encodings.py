@@ -36,16 +36,32 @@ AGREEMENT_CASES = {
         {"graph_mode": "gnm", "nodes": 9, "edge_count": 12, "target": 3, "seed": 4},
         {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "target": 5, "seed": 1},
     ],
+    "hamiltonian_path": [
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # SAT, a cycle
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 1-3, 1-4"},  # UNSAT, a star
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3"},  # UNSAT, node 4 has no edge
+        {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1},
+        {"graph_mode": "gnm", "nodes": 10, "edge_count": 15, "seed": 2},
+    ],
+    # 3 and 2 are UNSAT; 3 is the smallest board whose rows reach 3 literals.
+    "n_queens": [{"size": 3}, {"size": 4}, {"size": 5}, {"size": 6}, {"size": 8}],
 }
 
 # Instances with few enough models to list them all.
 ENUMERABLE_CASES = {
     "sudoku": {"size": 4, "grid": FIRST_ROW_ONLY},  # 12 solutions
     "independent_set": {**PATH_5, "target": 2},  # 6 node sets
+    "hamiltonian_path": {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # 8 paths
+    "n_queens": {"size": 6},  # 4 solutions
 }
 
 # (problem, name of its encoding field, the default choice)
-ENCODING_FIELDS = [("sudoku", "amo_encoding", "pairwise"), ("independent_set", "set_encoding", "slots")]
+ENCODING_FIELDS = [
+    ("sudoku", "amo_encoding", "pairwise"),
+    ("hamiltonian_path", "amo_encoding", "pairwise"),
+    ("n_queens", "amo_encoding", "pairwise"),
+    ("independent_set", "set_encoding", "slots"),
+]
 
 
 def readable_variables(key, params, field_name, choice):
@@ -225,12 +241,13 @@ class ProblemEncodingTests(unittest.TestCase):
                 for choice in choices_of(key, field_name):
                     with self.subTest(problem=key, params=params, choice=choice):
                         readable = readable_variables(key, params, field_name, choice)
-                        _spec, instance = build(key, {**params, field_name: choice})
+                        spec, instance = build(key, {**params, field_name: choice})
                         variables = variables_of(instance)
                         helpers = variables - readable
                         # Every readable variable is in the formula, and nothing else sits among them.
                         self.assertEqual({var for var in variables if var <= max(readable)}, readable)
-                        if choice != default:
+                        # Groups of 3 are pairwise in commander and product, so a 3x3 board has no helpers there.
+                        if choice != default and spec.estimate(instance.params)["variables"] > len(readable):
                             self.assertTrue(helpers)
                         self.assertTrue(all(helper > max(readable) for helper in helpers))
 
@@ -241,6 +258,13 @@ class ProblemEncodingTests(unittest.TestCase):
                 spec, instance = build("sudoku", params)
                 grid, _solution = spec.puzzle_for(spec.parse(params))
                 self.assertEqual(sorted(instance.clauses), sorted(fixed_sudoku_clauses(grid)))
+
+    def test_n_queens_default_gives_the_clauses_of_the_fixed_encoding(self):
+        # Sorted: the diagonals are now written group by group, so their clause order changed.
+        for params in AGREEMENT_CASES["n_queens"]:
+            with self.subTest(params=params):
+                _spec, instance = build("n_queens", params)
+                self.assertEqual(sorted(instance.clauses), sorted(fixed_n_queens_clauses(params["size"])))
 
     def test_the_default_keeps_the_clause_order_of_the_fixed_encoding(self):
         # The order steers the solvers, so the CNF hash and the timings depend on it.
@@ -258,6 +282,20 @@ class ProblemEncodingTests(unittest.TestCase):
                 spec, instance = build("independent_set", params)
                 graph = spec.graph_of(instance)
                 self.assertEqual(instance.clauses, fixed_independent_set_clauses(graph.nodes, graph.edges, params["target"]))
+
+    def test_the_hamiltonian_default_gives_the_clauses_of_the_fixed_encoding(self):
+        for params in AGREEMENT_CASES["hamiltonian_path"]:
+            with self.subTest(params=params):
+                spec, instance = build("hamiltonian_path", params)
+                self.assertEqual(sorted(instance.clauses), sorted(fixed_hamiltonian_clauses(spec.graph_of(instance))))
+
+    def test_the_hamiltonian_default_keeps_the_clause_order_of_the_fixed_encoding(self):
+        spec, instance = build("hamiltonian_path", {})
+        self.assertEqual(
+            instance.clauses,
+            fixed_hamiltonian_clauses(spec.graph_of(instance)),
+            "the default's clause order changed: run scripts/solver_timings.py, update docs/guide/performance.md, then this test",
+        )
 
     def test_each_choice_has_its_own_case_label(self):
         for key, field_name, _default in ENCODING_FIELDS:
@@ -364,6 +402,51 @@ def fixed_sudoku_clauses(grid):
                 cells = [(r, c) for r in range(box_row * k + 1, box_row * k + k + 1) for c in range(box_col * k + 1, box_col * k + k + 1)]
                 clauses += [[-sudoku_var(*cells[i], v), -sudoku_var(*cells[j], v)] for i in range(len(cells)) for j in range(i + 1, len(cells))]
     clauses += [[sudoku_var(r + 1, c + 1, grid[r][c])] for r in range(n) for c in range(n) if grid[r][c]]
+    return clauses
+
+
+
+def fixed_n_queens_clauses(size):
+    """The N-Queens clauses as written before the encoding became a choice: every attacking pair forbidden."""
+
+    from problems.n_queens import n_queens_var
+
+    clauses = []
+    for row in range(1, size + 1):
+        clauses.append([n_queens_var(row, col, size) for col in range(1, size + 1)])
+        for c1 in range(1, size + 1):
+            for c2 in range(c1 + 1, size + 1):
+                clauses.append([-n_queens_var(row, c1, size), -n_queens_var(row, c2, size)])
+    for col in range(1, size + 1):
+        for r1 in range(1, size + 1):
+            for r2 in range(r1 + 1, size + 1):
+                clauses.append([-n_queens_var(r1, col, size), -n_queens_var(r2, col, size)])
+    for r1 in range(1, size + 1):
+        for c1 in range(1, size + 1):
+            for r2 in range(r1 + 1, size + 1):
+                delta = r2 - r1
+                for c2 in (c1 - delta, c1 + delta):
+                    if 1 <= c2 <= size:
+                        clauses.append([-n_queens_var(r1, c1, size), -n_queens_var(r2, c2, size)])
+    return clauses
+
+
+def fixed_hamiltonian_clauses(graph):
+    """The Hamiltonian Path clauses as written before the encoding became a choice: pairwise exactly-one groups."""
+
+    from problems.hamiltonian_path import hamiltonian_var
+
+    n = graph.nodes
+    adjacency = graph.adjacency()
+    clauses = []
+    for i in range(1, n + 1):
+        clauses.append([hamiltonian_var(i, v, n) for v in range(1, n + 1)])
+        clauses += [[-hamiltonian_var(i, v1, n), -hamiltonian_var(i, v2, n)] for v1 in range(1, n + 1) for v2 in range(v1 + 1, n + 1)]
+    for v in range(1, n + 1):
+        clauses.append([hamiltonian_var(i, v, n) for i in range(1, n + 1)])
+        clauses += [[-hamiltonian_var(i1, v, n), -hamiltonian_var(i2, v, n)] for i1 in range(1, n + 1) for i2 in range(i1 + 1, n + 1)]
+    for i in range(1, n):
+        clauses += [[-hamiltonian_var(i, u, n), -hamiltonian_var(i + 1, v, n)] for u in range(1, n + 1) for v in range(1, n + 1) if u != v and v not in adjacency[u]]
     return clauses
 
 

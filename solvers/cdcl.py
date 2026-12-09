@@ -617,29 +617,25 @@ def cdcl(
                 else:
                     learnt.append(lit)
 
-            while scan >= 0:
+            # Walk the trail back to the next marked variable. One is always
+            # left while path_count > 0, so the scan never runs off the trail.
+            while True:
                 pivot = trail[scan]
                 scan -= 1
                 if seen[abs(pivot)]:
                     break
-            else:
-                # This should not happen for a normal implication graph, but
-                # returning a learned clause is better than hiding the failure.
-                for var in touched:
-                    seen[var] = False
-                return list(conflict_clause.lits), 0
 
             pivot_var = abs(pivot)
             seen[pivot_var] = False
             path_count -= 1
 
-            reason = reasons[pivot_var]
-
-            if path_count == 0 or reason is None:
+            # The level's decision is its earliest literal, so path_count is
+            # already 0 when the scan reaches it: reason is never None here.
+            if path_count == 0:
                 learnt.insert(0, -pivot)
                 break
 
-            clause = reason
+            clause = reasons[pivot_var]
             skip_var = pivot_var
 
         for var in touched:
@@ -863,9 +859,6 @@ def cdcl(
             decay_activity()
             log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
 
-            if not learnt_lits:
-                return finish(None, "UNSAT")
-
             learnt_lbd = clause_lbd(learnt_lits, levels)
             learnt_clause = add_clause(learnt_lits, learnt=True, lbd=learnt_lbd)
             stats["learned_clauses"] += 1
@@ -873,12 +866,10 @@ def cdcl(
 
             backtrack(backjump_level)
 
-            # The learned clause is now unit. Enqueueing its first literal makes
-            # the solver immediately avoid the same conflict pattern.
-            if not enqueue(learnt_lits[0], learnt_clause):
-                if current_level() == 0:
-                    return finish(None, "UNSAT")
-                continue
+            # The learned clause is now unit, and its first literal is
+            # unassigned after the backjump. Enqueueing it makes the solver
+            # immediately avoid the same conflict pattern.
+            enqueue(learnt_lits[0], learnt_clause)
 
             # Learned-clause cleanup: either the automatic schedule or, with a
             # fixed limit, halve the database whenever it grows past the limit.

@@ -32,7 +32,7 @@ function summary(partial: Partial<JobSummary>): JobSummary {
 type SolveJob = Extract<JobDetail, { kind: "solve" | "generate" }>;
 
 function detail(partial: Partial<SolveJob>): SolveJob {
-  return { ...summary(partial), kind: "solve", request: { problem: "", params: {} }, instance: null, result: null, errors: null, environment: null, logs: [], log_count: 0, ...partial };
+  return { ...summary(partial), kind: "solve", request: { problem: "", params: {} }, instance: null, result: null, errors: null, environment: null, logs: [], log_first: 1, log_count: 0, ...partial };
 }
 
 const RESULT = { status: "SAT" } as SolveResult;
@@ -65,6 +65,30 @@ describe("live events", () => {
     live.upsertJob(summary({ rev: 3, status: "done" }));
     live.upsertJob(summary({ rev: 1, status: "queued" }));
     expect(useLive.getState().jobs[1].status).toBe("done");
+  });
+
+  it("keeps each streamed log line's number, and numbers seeded lines from the detail's first", () => {
+    applyEvents([{ type: "log", job_id: 1, n: 7, line: ["10:00:00", "a"] }], new QueryClient());
+    useLive.getState().seedLogs(2, 41, [["10:00:00", "b"], ["10:00:01", "c"]]);
+    expect(useLive.getState().logs[1]).toEqual([{ n: 7, line: ["10:00:00", "a"] }]);
+    expect(useLive.getState().logs[2].map((entry) => entry.n)).toEqual([41, 42]);
+  });
+
+  it("merges a job detail's lines with the streamed ones by number", () => {
+    const live = useLive.getState();
+    const line = (n: number) => ({ n, line: ["10:00:00", `line ${n}`] as [string, string] });
+    live.appendLogs(1, [line(1), line(5)]);
+    // The detail has lines 2 to 4; line 5 streamed before the reply landed.
+    useLive.getState().seedLogs(1, 2, [["10:00:00", "line 2"], ["10:00:00", "line 3"], ["10:00:00", "line 4"]]);
+    // Line 4 was published before the detail was taken, but arrives after it.
+    useLive.getState().appendLogs(1, [line(4), line(6)]);
+    expect(useLive.getState().logs[1].map((entry) => entry.n)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("drops the streamed lines when the server sends a new job list", () => {
+    useLive.getState().appendLogs(1, [{ n: 1, line: ["10:00:00", "a"] }]);
+    useLive.getState().setJobs([]);
+    expect(useLive.getState().logs).toEqual({});
   });
 
   it("keeps events that arrive while the job is being fetched", async () => {

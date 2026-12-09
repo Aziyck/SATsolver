@@ -268,6 +268,12 @@ export interface SolveResult {
 
 export type LogLine = [string, string];
 
+/** A log line with its number in the job's log, counted from 1. A held-back notice has the number of the last line it stands for. */
+export interface NumberedLine {
+  n: number;
+  line: LogLine;
+}
+
 export interface SolveRequest {
   problem: string;
   params: Record<string, unknown>;
@@ -299,6 +305,8 @@ interface JobDetailFields extends Omit<JobSummary, "kind"> {
   /** Null until the worker has started, and for jobs stored before it was recorded. */
   environment: RunEnvironment | null;
   logs: LogLine[];
+  /** The number of the first line of `logs`; the lines are consecutive. */
+  log_first: number;
   log_count: number;
 }
 
@@ -371,7 +379,7 @@ export interface RowCase {
 
 export type LiveEvent =
   | { type: "job"; job: JobSummary }
-  | { type: "log"; job_id: number; line: LogLine; synthetic?: boolean }
+  | { type: "log"; job_id: number; n: number; line: LogLine; synthetic?: boolean }
   | { type: "environment"; job_id: number; environment: RunEnvironment }
   | { type: "instance"; job_id: number; instance: InstanceInfo }
   | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult }

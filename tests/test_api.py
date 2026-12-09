@@ -288,6 +288,17 @@ class JobTests(ApiTestCase):
         self.assertEqual(full.json()["solver"], "cdcl")
         self.assertEqual(self.client.get("/api/jobs/999999/request").status_code, 404)
 
+    def test_the_full_log_gives_the_number_of_its_first_line(self):
+        # #401: the client appends the live lines numbered after the full log's last line.
+        job = self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"})
+        detail = self.wait(job["id"])
+
+        full = self.client.get(f"/api/jobs/{job['id']}/logs").json()
+
+        self.assertEqual(full["first"], 1)
+        self.assertEqual(full["logs"], detail["logs"])
+        self.assertEqual(detail["log_first"], 1)
+
     def test_solve_job_lifecycle(self):
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 8}, "solver": "cdcl"})
         self.assertEqual(job["label"], f"J{job['id']}")

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, ServerMessage } from "./types";
+import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
 
@@ -11,15 +11,16 @@ interface LiveState {
   jobs: Record<number, JobSummary>;
   /** Ids this browser saw deleted. A late event or fetch for one must not bring the job back (#363, #365). */
   deleted: Record<number, true>;
-  logs: Record<number, LogLine[]>;
+  logs: Record<number, NumberedLine[]>;
   setConnected: (connected: boolean) => void;
   setJobs: (jobs: JobSummary[]) => void;
   upsertJob: (job: JobSummary) => void;
   removeJob: (id: number) => void;
   /** Job numbers restart at 1: an old deleted id is a new job's id now. */
   forgetDeleted: () => void;
-  appendLogs: (id: number, lines: LogLine[]) => void;
-  seedLogs: (id: number, lines: LogLine[]) => void;
+  appendLogs: (id: number, lines: NumberedLine[]) => void;
+  /** The lines of a job detail, `first` the number of the first one. */
+  seedLogs: (id: number, first: number, lines: LogLine[]) => void;
 }
 
 /** Live state fed by the /api/ws event stream: job summaries and streamed log lines. */
@@ -32,7 +33,9 @@ export const useLive = create<LiveState>((set) => ({
   setConnected: (connected) => set({ connected }),
   // The server's full list starts a connection. No summary of a deleted job follows it (publish_job
   // checks), and the numbering may have restarted while this browser was offline: the record starts again.
-  setJobs: (jobs) => set({ loaded: true, deleted: {}, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
+  // The streamed lines go too: a restarted server numbers a stored log from 1 again, and the
+  // refetched job details seed the lines anew.
+  setJobs: (jobs) => set({ loaded: true, deleted: {}, logs: {}, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
   upsertJob: (job) =>
     set((state) => (!state.deleted[job.id] && isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
   removeJob: (id) =>
@@ -46,13 +49,22 @@ export const useLive = create<LiveState>((set) => ({
   forgetDeleted: () => set({ deleted: {} }),
   appendLogs: (id, lines) =>
     set((state) => {
-      const next = [...(state.logs[id] ?? []), ...lines];
+      const current = state.logs[id] ?? [];
+      // A line can arrive after a job detail that already seeded it.
+      const last = current.at(-1)?.n ?? 0;
+      const next = [...current, ...lines.filter((line) => line.n > last)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
-  seedLogs: (id, lines) =>
+  seedLogs: (id, first, lines) =>
     set((state) => {
+      if (!lines.length) return state;
       const current = state.logs[id] ?? [];
-      return current.length >= lines.length ? state : { logs: { ...state.logs, [id]: lines.slice(-MAX_LIVE_LOG_LINES) } };
+      const seeded = lines.map((line, index) => ({ n: first + index, line }));
+      const last = first + lines.length - 1;
+      // The detail's lines win in their range (a held-back notice there is replaced by the lines
+      // it stands for); streamed lines outside it, older or newer, stay.
+      const next = [...current.filter((line) => line.n < first), ...seeded, ...current.filter((line) => line.n > last)];
+      return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));
 
@@ -143,7 +155,7 @@ export function sortedJobs(jobs: Record<number, JobSummary>): JobSummary[] {
 
 export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
   const live = useLive.getState();
-  const logBatches = new Map<number, LogLine[]>();
+  const logBatches = new Map<number, NumberedLine[]>();
   const rowBatches = new Map<number, BenchmarkRow[]>();
 
   for (const event of events) {
@@ -157,7 +169,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
       }
       case "log": {
         const batch = logBatches.get(event.job_id) ?? [];
-        batch.push(event.line);
+        batch.push({ n: event.n, line: event.line });
         logBatches.set(event.job_id, batch);
         break;
       }

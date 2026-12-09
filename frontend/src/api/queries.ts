@@ -41,7 +41,7 @@ export function jobOptions(id: number | null | undefined) {
     queryFn: async () => {
       refuseDeleted(id as number);
       const job = mergeJobSnapshot(await trackFetch(id as number, () => api.job(id as number)));
-      useLive.getState().seedLogs(job.id, job.logs);
+      useLive.getState().seedLogs(job.id, job.log_first, job.logs);
       return job;
     },
     enabled: typeof id === "number" && id > 0,

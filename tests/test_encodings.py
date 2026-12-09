@@ -101,9 +101,10 @@ class AtMostOneTests(unittest.TestCase):
                         self.assertEqual(satisfiable, true_literals <= 1, values)
 
     def test_larger_groups_refuse_every_pair_and_allow_every_single_literal(self):
-        # n = 10, 17 and 26 reach the second and third level of the commander and product encodings.
+        # n = 10, 17 and 26 reach the second and third level of commander; product recurses
+        # into a group that is not pairwise only from n = 37, so n = 50 covers it.
         for encoding in AMO_ENCODINGS:
-            for n in (10, 17, 26):
+            for n in (10, 17, 26, 50):
                 with self.subTest(encoding=encoding, n=n):
                     clauses = at_most_one(list(range(1, n + 1)), encoding, HelperVars(n))
                     none_true = [[-literal] for literal in range(1, n + 1)]

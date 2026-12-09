@@ -47,13 +47,13 @@ clauses are cheap for unit propagation, so it is the default.
 
 ## At-most-one encodings
 
-A problem that offers the field `amo_encoding` ("At-most-one encoding")
-writes every at-most-one group in the chosen encoding. Today Sudoku and
-Hamiltonian Path offer it. The encodings live once, in the table `AMO_ENCODINGS` in
-`problems/encoding.py`: each entry has its form choice, its clauses and its
-size. `at_most_one(literals, encoding, helpers)` gives the clauses,
-`at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
-`amo_encoding_field()` the field. A new encoding is one more entry.
+A problem that offers the field `amo_encoding` ("At-most-one encoding") writes
+every at-most-one group in the chosen encoding. Today Sudoku, N-Queens and
+Hamiltonian Path offer it. The encodings live once, in the table
+`AMO_ENCODINGS` in `problems/encoding.py`: each entry has its form choice, its
+clauses and its size. `at_most_one(literals, encoding, helpers)` gives the
+clauses, `at_most_one_size(k, encoding)` the counts that `estimate()` uses,
+and `amo_encoding_field()` the field. A new encoding is one more entry.
 
 | Encoding | Helper variables | Clauses | k = 9 (helpers, clauses) | k = 25 | k = 50 |
 |---|---|---|---|---|---|
@@ -63,8 +63,8 @@ size. `at_most_one(literals, encoding, helpers)` gives the clauses,
 | `product` | 2 sqrt(k) to 4 sqrt(k) | under 3k | 6, 24 | 10, 70 | 27, 142 |
 | `binary` | ceil(log2 k) | k ceil(log2 k) | 4, 36 | 5, 125 | 6, 300 |
 
-The `commander` and `product` rows have exact counts, which `at_most_one_size` computes by
-following the recursion; the formulas show only how they grow.
+The `commander` and `product` rows have exact counts, which `at_most_one_size`
+computes by following the recursion; the formulas show only how they grow.
 
 - **pairwise**: `not xi or not xj` for every pair i < j.
 - **sequential** (sequential counter, Sinz 2005): helper `si` means "one of
@@ -103,15 +103,15 @@ following the recursion; the formulas show only how they grow.
   has as many clauses for k = 7 and k = 9, and fewer for k = 8 and for k = 10
   and more.
 
-A group of at most 2 literals is always written pairwise, whatever the
-choice: one clause, with no helper variables, beats every other encoding.
-`commander` writes a group of at most 5 pairwise, and `product` a group of at
-most 6, also inside their recursion. Up to these sizes, pairwise has no more
-clauses than their own form, and it has no helper variables
-(`COMMANDER_PAIRWISE_UP_TO` and `PRODUCT_PAIRWISE_UP_TO`). For example, on a
-group of 4, `product` would write 4 helpers and 10 clauses against 6 pairwise.
-So a 4x4 Sudoku with `commander` or `product` gets the clauses of `pairwise`. `sequential` and `binary`
-write it in their own way.
+A group of at most 2 literals is always written pairwise, whatever the choice:
+one clause, with no helper variables, beats every other encoding. `commander`
+writes a group of at most 5 pairwise, and `product` a group of at most 6, also
+inside their recursion. Up to these sizes, pairwise has no more clauses than
+their own form, and it has no helper variables (`COMMANDER_PAIRWISE_UP_TO` and
+`PRODUCT_PAIRWISE_UP_TO`). For example, on a group of 4, `product` would write
+4 helpers and 10 clauses against 6 pairwise. So a 4x4 Sudoku with `commander`
+or `product` gets the clauses of `pairwise`. `sequential` and `binary` write
+it in their own way.
 
 **Helper variables** are numbered by `HelperVars`, one after the other,
 starting right after the highest readable number of the instance (for a

@@ -38,6 +38,24 @@ Several grids in one benchmark are combined as a union. Use them to mix graph
 generators, or to run many seeds on small formulas and fewer on large ones, as
 the presets do.
 
+### Comparing encodings
+
+Some problems offer a choice of encoding: **At-most-one encoding**
+(`amo_encoding`) for Sudoku, N-Queens and Hamiltonian Path, and **Set
+encoding** (`set_encoding`) for Independent Set. Both fields are sweepable
+like any other parameter. Type `pairwise, sequential` to get one case per
+encoding, with the other values the same. Every choice has the same
+solutions, so the cases differ only in their CNF.
+
+- Each encoding is a different CNF, with its own CNF hash and its own CNF
+  features.
+- Helper variables count in the size that the limit rules compare
+  ([Limit rules](#limit-rules)). One encoding of a case can therefore be
+  capped or skipped, and another encoding of the same case not.
+- In the CSV, the field is one parameter column. A row from a benchmark that
+  ran before the field existed has an empty cell there: that row used the
+  default encoding.
+
 ## Fair comparisons by construction
 
 - **Same formula for every solver.** Each case is encoded once and every
@@ -77,6 +95,8 @@ cap  WalkSAT at 1 s   when variables >= 0
 
 - The variable count is the instance's *size*: n for Random 3-SAT, the header
   count for DIMACS files, otherwise the number of distinct CNF variables.
+  The distinct variables include the helper variables of an encoding, so the
+  size changes with the encoding ([Comparing encodings](#comparing-encodings)).
 - `skip` wins over `cap`; when several caps match, the smallest one applies.
   A cap never raises the benchmark's own time limit.
 - Skipped runs appear as `SKIPPED` rows with the rule in the `rule` column, so
@@ -263,7 +283,7 @@ Every benchmark exports the same format, whatever the problem:
 | `case` | case number, starting at 1 |
 | `problem` | problem key (`random_3sat`, `graph_coloring`, ...) |
 | `case_label` | readable case description |
-| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats |
+| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats. A row made before a parameter existed has an empty cell for it; for an encoding field, empty means the default |
 | `repeat` | repeat number |
 | `solver`, `solver_label` | solver key and its label in this benchmark (`CDCL (VSIDS)`) |
 | `status` | SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED or ERROR |

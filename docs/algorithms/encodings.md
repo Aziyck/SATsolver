@@ -48,8 +48,8 @@ clauses are cheap for unit propagation, so it is the default.
 ## At-most-one encodings
 
 A problem that offers the field `amo_encoding` ("At-most-one encoding")
-writes every at-most-one group in the chosen encoding. Today Sudoku offers
-it. The encodings live once, in the table `AMO_ENCODINGS` in
+writes every at-most-one group in the chosen encoding. Today Sudoku and
+Hamiltonian Path offer it. The encodings live once, in the table `AMO_ENCODINGS` in
 `problems/encoding.py`: each entry has its form choice, its clauses and its
 size. `at_most_one(literals, encoding, helpers)` gives the clauses,
 `at_most_one_size(k, encoding)` the counts that `estimate()` uses, and
@@ -198,9 +198,19 @@ exactly once?
 - For every position i < n and every ordered pair (u, v) of distinct,
   **non-adjacent** nodes: `not x(i,u) or not x(i+1,v)`.
 
-Size: n^2 variables; 2 (n + n C(n,2)) + (n-1)(n(n-1) - 2|E|) clauses. Sparse
-graphs have many non-edges, so this grows like n^4 in the worst case; the
-size guard refuses instances that would be too large.
+The at-most-one groups are the 2n groups of n literals: each position, and
+each node. They are written in the
+[at-most-one encoding](#at-most-one-encodings) chosen by `amo_encoding`.
+Helper variables are numbered after `x(n, n)`; the decoder reads only the
+`x(i, v)` variables.
+
+Size with `pairwise`: n^2 variables; 2 (n + n C(n,2)) + (n-1)(n(n-1) - 2|E|)
+clauses. Sparse graphs have many non-edges, so this grows like n^4 in the
+worst case; the size guard refuses instances that would be too large.
+Another encoding adds 2n h helper variables and replaces the 2n C(n,2)
+pairwise clauses with 2n c clauses, where (h, c) is its size for a group of
+n in the table above. The non-edge clauses do not change, so on sparse
+graphs the gain is small.
 
 ## Independent set
 

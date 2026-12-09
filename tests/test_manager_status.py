@@ -256,6 +256,38 @@ class ActionTests(ManagerCase):
         self.assertIsNone(job.process)
 
 
+class DeleteTests(ManagerCase):
+    def published(self):
+        messages = []
+        self.manager.publish = messages.append
+        return messages
+
+    def test_a_job_deleted_before_its_worker_is_finalized_is_not_published_again(self):
+        # #365: the done event ends the job, the user deletes it, then the reader thread
+        # finalizes it. A job event after the deleted event put the job back in the browser.
+        job = self.job_in("running")
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        messages = self.published()
+
+        self.manager.delete(job.id)
+        self.manager._finalize(job, 0)
+
+        self.assertEqual([m["type"] for m in messages if m.get("job_id") == job.id or m.get("job", {}).get("id") == job.id], ["deleted"])
+
+    def test_clear_with_ids_deletes_only_those_finished_jobs(self):
+        # #367: one request deletes the finished jobs that the Jobs list shows.
+        shown = self.job_in("done")
+        hidden = self.job_in("failed")
+        active = self.job_in("running")
+        gone = self.job_in("done")
+        self.manager.delete(gone.id)
+
+        deleted = self.manager.clear_finished(ids=[shown.id, active.id, gone.id, 999])
+
+        self.assertEqual(deleted, [shown.id])
+        self.assertEqual(sorted(self.manager.jobs), sorted([hidden.id, active.id]))
+
+
 class StartupTests(ManagerCase):
     def test_jobs_saved_as_active_come_back_interrupted(self):
         for status in ("queued", "running", "cancelling", "done", "failed"):

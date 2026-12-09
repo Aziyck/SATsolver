@@ -58,7 +58,7 @@ function deferred<T>() {
 }
 
 describe("live events", () => {
-  beforeEach(() => useLive.setState({ jobs: {}, logs: {} }));
+  beforeEach(() => useLive.setState({ jobs: {}, logs: {}, deleted: {} }));
 
   it("ignores summaries older than the one it has", () => {
     const live = useLive.getState();
@@ -129,5 +129,28 @@ describe("live events", () => {
     client.setQueryData(["job", 1], detail({ rev: 5, status: "done" }));
     applyEvents([{ type: "job", job: summary({ rev: 4, status: "running" }) }], client);
     expect(client.getQueryData<JobDetail>(["job", 1])!.status).toBe("done");
+  });
+
+  it("keeps a deleted job out of the list when a late job event arrives", () => {
+    // #365: the server finalized the job after the browser had deleted it.
+    const client = new QueryClient();
+    useLive.getState().upsertJob(summary({ rev: 3, status: "done" }));
+    applyEvents([{ type: "deleted", job_id: 1 }], client);
+    applyEvents([{ type: "job", job: summary({ rev: 4, status: "done" }) }], client);
+    expect(useLive.getState().jobs[1]).toBeUndefined();
+  });
+
+  it("takes a deleted number again after the numbering restarts", () => {
+    const client = new QueryClient();
+    applyEvents([{ type: "deleted", job_id: 1 }, { type: "numbering_reset" }, { type: "job", job: summary({ rev: 1 }) }], client);
+    expect(useLive.getState().jobs[1]).toBeDefined();
+  });
+
+  it("takes a deleted number again after a reconnect, which may have missed a numbering restart", () => {
+    const client = new QueryClient();
+    applyEvents([{ type: "deleted", job_id: 1 }], client);
+    useLive.getState().setJobs([]);
+    useLive.getState().upsertJob(summary({ rev: 1 }));
+    expect(useLive.getState().jobs[1]).toBeDefined();
   });
 });

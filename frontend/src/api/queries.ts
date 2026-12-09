@@ -26,11 +26,20 @@ export function useSolverSpecs(): Record<string, SolverSpec> {
   return Object.fromEntries((data?.solvers ?? []).map((solver) => [solver.key, solver]));
 }
 
+/**
+ * A page that is still open when its job is deleted fetches the job again (its cache entry was
+ * removed). The answer is known, so the fetch fails here without a request that logs a 404 (#363).
+ */
+function refuseDeleted(id: number) {
+  if (useLive.getState().deleted[id]) throw new ApiError(404, `Job ${id} was deleted`);
+}
+
 /** The detail of job `id`, for useQuery and useQueries alike; live events patch it (api/live.ts). */
 export function jobOptions(id: number | null | undefined) {
   return queryOptions({
     queryKey: ["job", id],
     queryFn: async () => {
+      refuseDeleted(id as number);
       const job = mergeJobSnapshot(await trackFetch(id as number, () => api.job(id as number)));
       useLive.getState().seedLogs(job.id, job.logs);
       return job;
@@ -51,7 +60,10 @@ export function useJob(id: number | null | undefined) {
 export function rowsOptions(id: number | null | undefined) {
   return queryOptions({
     queryKey: ["rows", id],
-    queryFn: async () => mergeRowsSnapshot(id as number, await trackFetch(id as number, () => api.rows(id as number))),
+    queryFn: async () => {
+      refuseDeleted(id as number);
+      return mergeRowsSnapshot(id as number, await trackFetch(id as number, () => api.rows(id as number)));
+    },
     enabled: typeof id === "number" && id > 0,
   });
 }
@@ -89,26 +101,14 @@ export function useJobActions() {
     queryClient.removeQueries({ queryKey: ["rows", id] });
   };
   const remove = useMutation({ mutationFn: api.remove, onSuccess: (_data, id) => forget(id), onError: notifyError("Could not delete") });
-  // One DELETE per job, not POST /api/jobs/clear: the clear endpoint knows only the kind, so it
-  // would also delete the finished jobs that the page's search hides (#359).
+  // The ids of the jobs that the list shows, so a search keeps the hidden jobs (#359), in one
+  // request (#367). The server skips an id that another tab deleted first.
   const clear = useMutation({
-    mutationFn: async (ids: number[]) => {
-      const results = await Promise.allSettled(
-        ids.map(async (id) => {
-          try {
-            await api.remove(id);
-          } catch (error) {
-            // 404: another tab or a WebSocket event deleted it first, which is what the user wants.
-            if (!(error instanceof ApiError && error.status === 404)) throw error;
-          }
-          forget(id);
-        }),
-      );
-      const failed = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-      if (failed.length) throw new Error(`${failed.length} of ${ids.length} jobs were not deleted: ${failed[0].reason instanceof Error ? failed[0].reason.message : failed[0].reason}`);
-    },
-    onError: notifyError("Could not delete every job"),
+    mutationFn: (ids: number[]) => api.clear(ids),
+    onSuccess: ({ deleted }) => deleted.forEach(forget),
+    onError: notifyError("Could not delete the finished jobs"),
   });
-  const resetNumbering = useMutation({ mutationFn: api.resetNumbering, onError: notifyError("Could not restart the numbering") });
+  const forgetDeleted = useLive((state) => state.forgetDeleted);
+  const resetNumbering = useMutation({ mutationFn: api.resetNumbering, onSuccess: forgetDeleted, onError: notifyError("Could not restart the numbering") });
   return { cancel, skip, rerun, remove, clear, resetNumbering };
 }

@@ -9,11 +9,15 @@ interface LiveState {
   /** True once the server has sent the full job list: a job missing from `jobs` is then a deleted one. */
   loaded: boolean;
   jobs: Record<number, JobSummary>;
+  /** Ids this browser saw deleted. A late event or fetch for one must not bring the job back (#363, #365). */
+  deleted: Record<number, true>;
   logs: Record<number, LogLine[]>;
   setConnected: (connected: boolean) => void;
   setJobs: (jobs: JobSummary[]) => void;
   upsertJob: (job: JobSummary) => void;
   removeJob: (id: number) => void;
+  /** Job numbers restart at 1: an old deleted id is a new job's id now. */
+  forgetDeleted: () => void;
   appendLogs: (id: number, lines: LogLine[]) => void;
   seedLogs: (id: number, lines: LogLine[]) => void;
 }
@@ -23,19 +27,23 @@ export const useLive = create<LiveState>((set) => ({
   connected: false,
   loaded: false,
   jobs: {},
+  deleted: {},
   logs: {},
   setConnected: (connected) => set({ connected }),
-  setJobs: (jobs) => set({ loaded: true, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
+  // The server's full list starts a connection. No summary of a deleted job follows it (publish_job
+  // checks), and the numbering may have restarted while this browser was offline: the record starts again.
+  setJobs: (jobs) => set({ loaded: true, deleted: {}, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
   upsertJob: (job) =>
-    set((state) => (isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
+    set((state) => (!state.deleted[job.id] && isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
   removeJob: (id) =>
     set((state) => {
       const jobs = { ...state.jobs };
       const logs = { ...state.logs };
       delete jobs[id];
       delete logs[id];
-      return { jobs, logs };
+      return { jobs, logs, deleted: { ...state.deleted, [id]: true } };
     }),
+  forgetDeleted: () => set({ deleted: {} }),
   appendLogs: (id, lines) =>
     set((state) => {
       const next = [...(state.logs[id] ?? []), ...lines];
@@ -185,6 +193,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         break;
       case "numbering_reset":
         // Job numbers start again at 1: nothing cached under an old number may survive.
+        live.forgetDeleted();
         queryClient.removeQueries({ queryKey: ["job"] });
         queryClient.removeQueries({ queryKey: ["rows"] });
         queryClient.removeQueries({ queryKey: ["case"] });

@@ -9,6 +9,11 @@ Clauses:
 - each node appears at exactly one position;
 - consecutive positions hold adjacent nodes: for every non-edge (u, v),
   not x(i,u) or not x(i+1,v).
+
+Each "exactly one" group is an at-least-one clause plus an at-most-one group
+in the encoding chosen by the field amo_encoding (problems/encoding.py);
+helper variables come after hamiltonian_var(n, n, n), and the decoder reads
+only the readable numbers.
 """
 
 from __future__ import annotations
@@ -16,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import register_problem
-from problems.encoding import comb2, readable_pair_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, readable_pair_var
 from problems.graph import Graph, GraphProblemSpec, expected_edges, graph_fields
 from sat_core.models import ProblemInstance
 
@@ -25,20 +30,19 @@ def hamiltonian_var(position: int, node: int, nodes: int) -> int:
     return readable_pair_var(position, node, nodes)
 
 
-def hamiltonian_clauses(graph: Graph) -> list[list[int]]:
+def hamiltonian_clauses(graph: Graph, amo_encoding: str = "pairwise") -> list[list[int]]:
     n = graph.nodes
     adjacency = graph.adjacency()
+    helpers = HelperVars(hamiltonian_var(n, n, n))
     clauses = []
     for position in range(1, n + 1):
-        clauses.append([hamiltonian_var(position, node, n) for node in range(1, n + 1)])
-        for first in range(1, n + 1):
-            for second in range(first + 1, n + 1):
-                clauses.append([-hamiltonian_var(position, first, n), -hamiltonian_var(position, second, n)])
+        group = [hamiltonian_var(position, node, n) for node in range(1, n + 1)]
+        clauses.append(group)
+        clauses += at_most_one(group, amo_encoding, helpers)
     for node in range(1, n + 1):
-        clauses.append([hamiltonian_var(position, node, n) for position in range(1, n + 1)])
-        for first in range(1, n + 1):
-            for second in range(first + 1, n + 1):
-                clauses.append([-hamiltonian_var(first, node, n), -hamiltonian_var(second, node, n)])
+        group = [hamiltonian_var(position, node, n) for position in range(1, n + 1)]
+        clauses.append(group)
+        clauses += at_most_one(group, amo_encoding, helpers)
     for position in range(1, n):
         for u in range(1, n + 1):
             for v in range(1, n + 1):
@@ -70,20 +74,25 @@ class HamiltonianPath(GraphProblemSpec):
         "an edge."
     )
     image = "hamiltonian_path.jpg"
-    fields = graph_fields()
+    fields = (*graph_fields(), amo_encoding_field())
 
     def estimate(self, params: dict[str, Any]) -> dict[str, int]:
         n = params["nodes"]
         non_edge_pairs = n * (n - 1) - 2 * expected_edges(params)
-        clauses = 2 * (n + n * comb2(n)) + max(n - 1, 0) * non_edge_pairs
-        return {"variables": n * n, "clauses": int(clauses)}
+        # 2n exactly-one groups of n literals: each position and each node.
+        helpers, amo_clauses = at_most_one_size(n, params["amo_encoding"])
+        clauses = 2 * n * (1 + amo_clauses) + max(n - 1, 0) * non_edge_pairs
+        return {"variables": n * n + 2 * n * helpers, "clauses": int(clauses)}
+
+    def case_label(self, params: dict[str, Any]) -> str:
+        return label_with_amo(super().case_label(params), params)
 
     def encode_graph(self, graph: Graph, params: dict[str, Any]) -> ProblemInstance:
         nodes = graph.nodes
         return ProblemInstance(
             name=self.title,
             problem_type=self.key,
-            clauses=hamiltonian_clauses(graph),
+            clauses=hamiltonian_clauses(graph, params["amo_encoding"]),
             decoder=lambda solution: decode_path(solution, nodes),
         )
 

@@ -150,10 +150,22 @@ class AtMostOneTests(unittest.TestCase):
                 self.assertTrue(choice.help)
                 self.assertNotIn("\n", choice.help)
 
-    def test_sizes_of_a_group_of_9_and_of_a_group_of_50(self):
+    def test_no_encoding_writes_more_clauses_than_pairwise_or_helpers_for_nothing(self):
+        # Commander and product stop at a group where pairwise is not larger (#395).
+        for encoding in ("commander", "product"):
+            for n in range(0, 31):
+                with self.subTest(encoding=encoding, n=n):
+                    helpers, clauses = at_most_one_size(n, encoding)
+                    _none, pairwise = at_most_one_size(n, "pairwise")
+                    self.assertLessEqual(clauses, pairwise)
+                    if clauses == pairwise:
+                        self.assertEqual(helpers, 0)
+
+    def test_sizes_of_groups_of_9_25_and_50(self):
         # (helper variables, clauses). These are the numbers of docs/algorithms/encodings.md.
         expected = {
             9: {"pairwise": (0, 36), "sequential": (8, 23), "commander": (3, 21), "product": (6, 24), "binary": (4, 36)},
+            25: {"pairwise": (0, 300), "sequential": (24, 71), "commander": (11, 69), "product": (10, 70), "binary": (5, 125)},
             50: {"pairwise": (0, 1225), "sequential": (49, 146), "commander": (25, 145), "product": (27, 142), "binary": (6, 300)},
         }
         for n, sizes in expected.items():
@@ -219,7 +231,7 @@ class ProblemEncodingTests(unittest.TestCase):
                         helpers = variables - readable
                         # The readable numbers do not change with the choice.
                         self.assertEqual({var for var in variables if var <= max(readable)}, readable)
-                        # Groups of 3 are pairwise in commander and product, so a 3x3 board has no helpers there.
+                        # Small groups are pairwise in commander and product, so a small board may have no helpers there.
                         if choice != default and spec.estimate(instance.params)["variables"] > len(readable):
                             self.assertTrue(helpers)
                         self.assertTrue(all(helper > max(readable) for helper in helpers))

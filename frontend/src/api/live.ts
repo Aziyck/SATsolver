@@ -26,7 +26,9 @@ export const useLive = create<LiveState>((set) => ({
   jobs: {},
   logs: {},
   setConnected: (connected) => set({ connected }),
-  setJobs: (jobs) => set({ loaded: true, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
+  // A new job list comes after each (re)connect. The streamed lines go: a restarted server
+  // numbers a stored log from 1 again, and the refetched job details seed the lines anew.
+  setJobs: (jobs) => set({ loaded: true, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])), logs: {} }),
   upsertJob: (job) =>
     set((state) => (isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
   removeJob: (id) =>
@@ -39,15 +41,22 @@ export const useLive = create<LiveState>((set) => ({
     }),
   appendLogs: (id, lines) =>
     set((state) => {
-      const next = [...(state.logs[id] ?? []), ...lines];
+      const current = state.logs[id] ?? [];
+      // A line can arrive after a job detail that already seeded it.
+      const last = current.at(-1)?.n ?? 0;
+      const next = [...current, ...lines.filter((line) => line.n > last)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
   seedLogs: (id, first, lines) =>
     set((state) => {
+      if (!lines.length) return state;
       const current = state.logs[id] ?? [];
-      if (current.length >= lines.length) return state;
-      const numbered = lines.map((line, index) => ({ n: first + index, line }));
-      return { logs: { ...state.logs, [id]: numbered.slice(-MAX_LIVE_LOG_LINES) } };
+      const seeded = lines.map((line, index) => ({ n: first + index, line }));
+      const last = first + lines.length - 1;
+      // The detail's lines win in their range (a held-back notice there is replaced by the lines
+      // it stands for); streamed lines outside it, older or newer, stay.
+      const next = [...current.filter((line) => line.n < first), ...seeded, ...current.filter((line) => line.n > last)];
+      return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));
 

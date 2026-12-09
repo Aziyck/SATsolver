@@ -74,6 +74,23 @@ describe("live events", () => {
     expect(useLive.getState().logs[2].map((entry) => entry.n)).toEqual([41, 42]);
   });
 
+  it("merges a job detail's lines with the streamed ones by number", () => {
+    const live = useLive.getState();
+    const line = (n: number) => ({ n, line: ["10:00:00", `line ${n}`] as [string, string] });
+    live.appendLogs(1, [line(1), line(5)]);
+    // The detail has lines 2 to 4; line 5 streamed before the reply landed.
+    useLive.getState().seedLogs(1, 2, [["10:00:00", "line 2"], ["10:00:00", "line 3"], ["10:00:00", "line 4"]]);
+    // Line 4 was published before the detail was taken, but arrives after it.
+    useLive.getState().appendLogs(1, [line(4), line(6)]);
+    expect(useLive.getState().logs[1].map((entry) => entry.n)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it("drops the streamed lines when the server sends a new job list", () => {
+    useLive.getState().appendLogs(1, [{ n: 1, line: ["10:00:00", "a"] }]);
+    useLive.getState().setJobs([]);
+    expect(useLive.getState().logs).toEqual({});
+  });
+
   it("keeps events that arrive while the job is being fetched", async () => {
     const client = new QueryClient();
     const reply = deferred<JobDetail>();

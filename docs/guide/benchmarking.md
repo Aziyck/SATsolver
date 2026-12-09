@@ -53,8 +53,8 @@ solutions, so the cases differ only in their CNF.
   ([Limit rules](#limit-rules)). One encoding of a case can therefore be
   capped or skipped, and another encoding of the same case not.
 - In the CSV, the field is one parameter column. A row from a benchmark that
-  ran before the field existed has an empty cell there: that row used the
-  default encoding.
+  ran before the field existed used the default encoding. In an export with
+  newer rows, its cell is empty; an export of old rows only has no column.
 
 ## Fair comparisons by construction
 
@@ -283,7 +283,7 @@ Every benchmark exports the same format, whatever the problem:
 | `case` | case number, starting at 1 |
 | `problem` | problem key (`random_3sat`, `graph_coloring`, ...) |
 | `case_label` | readable case description |
-| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats. A row made before a parameter existed has an empty cell for it; for an encoding field, empty means the default |
+| *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats. A row made before a parameter existed has an empty cell for it, and an export of such rows only has no column for it; for an encoding field, both mean the default |
 | `repeat` | repeat number |
 | `solver`, `solver_label` | solver key and its label in this benchmark (`CDCL (VSIDS)`) |
 | `status` | SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED or ERROR |

@@ -71,7 +71,8 @@ export const api = {
   /** The job's request in full; its type follows the job's kind, so pass a job already narrowed on `kind`. */
   jobRequest: <J extends JobDetail>(job: J) => request<J["request"]>(`/api/jobs/${job.id}/request`),
   rows: (id: number) => request<{ job_id: number; label: string; rows: BenchmarkRow[] }>(`/api/jobs/${id}/rows`),
-  logs: (id: number) => request<{ logs: LogLine[] }>(`/api/jobs/${id}/logs`).then((data) => data.logs),
+  /** Every kept line of the job's log; `first` is the number of the first one. */
+  logs: (id: number) => request<{ first: number; logs: LogLine[] }>(`/api/jobs/${id}/logs`),
   createJob: (kind: JobKind, body: unknown, title?: string) =>
     post<JobSummary>("/api/jobs", { kind, request: body, title }),
   cancel: (id: number) => post<JobSummary>(`/api/jobs/${id}/cancel`),

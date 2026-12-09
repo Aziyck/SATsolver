@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, ServerMessage } from "./types";
+import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
 
@@ -9,13 +9,14 @@ interface LiveState {
   /** True once the server has sent the full job list: a job missing from `jobs` is then a deleted one. */
   loaded: boolean;
   jobs: Record<number, JobSummary>;
-  logs: Record<number, LogLine[]>;
+  logs: Record<number, NumberedLine[]>;
   setConnected: (connected: boolean) => void;
   setJobs: (jobs: JobSummary[]) => void;
   upsertJob: (job: JobSummary) => void;
   removeJob: (id: number) => void;
-  appendLogs: (id: number, lines: LogLine[]) => void;
-  seedLogs: (id: number, lines: LogLine[]) => void;
+  appendLogs: (id: number, lines: NumberedLine[]) => void;
+  /** The lines of a job detail, `first` the number of the first one. */
+  seedLogs: (id: number, first: number, lines: LogLine[]) => void;
 }
 
 /** Live state fed by the /api/ws event stream: job summaries and streamed log lines. */
@@ -41,10 +42,12 @@ export const useLive = create<LiveState>((set) => ({
       const next = [...(state.logs[id] ?? []), ...lines];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
-  seedLogs: (id, lines) =>
+  seedLogs: (id, first, lines) =>
     set((state) => {
       const current = state.logs[id] ?? [];
-      return current.length >= lines.length ? state : { logs: { ...state.logs, [id]: lines.slice(-MAX_LIVE_LOG_LINES) } };
+      if (current.length >= lines.length) return state;
+      const numbered = lines.map((line, index) => ({ n: first + index, line }));
+      return { logs: { ...state.logs, [id]: numbered.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));
 
@@ -135,7 +138,7 @@ export function sortedJobs(jobs: Record<number, JobSummary>): JobSummary[] {
 
 export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
   const live = useLive.getState();
-  const logBatches = new Map<number, LogLine[]>();
+  const logBatches = new Map<number, NumberedLine[]>();
   const rowBatches = new Map<number, BenchmarkRow[]>();
 
   for (const event of events) {
@@ -149,7 +152,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
       }
       case "log": {
         const batch = logBatches.get(event.job_id) ?? [];
-        batch.push(event.line);
+        batch.push({ n: event.n, line: event.line });
         logBatches.set(event.job_id, batch);
         break;
       }

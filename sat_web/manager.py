@@ -221,6 +221,10 @@ class Job:
     # only without_cnf_text(request) (full_request() reads the store and the folder).
     launch_request: dict[str, Any] | None = None
     logs: deque = field(default_factory=lambda: deque(maxlen=5000))
+    # The number of logs[0]. Lines are numbered from 1 and kept in order, so
+    # logs[i] is line log_first + i; a client merges the full log and the
+    # live lines by number (#401). A restored job numbers its stored lines from 1.
+    log_first: int = 1
     rows: list[dict[str, Any]] | None = None
     row_count: int = 0
     process: Any = None
@@ -280,6 +284,7 @@ class Job:
                 "errors": self.errors,
                 "environment": self.environment,
                 "logs": list(self.logs)[-log_tail:],
+                "log_first": self.log_first + max(0, len(self.logs) - log_tail),
                 "log_count": len(self.logs),
             }
         )
@@ -706,19 +711,29 @@ class JobManager:
         process.join(timeout=2)
         self._finalize(job, process.exitcode)
 
+    def log_snapshot(self, job: Job) -> tuple[int, list[list[str]]]:
+        """The number of the first kept line, and every kept line."""
+        with self.lock:
+            return job.log_first, list(job.logs)
+
     def _log(self, job: Job, message: str) -> None:
         line = [datetime.now().strftime("%H:%M:%S"), message]
+        if len(job.logs) == job.logs.maxlen:
+            job.log_first += 1  # the append drops logs[0]
         job.logs.append(line)
+        number = job.log_first + len(job.logs) - 1
         now = time.monotonic()
         if now - job.log_window >= 1.0:
             if job.log_suppressed:
-                self.publish({"type": "log", "job_id": job.id, "line": [line[0], f"... {job.log_suppressed} more log lines (open the full log to see them)"], "synthetic": True})
+                # The notice takes the number of the last line it stands for: the line before this one.
+                notice = [line[0], f"... {job.log_suppressed} more log lines (open the full log to see them)"]
+                self.publish({"type": "log", "job_id": job.id, "n": number - 1, "line": notice, "synthetic": True})
             job.log_window = now
             job.log_sent = 0
             job.log_suppressed = 0
         if job.log_sent < LOG_LINES_PER_SECOND:
             job.log_sent += 1
-            self.publish({"type": "log", "job_id": job.id, "line": line})
+            self.publish({"type": "log", "job_id": job.id, "n": number, "line": line})
         else:
             job.log_suppressed += 1
 

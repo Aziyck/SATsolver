@@ -483,9 +483,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/logs")
     async def get_logs(request: Request, job_id: int) -> dict[str, Any]:
         job = job_or_404(request, job_id)
-        with manager_of(request).lock:
-            logs = list(job.logs)
-        return {"job_id": job_id, "logs": logs}
+        first, logs = manager_of(request).log_snapshot(job)
+        return {"job_id": job_id, "first": first, "logs": logs}
 
     @app.post("/api/jobs/{job_id}/cancel")
     async def cancel_job(request: Request, job_id: int) -> dict[str, Any]:

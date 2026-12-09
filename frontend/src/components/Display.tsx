@@ -7,7 +7,6 @@ import { api, urls } from "../api/client";
 import { useLive } from "../api/live";
 import type { Estimate, Fact, LogLine } from "../api/types";
 import { formatCount } from "../lib/format";
-import { countLines, withLiveTail } from "../lib/logLines";
 
 export function FactsList({ facts }: { facts: Fact[] }) {
   return (
@@ -104,12 +103,11 @@ function VirtualLines({
   );
 }
 
-/** The full log of one job, and the last live line when it was requested (see withLiveTail). */
+/** The full log of one job; `first` is the number of its first line. */
 interface FullLog {
   jobId: number;
+  first: number;
   lines: LogLine[];
-  counts: Map<string, number>;
-  after: LogLine | undefined;
 }
 
 /** Live log of a job: streamed lines, with a search box and a "full log" loader. */
@@ -122,17 +120,24 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
   const fullLog = full?.jobId === jobId ? full : null;
   const error = failure?.jobId === jobId ? failure.message : null;
   const filtered = useMemo(() => {
-    const lines = fullLog ? withLiveTail(fullLog.lines, fullLog.counts, fullLog.after, live ?? []) : (live ?? initial ?? []);
+    let lines: LogLine[];
+    if (fullLog) {
+      // The live lines numbered after the full log's last line came later; a held-back notice
+      // for lines the full log has is dropped too, as its number is that of its last line.
+      const next = fullLog.first + fullLog.lines.length;
+      lines = [...fullLog.lines, ...(live ?? []).filter((entry) => entry.n >= next).map((entry) => entry.line)];
+    } else {
+      lines = live?.map((entry) => entry.line) ?? initial ?? [];
+    }
     return query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines;
   }, [fullLog, live, initial, query]);
   // Only the last request counts: an older answer that lands later is dropped.
   const lastRequest = useRef(0);
   const loadFull = () => {
     const request = ++lastRequest.current;
-    const after = live?.at(-1);
     setFailure(null);
     api.logs(jobId).then(
-      (lines) => request === lastRequest.current && setFull({ jobId, lines, counts: countLines(lines), after }),
+      ({ first, logs }) => request === lastRequest.current && setFull({ jobId, first, lines: logs }),
       (reason: unknown) =>
         request === lastRequest.current && setFailure({ jobId, message: reason instanceof Error ? reason.message : String(reason) }),
     );

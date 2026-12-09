@@ -353,6 +353,7 @@ The summary plus:
 | `errors` | field errors if the job failed validation inside the worker |
 | `environment` | the machine and software the worker ran on, from `sat_core/environment.py`: `python_implementation`, `python_version`, `os`, `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `ram_total_gb`, `wizsat_version`, `git_commit`, `git_dirty`. The first two and `wizsat_version` are always set (the first two are `"unknown"` and `""` when the `WIZSAT_SOLVER_PYTHON` interpreter does not answer); any other fact that could not be read is `null`. The whole value is `null` before the worker starts and for jobs stored before it was recorded. Not in the summary; it arrives as its own `environment` live event when the worker reports it. See [The `environment` value](#the-environment-value) |
 | `logs` | the last 400 log lines as `[time, text]` pairs |
+| `log_first` | the number of the first line of `logs` ([Log line numbers](#log-line-numbers)) |
 | `log_count` | total log lines kept |
 
 ### The `environment` value
@@ -428,7 +429,17 @@ numbers, on PyPy too.
 
 ### `GET /api/jobs/{id}/logs`
 
-`{"job_id", "logs": [[time, text], ...]}`, every kept line.
+`{"job_id", "first", "logs": [[time, text], ...]}`, every kept line. The
+lines are consecutive, and `first` is the number of the first one (see
+[Log line numbers](#log-line-numbers)).
+
+#### Log line numbers
+
+The server numbers the log lines of a job from 1, in the order they are
+logged. A job keeps only its last lines, so the first kept line can have a
+number above 1. A job loaded from the database at start-up numbers its stored
+lines from 1 again. A client merges the full log and the live `log` events by
+number: a live line with a number above the last line of the full log is new.
 
 ### Actions
 
@@ -481,7 +492,7 @@ and then batches of events:
 | Event | Sent when |
 |---|---|
 | `{"type": "job", "job": JobSummary}` | a job is created, starts, finishes, or its progress changes (throttled to about 5 per second) |
-| `{"type": "log", "job_id", "line": [time, text]}` | a log line; at most 60 per second per job are streamed, the rest are summarised in a synthetic line and kept in the job log |
+| `{"type": "log", "job_id", "n", "line": [time, text]}` | a log line with its number `n` ([Log line numbers](#log-line-numbers)); at most 60 per second per job are streamed, the rest are summarised in a line with `"synthetic": true` and kept in the job log. The synthetic line has the number of the last line it stands for |
 | `{"type": "environment", "job_id", "environment": {...}}` | the worker of a job started and reported the machine and software it runs on; sent once per job, as the first event the worker itself emits |
 | `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash) |
 | `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer; a benchmark job sends its `{"cnf_features_version"}` when it starts; an export job has finished, or was marked outdated |

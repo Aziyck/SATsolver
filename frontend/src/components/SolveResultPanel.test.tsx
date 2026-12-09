@@ -56,6 +56,7 @@ function job(partial: Partial<SolveJob>): SolveJob {
     errors: null,
     environment: null,
     logs: [],
+    log_first: 1,
     log_count: 0,
     ...partial,
     // The summary fields mirror the result, as in a real reply.

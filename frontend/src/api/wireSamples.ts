@@ -582,6 +582,7 @@ export const jobDetail = {
       "Finished."
     ]
   ],
+  "log_first": 1,
   "log_count": 2
 } satisfies JobDetail;
 
@@ -663,6 +664,7 @@ export const benchmarkJobDetail = {
     "git_dirty": false
   },
   "logs": [],
+  "log_first": 1,
   "log_count": 0
 } satisfies JobDetail;
 
@@ -733,6 +735,7 @@ export const exportJobDetail = {
     "git_dirty": false
   },
   "logs": [],
+  "log_first": 1,
   "log_count": 0
 } satisfies JobDetail;
 

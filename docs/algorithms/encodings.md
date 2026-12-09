@@ -124,8 +124,8 @@ checks it for each problem that offers the field.
 
 `exactly_k(literals, k, helpers)` in `problems/encoding.py` allows exactly k
 of n literals to be true. It extends the sequential counter of Sinz (2005)
-from "at most k" to "exactly k". Independent Set uses it for its `counter`
-choice. `exactly_k_size(n, k)` gives the counts for `estimate()`.
+from "at most k" to "exactly k". Independent Set and Clique use it for
+their `counter` choice. `exactly_k_size(n, k)` gives the counts for `estimate()`.
 
 - Helper `r(i, j)`, for 1 <= j <= min(i, k), means "at least j of `x1..xi`
   are true". A register with j > i is always false and gets no variable.
@@ -286,12 +286,22 @@ writes each once. The answer reads only the node variables.
 ## Clique
 
 `problems/clique.py`: are there k nodes that are all pairwise adjacent?
+It offers the same field `set_encoding` as Independent Set, with the same
+two choices. A request without it reads as `slots`.
 
-Same slots as Independent Set, with the edge rule reversed: for every pair of
-**non-adjacent** nodes (u, v) and every pair of distinct slots (s, t):
-`not x(s,u) or not x(t,v)`.
+**`slots`** (the default): the slots of Independent Set, with the edge rule
+reversed. For every pair of **non-adjacent** nodes (u, v) and every pair of
+distinct slots (s, t): `not x(s,u) or not x(t,v)`.
 
 Size: n k variables; k + k C(n,2) + n C(k,2) + |non-edges| k(k-1) clauses.
+
+**`counter`**: one variable per node (numbers 1..n),
+[`exactly_k`](#exactly-k-the-sequential-counter) with its helpers after n,
+and `not u or not v` for every pair of non-adjacent nodes (u, v).
+
+Size: n + H variables, with H = n k - k(k-1)/2; 4H - 2k + 1 + |non-edges|
+clauses. A dense graph has few non-edges, so the counter is then mostly the
+cost of `exactly_k`.
 
 Clique in G and independent set in the complement of G are the same
 question, which the graph suite preset makes visible: dense graphs have

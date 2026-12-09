@@ -42,7 +42,7 @@ the presets do.
 
 Some problems offer a choice of encoding: **At-most-one encoding**
 (`amo_encoding`) for Sudoku, N-Queens and Hamiltonian Path, and **Set
-encoding** (`set_encoding`) for Independent Set. Both fields are sweepable
+encoding** (`set_encoding`) for Independent Set and Clique. Both fields are sweepable
 like any other parameter. Type `pairwise, sequential` to get one case per
 encoding, with the other values the same. Every choice has the same
 solutions, so the cases differ only in their CNF.

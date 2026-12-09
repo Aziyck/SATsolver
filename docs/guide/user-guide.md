@@ -48,11 +48,14 @@ text under each field. A few special inputs:
   Cells that break a rule turn red before you solve.
 - **At-most-one encoding** (Sudoku, N-Queens, Hamiltonian Path): how each "at most one of these" group
   becomes clauses. *Pairwise* forbids every pair and adds no helper
-  variables. The other four add helper variables and need fewer clauses on
-  large groups (on 9x9, all of them except *Binary*). *Sequential* adds a chain of helper
+  variables. The other four add helper variables on large groups and need
+  fewer clauses there (on 9x9, all of them except *Binary*). *Sequential* adds a chain of helper
   variables. *Commander* gives each part of 3 literals a commander variable.
   *Product* puts the literals in a grid, with a variable per row and per
   column. *Binary* spells the number of the true literal in helper bits.
+  *Commander* writes a group of at most 5 literals pairwise, and *Product* a
+  group of at most 6. So on a 4x4 Sudoku they give the clauses of
+  *Pairwise*.
   Every choice gives the same solutions; the answer reads only the cell,
   square or position variables. The size badge counts the helper
   variables. A benchmark can sweep it, and a case label names any encoding other than *Pairwise*. See

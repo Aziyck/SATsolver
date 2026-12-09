@@ -1,12 +1,13 @@
 # Plan: choosable encodings per problem
 
 - **Written:** 2026-12-08
-- **Related:** [ADR 0014](../adr/0014-an-encoding-is-an-option-of-its-problem.md)
+- **Status:** done (2026-12-09; ENC-1 to ENC-8, and #395)
+- **Related:** [ADR 0014](../../adr/0014-an-encoding-is-an-option-of-its-problem.md)
   (an encoding is an option of its problem),
-  [encodings](../algorithms/encodings.md),
-  [Adding a problem](../guide/adding-a-problem.md),
-  [Benchmarking](../guide/benchmarking.md),
-  [CNF features](done/cnf-features.md) (the CNF hash tells encodings apart)
+  [encodings](../../algorithms/encodings.md),
+  [Adding a problem](../../guide/adding-a-problem.md),
+  [Benchmarking](../../guide/benchmarking.md),
+  [CNF features](cnf-features.md) (the CNF hash tells encodings apart)
 - **Issues:** #379
 
 Related future plans, separate from this one: a preprocessor that rewrites

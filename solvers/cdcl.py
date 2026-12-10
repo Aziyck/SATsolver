@@ -329,27 +329,31 @@ def cdcl(
     # Initial scores approximate which variables are syntactically important
     # before any conflicts have been seen. Later, conflict analysis bumps the
     # activity of variables involved in learned clauses.
-    polarity_score = [0] * (max_var + 1)
     occurrence_count = [0] * (max_var + 1)
     for clause in normalised:
         for lit in clause:
             var = abs(lit)
             activity[var] += 1.0
             occurrence_count[var] += 1
-            polarity_score[var] += 1 if lit > 0 else -1
 
-    for var in variables:
-        if initial_phase_mode == "Negative first":
+    # "Positive first" keeps preferred_phase all True and needs no loop. The
+    # app's encoders use positive literals as constructive choices (place a
+    # queen, choose a color, select a node). Counting literal polarity heavily
+    # favours False on pairwise "at most one" clauses.
+    if initial_phase_mode == "Negative first":
+        for var in variables:
             preferred_phase[var] = False
-        elif initial_phase_mode == "Polarity based":
+    elif initial_phase_mode == "Polarity based":
+        polarity_score = [0] * (max_var + 1)
+        for clause in normalised:
+            for lit in clause:
+                polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        for var in variables:
             preferred_phase[var] = polarity_score[var] >= 0
-        elif initial_phase_mode == "Random":
+    elif initial_phase_mode == "Random":
+        # Draw the bits in variable order, as before, so seeded runs repeat.
+        for var in variables:
             preferred_phase[var] = bool(rng.getrandbits(1))
-        else:
-            # The app's encoders use positive literals as constructive choices
-            # (place a queen, choose a color, select a node). Counting literal
-            # polarity heavily favours False on pairwise "at most one" clauses.
-            preferred_phase[var] = True
 
     # -- Decision order heap --------------------------------------------------
     # VSIDS (and the static "most frequent" order) need "the unassigned

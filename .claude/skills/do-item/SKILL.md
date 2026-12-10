@@ -130,7 +130,7 @@ change, also when no layout moves.
 A change only to plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)
 needs none. `## Known gaps` is not a place to skip screenshots. Write
 `No visible change: <reason>` only when the page truly shows nothing
-different; changed text is visible. The "Pull request check" workflow fails
+different. The "Pull request check" workflow fails
 a pull request whose `## Screenshots` section has neither a Before and an
 After image nor that line.
 

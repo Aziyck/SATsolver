@@ -3,8 +3,8 @@
 Solvers know nothing about problems, files or the web. They take
 `list[list[int]]` clauses and return `(solution | None, stats)`.
 
-- Keep the `dpll()`, `cdcl()` and `walksat()` signatures backward compatible
-  unless the registry, tests and docs change with them.
+- A change to the `dpll()`, `cdcl()` or `walksat()` signature updates the
+  registry, the tests and the docs in the same change.
 - Solver hot loops are performance-sensitive (`docs/guide/performance.md`):
   check the cancel token every few thousand steps, not on every step; avoid
   scanning all clauses or variables per conflict or decision; measure with
@@ -12,9 +12,9 @@ Solvers know nothing about problems, files or the web. They take
   move for a change that claims to keep the search.
 - Variable numbers can be sparse (encoders number them on purpose, see
   `problems/AGENTS.md`). A solver that keeps per-variable arrays renumbers
-  1..n internally and maps the model back (see `solvers/walksat.py`). For
-  CDCL and DPLL, `run_solver` renumbers formulas whose largest number is
-  above 1,000,000 and mostly unused.
+  1..n itself (`solvers/formula.py`: `array_numbering` in CDCL and DPLL,
+  which skips the copy when it costs more than the arrays; `compact_numbering`
+  in WalkSAT), and maps the model and its debug lines back.
 - Option parsing, the seeded generator and the debug-line limit are shared in
   `solvers/formula.py` (`positive_int`, `flag`, `make_rng`, `log_settings`,
   `DebugLog`, `solver_result`); a solver does not parse them itself. DPLL and

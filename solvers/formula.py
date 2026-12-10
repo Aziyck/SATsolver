@@ -40,6 +40,39 @@ def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]]
     return clean_clauses, sorted(variables), has_empty_clause
 
 
+def compact_numbering(formula, variables):
+    """Renumber the variables 1..n, in the order of the sorted list `variables`.
+
+    Encoders use sparse, readable numbers (a 9x9 Sudoku goes up to 90909 for
+    729 variables), and every per-variable array would otherwise be as long
+    as the largest number. The order is kept, so each heuristic breaks ties
+    the same way and the search does not change. Return (formula, original):
+    original[v - 1] is the caller's number of the compact variable v.
+    """
+    original = list(variables)
+    if not original or original[-1] == len(original):
+        # Already 1..n: skip the copy, which costs a pass over every literal.
+        return formula, original
+    compact_of = {var: index + 1 for index, var in enumerate(original)}
+    return [[compact_of[lit] if lit > 0 else -compact_of[-lit] for lit in clause] for clause in formula], original
+
+
+def array_numbering(formula, variables):
+    """(formula, variables, original) for a solver with arrays indexed by variable.
+
+    Renumbers 1..n (compact_numbering) only when the largest number is above
+    the number of literals: then arrays as long as the largest number would
+    cost more than copying the formula. Copying the 700,000 literals of
+    60-Queens costs more than arrays 1.7 times too long. When the numbers are
+    kept, original is the identity: original[v - 1] == v.
+    """
+    largest = variables[-1] if variables else 0
+    if largest > sum(len(clause) for clause in formula):
+        formula, original = compact_numbering(formula, variables)
+        return formula, range(1, len(original) + 1), original
+    return formula, variables, range(1, largest + 1)
+
+
 def occurrence_lists(formula, max_var):
     """occurs[max_var + lit] = indices of the clauses that contain lit.
 

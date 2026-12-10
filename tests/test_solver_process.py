@@ -141,7 +141,7 @@ class ChildMatchesInProcessTests(unittest.TestCase):
         self.assertEqual(child_result(lines)["status"], "UNKNOWN")
 
     def test_renumbering_is_undone_in_the_model(self):
-        # run_solver renumbers a sparse formula for CDCL; the child must send the original numbers.
+        # CDCL renumbers a sparse formula itself; the child must send the original numbers.
         clauses = [[1, 5_000_000], [-1, 5_000_000], [1, -5_000_000]]
         _, lines, _ = start_child(request_for("cdcl", clauses))
 

@@ -2,6 +2,7 @@ import contextlib
 import dataclasses
 import gc
 import os
+import re
 import subprocess
 import sys
 import time
@@ -14,6 +15,8 @@ from sat_core.runtime import EVENT_LOG, EVENT_PROGRESS, RunEvent, RunToken
 from sat_core import solver_registry
 from sat_core.solver_registry import all_solvers, get_solver, options_summary, run_solver
 from sat_core.verify import check_assignment
+from solvers.cdcl import cdcl
+from solvers.dpll import dpll
 
 
 @contextlib.contextmanager
@@ -195,9 +198,8 @@ class SparseNumberingTests(unittest.TestCase):
                 self.assertEqual(result.solution, {5: False, 10_000_000: True})
                 self.assertEqual(result.variables, 2)
                 self.assertLess(elapsed, 1.0 + self.START_UP_SECONDS)
-                # CDCL and DPLL debug lines then show new numbers, so the log says that they changed.
-                # The local-search solvers renumber by themselves and log the original numbers.
-                self.assertEqual(any("renumbered" in message for message in log_messages(events)), spec.complete)
+                # Every solver renumbers by itself and logs the original numbers.
+                self.assertFalse(any("renumbered" in message for message in log_messages(events)))
 
     def test_renumbered_formulas_keep_every_outcome(self):
         big = 10_000_000
@@ -228,19 +230,30 @@ class SparseNumberingTests(unittest.TestCase):
                     self.assertEqual(far.solution, {var * 50_021: value for var, value in near.solution.items()})
                     self.assertTrue(check_assignment(spread, far.solution))
 
-    def test_readable_encoder_numbers_are_kept(self):
-        # Renumbering is for numbers no encoder produces: large and mostly unused.
-        self.assertTrue(solver_registry.needs_renumbering(10_000_000, 2))
-        self.assertFalse(solver_registry.needs_renumbering(252_525, 15_625))    # 25x25 Sudoku
-        self.assertFalse(solver_registry.needs_renumbering(1_000_000, 2))
-        self.assertFalse(solver_registry.needs_renumbering(3_000_000, 2_900_000))  # a big, dense DIMACS file
-        # A literal 0 inside a clause is passed on as it was.
-        self.assertEqual(solver_registry.compact_numbering([[70, 0, -30]], {0, 30, 70}), ([[2, 0, -1]], [30, 70]))
+    def test_direct_callers_solve_a_sparse_formula_at_once(self):
+        # cdcl() and dpll() renumber by themselves (#108): no threshold, no help from run_solver.
+        for name, solve in (("cdcl", cdcl), ("dpll", dpll)):
+            with self.subTest(solver=name):
+                started = time.perf_counter()
+                solution = solve([[999_999], [-5]])
+                elapsed = time.perf_counter() - started
+                self.assertEqual(solution, {5: False, 999_999: True})
+                self.assertLess(elapsed, 0.2)
 
-        events = []
-        result = run_solver([[90_909], [-5]], "cdcl", event_callback=events.append)
-        self.assertEqual(result.solution, {5: False, 90_909: True})
-        self.assertFalse(any("renumbered" in message for message in log_messages(events)))
+    def test_debug_lines_show_the_original_numbers(self):
+        # The solvers work on 1..n but translate each number back for the log.
+        formula = [[90_909, 70_007], [-90_909, 70_007], [-70_007, -5], [5, 31, 90_909]]
+        for key in ("cdcl", "dpll"):
+            with self.subTest(solver=key):
+                events = []
+                result = run_solver(formula, key, log_level="debug", event_callback=events.append)
+                self.assertEqual(result.status, "SAT")
+                debug = " ".join(message for message in log_messages(events) if " debug: " in message)
+                # Variable numbers follow "forces", "variable", "try", "values of" or a level's colon.
+                named = {abs(int(number)) for number in re.findall(r"(?:forces |: |variable |try |values of )(-?\d+)\b", debug)}
+                self.assertTrue(named)
+                self.assertLessEqual(named, {90_909, 70_007, 5, 31})
+                self.assertFalse(any("renumbered" in message for message in log_messages(events)))
 
 
 def tracked_ids():
@@ -279,15 +292,6 @@ class FrozenFormulaTests(unittest.TestCase):
         self.assertEqual(seen["scanned"], [])
         self.assertEqual(gc.get_freeze_count(), 0)
         self.assertTrue(all(id(clause) in tracked_ids() for clause in formula))
-
-    def test_renumbered_clauses_are_frozen_too(self):
-        # compact_numbering builds new lists; they are the ones the solver keeps.
-        with self.solver_that_looks("cdcl") as seen:
-            run_solver([[10_000_000], [-5]], "cdcl")
-
-        self.assertEqual(seen["clauses"], 2)
-        self.assertEqual(seen["scanned"], [])
-        self.assertEqual(gc.get_freeze_count(), 0)
 
     def test_a_solver_that_raises_leaves_nothing_frozen(self):
         with self.solver_that_looks("dpll", then_raise=True) as seen:

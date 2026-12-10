@@ -73,10 +73,9 @@ false_count[c]  how many literals of clause c are false
 
 and, for every literal, the list of clauses that contain it (`occurs`).
 
-`values` and `occurs` are as long as the largest variable number, not the
-number of variables. For a formula with huge, mostly unused numbers,
-`run_solver()` renumbers the variables first, as described under
-[CDCL](cdcl.md).
+`values` and `occurs` are indexed by variable number, so `dpll()` first
+renumbers the variables 1..n, as described under [CDCL](cdcl.md). The model
+and the debug lines use the original numbers.
 
 Assigning a literal `x` updates only the clauses that mention it:
 

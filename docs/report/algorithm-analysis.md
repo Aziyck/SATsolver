@@ -195,7 +195,7 @@ Notes:
 
 ### Internal components of CDCL
 
-**a) Formula normalisation** (`_normalise_formula`, `_dedupe_clause`):
+**a) Formula normalisation** (`normalise_formula` in `solvers/formula.py`):
 removes duplicate literals, drops tautologies, detects the empty clause.
 *Type*: preprocessing and logical check.
 

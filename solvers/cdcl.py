@@ -17,7 +17,16 @@ from dataclasses import dataclass
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, flag, log_settings, make_rng, normalise_formula, positive_int, solver_result
+from solvers.formula import (
+    DebugLog,
+    array_numbering,
+    flag,
+    log_settings,
+    make_rng,
+    normalise_formula,
+    positive_int,
+    solver_result,
+)
 
 
 # Asking the cancel token whether to stop is cheap but not free (it reads a
@@ -59,19 +68,6 @@ class Clause:
     lbd: int | None = None
     last_used: int = 0
     deleted: bool = False
-
-
-def _dedupe_clause(lits):
-    """Remove repeated literals while preserving the clause order."""
-    clean = []
-    seen = set()
-
-    for lit in lits:
-        if lit not in seen:
-            clean.append(lit)
-            seen.add(lit)
-
-    return clean
 
 
 def clause_lbd(lits, levels):
@@ -220,7 +216,6 @@ def cdcl(
     random_seed = logging_options.get("random_seed")
     rng = make_rng(random_seed)
     last_progress_work = 0
-    learned_sequence = 0
 
     if restarts_enabled:
         restart_text = f"{restart_strategy}x{restart_interval}"
@@ -237,8 +232,9 @@ def cdcl(
 
     # Learned-clause statistics are kept as running totals. (Recomputing them
     # by scanning every clause after each conflict used to take 40% of the
-    # time on large formulas.)
-    learned_count = 0
+    # time on large formulas.) The count is len(learned_db), kept here so that
+    # finish() can read it on every path, also before the formula is read.
+    learned_db = []
     learned_lbd_sum = 0
     # Literals stored in clauses (input plus learned) and their running
     # maximum: the solver's own memory measure, independent of Python. Updated
@@ -248,6 +244,7 @@ def cdcl(
     stored_literals_peak = None
 
     def refresh_learned_stats():
+        learned_count = len(learned_db)
         stats["active_learned_clauses"] = learned_count
         stats["avg_lbd"] = learned_lbd_sum / learned_count if learned_count else 0.0
         if stored_literals_peak is not None:
@@ -300,10 +297,18 @@ def cdcl(
         # Only tautologies (or nothing): any assignment works.
         return finish({var: True for var in variables}, "SAT")
 
+    # Sparse numbers are renumbered 1..n, so the arrays below are not sized
+    # by one huge number. original[v - 1] maps v back for the model and the
+    # debug lines.
+    normalised, variables, original = array_numbering(normalised, variables)
+
+    def name(lit):
+        """The caller's number of a compact literal, for debug lines."""
+        return original[lit - 1] if lit > 0 else -original[-lit - 1]
+
     # Per-variable arrays, indexed by variable number. reasons[var] is the
     # clause that forced var; None means it was a decision (or is unassigned).
-    max_var = variables[-1]
-    assignment = [None] * (max_var + 1)   # None, True, or False
+    max_var = len(original)
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
     saved_phase = [None] * (max_var + 1)  # last value used for each variable
@@ -313,13 +318,14 @@ def cdcl(
 
     # Per-literal arrays, indexed by offset + lit so that -max_var..max_var fit
     # in one list. val[offset + lit] is TRUE, FALSE or UNASSIGNED: checking a
-    # literal is one list lookup instead of a function call.
+    # literal is one list lookup instead of a function call. It is the only
+    # record of the assignment: variable var is unassigned when
+    # val[offset + var] is UNASSIGNED.
     offset = max_var
     val = [UNASSIGNED] * (2 * max_var + 1)
     watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
 
     original_clauses = []
-    learned_db = []
     cancelled = object()
     countdown = CHECK_EVERY
 
@@ -437,14 +443,12 @@ def cdcl(
         reason=None means this is a decision. Otherwise reason is the clause
         that became unit and forced the assignment.
         """
+        current = val[offset + lit]
+        if current != UNASSIGNED:
+            return current == TRUE
+
         var = abs(lit)
-        current = assignment[var]
-
-        if current is not None:
-            return current == (lit > 0)
-
         value = lit > 0
-        assignment[var] = value
         val[offset + lit] = TRUE
         val[offset - lit] = FALSE
         levels[var] = len(trail_lim)
@@ -465,16 +469,16 @@ def cdcl(
         just became false. That avoids scanning every clause after every
         assignment, which is the main practical speedup over simple DPLL.
         """
-        nonlocal learned_sequence, learned_count, learned_lbd_sum, stored_literals, stored_literals_peak
-        if learnt:
-            learned_sequence += 1
-        clause = Clause(list(lits), learnt=learnt, created=learned_sequence if learnt else 0, lbd=lbd)
+        nonlocal learned_lbd_sum, stored_literals, stored_literals_peak
+        # The caller counts a learned clause in stats["learned_clauses"] after
+        # this call, so the new clause is number learned_clauses + 1.
+        created = stats["learned_clauses"] + 1 if learnt else 0
+        clause = Clause(list(lits), learnt=learnt, created=created, lbd=lbd)
         watches[offset + clause.lits[0]].append(clause)
         if len(clause.lits) > 1:
             watches[offset + clause.lits[1]].append(clause)
         if learnt:
             learned_db.append(clause)
-            learned_count += 1
             learned_lbd_sum += lbd or 0
             # Input clauses were counted when the formula was read.
             stored_literals += len(clause.lits)
@@ -492,7 +496,7 @@ def cdcl(
         # contradict each other, the formula is UNSAT without any search.
         clause = add_clause(lits)
         if len(lits) == 1:
-            log_debug(f"unit clause forces {lits[0]}")
+            log_debug(f"unit clause forces {name(lits[0])}")
             if not enqueue(lits[0], clause):
                 return finish(None, "UNSAT")
 
@@ -630,35 +634,32 @@ def cdcl(
                 else:
                     learnt.append(lit)
 
-            while scan >= 0:
+            # Walk the trail back to the next marked variable. One is always
+            # left while path_count > 0, so the scan never runs off the trail.
+            while True:
                 pivot = trail[scan]
                 scan -= 1
                 if seen[abs(pivot)]:
                     break
-            else:
-                # This should not happen for a normal implication graph, but
-                # returning a learned clause is better than hiding the failure.
-                for var in touched:
-                    seen[var] = False
-                return _dedupe_clause(conflict_clause.lits), 0
 
             pivot_var = abs(pivot)
             seen[pivot_var] = False
             path_count -= 1
 
-            reason = reasons[pivot_var]
-
-            if path_count == 0 or reason is None:
+            # The level's decision is its earliest literal, so path_count is
+            # already 0 when the scan reaches it: reason is never None here.
+            if path_count == 0:
                 learnt.insert(0, -pivot)
                 break
 
-            clause = reason
+            clause = reasons[pivot_var]
             skip_var = pivot_var
 
         for var in touched:
             seen[var] = False
 
-        learnt = _dedupe_clause(learnt)
+        # learnt has no repeated literal: seen[] admits each variable once, and
+        # only the asserting literal comes from the current level.
 
         # All literals except learnt[0] are false at the backjump level.
         # Jump to the highest of those levels so learnt[0] becomes unit.
@@ -690,7 +691,6 @@ def cdcl(
 
         for lit in trail[start:]:
             var = abs(lit)
-            assignment[var] = None
             val[offset + lit] = UNASSIGNED
             val[offset - lit] = UNASSIGNED
             reasons[var] = None
@@ -718,7 +718,7 @@ def cdcl(
         Deleted clauses are only flagged here; propagate drops them from the
         watch lists when it next meets them, so no watch list is rebuilt.
         """
-        nonlocal learned_db, learned_count, learned_lbd_sum, stored_literals
+        nonlocal learned_db, learned_lbd_sum, stored_literals
         if protect_glue:
             candidates = [
                 clause for clause in learned_db
@@ -734,7 +734,6 @@ def cdcl(
 
         for clause in remove_set:
             clause.deleted = True
-            learned_count -= 1
             learned_lbd_sum -= clause.lbd or 0
             # Counted as gone now, though propagate drops the clause from its
             # watch lists only when it next meets it.
@@ -742,7 +741,7 @@ def cdcl(
         learned_db = [clause for clause in learned_db if not clause.deleted]
         stats["deleted_learned_clauses"] += len(remove_set)
         stats["reductions"] += 1
-        log_debug(f"cleanup removed {len(remove_set)} learned clauses, {learned_count} left")
+        log_debug(f"cleanup removed {len(remove_set)} learned clauses, {len(learned_db)} left")
 
     def unresolved_clause_lits():
         """Yield the still-unresolved literals of clauses not yet satisfied."""
@@ -763,7 +762,7 @@ def cdcl(
         """VSIDS / most frequent: the unassigned variable with the best score."""
         while heap:
             var = heap_pop()
-            if assignment[var] is None:
+            if val[offset + var] == UNASSIGNED:
                 return var
         return None
 
@@ -809,7 +808,7 @@ def cdcl(
 
     def pick_random_var():
         """Random branch choice, useful as a baseline heuristic."""
-        candidates = [var for var in variables if assignment[var] is None]
+        candidates = [var for var in variables if val[offset + var] == UNASSIGNED]
         return rng.choice(candidates) if candidates else None
 
     def pick_branch_decision():
@@ -875,9 +874,6 @@ def cdcl(
             decay_activity()
             log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
 
-            if not learnt_lits:
-                return finish(None, "UNSAT")
-
             learnt_lbd = clause_lbd(learnt_lits, levels)
             learnt_clause = add_clause(learnt_lits, learnt=True, lbd=learnt_lbd)
             stats["learned_clauses"] += 1
@@ -885,12 +881,10 @@ def cdcl(
 
             backtrack(backjump_level)
 
-            # The learned clause is now unit. Enqueueing its first literal makes
-            # the solver immediately avoid the same conflict pattern.
-            if not enqueue(learnt_lits[0], learnt_clause):
-                if current_level() == 0:
-                    return finish(None, "UNSAT")
-                continue
+            # The learned clause is now unit, and its first literal is
+            # unassigned after the backjump. Enqueueing it makes the solver
+            # immediately avoid the same conflict pattern.
+            enqueue(learnt_lits[0], learnt_clause)
 
             # Learned-clause cleanup: either the automatic schedule or, with a
             # fixed limit, halve the database whenever it grows past the limit.
@@ -898,7 +892,7 @@ def cdcl(
                 reduce_learned(0, protect_glue=True)
                 reduce_interval += REDUCE_STEP
                 next_reduce = stats["conflicts"] + reduce_interval
-            elif learned_clause_limit is not None and learned_count > learned_clause_limit:
+            elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
                 reduce_learned(learned_clause_limit // 2, protect_glue=False)
 
             if restarts_enabled and conflicts_since_restart >= restart_limit:
@@ -924,7 +918,7 @@ def cdcl(
             # as no unresolved clause is left, and the variables that are
             # still free can take any value, so they get their preferred one.)
             solution = {
-                var: assignment[var] if assignment[var] is not None else preferred_phase[var]
+                original[var - 1]: val[offset + var] == TRUE if val[offset + var] != UNASSIGNED else preferred_phase[var]
                 for var in variables
             }
             return finish(solution, "SAT")
@@ -936,6 +930,6 @@ def cdcl(
 
         value = choose_phase(decision_var, branch_phase)
 
-        log_debug(f"decision {stats['decisions']} at level {current_level()}: {decision_var}={value}")
+        log_debug(f"decision {stats['decisions']} at level {current_level()}: {name(decision_var)}={value}")
         log_progress()
         enqueue(decision_var if value else -decision_var, reason=None)

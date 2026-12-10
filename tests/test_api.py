@@ -362,6 +362,9 @@ class JobTests(ApiTestCase):
             self.assertEqual(specs[key]["unit"], "MiB")
             self.assertTrue(specs[key]["label"] and specs[key]["help"])
 
+    def test_health_names_the_data_folder_the_launcher_compares(self):
+        self.assertEqual(self.client.get("/api/health").json()["data_dir"], str(Path(self.folder.name).resolve()))
+
     def test_a_finished_job_reports_the_environment_it_ran_in(self):
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
         detail = self.wait(job["id"])

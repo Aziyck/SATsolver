@@ -1084,7 +1084,13 @@ steps in order:
    reads). They also include the notes in `docs/algorithms/`, from which
    the build makes the Learn pages. Without Node.js, the server still
    starts, and the page explains how to build the interface.
-2. It picks a free port: 8000, or the next free one up to 8019.
+2. It picks a free port: 8000, or the next free one up to 8019. Before it
+   skips a busy port, it requests `/api/health` there. When a WizSAT with
+   the same data folder answers, the launcher opens the browser at that
+   server and exits. A second server
+   on the same database would mark the first server's running jobs as
+   interrupted. With `--strict-port` or `--dev`, the launcher exits with an
+   error instead.
 3. It opens the browser.
 4. It runs Uvicorn with the app factory `sat_web.api:create_app`. Uvicorn is
    the program that listens on the port and gives each connection to the

@@ -14,12 +14,14 @@ The server only listens on 127.0.0.1 (this machine) unless --host is given.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import socket
 import subprocess
 import sys
 import threading
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -81,8 +83,32 @@ def build_frontend() -> bool:
         return False
 
 
-def free_port(host: str, port: int, attempts: int = 20) -> int:
-    for candidate in range(port, port + attempts):
+def wizsat_answers(host: str, port: int, data_dir: Path) -> bool:
+    """True when the server on the port answers /api/health as a WizSAT on data_dir does."""
+
+    # A server on every interface is reached through this machine's own address.
+    host = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    url = f"http://[{host}]:{port}/api/health" if ":" in host else f"http://{host}:{port}/api/health"
+    # No proxy: a proxy from the environment would answer for a port on another machine.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=0.5) as response:
+            body = json.loads(response.read())
+    except (OSError, ValueError):
+        return False
+    # A WizSAT on another data folder (a test run, a second project) is not this one.
+    return isinstance(body, dict) and body.get("ok") is True and body.get("data_dir") == str(data_dir.resolve())
+
+
+def pick_port(host: str, port: int, data_dir: Path, attempts: int = 20) -> tuple[int, bool]:
+    """The port to start on, and whether a WizSAT on data_dir already runs there.
+
+    A second server on the same database would mark the first one's running
+    jobs as interrupted (audit item A8), so a busy port where WizSAT answers
+    stops the search.
+    """
+
+    for candidate in range(port, min(port + attempts, 65536)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             if os.name != "nt":
                 # uvicorn binds with SO_REUSEADDR, so a port that only has
@@ -91,8 +117,11 @@ def free_port(host: str, port: int, attempts: int = 20) -> int:
             try:
                 probe.bind((host, candidate))
             except OSError:
-                continue
-            return candidate
+                pass
+            else:
+                return candidate, False
+        if wizsat_answers(host, candidate, data_dir):
+            return candidate, True
     if attempts == 1:
         raise SystemExit(f"[wizsat] Port {port} is already in use. Stop the other server or pass --port.")
     raise SystemExit(f"[wizsat] No free port between {port} and {port + attempts - 1}.")
@@ -132,14 +161,23 @@ def main(argv: list[str] | None = None) -> None:
 
     allow_host(args.host)
     try:
-        Settings()
+        settings = Settings()
     except ValueError as exc:
         raise SystemExit(f"[wizsat] {exc}") from None
 
     # The Vite dev server proxies to a fixed port, so --dev never moves.
-    port = free_port(args.host, args.port, attempts=1 if args.strict_port or args.dev else 20)
+    strict = args.strict_port or args.dev
+    port, running = pick_port(args.host, args.port, settings.data_dir, attempts=1 if strict else 20)
     shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     url = f"http://{shown_host}:{port}"
+    if running:
+        if strict:
+            # The caller wants its own server on this port (a test run, --dev), not the running one.
+            raise SystemExit(f"[wizsat] WizSAT already runs at {url}. Stop it first.")
+        print(f"\n[wizsat] WizSAT already runs at {url}. Use that one, or stop it first.\n")
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
     print(f"\n[wizsat] WizSAT is starting at {url}  (press Ctrl+C to stop)\n")
     if args.host in ("", "0.0.0.0", "::"):
         print(

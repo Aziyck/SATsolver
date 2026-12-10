@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
+const ACTIVE = new Set<JobSummary["status"]>(["queued", "running", "cancelling"]);
 
 interface LiveState {
   connected: boolean;
@@ -34,8 +35,17 @@ export const useLive = create<LiveState>((set) => ({
   // The server's full list starts a connection. No summary of a deleted job follows it (publish_job
   // checks), and the numbering may have restarted while this browser was offline: the record starts again.
   // The streamed lines go too: a restarted server numbers a stored log from 1 again, and the
-  // refetched job details seed the lines anew.
-  setJobs: (jobs) => set({ loaded: true, deleted: {}, logs: {}, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) }),
+  // refetched job details seed the lines anew. A job still active is the exception (#420): a
+  // restored job never is, so its server did not restart and its line numbers still hold.
+  setJobs: (jobs) =>
+    set((state) => {
+      const logs: Record<number, NumberedLine[]> = {};
+      for (const job of jobs) {
+        const lines = state.logs[job.id];
+        if (lines && state.jobs[job.id]?.created_at === job.created_at && ACTIVE.has(job.status)) logs[job.id] = lines;
+      }
+      return { loaded: true, deleted: {}, logs, jobs: Object.fromEntries(jobs.map((job) => [job.id, job])) };
+    }),
   upsertJob: (job) =>
     set((state) => (!state.deleted[job.id] && isNewer(job, state.jobs[job.id]) ? { jobs: { ...state.jobs, [job.id]: job } } : state)),
   removeJob: (id) =>
@@ -65,7 +75,12 @@ export const useLive = create<LiveState>((set) => ({
       const last = first + lines.length - 1;
       // The detail's lines win in their range (a held-back notice there is replaced by the lines
       // it stands for); streamed lines outside it, older or newer, stay.
-      const next = [...current.filter((line) => line.n < first), ...seeded, ...current.filter((line) => line.n > last)];
+      const older = current.filter((line) => line.n < first);
+      const missing = first - 1 - (older.at(-1)?.n ?? first - 1);
+      // Lines between the older ones and the detail never reached this tab (held back, or logged
+      // while it was offline, #420): a notice in the server's words marks them.
+      if (missing > 0) older.push({ n: first - 1, line: [lines[0][0], `... ${missing} more log lines (open the full log to see them)`] });
+      const next = [...older, ...seeded, ...current.filter((line) => line.n > last)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));

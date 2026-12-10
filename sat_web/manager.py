@@ -870,9 +870,9 @@ class JobManager:
         if job.status == "done" and job.progress.get("total"):
             job.progress = {**job.progress, "current": job.progress["total"]}
         job.finished_at = now_iso()
-        if job.log_suppressed:
-            self._log(job, f"({job.log_suppressed} log lines were not streamed live)")
-            job.log_suppressed = 0
+        # Held-back lines wait for a later line to open a new window, and none follows the end (#419).
+        # A new window now publishes their notice and the final line.
+        job.log_window = 0.0
         self._log(job, f"Job {job.status}.")
         self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         job.process = None

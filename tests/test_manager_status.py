@@ -294,6 +294,24 @@ class ActionTests(ManagerCase):
         self.assertIsNone(job.process)
 
 
+class LogLimitTests(ManagerCase):
+    def test_the_last_lines_of_a_chatty_job_always_stream(self):
+        # #419: lines over the per-second limit are held back until a later line opens a new
+        # window. Nothing logs after the end, so the notice and "Job done." went missing.
+        job = self.job_in("running")
+        messages = []
+        self.manager.publish = messages.append
+        for index in range(70):
+            self.manager._apply(job, RunEvent(EVENT_LOG, f"line {index}"))
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        self.manager._finalize(job, 0)
+
+        logs = [m for m in messages if m["type"] == "log"]
+        self.assertTrue(logs[-2].get("synthetic"), logs[-2])
+        self.assertEqual(logs[-1]["line"][1], "Job done.")
+        self.assertEqual(logs[-2]["n"], logs[-1]["n"] - 1)
+
+
 class RowMemoryTests(ManagerCase):
     def test_a_finished_benchmark_keeps_no_row_list(self):
         # A6 (#104): every opened benchmark kept its rows in memory until it was deleted.

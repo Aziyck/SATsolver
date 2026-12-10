@@ -654,11 +654,13 @@ class JobManager:
             for job in self.jobs.values():
                 if running >= self.settings.max_parallel_jobs:
                     break
-                if job.status == "queued":
-                    self._start(job)
+                # A job whose worker could not start is failed and takes no slot (#136).
+                if job.status == "queued" and self._start(job):
                     running += 1
 
-    def _start(self, job: Job) -> None:
+    def _start(self, job: Job) -> bool:
+        """Start the worker of a queued job; False when it could not start (the job is then failed)."""
+
         job.workdir.mkdir(parents=True, exist_ok=True)
         event_queue = self.context.Queue()
         job.cancel_event = self.context.Event()
@@ -689,9 +691,10 @@ class JobManager:
             job.finished_at = now_iso()
             self._persist(job)
             self.publish_job(job)
-            return
+            return False
         job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
         job.reader.start()
+        return True
 
     def _reader(self, job: Job, event_queue) -> None:
         process = job.process

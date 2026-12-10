@@ -6,6 +6,7 @@ max_parallel_jobs=0 a submitted job stays queued, and the tests put it into the
 status they need and call the same methods the reader thread calls.
 """
 
+import dataclasses
 import multiprocessing as mp
 import re
 import tempfile
@@ -237,6 +238,27 @@ class ActionTests(ManagerCase):
 
         self.assertEqual(job.status, "failed")
         self.assertIn("Could not start a worker process: no memory", job.error)
+
+    def test_a_worker_that_cannot_start_does_not_hold_a_slot(self):
+        # A35 (#136): a failed start took a slot, so the third job waited while one was free.
+        first, second, third = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(3))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=2)
+        started = []
+
+        def process(**kwargs):
+            worker = mock.Mock()
+            if not started:
+                worker.start.side_effect = OSError("no memory")
+            started.append(worker)
+            return worker
+
+        manager.context = mock.Mock()
+        manager.context.Process.side_effect = process
+        with mock.patch("threading.Thread"):
+            manager._schedule()
+
+        self.assertEqual([first.status, second.status, third.status], ["failed", "running", "running"])
 
     def test_shutdown_after_a_worker_could_not_start_does_not_raise(self):
         # A real, unstarted Process: joining it raises AssertionError, as in A34.

@@ -43,7 +43,7 @@ from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_f
 from sat_core.export import EXPORT_FILES
 from sat_core.models import ProblemInstance
 from sat_core.params import ParamError
-from sat_web.api import create_app
+from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
 
 
@@ -1327,6 +1327,28 @@ class FramingAndFetchSiteTests(ApiTestCase):
         response = self.client.get("/", headers=headers)
         self.assertEqual(response.status_code, 200)
         self.assertIn("app", response.text)
+
+
+class CnfLineIndexTests(unittest.TestCase):
+    def test_paging_a_fifth_file_evicts_the_one_paged_longest_ago(self):
+        # A6 (#104): the index kept the line offsets of every file ever paged.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = []
+        for number in range(5):
+            path = Path(folder.name) / f"f{number}.cnf"
+            path.write_text(f"p cnf 1 1\n{number + 1} 0\n", encoding="utf-8")
+            paths.append(path)
+        index = CnfLineIndex()
+
+        for path in paths[:4]:
+            index.lines(path, 0, 10)
+        index.lines(paths[0], 0, 10)  # paged again: the second file is now the oldest
+        index.lines(paths[4], 0, 10)
+
+        self.assertEqual(index.cached_paths(), {str(paths[number]) for number in (0, 2, 3, 4)})
+        # An evicted file is indexed again on its next page.
+        self.assertEqual(index.lines(paths[1], 1, 10), (["2 0"], 2))
 
 
 class PersistenceTests(unittest.TestCase):

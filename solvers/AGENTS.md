@@ -3,8 +3,8 @@
 Solvers know nothing about problems, files or the web. They take
 `list[list[int]]` clauses and return `(solution | None, stats)`.
 
-- Keep the `dpll()`, `cdcl()` and `walksat()` signatures backward compatible
-  unless the registry, tests and docs change with them.
+- A change to the `dpll()`, `cdcl()` or `walksat()` signature updates the
+  registry, the tests and the docs in the same change.
 - Solver hot loops are performance-sensitive (`docs/guide/performance.md`):
   check the cancel token every few thousand steps, not on every step; avoid
   scanning all clauses or variables per conflict or decision; measure with

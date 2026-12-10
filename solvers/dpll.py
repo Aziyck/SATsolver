@@ -36,8 +36,6 @@ CHECK_EVERY = 2048
 
 def dpll(
     clauses,
-    assignment=None,
-    choose_var_fn=None,
     cancel_token=None,
     return_stats=False,
     event_callback=None,
@@ -46,10 +44,7 @@ def dpll(
     """
     Iterative DPLL SAT solver.
 
-    clauses is a CNF formula (a list of lists of non-zero ints). assignment
-    may fix some variables up front. choose_var_fn(remaining_clauses,
-    assignment) can replace the built-in branching rule; it receives the
-    simplified formula (satisfied clauses removed, false literals dropped).
+    clauses is a CNF formula (a list of lists of non-zero ints).
 
     Return:
     - dict {variable: True/False} if SAT
@@ -112,16 +107,13 @@ def dpll(
         return finish(None, "UNSAT")
 
     # Work on compact variable numbers 1..n, so the arrays below are as long
-    # as the number of variables, not the largest number. Variables fixed by
-    # the caller get a number too. original[v - 1] maps v back for the model,
-    # the debug lines and the hooks.
-    numbers = sorted(set(variables).union(abs(int(var)) for var in (assignment or {})))
-    formula, original = compact_numbering(formula, numbers)
+    # as the number of variables, not the largest number. original[v - 1]
+    # maps v back for the model and the debug lines.
+    formula, original = compact_numbering(formula, variables)
     max_var = len(original)
-    compact_of = {var: index + 1 for index, var in enumerate(original)} if assignment or choose_var_fn else None
 
     def name(lit):
-        """The caller's number of a compact literal."""
+        """The caller's number of a compact literal, for debug lines."""
         return original[lit - 1] if lit > 0 else -original[-lit - 1]
 
     # values[var]: None (free), True or False.
@@ -212,13 +204,6 @@ def dpll(
         clause and, inside it, the earliest free literal, exactly like the
         recursive version.
         """
-        if choose_var_fn is not None:
-            chosen = choose_var_fn(remaining_clauses(), current_assignment())
-            if chosen is None:
-                return None
-            # Keep the sign: a negative answer tries the variable False first.
-            compact = compact_of[abs(int(chosen))]
-            return compact if int(chosen) > 0 else -compact
         best = None
         best_length = None
         for index in range(len(formula)):
@@ -236,23 +221,6 @@ def dpll(
                 return abs(lit)
         return None
 
-    def remaining_clauses():
-        return [
-            [name(lit) for lit in clause if values[abs(lit)] is None]
-            for index, clause in enumerate(formula)
-            if not true_count[index]
-        ]
-
-    def current_assignment():
-        return {original[var - 1]: values[var] for var in range(1, max_var + 1) if values[var] is not None}
-
-    # Variables fixed by the caller are facts before the first decision.
-    for var, value in (assignment or {}).items():
-        var = compact_of[abs(int(var))]
-        if values[var] is None:
-            assign(var if value else -var, forced=False)
-        elif values[var] != bool(value):
-            return finish(None, "UNSAT")
     # Input unit clauses are forced from the start.
     for clause in formula:
         if len(clause) == 1:
@@ -291,8 +259,7 @@ def dpll(
         var = choose_variable()
         if var is None:
             # No clause is left unsatisfied. Variables that are still free can
-            # take any value; they get True, like CDCL's default phase. The
-            # caller's fixed variables are always assigned.
+            # take any value; they get True, like CDCL's default phase.
             solution = {original[v - 1]: values[v] if values[v] is not None else True for v in range(1, max_var + 1)}
             return finish(solution, "SAT")
 

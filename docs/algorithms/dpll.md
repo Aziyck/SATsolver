@@ -74,9 +74,8 @@ false_count[c]  how many literals of clause c are false
 and, for every literal, the list of clauses that contain it (`occurs`).
 
 `values` and `occurs` are indexed by variable number, so `dpll()` first
-renumbers the variables 1..n, as described under [CDCL](cdcl.md). The model,
-the debug lines, the `assignment` argument and `choose_var_fn` use the
-original numbers.
+renumbers the variables 1..n, as described under [CDCL](cdcl.md). The model
+and the debug lines use the original numbers.
 
 Assigning a literal `x` updates only the clauses that mention it:
 

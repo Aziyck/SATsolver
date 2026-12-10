@@ -59,6 +59,19 @@ describe("benchmark drafts", () => {
     expect(draftFromRequest(catalog, base).measureMemory).toBe(false);
   });
 
+  it("keeps imported_from through the round trip, and sends none for a draft that has none", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
+    const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: null, dropped: ["solvers.0.options.noise"] };
+
+    const draft = draftFromRequest(catalog, { ...base, imported_from: origin });
+    expect(draft.importedFrom).toEqual(origin);
+    expect(requestFromDraft(catalog, draft).imported_from).toEqual(origin);
+    // A draft stored before the setting existed, and a benchmark that was not imported, send no key at all.
+    expect("imported_from" in requestFromDraft(catalog, draftFromRequest(catalog, base))).toBe(false);
+    // The draft survives the localStorage round trip of the builder.
+    expect(JSON.parse(JSON.stringify(draft)).importedFrom).toEqual(origin);
+  });
+
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {
     const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] });
 

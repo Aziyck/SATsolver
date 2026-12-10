@@ -27,7 +27,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useCatalog, useCreateJob } from "../api/queries";
-import type { Catalog, Interpreter, Rule } from "../api/types";
+import type { BenchmarkRequest, Catalog, Interpreter, Rule } from "../api/types";
 import {
   draftFromRequest,
   emptyDraft,
@@ -58,10 +58,14 @@ export default function BenchmarkBuilder() {
   const [interpreter, setInterpreter] = useState<Interpreter>(() =>
     interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
   );
-  // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy.
+  // A benchmark opened from an imported manifest (BIM-4) brings its cleaned request; its label is the title.
+  // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy
+  // and fill the form again.
   useEffect(() => {
+    const imported = (location.state as { imported?: { label: string; request: Partial<BenchmarkRequest> } } | null)?.imported;
+    if (imported) setDraft({ ...draftFromRequest(catalog, imported.request), title: imported.label });
     if (location.state) navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, location.pathname, navigate]);
+  }, [location.state, location.pathname, navigate, catalog, setDraft]);
 
   // ?preset=key loads a preset into the draft once.
   useEffect(() => {
@@ -142,6 +146,14 @@ export default function BenchmarkBuilder() {
           </Tooltip>
         </Group>
       </Group>
+
+      {draft.importedFrom ? (
+        <Alert role="note" color="blue" variant="light" title={`Imported from ${draft.importedFrom.label}`}>
+          {draft.importedFrom.dropped.length
+            ? `This copy of WizSAT no longer knows these settings, so they are dropped: ${draft.importedFrom.dropped.join(", ")}. Check the form before you start.`
+            : "No setting was dropped. You can change every setting before you start."}
+        </Alert>
+      ) : null}
 
       <Grid gutter="lg">
         <Grid.Col span={{ base: 12, lg: 8 }}>

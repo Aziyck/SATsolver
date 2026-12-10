@@ -1,13 +1,15 @@
 import { Alert, Badge, Button, Card, FileButton, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { IconChartDots, IconFileImport, IconPlus } from "@tabler/icons-react";
-import { useMutation } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { useCatalog } from "../api/queries";
+import type { ManifestBenchmark, ManifestImport } from "../api/types";
 import { JobCard } from "../components/JobsDrawer";
 import { formatCount } from "../lib/format";
+import { interpreterOf } from "../lib/interpreter";
 
 // FileReader, not File.text(): jsdom (the component tests) has no File.text().
 function readText(file: File) {
@@ -31,11 +33,26 @@ async function importFile(file: File) {
   return api.importManifest(manifest);
 }
 
+/**
+ * The imported list lives in the query cache, not in the page: the builder is another route, and the list must
+ * still be there when the user comes back for the next benchmark. A reload clears it (nothing was stored).
+ */
+const MANIFEST_KEY = ["manifestImport"];
+
 export default function BenchmarksPage() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
   const jobs = useLive((state) => state.jobs);
-  const manifest = useMutation({ mutationFn: importFile });
+  const queryClient = useQueryClient();
+  const manifest = useMutation({
+    mutationFn: importFile,
+    // A failed file shows its message alone: the list of an earlier file goes first.
+    onMutate: () => queryClient.removeQueries({ queryKey: MANIFEST_KEY }),
+    onSuccess: (data) => queryClient.setQueryData(MANIFEST_KEY, data),
+  });
+  const imported = useQuery<ManifestImport>({ queryKey: MANIFEST_KEY, queryFn: skipToken, staleTime: Infinity, gcTime: Infinity }).data;
+  const open = (entry: ManifestBenchmark & { blocked: null }) =>
+    navigate("/benchmarks/new", { state: { imported: { label: entry.label, request: entry.request }, interpreter: interpreterOf({ interpreter: entry.request.interpreter }) } });
   // The browser fires no change event when the same file is picked again (a fixed hand-written manifest): clear the input.
   const resetFile = useRef<() => void>(null);
   const benchmarks = useMemo(() => sortedJobs(jobs).filter((job) => job.kind === "benchmark"), [jobs]);
@@ -73,12 +90,12 @@ export default function BenchmarksPage() {
           {manifest.error.message}
         </Alert>
       )}
-      {manifest.data && (
+      {imported && (
         <Stack gap="xs">
           <Title order={4}>Imported benchmarks</Title>
-          {manifest.data.benchmarks.length === 0 && <Text c="dimmed">This manifest lists no benchmarks.</Text>}
+          {imported.benchmarks.length === 0 && <Text c="dimmed">This manifest lists no benchmarks.</Text>}
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-            {manifest.data.benchmarks.map((entry, index) => (
+            {imported.benchmarks.map((entry, index) => (
               <Card key={index} padding="md" data-manifest-entry data-blocked={entry.blocked !== null}>
                 <Stack gap={4}>
                   <Text fw={650}>{entry.label}</Text>
@@ -91,6 +108,11 @@ export default function BenchmarksPage() {
                     <Text size="sm" c="dimmed">
                       Dropped settings: {entry.dropped.join(", ")}
                     </Text>
+                  )}
+                  {entry.blocked === null && (
+                    <Button variant="light" size="xs" onClick={() => open(entry)} style={{ alignSelf: "flex-start" }}>
+                      Open in builder
+                    </Button>
                   )}
                 </Stack>
               </Card>

@@ -277,6 +277,17 @@ A file that is not JSON, a file without a `benchmarks` list and a file from a
 newer WizSAT show one message above the list, and the page lists nothing. For
 a newer file the message says to update WizSAT.
 
+A benchmark that is not blocked has an "Open in builder" button. It opens the
+builder filled with the cleaned settings of that benchmark. The label becomes
+the name. Above the form, a note says "Imported from <label>" and names each
+dropped setting, so you can check them before you start. You can change every
+setting. The benchmark you start records where it came from (see "Results").
+
+The list stays on the Benchmarks page. The "Benchmarks" button of the builder
+brings you back to it for the next benchmark. Loading a preset or "Reset the
+form" removes the note, because the form is then no longer that benchmark.
+Loading another file, or reloading the page, clears the list.
+
 ### Build your own
 
 1. **Name** (optional) and **Problem**. Select several graph problems to run

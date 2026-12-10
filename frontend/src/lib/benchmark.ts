@@ -1,4 +1,4 @@
-import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, Interpreter, Rule } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, Rule } from "../api/types";
 import { cloneValue, defaultValues, isNumericKind, type Values } from "./params";
 
 export interface SolverDraft {
@@ -22,6 +22,8 @@ export interface BenchmarkDraft {
   workers: number | string;
   /** Every run in its own process, with its memory in the results. Drafts saved before this setting existed have none. */
   measureMemory?: boolean;
+  /** Set when the draft was opened from an imported manifest; the form keeps it and the request sends it (BIM-4). */
+  importedFrom?: ImportedFrom;
 }
 
 let nextId = 1;
@@ -88,8 +90,8 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
   };
 }
 
-/** Turn a stored request (a preset or a past job) into an editable draft. */
-export function draftFromRequest(catalog: Catalog, request: BenchmarkRequest): BenchmarkDraft {
+/** Turn a stored request (a preset, a past job or a cleaned manifest entry) into an editable draft. */
+export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkRequest>): BenchmarkDraft {
   const problems = request.problems?.length ? request.problems : ["random_3sat"];
   const fields = unionFields(catalog, problems);
   const segments = (request.segments?.length ? request.segments : [{}]).map((segment) => {
@@ -120,6 +122,7 @@ export function draftFromRequest(catalog: Catalog, request: BenchmarkRequest): B
     rules: (request.rules ?? []).map((rule) => ({ ...rule })),
     workers: request.workers ?? 1,
     measureMemory: request.measure_memory === true,
+    importedFrom: request.imported_from,
   };
 }
 
@@ -146,6 +149,7 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
     workers: Number(draft.workers ?? 1) || 1,
     measure_memory: draft.measureMemory === true,
     interpreter,
+    ...(draft.importedFrom ? { imported_from: draft.importedFrom } : {}),
   };
 }
 

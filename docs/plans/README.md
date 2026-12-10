@@ -12,6 +12,8 @@ Open work is GitHub issues on
   in this folder, written and reviewed in a pull request before its tasks
   exist ([design doc format](../../.claude/skills/write-plan/DESIGN-DOC-FORMAT.md));
   its tasks are the sub-issues of its parent issue.
+- **`idea`**: the context for a future plan, kept until `/write-plan` writes
+  the plan. It is not an item, and `/do-item` skips it.
 
 What an issue holds, what each label means and the `gh` calls that make one:
 [`ISSUE-FORMAT.md`](../../.claude/skills/to-issues/ISSUE-FORMAT.md). The

@@ -73,8 +73,9 @@ text under each field. A few special inputs:
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
   name the line. Files exported by WizSAT remember which problem they came
   from; after solving one, **Open as that problem** reloads its parameters.
-  Variable numbers may be sparse: every solver works on compact numbers
-  inside, and the answer and the debug lines use the file's numbers.
+  Variable numbers may be sparse: the solvers renumber them inside when
+  that saves memory, and the answer and the debug lines use the file's
+  numbers.
 
 The badge in the card header estimates the size of the CNF formula (variables
 and clauses). Very large instances are refused before any work starts; the

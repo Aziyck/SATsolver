@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, compact_numbering, log_settings, normalise_formula, occurrence_lists, solver_result
+from solvers.formula import DebugLog, array_numbering, log_settings, normalise_formula, occurrence_lists, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -106,10 +106,10 @@ def dpll(
     if has_empty_clause:
         return finish(None, "UNSAT")
 
-    # Work on compact variable numbers 1..n, so the arrays below are as long
-    # as the number of variables, not the largest number. original[v - 1]
-    # maps v back for the model and the debug lines.
-    formula, original = compact_numbering(formula, variables)
+    # Sparse numbers are renumbered 1..n, so the arrays below are not sized
+    # by one huge number. original[v - 1] maps v back for the model and the
+    # debug lines.
+    formula, variables, original = array_numbering(formula, variables)
     max_var = len(original)
 
     def name(lit):
@@ -260,7 +260,7 @@ def dpll(
         if var is None:
             # No clause is left unsatisfied. Variables that are still free can
             # take any value; they get True, like CDCL's default phase.
-            solution = {original[v - 1]: values[v] if values[v] is not None else True for v in range(1, max_var + 1)}
+            solution = {original[v - 1]: values[v] if values[v] is not None else True for v in variables}
             return finish(solution, "SAT")
 
         stats["decisions"] += 1

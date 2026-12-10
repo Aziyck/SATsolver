@@ -64,10 +64,13 @@ and the watched literals kept at positions 0 and 1 of each clause.
 CDCL and DPLL sized their arrays by the largest variable number. The two
 clauses `10000000 0` and `-5 0` took CDCL 20 s and 2.3 GB and DPLL 10 s and
 1.5 GB, and variable 1,000,000,000 ran the process out of memory.
-CDCL and DPLL now renumber every formula 1..n themselves, as WalkSAT does
-(#108), so both cases take under a millisecond, also for a direct caller of
-`cdcl()` or `dpll()`. The order of the variables is kept, so decisions and
-conflicts do not change. A formula already numbered 1..n is not copied.
+CDCL and DPLL now renumber a formula 1..n themselves (#108) when its
+largest number is above its number of literals, so both cases take under a
+millisecond, also for a direct caller of `cdcl()` or `dpll()`. Below that,
+copying the formula costs more than the longer arrays: renumbering every
+formula made 60-Queens (700,000 literals, largest number 6,060) 0.25 s
+slower. The order of the variables is kept, so decisions and conflicts do
+not change.
 
 One correctness detail was fixed along the way: the second watched literal
 of a learned clause is now the one with the highest decision level (as in

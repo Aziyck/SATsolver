@@ -76,10 +76,13 @@ Literals are stored at index `max_var + literal`, so one list covers
 
 These lists are indexed by variable number. The encoders use sparse,
 readable numbers, and a DIMACS file can name one variable 10,000,000, so
-`cdcl()` first renumbers the variables 1..n in the same order
-(`compact_numbering` in `solvers/formula.py`). The search is the same,
+`cdcl()` first renumbers the variables 1..n in the same order when the
+largest number is above the number of literals (`array_numbering` in
+`solvers/formula.py`). Below that, the copy would cost more than the
+longer arrays, so the numbers are kept. The search is the same either way,
 because each heuristic breaks ties in the same order. The model and the
-debug lines use the original numbers again. DPLL and WalkSAT do the same.
+debug lines use the original numbers. DPLL does the same; WalkSAT always
+renumbers.
 
 **Decision levels.** Level 0 holds facts that follow from the formula alone
 (unit clauses and what they force). Each decision opens a new level, and every

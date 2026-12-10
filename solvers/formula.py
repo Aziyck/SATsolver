@@ -57,6 +57,22 @@ def compact_numbering(formula, variables):
     return [[compact_of[lit] if lit > 0 else -compact_of[-lit] for lit in clause] for clause in formula], original
 
 
+def array_numbering(formula, variables):
+    """(formula, variables, original) for a solver with arrays indexed by variable.
+
+    Renumbers 1..n (compact_numbering) only when the largest number is above
+    the number of literals: then arrays as long as the largest number would
+    cost more than copying the formula. Copying the 700,000 literals of
+    60-Queens costs more than arrays 1.7 times too long. When the numbers are
+    kept, original is the identity: original[v - 1] == v.
+    """
+    largest = variables[-1] if variables else 0
+    if largest > sum(len(clause) for clause in formula):
+        formula, original = compact_numbering(formula, variables)
+        return formula, range(1, len(original) + 1), original
+    return formula, variables, range(1, largest + 1)
+
+
 def occurrence_lists(formula, max_var):
     """occurs[max_var + lit] = indices of the clauses that contain lit.
 

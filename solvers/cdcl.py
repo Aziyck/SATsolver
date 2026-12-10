@@ -19,7 +19,7 @@ import time
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
 from solvers.formula import (
     DebugLog,
-    compact_numbering,
+    array_numbering,
     flag,
     log_settings,
     make_rng,
@@ -297,11 +297,10 @@ def cdcl(
         # Only tautologies (or nothing): any assignment works.
         return finish({var: True for var in variables}, "SAT")
 
-    # Work on compact variable numbers 1..n, so the arrays below are as long
-    # as the number of variables, not the largest number. original[v - 1]
-    # maps v back for the model and the debug lines.
-    normalised, original = compact_numbering(normalised, variables)
-    variables = range(1, len(original) + 1)
+    # Sparse numbers are renumbered 1..n, so the arrays below are not sized
+    # by one huge number. original[v - 1] maps v back for the model and the
+    # debug lines.
+    normalised, variables, original = array_numbering(normalised, variables)
 
     def name(lit):
         """The caller's number of a compact literal, for debug lines."""

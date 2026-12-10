@@ -29,6 +29,11 @@ describe("missingInformation", () => {
     expect(missingInformation(lacking, rows)).toEqual(["conflicts"]);
   });
 
+  it("says no statistics, not every name, when a run has none of them", () => {
+    const empty = row({ index: 0, status: "TIMEOUT", cnf_sha256: SHA, stats: {} });
+    expect(missingInformation(empty, [empty, row({ index: 1, cnf_sha256: SHA, stats: full })])).toEqual(["no statistics"]);
+  });
+
   it("compares a run only with its own solver and its own benchmark", () => {
     const lacking = row({ index: 0, cnf_sha256: SHA, stats: { decisions: 10 }, job_id: 1 });
     const otherSolver = row({ index: 1, cnf_sha256: SHA, stats: full, solver_label: "DPLL", job_id: 1 });

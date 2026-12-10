@@ -354,7 +354,8 @@ benchmark and keeps the rows so far.
   its row lacks information that the other runs have. Hover over the icon
   for the list: the error message of an `ERROR` run, "no CNF features" when
   the formula has no hash, or the name of a statistic that other runs of the
-  same solver in the same benchmark have. A `SKIPPED` or `CANCELLED` run is
+  same solver in the same benchmark have ("no statistics" when the run has
+  none, as when a time limit stops it at once). A `SKIPPED` or `CANCELLED` run is
   never marked. The detail panel shows the same list. Charts and the CSV
   export leave out what a run lacks.
   Click a row (or press Enter on it) for details: parameters,

@@ -26,7 +26,10 @@ function missingIn(row: BenchmarkRow, expected: Map<string, Set<string>>): strin
   if (row.cnf_sha256 === null) missing.push("no CNF features");
   // An ERROR run has no statistics; its message already explains that.
   if (row.status !== "ERROR") {
-    for (const key of expected.get(groupOf(row)) ?? []) if (row.stats[key] == null) missing.push(key);
+    const keys = [...(expected.get(groupOf(row)) ?? [])].filter((key) => row.stats[key] == null);
+    // A run killed at its time limit has no statistics at all; one phrase reads better than every name.
+    if (keys.length && Object.values(row.stats).every((value) => value === null)) missing.push("no statistics");
+    else missing.push(...keys);
   }
   return missing;
 }

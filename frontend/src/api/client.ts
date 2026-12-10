@@ -9,6 +9,7 @@ import type {
   JobKind,
   JobSummary,
   LogLine,
+  ManifestImport,
   PlanSummary,
   PreviewResponse,
   RowCase,
@@ -86,6 +87,8 @@ export const api = {
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
+  /** Read a manifest (already parsed) and clean its benchmarks; starts no job. */
+  importManifest: (manifest: unknown) => post<ManifestImport>("/api/benchmarks/manifest", manifest),
   exportEstimate: (body: ExportRequest) => post<ExportEstimate>("/api/exports/estimate", body),
 };
 

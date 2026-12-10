@@ -341,6 +341,11 @@ after this one and the cnf-features plan:
 An export made before a rerun becomes outdated (MUST 14), which is all this
 plan needs from it.
 
+Dropped (2026-12-10, #409): a rerun of one run would put a time measured
+later, under other conditions, next to the benchmark's other times. Failed
+runs are rare, and the Rerun button of a whole benchmark gives a consistent
+set. The visible tag on an incomplete run is kept as #437.
+
 ## Later: running a benchmark again from a manifest (its own plan)
 
 Written down here so it is not lost; a plan of its own,

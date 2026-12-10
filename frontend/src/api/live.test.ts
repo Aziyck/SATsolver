@@ -209,6 +209,35 @@ describe("live events", () => {
     expect(logs[9]).toBeUndefined();
   });
 
+  it("keeps a held-back notice for its lines before a detail that starts inside its run", () => {
+    // #421: a notice at 420 stands for lines 380 to 420; a detail from 401 replaced it, and 380 to 400 vanished.
+    const live = useLive.getState();
+    const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
+    live.appendLogs(7, [{ n: 379, line: line(379) }, { n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"] }]);
+    live.seedLogs(7, 401, Array.from({ length: 30 }, (_, i) => line(401 + i)));
+    expect(useLive.getState().logs[7].slice(0, 3).map((entry) => [entry.n, entry.line[1]])).toEqual([
+      [379, "line 379"],
+      [400, "... 21 more log lines (open the full log to see them)"],
+      [401, "line 401"],
+    ]);
+    expect(useLive.getState().logs[7].map((entry) => entry.n).at(-1)).toBe(430);
+  });
+
+  it("marks the lines a job logged while the tab was offline", () => {
+    const live = useLive.getState();
+    const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
+    live.appendLogs(7, [1, 2, 3].map((n) => ({ n, line: line(n) })));
+    live.seedLogs(7, 11, [line(11), line(12)]);
+    expect(useLive.getState().logs[7].map((entry) => [entry.n, entry.line[1]])).toEqual([
+      [1, "line 1"],
+      [2, "line 2"],
+      [3, "line 3"],
+      [10, "... 7 more log lines (open the full log to see them)"],
+      [11, "line 11"],
+      [12, "line 12"],
+    ]);
+  });
+
   it("takes a deleted number again after a reconnect, which may have missed a numbering restart", () => {
     const client = new QueryClient();
     applyEvents([{ type: "deleted", job_id: 1 }], client);

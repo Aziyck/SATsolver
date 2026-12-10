@@ -958,8 +958,11 @@ fails at once without a request. The record starts again when the WebSocket conn
 (the server then sends its full list) and when the numbering restarts;
 both also drop the stored live lines. A reconnect keeps the lines of a job
 that is still active (queued, running or cancelling) and has the same
-`created_at`: a restored job is never active, so its numbers still hold. On the server, `publish_job` publishes only a job
-that is still in the job list, so no summary follows a `deleted` event.
+`created_at`: a restored job is never active, so its numbers still hold.
+When a fetched log starts after a gap in the stored lines, `seedLogs` puts
+a notice of the missing lines in the gap. On the server, `publish_job`
+publishes only a job that is still in the job list, so no summary follows
+a `deleted` event.
 `_log` keeps a line of a deleted job but does not publish it.
 
 Logs use neither mechanism. `live.ts` adds live lines in the order they

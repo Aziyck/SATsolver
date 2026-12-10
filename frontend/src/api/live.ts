@@ -75,7 +75,12 @@ export const useLive = create<LiveState>((set) => ({
       const last = first + lines.length - 1;
       // The detail's lines win in their range (a held-back notice there is replaced by the lines
       // it stands for); streamed lines outside it, older or newer, stay.
-      const next = [...current.filter((line) => line.n < first), ...seeded, ...current.filter((line) => line.n > last)];
+      const older = current.filter((line) => line.n < first);
+      const missing = first - 1 - (older.at(-1)?.n ?? first - 1);
+      // Lines between the older ones and the detail never reached this tab (held back, or logged
+      // while it was offline, #420): a notice in the server's words marks them.
+      if (missing > 0) older.push({ n: first - 1, line: [lines[0][0], `... ${missing} more log lines (open the full log to see them)`] });
+      const next = [...older, ...seeded, ...current.filter((line) => line.n > last)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));

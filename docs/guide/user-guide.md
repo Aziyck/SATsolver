@@ -368,6 +368,14 @@ benchmark and keeps the rows so far.
   (or focus the edge and press the arrow keys). Text that does not fit ends
   in "...", and the full header shows on hover. The browser keeps the widths.
   Double-click an edge to put every column back to its default width.
+  A blue **information icon** next to the answer marks an **incomplete run**:
+  its row lacks information that the other runs have. Hover over the icon
+  for the list: the error message of an `ERROR` run, "no CNF features" when
+  the formula has no hash, or the name of a statistic that other runs of the
+  same solver in the same benchmark have ("no statistics" when the run has
+  none, as when a time limit stops it at once). A `SKIPPED` or `CANCELLED` run is
+  never marked. The detail panel shows the same list. Charts and the CSV
+  export leave out what a run lacks.
   Click a row (or press Enter on it) for details: parameters,
   the **CNF features** of the case's formula (as on the Solve page; a run
   of a benchmark from before the features has none), statistics, the solver's settings for that run, checks, and buttons to

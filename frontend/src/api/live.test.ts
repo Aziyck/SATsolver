@@ -171,6 +171,23 @@ describe("live events", () => {
     expect(useLive.getState().jobs[1]).toBeDefined();
   });
 
+  it("keeps no late log line of a deleted job, so a new job with its number streams its own lines", () => {
+    const client = new QueryClient();
+    const line = (n: number) => ({ type: "log" as const, job_id: 5, n, line: ["10:00:00", `line ${n}`] as [string, string] });
+    applyEvents([line(300), { type: "deleted", job_id: 5 }, line(301)], client);
+    applyEvents([line(302)], client);
+    applyEvents([{ type: "numbering_reset" }, { type: "job", job: summary({ id: 5, label: "J5" }) }, line(1), line(2)], client);
+    expect(useLive.getState().logs[5].map((entry) => entry.n)).toEqual([1, 2]);
+  });
+
+  it("drops a deleted job's lines that a late detail fetch put back, when the numbering restarts", () => {
+    const client = new QueryClient();
+    applyEvents([{ type: "deleted", job_id: 5 }], client);
+    useLive.getState().seedLogs(5, 1, [["10:00:00", "old 1"], ["10:00:00", "old 2"], ["10:00:00", "old 3"]]);
+    applyEvents([{ type: "numbering_reset" }, { type: "log", job_id: 5, n: 1, line: ["10:00:01", "new 1"] }], client);
+    expect(useLive.getState().logs[5]).toEqual([{ n: 1, line: ["10:00:01", "new 1"] }]);
+  });
+
   it("takes a deleted number again after a reconnect, which may have missed a numbering restart", () => {
     const client = new QueryClient();
     applyEvents([{ type: "deleted", job_id: 1 }], client);

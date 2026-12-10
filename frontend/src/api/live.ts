@@ -16,7 +16,7 @@ interface LiveState {
   setJobs: (jobs: JobSummary[]) => void;
   upsertJob: (job: JobSummary) => void;
   removeJob: (id: number) => void;
-  /** Job numbers restart at 1: an old deleted id is a new job's id now. */
+  /** Job numbers restart at 1: an old deleted id is a new job's id now, so its record and lines go. */
   forgetDeleted: () => void;
   appendLogs: (id: number, lines: NumberedLine[]) => void;
   /** The lines of a job detail, `first` the number of the first one. */
@@ -46,7 +46,9 @@ export const useLive = create<LiveState>((set) => ({
       delete logs[id];
       return { jobs, logs, deleted: { ...state.deleted, [id]: true } };
     }),
-  forgetDeleted: () => set({ deleted: {} }),
+  // Numbers restart only with an empty job list, so every stored line belongs to a deleted job, some
+  // perhaps put back by a detail fetch that landed after the delete (#406).
+  forgetDeleted: () => set({ deleted: {}, logs: {} }),
   appendLogs: (id, lines) =>
     set((state) => {
       const current = state.logs[id] ?? [];
@@ -168,6 +170,8 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         break;
       }
       case "log": {
+        // A deleted job's reader can still send lines; a later job may take its number (#406).
+        if (useLive.getState().deleted[event.job_id]) break;
         const batch = logBatches.get(event.job_id) ?? [];
         batch.push({ n: event.n, line: event.line });
         logBatches.set(event.job_id, batch);
@@ -199,6 +203,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
       }
       case "deleted":
         pending.delete(event.job_id);
+        logBatches.delete(event.job_id);
         live.removeJob(event.job_id);
         queryClient.removeQueries({ queryKey: ["job", event.job_id] });
         queryClient.removeQueries({ queryKey: ["rows", event.job_id] });

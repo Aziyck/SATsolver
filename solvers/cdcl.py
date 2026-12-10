@@ -825,7 +825,8 @@ def cdcl(
             return saved_phase[var]
         return preferred_phase[var]
 
-    restart_count = 0
+    # Counts every restart point, also one at level 0 that stats["restarts"] skips.
+    luby_index = 0
     conflicts_since_restart = 0
     restart_limit = restart_interval * (luby(0) if restart_strategy == "luby" else 1)
     reduce_interval = REDUCE_FIRST
@@ -889,9 +890,9 @@ def cdcl(
                 # clauses (and VSIDS scores and saved phases), so the search
                 # starts again from a stronger formula.
                 conflicts_since_restart = 0
-                restart_count += 1
+                luby_index += 1
                 if restart_strategy == "luby":
-                    restart_limit = restart_interval * luby(restart_count)
+                    restart_limit = restart_interval * luby(luby_index)
                 if current_level() > 0:
                     stats["restarts"] += 1
                     log_debug(f"restart {stats['restarts']} after {stats['conflicts']} conflicts")

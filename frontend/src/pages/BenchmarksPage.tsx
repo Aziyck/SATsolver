@@ -1,7 +1,7 @@
 import { Alert, Badge, Button, Card, FileButton, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { IconChartDots, IconFileImport, IconPlus } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
@@ -36,6 +36,8 @@ export default function BenchmarksPage() {
   const navigate = useNavigate();
   const jobs = useLive((state) => state.jobs);
   const manifest = useMutation({ mutationFn: importFile });
+  // The browser fires no change event when the same file is picked again (a fixed hand-written manifest): clear the input.
+  const resetFile = useRef<() => void>(null);
   const benchmarks = useMemo(() => sortedJobs(jobs).filter((job) => job.kind === "benchmark"), [jobs]);
 
   return (
@@ -46,7 +48,14 @@ export default function BenchmarksPage() {
           <Text c="dimmed">Sweep problem parameters, run several solvers on every instance, and compare them.</Text>
         </div>
         <Group gap="xs">
-          <FileButton onChange={(file) => file && manifest.mutate(file)} accept="application/json,.json">
+          <FileButton
+            resetRef={resetFile}
+            accept="application/json,.json"
+            onChange={(file) => {
+              if (file) manifest.mutate(file);
+              resetFile.current?.();
+            }}
+          >
             {(props) => (
               <Button {...props} variant="default" leftSection={<IconFileImport size={16} />} loading={manifest.isPending}>
                 Import manifest

@@ -269,8 +269,8 @@ nothing.
 The page then lists the benchmarks of the file, each with its label. Under a
 label, "Dropped settings" names each setting that this copy of WizSAT no
 longer knows, for example `solvers.1.options.noise`. A benchmark that cannot
-run here shows its reason in red and cannot be opened. The reason is an
-unknown solver or problem, or a value that is out of range. The other
+run here shows its reason in red. The reason is an unknown solver or problem,
+or a value that is out of range. The other
 benchmarks of the file stay usable.
 
 A file that is not JSON, a file without a `benchmarks` list and a file from a

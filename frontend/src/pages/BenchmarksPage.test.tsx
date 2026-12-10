@@ -63,6 +63,7 @@ describe("Import manifest", () => {
     pickFile('{"format_version": 1, "benchmarks": []}');
     await screen.findByText("Old solver");
 
+    expect(screen.getByText("J8").closest("[data-manifest-entry]")!.getAttribute("data-blocked")).toBe("false");
     for (const name of ["Old solver", "No request"]) {
       const entry = screen.getByText(name).closest("[data-manifest-entry]")!;
       expect(entry.getAttribute("data-blocked")).toBe("true");
@@ -92,6 +93,19 @@ describe("Import manifest", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(message);
     expect(screen.queryByText("J8")).toBeNull();
+  });
+
+  it("imports the same file again after a pick, so a fixed manifest can be loaded", async () => {
+    stubServer({ status: 200, body: manifestImport });
+    renderPage();
+    // A browser fires change only when the input's value differs, so the page must clear it after each pick.
+    // jsdom keeps a file input's value empty, so the test watches the writes to it instead.
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const writes: string[] = [];
+    Object.defineProperty(input, "value", { configurable: true, get: () => "", set: (value: string) => writes.push(value) });
+    pickFile('{"format_version": 1, "benchmarks": []}');
+    await screen.findByText("J8");
+    expect(writes).toEqual([""]);
   });
 
   it("drops the list of an earlier file when the next file fails", async () => {

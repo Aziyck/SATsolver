@@ -36,7 +36,7 @@ from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, LIMIT_RU
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
-from sat_core.export import ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
+from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError
 from sat_core.presets import all_presets
@@ -192,6 +192,65 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     if result.blocked is not None:
         result.request = request
     return result
+
+
+class ManifestError(ValueError):
+    """A file that is not a manifest this app can read; the message is shown to the user as it is."""
+
+
+def _text_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
+    """
+    The benchmarks of an export manifest, each cleaned and checked, for the import list.
+
+    Raises ManifestError with one message when the file is not a manifest this
+    app can read. Each benchmark gets its label, its cleaned request carrying
+    `imported_from`, the dropped settings, and a blocking message or None;
+    a blocked one keeps the request as given. Keys of the manifest other than
+    format_version, exported_at, fingerprint and the benchmarks' label, id and
+    request are ignored, so a hand-written manifest needs only the first and
+    the last.
+    """
+
+    if not isinstance(manifest, dict):
+        raise ManifestError("This file is not a WizSAT manifest: it must be a JSON object.")
+    version = manifest.get("format_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ManifestError(f"This file has no valid format_version (found {version!r}): it is not a WizSAT manifest.")
+    if version > EXPORT_FORMAT_VERSION:
+        raise ManifestError(f"This file was made by a newer WizSAT (format {version}). Update WizSAT to load it.")
+    if not isinstance(manifest.get("benchmarks"), list):
+        raise ManifestError("This file is not a WizSAT manifest: it has no benchmarks list.")
+
+    benchmarks = []
+    for index, item in enumerate(manifest["benchmarks"]):
+        item = item if isinstance(item, dict) else {}
+        label = item.get("label") if isinstance(item.get("label"), str) and item["label"].strip() else f"Benchmark {index + 1}"
+        request = item.get("request")
+        if not isinstance(request, dict):
+            benchmarks.append({"label": label, "request": request, "dropped": [], "blocked": "This benchmark has no request."})
+            continue
+        # An earlier import's origin is replaced, never nested (MUST 10), so it is not a dropped setting.
+        result = clean_benchmark_request({key: value for key, value in request.items() if key != "imported_from"}, pypy_available=pypy_available)
+        cleaned = result.request
+        if result.blocked is None:
+            job_id = item.get("id")
+            # The parser reads "cdcl" as {"solver": "cdcl"}; the builder (and BenchmarkRequest) takes only the object.
+            solvers = [{"solver": entry} if isinstance(entry, str) else entry for entry in cleaned["solvers"]]
+            cleaned = {**cleaned, "solvers": solvers, "imported_from": {
+                "label": label,
+                "id": job_id if isinstance(job_id, int) and not isinstance(job_id, bool) else None,
+                "exported_at": _text_or_none(manifest.get("exported_at")),
+                "fingerprint": _text_or_none(manifest.get("fingerprint")),
+                "dropped": result.dropped,
+            }}
+        else:
+            cleaned = request
+        benchmarks.append({"label": label, "request": cleaned, "dropped": result.dropped, "blocked": result.blocked})
+    return {"format_version": version, "benchmarks": benchmarks}
 
 
 def without_removed_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:
@@ -543,6 +602,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             }
 
         return await run_in_threadpool(work)
+
+    @app.post("/api/benchmarks/manifest")
+    async def import_manifest(request: Request) -> dict[str, Any]:
+        # The body is read by hand: a file that is not JSON gets the same one-line 422 as any other non-manifest.
+        try:
+            manifest = await request.json()
+        except ValueError:
+            raise HTTPException(422, "This file is not JSON, so it is not a WizSAT manifest.") from None
+        try:
+            return await run_in_threadpool(read_manifest, manifest, pypy_available=pypy_available())
+        except ManifestError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     @app.post("/api/benchmarks/plan")
     async def plan_benchmark(body: PlanBody) -> dict[str, Any]:

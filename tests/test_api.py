@@ -1424,6 +1424,96 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
         self.assertLessEqual(set(parse_request(self.VALID).normalized), BENCHMARK_REQUEST_KEYS)
 
 
+class ManifestImportTests(ApiTestCase):
+    """POST /api/benchmarks/manifest (plan benchmark-import-manifest, MUST 2-5 and 10)."""
+
+    REQUEST = {"problems": ["n_queens"], "segments": [{"size": "4"}], "solvers": ["cdcl"], "seed": 3}
+
+    def read(self, manifest):
+        return self.client.post("/api/benchmarks/manifest", json=manifest)
+
+    def test_the_minimal_manifest_is_accepted(self):
+        answer = self.read({"format_version": 1, "benchmarks": [{"label": "Queens", "request": self.REQUEST}]})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        body = answer.json()
+        self.assertEqual(body["format_version"], 1)
+        [entry] = body["benchmarks"]
+        self.assertEqual((entry["label"], entry["dropped"], entry["blocked"]), ("Queens", [], None))
+        # "cdcl" is written as the object the builder reads.
+        self.assertEqual(entry["request"]["solvers"], [{"solver": "cdcl"}])
+        self.assertEqual(
+            entry["request"]["imported_from"],
+            {"label": "Queens", "id": None, "exported_at": None, "fingerprint": None, "dropped": []},
+        )
+        self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [], "the import starts no job")
+
+    def test_an_export_manifest_fills_the_origin_and_ignores_other_keys(self):
+        request = {**self.REQUEST, "solvers": [{"solver": "probsat", "options": {"noise": 0.5}}]}
+        manifest = {
+            "format_version": 1, "exported_at": "2026-12-01T10:00:00+00:00", "wizsat_commit": "abc",
+            "fingerprint": "f" * 64, "files": ["runs.csv"], "runs": [], "mismatched_cases": [],
+            "benchmarks": [{"label": "J5", "id": 5, "cnf_features_version": 1, "request": request}],
+        }
+        [entry] = self.read(manifest).json()["benchmarks"]
+        self.assertEqual(entry["dropped"], ["solvers.0.options.noise"])
+        self.assertEqual(
+            entry["request"]["imported_from"],
+            {"label": "J5", "id": 5, "exported_at": "2026-12-01T10:00:00+00:00", "fingerprint": "f" * 64,
+             "dropped": ["solvers.0.options.noise"]},
+        )
+
+    def test_a_missing_or_newer_format_version_is_refused(self):
+        benchmarks = [{"label": "Queens", "request": self.REQUEST}]
+        missing = self.read({"benchmarks": benchmarks})
+        self.assertEqual(missing.status_code, 422)
+        self.assertIn("format_version", missing.json()["detail"])
+        newer = self.read({"format_version": 2, "benchmarks": benchmarks})
+        self.assertEqual(newer.status_code, 422)
+        self.assertEqual(newer.json()["detail"], "This file was made by a newer WizSAT (format 2). Update WizSAT to load it.")
+
+    def test_a_file_that_is_not_a_manifest_gets_one_message(self):
+        for body in ({"format_version": 1}, {"format_version": 1, "benchmarks": {}}, [1, 2], "text"):
+            with self.subTest(body=body):
+                answer = self.read(body)
+                self.assertEqual(answer.status_code, 422)
+                self.assertIsInstance(answer.json()["detail"], str)
+        not_json = self.client.post("/api/benchmarks/manifest", content=b"{not json", headers={"Content-Type": "application/json"})
+        self.assertEqual(not_json.status_code, 422)
+        self.assertIsInstance(not_json.json()["detail"], str)
+
+    def test_a_blocked_benchmark_does_not_stop_the_others(self):
+        manifest = {"format_version": 1, "benchmarks": [
+            {"label": "Old", "request": {**self.REQUEST, "solvers": ["minisat"]}},
+            {"label": "Good", "request": self.REQUEST},
+        ]}
+        old, good = self.read(manifest).json()["benchmarks"]
+        self.assertIn("minisat", old["blocked"])
+        self.assertNotIn("imported_from", old["request"])
+        self.assertIsNone(good["blocked"])
+        self.assertEqual(good["request"]["imported_from"]["label"], "Good")
+
+    def test_an_earlier_origin_is_replaced_not_nested(self):
+        earlier = {"label": "First", "id": 1, "exported_at": None, "fingerprint": None, "dropped": ["x"]}
+        manifest = {"format_version": 1, "benchmarks": [{"label": "Second", "request": {**self.REQUEST, "imported_from": earlier}}]}
+        [entry] = self.read(manifest).json()["benchmarks"]
+        self.assertEqual(entry["dropped"], [])
+        self.assertEqual(
+            entry["request"]["imported_from"],
+            {"label": "Second", "id": None, "exported_at": None, "fingerprint": None, "dropped": []},
+        )
+
+    def test_a_job_keeps_a_valid_origin_and_refuses_a_malformed_one(self):
+        origin = {"label": "J5", "id": 5, "exported_at": None, "fingerprint": None, "dropped": ["solvers.0.options.noise"]}
+        created = self.client.post("/api/jobs", json={"kind": "benchmark", "request": {**self.REQUEST, "imported_from": origin}})
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(self.client.get(f"/api/jobs/{created.json()['id']}").json()["request"]["imported_from"], origin)
+        for bad in ("J5", {**origin, "id": "5"}, {**origin, "dropped": "x"}, {**origin, "extra": 1}, {"label": "J5"}):
+            with self.subTest(bad=bad):
+                refused = self.client.post("/api/jobs", json={"kind": "benchmark", "request": {**self.REQUEST, "imported_from": bad}})
+                self.assertEqual(refused.status_code, 422, refused.text)
+                self.assertIn("imported_from", refused.json()["errors"])
+
+
 class CnfLineIndexTests(unittest.TestCase):
     def test_paging_a_fifth_file_evicts_the_one_paged_longest_ago(self):
         # A6 (#104): the index kept the line offsets of every file ever paged.

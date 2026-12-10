@@ -145,6 +145,48 @@ Body: `{"request": BenchmarkRequest}`. Expands the plan without running it:
 }
 ```
 
+### `POST /api/benchmarks/manifest`
+
+Body: a manifest, as an extended export writes it (`manifest.json`) or as
+written by hand. Reads each benchmark and starts no job. The minimal manifest
+is `{"format_version": 1, "benchmarks": [{"label": "...", "request":
+BenchmarkRequest}]}`. The server also reads `exported_at` and `fingerprint`
+of the manifest and `id` of each benchmark, and ignores every other key.
+
+```json
+{
+  "format_version": 1,
+  "benchmarks": [
+    {
+      "label": "Sudoku sweep",
+      "request": {"problems": ["sudoku"], "segments": [...], "solvers": [...], "imported_from": {...}},
+      "dropped": ["solvers.1.options.noise"],
+      "blocked": null
+    }
+  ]
+}
+```
+
+The entries come in the order of the manifest. Each request is cleaned with
+the rule Rerun uses: a key this server does not know (a top-level key, a
+segment field, a solver entry key, a solver option or a limit rule key) is
+removed and named in `dropped`. A solver given as a name (`"cdcl"`) comes
+back as `{"solver": "cdcl"}`. An open entry's request carries
+[`imported_from`](#post-apijobs---201), and an `imported_from` of the source
+request is replaced, not nested.
+
+`blocked` is `null`, or a message when the benchmark cannot run here: it
+names a solver or a problem this server does not have, or it is still invalid
+after the cleaning (then the message is the one `POST /api/jobs` gives). A
+blocked entry keeps the request as the file gave it. One blocked benchmark
+does not stop the others.
+
+A file that this server cannot read as a manifest gets 422 with one message
+in `detail`, and no list: a body that is not JSON, a missing or invalid
+`format_version`, a `format_version` above the server's export format ("This
+file was made by a newer WizSAT (format 2). Update WizSAT to load it."), or
+no `benchmarks` list.
+
 ### `GET /api/cnf-features/{sha256}`
 
 The stored CNF features of one formula, by its CNF hash (`cnf_sha256`):
@@ -304,6 +346,15 @@ reruns on PyPy when its `environment` names PyPy or `unknown` (the rule of
 the summary's `interpreter`, below). Any other value, and `"pypy"` when the
 catalog says PyPy is not available, is refused with 422 and
 `{"errors": {"interpreter": "..."}}` before a job is created.
+
+`imported_from` (benchmark requests only) records where a benchmark opened
+from a manifest came from: `{"label", "id", "exported_at", "fingerprint",
+"dropped"}`. `id`, `exported_at` and `fingerprint` are `null` when the
+manifest does not have them, and `dropped` lists the settings the import
+removed. The key is stored in the request and kept by Rerun; a request
+without it is stored without it. A value of another shape is refused with 422
+and `{"errors": {"imported_from": "..."}}`. See
+[`POST /api/benchmarks/manifest`](#post-apibenchmarksmanifest).
 
 The response is the job summary.
 

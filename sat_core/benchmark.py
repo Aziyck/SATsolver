@@ -420,11 +420,32 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
 # (sat_web.api.clean_benchmark_request). "problem" and "params" are the one-problem, one-grid shorthand.
 BENCHMARK_REQUEST_KEYS = frozenset({
     "problems", "problem", "segments", "params", "solvers", "repeats", "timeout", "rules",
-    "log_level", "seed", "title", "workers", "interpreter", "measure_memory",
+    "log_level", "seed", "title", "workers", "interpreter", "measure_memory", "imported_from",
 })
 # The keys _parse_solvers reads from one solver entry, and _parse_rules from one limit rule.
 SOLVER_ENTRY_KEYS = frozenset({"solver", "options", "label"})
 LIMIT_RULE_KEYS = frozenset({"solver", "action", "min_variables", "seconds"})
+
+
+def _parse_imported_from(raw: Any) -> dict[str, Any]:
+    """Check the origin a manifest import records (plan benchmark-import-manifest, MUST 10)."""
+
+    def fail(message: str) -> ParamError:
+        return ParamError({"imported_from": message})
+
+    if not isinstance(raw, dict) or set(raw) != {"label", "id", "exported_at", "fingerprint", "dropped"}:
+        raise fail("must be an object with label, id, exported_at, fingerprint and dropped")
+    if not isinstance(raw["label"], str):
+        raise fail("label must be text")
+    # bool is an int in Python, but true is no job id.
+    if raw["id"] is not None and (not isinstance(raw["id"], int) or isinstance(raw["id"], bool)):
+        raise fail("id must be a whole number or null")
+    for key in ("exported_at", "fingerprint"):
+        if raw[key] is not None and not isinstance(raw[key], str):
+            raise fail(f"{key} must be text or null")
+    if not isinstance(raw["dropped"], list) or not all(isinstance(path, str) for path in raw["dropped"]):
+        raise fail("dropped must be a list of setting paths")
+    return dict(raw)
 
 
 def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
@@ -441,6 +462,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     timeout = parse_timeout(raw.get("timeout", DEFAULT_TIMEOUT))
     interpreter = parse_interpreter(raw)
     measure_memory = _parse_measure_memory(raw.get("measure_memory"))
+    imported_from = _parse_imported_from(raw["imported_from"]) if "imported_from" in raw else None
 
     expansion = _expand_cases(raw, len(solvers))
 
@@ -458,6 +480,9 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         "interpreter": interpreter,
         "measure_memory": measure_memory,
     }
+    if imported_from is not None:
+        # Only an imported benchmark carries the key, so every other saved request stays as it was.
+        normalized["imported_from"] = imported_from
     return BenchmarkPlan(
         problems=[spec.key for spec in expansion.specs],
         cases=expansion.cases,

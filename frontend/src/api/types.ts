@@ -81,6 +81,34 @@ export interface BenchmarkRequest {
   /** Run every solver run in its own process and record its memory (MEM-4); off when missing. */
   measure_memory?: boolean;
   interpreter?: Interpreter;
+  /** Where an imported benchmark came from; only a benchmark opened from a manifest has it. */
+  imported_from?: ImportedFrom;
+}
+
+/** The origin a manifest import records in the request; null where the manifest lacks the value. */
+export interface ImportedFrom {
+  label: string;
+  id: number | null;
+  exported_at: string | null;
+  fingerprint: string | null;
+  /** Paths of the settings the import dropped, such as "solvers.1.options.noise". */
+  dropped: string[];
+}
+
+/**
+ * One benchmark of an imported manifest. An open one has its cleaned request: a hand-written file can leave
+ * settings out, and the builder fills them with their defaults. A blocked one keeps the request as the file gave
+ * it, which can be anything (null when the entry has none).
+ */
+export type ManifestBenchmark = { label: string; dropped: string[] } & (
+  | { request: Partial<BenchmarkRequest>; blocked: null }
+  | { request: unknown; blocked: string }
+);
+
+/** The answer of POST /api/benchmarks/manifest. */
+export interface ManifestImport {
+  format_version: number;
+  benchmarks: ManifestBenchmark[];
 }
 
 export interface Preset {

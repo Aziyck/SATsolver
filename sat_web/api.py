@@ -488,7 +488,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        return {"ok": True, "version": VERSION}
+        # The launcher compares the data folder, so a second start joins only a server on the same database (A8).
+        return {"ok": True, "version": VERSION, "data_dir": str(settings.data_dir.resolve())}
 
     @app.get("/api/catalog")
     async def get_catalog() -> dict[str, Any]:

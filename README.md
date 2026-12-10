@@ -86,7 +86,10 @@ python -m pip install -r requirements.txt
 python -m sat_web
 ```
 
-The browser opens at `http://localhost:8000`, or at the next free port. To
+The browser opens at `http://localhost:8000`, or at the next free port.
+When WizSAT already runs on the same data folder, a second
+`python -m sat_web` opens the browser at the running server and exits, so
+two servers never share one database. To
 stop the server, press `Ctrl+C` once. This also works while a tab is open.
 After the shutdown, the launcher prints `[wizsat] Stopped.`. To start the app
 again, activate the environment and run `python -m sat_web`.

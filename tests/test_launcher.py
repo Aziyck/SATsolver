@@ -1,11 +1,15 @@
-"""The launcher's stale-build check (sat_web/__main__.py)."""
+"""The launcher (sat_web/__main__.py): the stale-build check and the port choice."""
 
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
+import socket
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -87,6 +91,108 @@ class SourcePathsCoverFrontendTests(unittest.TestCase):
 
     def test_a_new_unlisted_entry_is_reported_and_known_ones_are_not(self):
         self.assertEqual(unlisted_entries(["src", "node_modules", "app.tsbuildinfo", "tailwind.config.js"]), ["tailwind.config.js"])
+
+
+def serve(health_body: bytes | None):
+    """Start a tiny HTTP server on a free port. It answers /api/health with health_body, or 404 for None."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/api/health" and health_body is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(health_body)
+            else:
+                self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class PickPortTests(unittest.TestCase):
+    """A second start finds the running WizSAT instead of a second server on the same data (audit item A8)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data_dir = Path(folder.name)
+
+    def health(self, data_dir: Path) -> bytes:
+        return json.dumps({"ok": True, "version": "2.0.0", "data_dir": str(data_dir.resolve())}).encode()
+
+    def busy(self, health_body):
+        server = serve(health_body)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def test_a_port_where_wizsat_answers_is_reported_as_already_running(self):
+        port = self.busy(self.health(self.data_dir))
+        self.assertEqual(launcher.pick_port("127.0.0.1", port, self.data_dir, attempts=20), (port, True))
+
+    def test_every_interface_asks_this_machine(self):
+        # Asked directly: Windows lets a bind on 0.0.0.0 share a port that 127.0.0.1 holds,
+        # so pick_port would see this test's port as free there.
+        port = self.busy(self.health(self.data_dir))
+        self.assertTrue(launcher.wizsat_answers("0.0.0.0", port, self.data_dir))
+
+    def test_a_busy_port_that_is_not_wizsat_on_this_data_moves_to_the_next_one(self):
+        other_wizsat = self.health(self.data_dir / "other")
+        older_wizsat = json.dumps({"ok": True, "version": "2.0.0"}).encode()
+        for body in (None, b"not json", json.dumps([1]).encode(), other_wizsat, older_wizsat):
+            with self.subTest(body=body):
+                port = self.busy(body)
+                chosen, running = launcher.pick_port("127.0.0.1", port, self.data_dir, attempts=20)
+                self.assertFalse(running)
+                self.assertGreater(chosen, port)
+
+    def test_a_busy_port_that_does_not_speak_http_moves_to_the_next_one(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            chosen, running = launcher.pick_port("127.0.0.1", port, self.data_dir, attempts=20)
+        self.assertFalse(running)
+        self.assertGreater(chosen, port)
+
+    def test_a_free_port_is_taken(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.assertEqual(launcher.pick_port("127.0.0.1", port, self.data_dir, attempts=1), (port, False))
+
+    def test_the_search_stops_at_the_last_port(self):
+        with mock.patch.object(socket.socket, "bind", side_effect=OSError), \
+                mock.patch.object(launcher, "wizsat_answers", return_value=False):
+            with self.assertRaisesRegex(SystemExit, "No free port"):
+                launcher.pick_port("127.0.0.1", 65530, self.data_dir, attempts=20)
+
+
+class SecondStartTests(unittest.TestCase):
+    """What main() does when pick_port finds WizSAT already running."""
+
+    def start(self, *argv):
+        with mock.patch.object(launcher, "pick_port", return_value=(8000, True)), \
+                mock.patch.object(launcher.webbrowser, "open") as browser, \
+                mock.patch("uvicorn.run") as server:
+            launcher.main(["--skip-build", *argv])
+        self.assertFalse(server.called)
+        return browser
+
+    def test_a_normal_start_opens_the_running_server_and_returns(self):
+        self.start().assert_called_once_with("http://localhost:8000")
+        self.assertFalse(self.start("--no-browser").called)
+
+    def test_a_strict_start_fails_and_opens_nothing(self):
+        for flag in ("--strict-port", "--dev"):
+            with self.subTest(flag):
+                with self.assertRaisesRegex(SystemExit, "already runs"):
+                    self.start(flag, "--no-browser")
 
 
 if __name__ == "__main__":

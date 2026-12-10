@@ -131,6 +131,60 @@ def luby(index):
     return 1 << seq
 
 
+def _choice(value, allowed, default):
+    """The allowed option that value names (case, "_" and "-" ignored), else default."""
+    if value is None:
+        return default
+    canonical = str(value).strip().lower().replace("_", " ").replace("-", " ")
+    for option in allowed:
+        if canonical == option.lower():
+            return option
+    return default
+
+
+def _optional_positive_int(value):
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed > 0 else None
+
+
+@dataclass(frozen=True)
+class CdclOptions:
+    """The search options of one cdcl() run, as _read_options() parsed them."""
+    branching: str
+    initial_phase: str
+    restarts: bool
+    restart_strategy: str
+    restart_interval: int
+    learned_clause_limit: int | None
+    auto_cleanup: bool
+
+
+def _read_options(logging_options):
+    """Parse cdcl()'s search options; an unknown or missing value takes its default."""
+    learned_clause_limit = _optional_positive_int(logging_options.get("learned_clause_limit"))
+    return CdclOptions(
+        branching=_choice(
+            logging_options.get("branching"),
+            ("VSIDS", "Most frequent", "MOMS", "DLIS", "Random"),
+            "VSIDS",
+        ),
+        initial_phase=_choice(
+            logging_options.get("initial_phase"),
+            ("Positive first", "Negative first", "Polarity based", "Random"),
+            "Positive first",
+        ),
+        restarts=flag(logging_options.get("restarts"), True),
+        restart_strategy=_choice(logging_options.get("restart_strategy"), ("luby", "fixed"), "luby"),
+        restart_interval=positive_int(logging_options.get("restart_interval"), 100),
+        learned_clause_limit=learned_clause_limit,
+        # A fixed limit replaces the automatic schedule.
+        auto_cleanup=flag(logging_options.get("clause_deletion"), True) and learned_clause_limit is None,
+    )
+
+
 def cdcl(
     clauses,
     max_conflicts=None,
@@ -181,40 +235,18 @@ def cdcl(
     log_mode, progress_interval, verbose_limit = log_settings(logging_options, 100)
     log_debug = DebugLog("CDCL", log_mode, verbose_limit, event_callback)
 
-    def normalise_choice(value, allowed, default):
-        if value is None:
-            return default
-        canonical = str(value).strip().lower().replace("_", " ").replace("-", " ")
-        for option in allowed:
-            if canonical == option.lower():
-                return option
-        return default
-
-    def optional_positive_int(value):
-        try:
-            parsed = int(value)
-        except (TypeError, ValueError):
-            return None
-        return parsed if parsed > 0 else None
-
-    branching_mode = normalise_choice(
-        logging_options.get("branching"),
-        ("VSIDS", "Most frequent", "MOMS", "DLIS", "Random"),
-        "VSIDS",
-    )
-    initial_phase_mode = normalise_choice(
-        logging_options.get("initial_phase"),
-        ("Positive first", "Negative first", "Polarity based", "Random"),
-        "Positive first",
-    )
-    restarts_enabled = flag(logging_options.get("restarts"), True)
-    restart_strategy = normalise_choice(logging_options.get("restart_strategy"), ("luby", "fixed"), "luby")
-    restart_interval = positive_int(logging_options.get("restart_interval"), 100)
-    learned_clause_limit = optional_positive_int(logging_options.get("learned_clause_limit"))
-    # A fixed limit replaces the automatic schedule.
-    auto_cleanup = flag(logging_options.get("clause_deletion"), True) and learned_clause_limit is None
-    random_seed = logging_options.get("random_seed")
-    rng = make_rng(random_seed)
+    options = _read_options(logging_options)
+    # Plain locals, not options.x: the closures below read these on every
+    # conflict or decision (branching_mode in bump_var, initial_phase_mode in
+    # choose_phase), where an attribute lookup costs time.
+    branching_mode = options.branching
+    initial_phase_mode = options.initial_phase
+    restarts_enabled = options.restarts
+    auto_cleanup = options.auto_cleanup
+    restart_strategy = options.restart_strategy
+    restart_interval = options.restart_interval
+    learned_clause_limit = options.learned_clause_limit
+    rng = make_rng(logging_options.get("random_seed"))
     last_progress_work = 0
 
     # Learned-clause statistics are kept as running totals. (Recomputing them
@@ -329,27 +361,31 @@ def cdcl(
     # Initial scores approximate which variables are syntactically important
     # before any conflicts have been seen. Later, conflict analysis bumps the
     # activity of variables involved in learned clauses.
-    polarity_score = [0] * (max_var + 1)
     occurrence_count = [0] * (max_var + 1)
     for clause in normalised:
         for lit in clause:
             var = abs(lit)
             activity[var] += 1.0
             occurrence_count[var] += 1
-            polarity_score[var] += 1 if lit > 0 else -1
 
-    for var in variables:
-        if initial_phase_mode == "Negative first":
+    # "Positive first" keeps preferred_phase all True and needs no loop. The
+    # app's encoders use positive literals as constructive choices (place a
+    # queen, choose a color, select a node). Counting literal polarity heavily
+    # favours False on pairwise "at most one" clauses.
+    if initial_phase_mode == "Negative first":
+        for var in variables:
             preferred_phase[var] = False
-        elif initial_phase_mode == "Polarity based":
+    elif initial_phase_mode == "Polarity based":
+        polarity_score = [0] * (max_var + 1)
+        for clause in normalised:
+            for lit in clause:
+                polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        for var in variables:
             preferred_phase[var] = polarity_score[var] >= 0
-        elif initial_phase_mode == "Random":
+    elif initial_phase_mode == "Random":
+        # Draw the bits in variable order, as before, so seeded runs repeat.
+        for var in variables:
             preferred_phase[var] = bool(rng.getrandbits(1))
-        else:
-            # The app's encoders use positive literals as constructive choices
-            # (place a queen, choose a color, select a node). Counting literal
-            # polarity heavily favours False on pairwise "at most one" clauses.
-            preferred_phase[var] = True
 
     # -- Decision order heap --------------------------------------------------
     # VSIDS (and the static "most frequent" order) need "the unassigned
@@ -832,6 +868,70 @@ def cdcl(
     reduce_interval = REDUCE_FIRST
     next_reduce = REDUCE_FIRST
 
+    def on_conflict(conflict):
+        """
+        Handle one conflict: learn, backjump, then clean up or restart when due.
+
+        Returns the final status when the run ends here ("UNSAT" for a
+        level-0 conflict, "UNKNOWN" when max_conflicts is spent), else None.
+        Called once per conflict, so it may be a function call; the hot parts
+        it uses (analyse_conflict, backtrack, enqueue) stay closures.
+        """
+        nonlocal conflicts_since_restart, luby_index, restart_limit, reduce_interval, next_reduce
+        stats["conflicts"] += 1
+        conflicts_since_restart += 1
+        log_debug(f"conflict {stats['conflicts']} at level {current_level()}")
+        log_progress()
+
+        # A level-0 conflict means the original formula itself is
+        # contradictory under all mandatory propagations.
+        if current_level() == 0:
+            return "UNSAT"
+
+        if max_conflicts is not None and stats["conflicts"] >= max_conflicts:
+            return "UNKNOWN"
+
+        # Resolve the conflict through the implication graph, learn a new
+        # clause, and jump to the level where that clause becomes asserting.
+        learnt_lits, backjump_level = analyse_conflict(conflict)
+        decay_activity()
+        log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
+
+        learnt_lbd = clause_lbd(learnt_lits, levels)
+        learnt_clause = add_clause(learnt_lits, learnt=True, lbd=learnt_lbd)
+        stats["learned_clauses"] += 1
+        log_debug(f"learned clause LBD {learnt_lbd}")
+
+        backtrack(backjump_level)
+
+        # The learned clause is now unit, and its first literal is
+        # unassigned after the backjump. Enqueueing it makes the solver
+        # immediately avoid the same conflict pattern.
+        enqueue(learnt_lits[0], learnt_clause)
+
+        # Learned-clause cleanup: either the automatic schedule or, with a
+        # fixed limit, halve the database whenever it grows past the limit.
+        if auto_cleanup and stats["conflicts"] >= next_reduce:
+            reduce_learned()
+            reduce_interval += REDUCE_STEP
+            next_reduce = stats["conflicts"] + reduce_interval
+        elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
+            reduce_learned(learned_clause_limit // 2)
+
+        if restarts_enabled and conflicts_since_restart >= restart_limit:
+            # A restart discards the current decisions but keeps learned
+            # clauses (and VSIDS scores and saved phases), so the search
+            # starts again from a stronger formula.
+            conflicts_since_restart = 0
+            luby_index += 1
+            if restart_strategy == "luby":
+                restart_limit = restart_interval * luby(luby_index)
+            if current_level() > 0:
+                stats["restarts"] += 1
+                log_debug(f"restart {stats['restarts']} after {stats['conflicts']} conflicts")
+                backtrack(0)
+        return None
+
     while True:
         countdown -= 1
         if countdown <= 0:
@@ -845,59 +945,9 @@ def cdcl(
             return finish(None, cancellation_status(cancel_token))
 
         if conflict is not None:
-            stats["conflicts"] += 1
-            conflicts_since_restart += 1
-            log_debug(f"conflict {stats['conflicts']} at level {current_level()}")
-            log_progress()
-
-            # A level-0 conflict means the original formula itself is
-            # contradictory under all mandatory propagations.
-            if current_level() == 0:
-                return finish(None, "UNSAT")
-
-            if max_conflicts is not None and stats["conflicts"] >= max_conflicts:
-                return finish(None, "UNKNOWN")
-
-            # Resolve the conflict through the implication graph, learn a new
-            # clause, and jump to the level where that clause becomes asserting.
-            learnt_lits, backjump_level = analyse_conflict(conflict)
-            decay_activity()
-            log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
-
-            learnt_lbd = clause_lbd(learnt_lits, levels)
-            learnt_clause = add_clause(learnt_lits, learnt=True, lbd=learnt_lbd)
-            stats["learned_clauses"] += 1
-            log_debug(f"learned clause LBD {learnt_lbd}")
-
-            backtrack(backjump_level)
-
-            # The learned clause is now unit, and its first literal is
-            # unassigned after the backjump. Enqueueing it makes the solver
-            # immediately avoid the same conflict pattern.
-            enqueue(learnt_lits[0], learnt_clause)
-
-            # Learned-clause cleanup: either the automatic schedule or, with a
-            # fixed limit, halve the database whenever it grows past the limit.
-            if auto_cleanup and stats["conflicts"] >= next_reduce:
-                reduce_learned()
-                reduce_interval += REDUCE_STEP
-                next_reduce = stats["conflicts"] + reduce_interval
-            elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
-                reduce_learned(learned_clause_limit // 2)
-
-            if restarts_enabled and conflicts_since_restart >= restart_limit:
-                # A restart discards the current decisions but keeps learned
-                # clauses (and VSIDS scores and saved phases), so the search
-                # starts again from a stronger formula.
-                conflicts_since_restart = 0
-                luby_index += 1
-                if restart_strategy == "luby":
-                    restart_limit = restart_interval * luby(luby_index)
-                if current_level() > 0:
-                    stats["restarts"] += 1
-                    log_debug(f"restart {stats['restarts']} after {stats['conflicts']} conflicts")
-                    backtrack(0)
-
+            status = on_conflict(conflict)
+            if status is not None:
+                return finish(None, status)
             continue
 
         decision_var, branch_phase = pick_branch_decision()

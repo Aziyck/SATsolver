@@ -59,6 +59,7 @@ import { BenchmarkSetup, entryForRow } from "../components/BenchmarkSetup";
 import { CnfFeaturesSection } from "../components/CnfFeaturesSection";
 import { ExportButtons } from "../components/ExportButtons";
 import { FactsList, LogViewer, StatTile } from "../components/Display";
+import { ImportOrigin } from "../components/ImportOrigin";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
 import { draftFromRequest, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
@@ -160,6 +161,7 @@ export default function BenchmarkResults() {
             <JobStatusBadge status={job.status} />
           </Group>
           <Title order={2}>{job.title}</Title>
+          <ImportOrigin origin={job.request.imported_from} />
         </Stack>
         <Group gap="xs">
           {active ? (

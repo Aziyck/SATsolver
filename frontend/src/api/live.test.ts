@@ -188,6 +188,27 @@ describe("live events", () => {
     expect(useLive.getState().logs[5]).toEqual([{ n: 1, line: ["10:00:01", "new 1"] }]);
   });
 
+  it("keeps the streamed lines of a job still running after a reconnect, and drops the rest", () => {
+    // #420: a reconnect to the same server kept only the detail's last 400 lines.
+    const live = useLive.getState();
+    const lines = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({ n: from + i, line: ["10:00:00", `line ${from + i}`] as [string, string] }));
+    const running = summary({ id: 7, status: "running", created_at: "t7" });
+    live.setJobs([running, summary({ id: 8, status: "running", created_at: "t8" }), summary({ id: 9, status: "running", created_at: "t9" })]);
+    live.appendLogs(7, lines(1, 500));
+    live.appendLogs(8, lines(1, 5));
+    live.appendLogs(9, lines(1, 5));
+
+    // Job 8 finished meanwhile (or came back from a restarted server); job 9 is another job with that number.
+    live.setJobs([running, summary({ id: 8, status: "done", created_at: "t8" }), summary({ id: 9, status: "running", created_at: "t9b" })]);
+    live.seedLogs(7, 101, lines(101, 500).map((entry) => entry.line));
+
+    const logs = useLive.getState().logs;
+    expect(logs[7].map((entry) => entry.n)).toEqual(lines(1, 500).map((entry) => entry.n));
+    expect(logs[8]).toBeUndefined();
+    expect(logs[9]).toBeUndefined();
+  });
+
   it("takes a deleted number again after a reconnect, which may have missed a numbering restart", () => {
     const client = new QueryClient();
     applyEvents([{ type: "deleted", job_id: 1 }], client);

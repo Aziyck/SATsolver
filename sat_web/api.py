@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import threading
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -41,6 +43,9 @@ from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_so
 from sat_web.config import Settings
 from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
+
+# The CNF line index keeps the offsets of this many files: a few viewers open at once (#104).
+CNF_INDEX_FILES = 4
 
 
 # The files of a job's folder that can be downloaded, and their media types. export.zip exists only
@@ -160,15 +165,27 @@ def _validate_job(kind: str, request: dict[str, Any], title: str | None) -> tupl
 
 
 class CnfLineIndex:
-    """Byte offsets of line starts, cached per file, for paging big CNF files."""
+    """Byte offsets of line starts, for paging big CNF files; kept for the last CNF_INDEX_FILES files paged."""
 
     def __init__(self) -> None:
-        self._cache: dict[str, tuple[float, list[int]]] = {}
+        # Oldest use first. A 2-million-line file costs about 77 MB of offsets (#104).
+        self._cache: OrderedDict[str, tuple[float, list[int]]] = OrderedDict()
+        # Requests page in the thread pool, so two threads can change the cache at once.
+        self._lock = threading.Lock()
+
+    def cached_paths(self) -> set[str]:
+        with self._lock:
+            return set(self._cache)
 
     def lines(self, path: Path, offset: int, limit: int) -> tuple[list[str], int]:
         stat = path.stat()
-        cached = self._cache.get(str(path))
+        key = str(path)
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
         if cached is None or cached[0] != stat.st_mtime:
+            # Outside the lock: reading a big file must not hold up the pages of other files.
             offsets = [0]
             with path.open("rb") as handle:
                 data = handle.read()
@@ -179,7 +196,11 @@ class CnfLineIndex:
             if offsets[-1] >= len(data):
                 offsets.pop()
             cached = (stat.st_mtime, offsets)
-            self._cache[str(path)] = cached
+            with self._lock:
+                self._cache[key] = cached
+                self._cache.move_to_end(key)
+                while len(self._cache) > CNF_INDEX_FILES:
+                    self._cache.popitem(last=False)
         offsets = cached[1]
         total = len(offsets)
         if offset >= total:
@@ -396,7 +417,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     job = manager.get(line["id"])
                 except KeyError:
                     raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
-                # Cached in job.rows like the Results page's /rows, which has loaded them before the dialog opens.
+                # From the store, like the Results page's /rows: a finished job keeps no rows in memory (#104).
                 rows = manager.rows(job)
                 sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
             # Each formula's entry at its benchmark's version, as the export's snapshot reads it.

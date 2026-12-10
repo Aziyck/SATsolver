@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, RunEvent
+from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import JobManager
 from sat_web.store import Store
@@ -254,6 +254,25 @@ class ActionTests(ManagerCase):
 
         self.assertEqual(job.status, "failed")
         self.assertIsNone(job.process)
+
+
+class RowMemoryTests(ManagerCase):
+    def test_a_finished_benchmark_keeps_no_row_list(self):
+        # A6 (#104): every opened benchmark kept its rows in memory until it was deleted.
+        job = self.job_in("running", rows=[])
+        for index in range(3):
+            self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
+        self.assertEqual(len(self.manager.rows(job)), 3)  # running: rows still arrive
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        self.manager._finalize(job, 0)
+
+        first = self.manager.rows(job)
+
+        self.assertIsNone(job.rows)
+        self.assertEqual(job.row_count, 3)
+        self.assertEqual([row["index"] for row in first], [0, 1, 2])
+        self.assertEqual(self.manager.rows(job), first)
+        self.assertIsNone(job.rows)
 
 
 class DeleteTests(ManagerCase):

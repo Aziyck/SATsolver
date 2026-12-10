@@ -225,6 +225,7 @@ class Job:
     # logs[i] is line log_first + i; a client merges the full log and the
     # live lines by number (#401). A restored job numbers its stored lines from 1.
     log_first: int = 1
+    # Only while the job runs and its rows arrive; None otherwise, and rows() reads the store (#104).
     rows: list[dict[str, Any]] | None = None
     row_count: int = 0
     process: Any = None
@@ -464,10 +465,11 @@ class JobManager:
 
     def rows(self, job: Job) -> list[dict[str, Any]]:
         with self.lock:
-            if job.rows is None:
-                job.rows = self.store.load_rows(job.id)
-                job.row_count = len(job.rows)
-            return list(job.rows)
+            if job.rows is not None:
+                return list(job.rows)  # running: its rows are still arriving
+        # A job that is not running has every row in the store. Read on each request and not kept:
+        # a 10,000-run benchmark holds about 55 MB of rows (#104). Outside the lock, like export's load_rows.
+        return self.store.load_rows(job.id)
 
     def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
         """The entry of the hash at `version`, or the newest one when it is None."""
@@ -536,7 +538,6 @@ class JobManager:
             launch_request=request,
             created_at=created,
             workdir=workdir,
-            rows=[],
         )
         job.logs = deque(maxlen=self.settings.log_lines_per_job)
         with self.lock:
@@ -855,6 +856,8 @@ class JobManager:
         self._log(job, f"Job {job.status}.")
         self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         job.process = None
+        # Every row is in the store now; rows() reads them from there (#104).
+        job.rows = None
         self.publish_job(job)
 
     # -- actions --------------------------------------------------------------

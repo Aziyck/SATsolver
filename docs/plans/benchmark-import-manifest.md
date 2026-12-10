@@ -7,7 +7,7 @@
   [Benchmarking](../guide/benchmarking.md) ("Extended export"),
   [API](../guide/api.md) (`POST /api/jobs/{id}/rerun` drops removed solver
   options), audit item A3 (ProbSAT's old options)
-- **Issues:** none yet
+- **Issues:** #429
 
 ## Problem statement
 

@@ -888,7 +888,9 @@ The job process never talks to the browser. The events go this way:
 3. Each WebSocket subscriber (one for each open tab) has a bounded queue of
    20,000 messages. The socket sends batches of up to 500 messages. If a
    client falls too far behind, the server replaces its queue with a single
-   `resync`. `live.ts` answers it and fetches everything again.
+   `resync`. `live.ts` answers it with a new connection: the `hello` of
+   that connection gives the full job list again, and the cached job
+   details are fetched again.
 
 The WebSocket handler waits for a disconnect next to its event sender. When
 either side sees a close, the handler cancels the other side and drops the

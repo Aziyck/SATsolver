@@ -499,7 +499,7 @@ and then batches of events:
 | `{"type": "row", "job_id", "row": BenchmarkRow}` | a benchmark run finished |
 | `{"type": "deleted", "job_id"}` | a job was deleted |
 | `{"type": "numbering_reset"}` | job numbers restart at 1; drop anything cached by job id |
-| `{"type": "resync"}` | this client fell behind and events were dropped; fetch the state again |
+| `{"type": "resync"}` | this client fell behind and events were dropped; fetch the state again (the browser opens a new connection, which starts with `hello`) |
 
 The socket is read-only. The server ignores client messages and actions go
 through the REST endpoints. The subscription ends when the client disconnects

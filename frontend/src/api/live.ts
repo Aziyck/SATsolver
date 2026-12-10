@@ -211,7 +211,8 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         queryClient.removeQueries({ queryKey: ["case"] });
         break;
       case "resync":
-        void queryClient.invalidateQueries();
+        // startLiveConnection connects again, and that hello refetches the job and row queries.
+        void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "job" && query.queryKey[0] !== "rows" });
         break;
     }
   }
@@ -251,6 +252,10 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
         void queryClient.invalidateQueries({ queryKey: ["rows"] });
       } else if (data.type === "batch") {
         applyEvents(data.events, queryClient);
+        // The server dropped this tab's queued events, a numbering restart or a deletion among them
+        // perhaps. A new connection starts with the full job list (hello), which a REST fetch could not
+        // give in order with the events. The old socket is silenced first: its late events are older.
+        if (data.events.some((event) => event.type === "resync")) reconnectNow();
       }
     };
     socket.onclose = () => {
@@ -259,6 +264,16 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
       retry = Math.min(retry + 1, 6);
       timer = setTimeout(connect, 500 * 2 ** retry);
     };
+  };
+
+  const reconnectNow = () => {
+    const old = socket;
+    if (old) {
+      old.onmessage = null;
+      old.onclose = null;
+      old.close();
+    }
+    connect();
   };
 
   connect();

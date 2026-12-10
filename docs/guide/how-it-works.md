@@ -713,7 +713,9 @@ To add a status or an arrow, change the table, the diagram and
 
 - `running -> failed` has three causes: the job sent an error event, the
   process ended without a final event, or the manager could not start the
-  process.
+  process. When the start fails, the job log gets the error and "Job
+  failed.", and the store keeps that log. The failed job takes no slot, so
+  the next queued job starts at once.
 - `cancelling -> done` depends on timing: the Stop came after the work was
   finished. A job body returns whether it did all its work. `execute_job`
   (`sat_core/jobs.py`) sends `done` or `cancelled` from that answer, not
@@ -844,6 +846,16 @@ stored. Compacting runs in two places:
   runs, and the script stops before it changes anything. The script keeps
   the lock until it is done, so a server that starts meanwhile cannot open
   the file.
+
+**The server keeps little in memory after a job ends.** While a benchmark
+runs, its `Job` keeps the rows that arrive. When the job ends, the manager
+drops that list. Each later request for the rows (the Results page, the CSV,
+the export dialog) reads them from the store and does not keep them. So a
+finished 10,000-run benchmark costs no memory until a page asks for it. The
+CNF viewer pages a big `instance.cnf` through an index of line starts
+(`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were
+paged most recently, at most `CNF_INDEX_FILES` (4). Another file is indexed
+again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as

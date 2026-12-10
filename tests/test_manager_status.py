@@ -6,6 +6,7 @@ max_parallel_jobs=0 a submitted job stays queued, and the tests put it into the
 status they need and call the same methods the reader thread calls.
 """
 
+import dataclasses
 import multiprocessing as mp
 import re
 import tempfile
@@ -14,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, RunEvent
+from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import JobManager
 from sat_web.store import Store
@@ -238,6 +239,43 @@ class ActionTests(ManagerCase):
         self.assertEqual(job.status, "failed")
         self.assertIn("Could not start a worker process: no memory", job.error)
 
+    def test_a_worker_that_cannot_start_does_not_hold_a_slot(self):
+        # A35 (#136): a failed start took a slot, so the third job waited while one was free.
+        first, second, third = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(3))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=2)
+        started = []
+
+        def process(**kwargs):
+            worker = mock.Mock()
+            if not started:
+                worker.start.side_effect = OSError("no memory")
+            started.append(worker)
+            return worker
+
+        manager.context = mock.Mock()
+        manager.context.Process.side_effect = process
+        with mock.patch("threading.Thread"):
+            manager._schedule()
+
+        self.assertEqual([first.status, second.status, third.status], ["failed", "running", "running"])
+
+    def test_a_worker_that_cannot_start_logs_why_and_keeps_the_log(self):
+        # A36 (#137): the log ended at "Starting worker process..." and was empty after a restart.
+        manager = self.new_manager(max_parallel_jobs=1)
+        self.addCleanup(manager.store.close)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("no memory")
+
+        job = manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        lines = [text for _, text in job.logs]
+        self.assertIn("Could not start a worker process: no memory", lines)
+        self.assertEqual(lines[-1], "Job failed.")
+        record = next(record for record in manager.store.load_jobs() if record["id"] == job.id)
+        self.assertEqual([text for _, text in record["logs"]], lines)
+        manager.context.Queue.return_value.close.assert_called_once()
+
     def test_shutdown_after_a_worker_could_not_start_does_not_raise(self):
         # A real, unstarted Process: joining it raises AssertionError, as in A34.
         class Unstartable(mp.get_context("spawn").Process):
@@ -254,6 +292,40 @@ class ActionTests(ManagerCase):
 
         self.assertEqual(job.status, "failed")
         self.assertIsNone(job.process)
+
+
+class RowMemoryTests(ManagerCase):
+    def test_a_finished_benchmark_keeps_no_row_list(self):
+        # A6 (#104): every opened benchmark kept its rows in memory until it was deleted.
+        job = self.job_in("running", rows=[])
+        for index in range(3):
+            self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
+        self.assertEqual(len(self.manager.rows(job)), 3)  # running: rows still arrive
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        self.manager._finalize(job, 0)
+
+        first = self.manager.rows(job)
+
+        self.assertIsNone(job.rows)
+        self.assertEqual(job.row_count, 3)
+        self.assertEqual([row["index"] for row in first], [0, 1, 2])
+        self.assertEqual(self.manager.rows(job), first)
+        self.assertIsNone(job.rows)
+
+
+    def test_one_row_of_a_finished_benchmark_is_read_alone(self):
+        # The case and CNF views of one row must not decode every row of a big benchmark.
+        job = self.job_in("running")
+        for index in range(3):
+            self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
+        self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # running: from the list
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        self.manager._finalize(job, 0)
+
+        with mock.patch.object(self.manager.store, "load_rows", side_effect=AssertionError("read every row")):
+            self.assertEqual(self.manager.row(job, 2), {"index": 2, "status": "SAT"})
+            self.assertIsNone(self.manager.row(job, 7))
+        self.assertIsNone(job.rows)
 
 
 class DeleteTests(ManagerCase):

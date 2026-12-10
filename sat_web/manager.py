@@ -225,6 +225,7 @@ class Job:
     # logs[i] is line log_first + i; a client merges the full log and the
     # live lines by number (#401). A restored job numbers its stored lines from 1.
     log_first: int = 1
+    # Only while the job runs and its rows arrive; None otherwise, and rows() reads the store (#104).
     rows: list[dict[str, Any]] | None = None
     row_count: int = 0
     process: Any = None
@@ -464,10 +465,19 @@ class JobManager:
 
     def rows(self, job: Job) -> list[dict[str, Any]]:
         with self.lock:
-            if job.rows is None:
-                job.rows = self.store.load_rows(job.id)
-                job.row_count = len(job.rows)
-            return list(job.rows)
+            if job.rows is not None:
+                return list(job.rows)  # running: its rows are still arriving
+        # A job that is not running has every row in the store. Read on each request and not kept:
+        # a 10,000-run benchmark holds about 55 MB of rows (#104). Outside the lock, like export's load_rows.
+        return self.store.load_rows(job.id)
+
+    def row(self, job: Job, index: int) -> dict[str, Any] | None:
+        """The row with this index, or None; reads only that row of a job that is not running (#104)."""
+
+        with self.lock:
+            if job.rows is not None:
+                return next((row for row in job.rows if row["index"] == index), None)
+        return self.store.load_row(job.id, index)
 
     def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
         """The entry of the hash at `version`, or the newest one when it is None."""
@@ -536,7 +546,6 @@ class JobManager:
             launch_request=request,
             created_at=created,
             workdir=workdir,
-            rows=[],
         )
         job.logs = deque(maxlen=self.settings.log_lines_per_job)
         with self.lock:
@@ -653,11 +662,13 @@ class JobManager:
             for job in self.jobs.values():
                 if running >= self.settings.max_parallel_jobs:
                     break
-                if job.status == "queued":
-                    self._start(job)
+                # A job whose worker could not start is failed and takes no slot (#136).
+                if job.status == "queued" and self._start(job):
                     running += 1
 
-    def _start(self, job: Job) -> None:
+    def _start(self, job: Job) -> bool:
+        """Start the worker of a queued job; False when it could not start (the job is then failed)."""
+
         job.workdir.mkdir(parents=True, exist_ok=True)
         event_queue = self.context.Queue()
         job.cancel_event = self.context.Event()
@@ -686,11 +697,17 @@ class JobManager:
             self._transition(job, "start_failed")
             job.error = f"Could not start a worker process: {exc}"
             job.finished_at = now_iso()
-            self._persist(job)
+            # Logged and saved as _record_end does, or the log ends at "Starting..." and is empty after a restart (#137).
+            self._log(job, job.error)
+            self._log(job, f"Job {job.status}.")
+            self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+            # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
+            event_queue.close()
             self.publish_job(job)
-            return
+            return False
         job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
         job.reader.start()
+        return True
 
     def _reader(self, job: Job, event_queue) -> None:
         process = job.process
@@ -859,6 +876,8 @@ class JobManager:
         self._log(job, f"Job {job.status}.")
         self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         job.process = None
+        # Every row is in the store now; rows() reads them from there (#104).
+        job.rows = None
         self.publish_job(job)
 
     # -- actions --------------------------------------------------------------

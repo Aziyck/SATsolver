@@ -246,6 +246,13 @@ class Store:
             records = self._db.execute("SELECT data FROM rows WHERE job_id = ? ORDER BY idx", (job_id,)).fetchall()
         return [json.loads(record["data"]) for record in records]
 
+    def load_row(self, job_id: int, index: int) -> dict[str, Any] | None:
+        """One row by its index, through the (job_id, idx) key: no other row is read."""
+
+        with self._lock:
+            record = self._db.execute("SELECT data FROM rows WHERE job_id = ? AND idx = ?", (job_id, index)).fetchone()
+        return None if record is None else json.loads(record["data"])
+
     def row_counts(self) -> dict[int, int]:
         with self._lock:
             records = self._db.execute("SELECT job_id, COUNT(*) AS n FROM rows GROUP BY job_id").fetchall()

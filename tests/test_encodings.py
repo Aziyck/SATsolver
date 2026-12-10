@@ -6,6 +6,7 @@ instances to AGREEMENT_CASES and ENUMERABLE_CASES, and every test runs on it
 for every choice of the field.
 """
 
+import hashlib
 import itertools
 import json
 import unittest
@@ -327,6 +328,27 @@ class ProblemEncodingTests(unittest.TestCase):
             fixed_hamiltonian_clauses(spec.graph_of(instance)),
             "the default's clause order changed: run scripts/solver_timings.py, update docs/guide/performance.md, then this test",
         )
+
+    def test_pairwise_at_most_one_loops_keep_their_clauses_and_order(self):
+        # Hashes recorded before these loops called pairwise_at_most_one (A9, #106). The order steers the solvers.
+        recorded = {
+            "graph_coloring": (
+                {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "colors": 4, "seed": 1},
+                "c739ded38819e6dfb329342095e848e1db939ad465d6a27952eac2a6edb474bc",
+            ),
+            "independent_set": (
+                {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "target": 5, "seed": 1, "set_encoding": "slots"},
+                "44990ff4cd80b714a2361db55f191ed14f3534692ff0f2630cb902454ef439e2",
+            ),
+            "clique": (
+                {"graph_mode": "gnm", "nodes": 12, "edge_count": 45, "target": 5, "seed": 1, "set_encoding": "slots"},
+                "9ba171144bdf368329bf534e727b178d792ac6b610f6add62b27aa6065a0d1df",
+            ),
+        }
+        for key, (params, expected) in recorded.items():
+            with self.subTest(problem=key):
+                _spec, instance = build(key, params)
+                self.assertEqual(hashlib.sha256(json.dumps(instance.clauses).encode()).hexdigest(), expected)
 
     def test_each_choice_has_its_own_case_label(self):
         for key, field_name, _default in ENCODING_FIELDS:

@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import fact, register_problem
-from problems.encoding import HelperVars, comb2, exactly_k, exactly_k_size, readable_pair_var
+from problems.encoding import HelperVars, comb2, exactly_k, exactly_k_size, pairwise_at_most_one, readable_pair_var
 from problems.graph import Graph, GraphProblemSpec, expected_edges, graph_fields, validate_graph_params
 from sat_core.models import ProblemInstance
 from sat_core.params import Choice, ParamError, ParamField
@@ -71,13 +71,9 @@ def slot_clauses(nodes: int, target: int) -> list[list[int]]:
     clauses = []
     for slot in range(1, target + 1):
         clauses.append([slot_var(slot, node, nodes) for node in range(1, nodes + 1)])
-        for first in range(1, nodes + 1):
-            for second in range(first + 1, nodes + 1):
-                clauses.append([-slot_var(slot, first, nodes), -slot_var(slot, second, nodes)])
+        clauses += pairwise_at_most_one([slot_var(slot, node, nodes) for node in range(1, nodes + 1)])
     for node in range(1, nodes + 1):
-        for first in range(1, target + 1):
-            for second in range(first + 1, target + 1):
-                clauses.append([-slot_var(first, node, nodes), -slot_var(second, node, nodes)])
+        clauses += pairwise_at_most_one([slot_var(slot, node, nodes) for slot in range(1, target + 1)])
     return clauses
 
 

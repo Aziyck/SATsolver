@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import fact, register_problem
-from problems.encoding import color_var, comb2
+from problems.encoding import color_var, comb2, pairwise_at_most_one
 from problems.graph import Graph, GraphProblemSpec, expected_edges, graph_fields
 from sat_core.models import ProblemInstance
 from sat_core.params import ParamField
@@ -25,9 +25,7 @@ def coloring_clauses(graph: Graph, colors: int) -> list[list[int]]:
     for node in range(1, graph.nodes + 1):
         clauses.append([color_var(node, color, colors) for color in range(1, colors + 1)])
     for node in range(1, graph.nodes + 1):
-        for first in range(1, colors + 1):
-            for second in range(first + 1, colors + 1):
-                clauses.append([-color_var(node, first, colors), -color_var(node, second, colors)])
+        clauses += pairwise_at_most_one([color_var(node, color, colors) for color in range(1, colors + 1)])
     for u, v in graph.edges:
         for color in range(1, colors + 1):
             clauses.append([-color_var(u, color, colors), -color_var(v, color, colors)])

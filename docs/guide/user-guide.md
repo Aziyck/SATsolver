@@ -259,6 +259,24 @@ builder, where you can change anything before starting.
 
 The [benchmarking guide](benchmarking.md) describes each preset exactly.
 
+### Import manifest
+
+The "Import manifest" button on the Benchmarks page reads a `manifest.json`
+file: one from an extended export, or one written by hand. The browser reads
+the file and sends its content to the server, which checks it and starts
+nothing.
+
+The page then lists the benchmarks of the file, each with its label. Under a
+label, "Dropped settings" names each setting that this copy of WizSAT no
+longer knows, for example `solvers.1.options.noise`. A benchmark that cannot
+run here shows its reason in red and cannot be opened. The reason is an
+unknown solver or problem, or a value that is out of range. The other
+benchmarks of the file stay usable.
+
+A file that is not JSON, a file without a `benchmarks` list and a file from a
+newer WizSAT show one message above the list, and the page lists nothing. For
+a newer file the message says to update WizSAT.
+
 ### Build your own
 
 1. **Name** (optional) and **Problem**. Select several graph problems to run

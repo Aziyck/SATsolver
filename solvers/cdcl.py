@@ -696,26 +696,28 @@ def cdcl(
                 locked.add(reason)
         return locked
 
-    def reduce_learned(keep_target, protect_glue):
+    def reduce_learned(keep=None):
         """
         Delete weak learned clauses (high LBD, long, not used recently).
 
-        protect_glue keeps binary and glue clauses whatever happens. Clauses
-        that are the reason of a current assignment are never deleted.
+        keep=None is the automatic schedule: binary and glue clauses always
+        stay, and half of the other learned clauses go. A number is a fixed
+        limit: at most that many learned clauses stay. Clauses that are the
+        reason of a current assignment are never deleted.
         Deleted clauses are only flagged here; propagate drops them from the
         watch lists when it next meets them, so no watch list is rebuilt.
         """
         nonlocal learned_db, learned_lbd_sum, stored_literals
-        if protect_glue:
+        if keep is None:
             candidates = [
                 clause for clause in learned_db
                 if len(clause.lits) > 2 and (clause.lbd is None or clause.lbd > GLUE_LBD)
             ]
-            keep_target = len(candidates) // 2
+            keep = len(candidates) // 2
         else:
             candidates = learned_db
 
-        remove_set = learned_clauses_to_delete(candidates, locked_clauses(), keep_target)
+        remove_set = learned_clauses_to_delete(candidates, locked_clauses(), keep)
         if not remove_set:
             return
 
@@ -876,11 +878,11 @@ def cdcl(
             # Learned-clause cleanup: either the automatic schedule or, with a
             # fixed limit, halve the database whenever it grows past the limit.
             if auto_cleanup and stats["conflicts"] >= next_reduce:
-                reduce_learned(0, protect_glue=True)
+                reduce_learned()
                 reduce_interval += REDUCE_STEP
                 next_reduce = stats["conflicts"] + reduce_interval
             elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
-                reduce_learned(learned_clause_limit // 2, protect_glue=False)
+                reduce_learned(learned_clause_limit // 2)
 
             if restarts_enabled and conflicts_since_restart >= restart_limit:
                 # A restart discards the current decisions but keeps learned

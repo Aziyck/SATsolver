@@ -606,8 +606,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Only benchmark rows can be rebuilt")
         return job
 
-    def _rebuild_case(request: Request, job: Job, stored: dict[str, Any], index: int, rows: list[dict[str, Any]]):
-        row = next((row for row in rows if row["index"] == index), None)
+    def _rebuild_case(request: Request, job: Job, stored: dict[str, Any], row: dict[str, Any] | None):
         if row is None:
             raise HTTPException(404, "Row not found")
         # Cases do not depend on solvers: options a solver has since lost cannot fail this. Validating
@@ -625,13 +624,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/rows/{index}/case")
     async def row_case(request: Request, job_id: int, index: int) -> dict[str, Any]:
         job = benchmark_or_400(job_or_404(request, job_id))
-        rows = await run_in_threadpool(manager_of(request).rows, job)
+        row = await run_in_threadpool(manager_of(request).row, job, index)
         stored = await saved_request(request, job, read_files=False)
 
         def work() -> dict[str, Any]:
-            row, case, spec, instance = _rebuild_case(request, job, stored, index, rows)
+            found, case, spec, instance = _rebuild_case(request, job, stored, row)
             return {
-                "row": row,
+                "row": found,
                 "problem": spec.key,
                 "params": visible_params(spec, case.params),
                 "instance": instance_summary(spec, instance, 0.0, None).to_dict(),
@@ -642,11 +641,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/rows/{index}/cnf")
     async def row_cnf(request: Request, job_id: int, index: int) -> PlainTextResponse:
         job = benchmark_or_400(job_or_404(request, job_id))
-        rows = await run_in_threadpool(manager_of(request).rows, job)
+        row = await run_in_threadpool(manager_of(request).row, job, index)
         stored = await saved_request(request, job, read_files=False)
 
         def work() -> str:
-            _row, case, spec, instance = _rebuild_case(request, job, stored, index, rows)
+            _row, case, spec, instance = _rebuild_case(request, job, stored, row)
             comments = [instance.name]
             if spec.key != "dimacs":
                 comments.append(app_header_comment(spec.key, visible_params(spec, case.params)))

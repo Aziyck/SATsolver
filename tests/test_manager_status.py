@@ -313,6 +313,21 @@ class RowMemoryTests(ManagerCase):
         self.assertIsNone(job.rows)
 
 
+    def test_one_row_of_a_finished_benchmark_is_read_alone(self):
+        # The case and CNF views of one row must not decode every row of a big benchmark.
+        job = self.job_in("running")
+        for index in range(3):
+            self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
+        self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # running: from the list
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        self.manager._finalize(job, 0)
+
+        with mock.patch.object(self.manager.store, "load_rows", side_effect=AssertionError("read every row")):
+            self.assertEqual(self.manager.row(job, 2), {"index": 2, "status": "SAT"})
+            self.assertIsNone(self.manager.row(job, 7))
+        self.assertIsNone(job.rows)
+
+
 class DeleteTests(ManagerCase):
     def published(self):
         messages = []

@@ -471,6 +471,14 @@ class JobManager:
         # a 10,000-run benchmark holds about 55 MB of rows (#104). Outside the lock, like export's load_rows.
         return self.store.load_rows(job.id)
 
+    def row(self, job: Job, index: int) -> dict[str, Any] | None:
+        """The row with this index, or None; reads only that row of a job that is not running (#104)."""
+
+        with self.lock:
+            if job.rows is not None:
+                return next((row for row in job.rows if row["index"] == index), None)
+        return self.store.load_row(job.id, index)
+
     def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
         """The entry of the hash at `version`, or the newest one when it is None."""
 

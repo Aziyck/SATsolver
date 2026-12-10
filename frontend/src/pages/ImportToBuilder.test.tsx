@@ -57,15 +57,17 @@ const testCatalog = catalog({
   ],
 });
 
-/** Stub the server: the manifest and the plan answer fine, `plan` can be made to refuse, and every call is logged. */
-function stubServer(options: { planError?: string } = {}) {
+/** Stub the server: the manifest and the plan answer fine, the plan refuses a negative time limit as the server does, and every call is logged. */
+function stubServer() {
   const calls: Array<{ method: string; url: string; body: { request: Record<string, unknown> } }> = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method: init?.method ?? "GET", url, body });
     if (url === "/api/benchmarks/manifest") return new Response(JSON.stringify(manifest));
     if (url === "/api/benchmarks/plan") {
-      if (options.planError) return new Response(JSON.stringify({ detail: options.planError, errors: { repeats: options.planError } }), { status: 422 });
+      if (Number(body.request.timeout) < 0) {
+        return new Response(JSON.stringify({ detail: "Fix the highlighted fields.", errors: { timeout: "must not be negative" } }), { status: 422 });
+      }
       return new Response(JSON.stringify({ runs: 3, cases: 1, solvers: ["ProbSAT"], workers: 1, measure_memory: false, rules: [], sample: [], largest: null }));
     }
     if (url === "/api/jobs") return new Response(JSON.stringify(createdJob), { status: 201 });
@@ -141,14 +143,21 @@ describe("Opening an imported benchmark in the builder", () => {
     expect(screen.getByText("J8")).toBeTruthy();
   });
 
-  it("refuses an edit that makes the request invalid with the builder's usual check", async () => {
-    stubServer({ planError: "repeats must be at least 1" });
+  it("refuses an edit that makes the request invalid with the builder's usual check, and keeps the list", async () => {
+    stubServer();
     renderApp();
     await importAndOpen();
     await screen.findByRole("heading", { name: "New benchmark" });
+    // The imported request is valid: Start is open until the edit.
+    await waitFor(() => expect((screen.getByRole("button", { name: "Start benchmark" }) as HTMLButtonElement).disabled).toBe(false));
 
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
     expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+    expect(screen.getByText("must not be negative")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Start benchmark" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Benchmarks" }));
+    expect(await screen.findByText("Old solver")).toBeTruthy();
   });
 
   it("drops the origin when the form is reset", async () => {

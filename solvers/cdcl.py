@@ -217,19 +217,6 @@ def cdcl(
     rng = make_rng(random_seed)
     last_progress_work = 0
 
-    if restarts_enabled:
-        restart_text = f"{restart_strategy}x{restart_interval}"
-    else:
-        restart_text = "off"
-    if learned_clause_limit is not None:
-        cleanup_text = f"limit {learned_clause_limit}"
-    else:
-        cleanup_text = "auto" if auto_cleanup else "off"
-    stats["solver_options"] = (
-        f"branch={branching_mode}; phase={initial_phase_mode}; restarts={restart_text}; "
-        f"cleanup={cleanup_text}; seed={random_seed if random_seed not in (None, '') else '-'}"
-    )
-
     # Learned-clause statistics are kept as running totals. (Recomputing them
     # by scanning every clause after each conflict used to take 40% of the
     # time on large formulas.) The count is len(learned_db), kept here so that

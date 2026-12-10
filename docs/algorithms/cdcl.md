@@ -56,6 +56,14 @@ loop:
 
 Everything below explains one line of this loop.
 
+In the code, `_read_options()` parses the search options (branching,
+phase, restarts, clause cleanup) before the loop starts. `cdcl()` itself
+reads the seed and the log settings. The nested function `on_conflict()`
+holds the conflict branch, and it runs once per conflict. The parts that
+run on every propagation step (`propagate`, `enqueue`, the heap) stay
+closures inside `cdcl()`, because a class would add an attribute lookup to
+each step.
+
 ## What the solver keeps in memory
 
 | Name | Indexed by | Holds |

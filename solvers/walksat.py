@@ -366,6 +366,19 @@ def walksat(
     best_values = None
     countdown = CHECK_EVERY
 
+    # End-of-run bookkeeping, shared by the three exits of the search (model
+    # found, stopped, budget spent). Each runs once per try, never per flip.
+    def end_try(final_unsatisfied):
+        """Record the try that ends now in restart_stats."""
+        stats["restart_stats"].append(
+            {"try": try_index, "best_unsatisfied": try_best, "flips_until_best": try_flips_until_best, "final_unsatisfied": final_unsatisfied}
+        )
+
+    def export(best):
+        """Fill hard_clause_hits and best_assignment from a values list (or None)."""
+        stats["hard_clause_hits"] = {index: count for index, count in enumerate(hits) if count}
+        stats["best_assignment"] = {original[v - 1]: best[v] for v in variables} if best else None
+
     for try_index in range(1, max_tries + 1):
         if stop_requested(cancel_token):
             return finish(None, cancellation_status(cancel_token))
@@ -397,24 +410,18 @@ def walksat(
             if unsatisfied == 0:
                 # A complete assignment satisfying every clause is a
                 # certificate of satisfiability.
-                stats["restart_stats"].append(
-                    {"try": try_index, "best_unsatisfied": 0, "flips_until_best": flip_index, "final_unsatisfied": 0}
-                )
-                stats["hard_clause_hits"] = {index: count for index, count in enumerate(hits) if count}
-                model = {original[variable - 1]: values[variable] for variable in variables}
-                stats["best_assignment"] = dict(model)
+                # try_flips_until_best is flip_index here: the new best is 0.
+                end_try(0)
+                export(values)
                 log_progress(force=True)
-                return finish(model, "SAT")
+                return finish(dict(stats["best_assignment"]), "SAT")
 
             countdown -= 1
             if countdown <= 0:
                 countdown = CHECK_EVERY
                 if stop_requested(cancel_token):
-                    stats["restart_stats"].append(
-                        {"try": try_index, "best_unsatisfied": try_best, "flips_until_best": try_flips_until_best, "final_unsatisfied": unsatisfied}
-                    )
-                    stats["hard_clause_hits"] = {index: count for index, count in enumerate(hits) if count}
-                    stats["best_assignment"] = {original[v - 1]: best_values[v] for v in variables} if best_values else None
+                    end_try(unsatisfied)
+                    export(best_values)
                     return finish(None, cancellation_status(cancel_token))
 
             clause_index = unsat[rng.randrange(unsatisfied)]
@@ -480,12 +487,9 @@ def walksat(
             if log_mode != "normal":
                 log_progress()
 
-        stats["restart_stats"].append(
-            {"try": try_index, "best_unsatisfied": try_best, "flips_until_best": try_flips_until_best, "final_unsatisfied": len(unsat)}
-        )
+        end_try(len(unsat))
 
-    stats["hard_clause_hits"] = {index: count for index, count in enumerate(hits) if count}
-    stats["best_assignment"] = {original[v - 1]: best_values[v] for v in variables} if best_values else None
+    export(best_values)
     log_progress(force=True)
     stats["termination_reason"] = "budget_exhausted"
     return finish(None, "UNKNOWN")

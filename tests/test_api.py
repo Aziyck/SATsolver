@@ -1329,6 +1329,98 @@ class FramingAndFetchSiteTests(ApiTestCase):
         self.assertIn("app", response.text)
 
 
+class CleanBenchmarkRequestTests(unittest.TestCase):
+    """The rule that drops the settings this app does not know (plan benchmark-import-manifest, MUST 6-8)."""
+
+    VALID = {
+        "problems": ["n_queens"],
+        "segments": [{"size": "4,5"}],
+        "solvers": [{"solver": "cdcl"}, {"solver": "probsat", "options": {"max_flips": 2000}}],
+        "repeats": 1,
+        "seed": 7,
+    }
+
+    def clean(self, request):
+        from sat_web.api import clean_benchmark_request
+
+        return clean_benchmark_request(request, pypy_available=False)
+
+    def test_a_valid_request_comes_back_unchanged(self):
+        cleaned = self.clean(json.loads(json.dumps(self.VALID)))
+        self.assertEqual(cleaned.request, self.VALID)
+        self.assertEqual(cleaned.dropped, [])
+        self.assertIsNone(cleaned.blocked)
+
+    def test_unknown_keys_are_removed_and_named(self):
+        request = json.loads(json.dumps(self.VALID))
+        request["colour"] = "blue"
+        request["segments"][0]["board_style"] = "wood"
+        request["solvers"][1]["options"]["noise"] = 0.5
+        request["solvers"][0]["colour"] = "red"
+        request["rules"] = [{"solver": "*", "action": "cap", "seconds": 3, "secnds": 4}]
+        cleaned = self.clean(request)
+        self.assertEqual(cleaned.request, {**self.VALID, "rules": [{"solver": "*", "action": "cap", "seconds": 3}]})
+        self.assertEqual(
+            sorted(cleaned.dropped),
+            ["colour", "rules.0.secnds", "segments.0.board_style", "solvers.0.colour", "solvers.1.options.noise"],
+        )
+        self.assertIsNone(cleaned.blocked)
+        # The caller's request is not changed in place.
+        self.assertEqual(request["solvers"][1]["options"]["noise"], 0.5)
+
+    def test_an_unknown_solver_or_problem_blocks_and_is_named(self):
+        for key, value, name in (
+            ("solvers", [{"solver": "cdcl"}, {"solver": "minisat"}], "minisat"),
+            ("solvers", ["cdcl", "glucose"], "glucose"),
+            ("problems", ["n_queens", "tetris"], "tetris"),
+        ):
+            with self.subTest(name=name):
+                request = {**self.VALID, key: value}
+                cleaned = self.clean(request)
+                self.assertIsNotNone(cleaned.blocked)
+                self.assertIn(name, cleaned.blocked)
+                self.assertEqual(cleaned.request, request)
+
+    def test_the_one_grid_shorthand_is_cleaned_as_the_parser_reads_it(self):
+        request = {**self.VALID, "segments": None, "params": {"size": "4", "board_style": "wood"}}
+        cleaned = self.clean(request)
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.dropped, ["params.board_style"])
+        self.assertEqual(cleaned.request["params"], {"size": "4"})
+
+    def test_a_request_without_problems_drops_no_segment_field(self):
+        cleaned = self.clean({**self.VALID, "problems": []})
+        self.assertEqual(cleaned.dropped, [])
+        self.assertEqual(cleaned.blocked, "problems: select a problem")
+
+    def test_a_value_out_of_range_blocks_with_the_validation_message(self):
+        request = {**self.VALID, "repeats": 0}
+        cleaned = self.clean(request)
+        with tempfile.TemporaryDirectory() as folder, local_client(make_settings(folder)) as client:
+            refused = client.post("/api/jobs", json={"kind": "benchmark", "request": request})
+        self.assertEqual(refused.status_code, 422)
+        self.assertEqual(cleaned.blocked, refused.json()["message"])
+
+    def test_a_new_job_request_is_not_cleaned(self):
+        # Only the import and Rerun drop unknown settings (plan MUST NOT 2).
+        with_option = json.loads(json.dumps(self.VALID))
+        with_option["solvers"][1]["options"]["noise"] = 0.5
+        with_field = json.loads(json.dumps(self.VALID))
+        with_field["segments"][0]["board_style"] = "wood"
+        with tempfile.TemporaryDirectory() as folder, local_client(make_settings(folder)) as client:
+            for request, name in ((with_option, "solvers.1.options.noise"), (with_field, "segments.0.board_style")):
+                with self.subTest(name=name):
+                    refused = client.post("/api/jobs", json={"kind": "benchmark", "request": request})
+                    self.assertEqual(refused.status_code, 422)
+                    self.assertIn(name, refused.json()["errors"])
+
+    def test_every_key_of_a_saved_request_is_known(self):
+        # A saved (normalized) request must survive the cleaning whole, or Rerun would drop real settings.
+        from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, parse_request
+
+        self.assertLessEqual(set(parse_request(self.VALID).normalized), BENCHMARK_REQUEST_KEYS)
+
+
 class CnfLineIndexTests(unittest.TestCase):
     def test_paging_a_fifth_file_evicts_the_one_paged_longest_ago(self):
         # A6 (#104): the index kept the line offsets of every file ever paged.

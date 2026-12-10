@@ -14,7 +14,8 @@ import errno
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, Collection, Literal
 from urllib.parse import urlsplit
@@ -31,7 +32,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from problems import all_problems, get_problem
 from problems.base import MAX_CLAUSES
-from sat_core.benchmark import DEFAULT_TIMEOUT, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
+from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
@@ -91,25 +92,124 @@ def _current_options(solver: Any, options: Any) -> Any:
     return {name: value for name, value in options.items() if name in names}
 
 
+@dataclass
+class CleanedRequest:
+    """A benchmark request without the settings this app does not know, and what was dropped."""
+
+    request: dict[str, Any]
+    dropped: list[str] = dataclass_field(default_factory=list)  # paths, such as "solvers.1.options.noise"
+    blocked: str | None = None  # why the request cannot run here; request is then the one given
+
+
+def _known_keys(part: dict[str, Any], known: Collection[str], prefix: str, dropped: list[str]) -> dict[str, Any]:
+    """The keys of one part of a request that are in `known`; each other key's path goes into `dropped`."""
+
+    dropped.extend(f"{prefix}.{key}" if prefix else key for key in part if key not in known)
+    return {key: value for key, value in part.items() if key in known}
+
+
+def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
+    """Drop unknown keys from every part of the request; block on an unknown solver or problem name.
+
+    A part that is not the expected shape is kept as it is: validation then reports it.
+    """
+
+    dropped: list[str] = []
+    blocked: list[str] = []
+    cleaned = _known_keys(request, BENCHMARK_REQUEST_KEYS, "", dropped)
+
+    problem_keys = cleaned.get("problems") or ([cleaned["problem"]] if cleaned.get("problem") else [])
+    # None: the known fields cannot be told, so the segments are left for validation to judge.
+    field_names: set[str] | None = set() if isinstance(problem_keys, list) and problem_keys else None
+    for key in problem_keys if isinstance(problem_keys, list) else []:
+        try:
+            field_names.update(spec_field.name for spec_field in get_problem(key).fields)
+        except (ValueError, TypeError):
+            blocked.append(f"Unknown problem: {key}")
+            field_names = None
+            break
+    # The parser's choice: "params" stands in for the grids only when "segments" is missing or null.
+    segment_key = "segments" if cleaned.get("segments") is not None else "params"
+    if field_names is not None and isinstance(cleaned.get(segment_key), (list, dict)):
+        def keep_known(segment: Any, prefix: str) -> Any:
+            if not isinstance(segment, dict):
+                return segment
+            dropped.extend(f"{prefix}.{name}" for name in segment if name not in field_names)
+            return {name: value for name, value in segment.items() if name in field_names}
+
+        raw = cleaned[segment_key]
+        cleaned[segment_key] = (
+            [keep_known(segment, f"segments.{index}") for index, segment in enumerate(raw)]
+            if isinstance(raw, list) else keep_known(raw, "params")
+        )
+
+    if isinstance(cleaned.get("solvers"), list):
+        solvers = []
+        for index, entry in enumerate(cleaned["solvers"]):
+            name = entry.get("solver") if isinstance(entry, dict) else entry
+            try:
+                spec = get_solver(name) if isinstance(name, str) else None
+            except ValueError:
+                blocked.append(f"Unknown solver: {name}")
+                spec = None
+            if isinstance(entry, dict):
+                entry = _known_keys(entry, SOLVER_ENTRY_KEYS, f"solvers.{index}", dropped)
+            if spec is not None and isinstance(entry, dict) and isinstance(entry.get("options"), dict):
+                names = {spec_field.name for spec_field in spec.fields}
+                dropped.extend(f"solvers.{index}.options.{option}" for option in entry["options"] if option not in names)
+                entry = {**entry, "options": {option: value for option, value in entry["options"].items() if option in names}}
+            solvers.append(entry)
+        cleaned["solvers"] = solvers
+    if isinstance(cleaned.get("rules"), list):
+        cleaned["rules"] = [
+            _known_keys(rule, LIMIT_RULE_KEYS, f"rules.{index}", dropped) if isinstance(rule, dict) else rule
+            for index, rule in enumerate(cleaned["rules"])
+        ]
+    return CleanedRequest(cleaned, dropped, "; ".join(blocked) or None)
+
+
+def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedRequest:
+    """
+    The one rule for a benchmark request saved or written elsewhere: unknown settings are dropped.
+
+    A manifest import (plan benchmark-import-manifest) and Rerun both use it, so an
+    old export or a job saved before an option was removed (ProbSAT's noise, audit
+    A3) still runs. It is blocked when it names a solver or a problem this app does
+    not have, or is still invalid after the cleaning: then `blocked` holds the
+    message the builder shows for that request (validate_job's ParamError).
+    New requests sent to POST /api/jobs are not cleaned: a mistyped option there
+    is still an error.
+    """
+
+    if not isinstance(request, dict):
+        return CleanedRequest(request, [], "the benchmark request must be an object")
+    result = _without_unknown_settings(request)
+    if result.blocked is None:
+        try:
+            validate_job("benchmark", result.request, None, pypy_available)
+        except ParamError as exc:
+            result.blocked = str(exc)
+    if result.blocked is not None:
+        result.request = request
+    return result
+
+
 def without_removed_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:
     """
-    A saved request with the solver options that no longer exist dropped.
+    A saved request with the settings that no longer exist dropped.
 
     Jobs saved before a solver lost an option (ProbSAT's noise and
-    adaptive_noise) would otherwise fail validation on Rerun. New requests
-    are not cleaned: a mistyped option there is still an error.
+    adaptive_noise) would otherwise fail validation on Rerun. A benchmark
+    gets the import's rule (clean_benchmark_request), which also drops
+    unknown segment fields and top-level keys. New requests are not
+    cleaned: a mistyped option there is still an error.
     """
 
     if kind == "solve" and "options" in request:
         return {**request, "options": _current_options(request.get("solver"), request["options"])}
-    if kind == "benchmark" and isinstance(request.get("solvers"), list):
-        solvers = [
-            {**entry, "options": _current_options(entry.get("solver"), entry["options"])}
-            if isinstance(entry, dict) and "options" in entry
-            else entry
-            for entry in request["solvers"]
-        ]
-        return {**request, "solvers": solvers}
+    if kind == "benchmark":
+        # An unknown name is left for validate_job, which refuses it with the same message.
+        return _without_unknown_settings(request).request
     return request
 
 

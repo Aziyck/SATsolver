@@ -416,6 +416,17 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
     return _Expansion(cases, specs, segments, repeats, base_seed)
 
 
+# Every top-level key parse_request and _expand_cases read: the import and Rerun drop the others
+# (sat_web.api.clean_benchmark_request). "problem" and "params" are the one-problem, one-grid shorthand.
+BENCHMARK_REQUEST_KEYS = frozenset({
+    "problems", "problem", "segments", "params", "solvers", "repeats", "timeout", "rules",
+    "log_level", "seed", "title", "workers", "interpreter", "measure_memory",
+})
+# The keys _parse_solvers reads from one solver entry, and _parse_rules from one limit rule.
+SOLVER_ENTRY_KEYS = frozenset({"solver", "options", "label"})
+LIMIT_RULE_KEYS = frozenset({"solver", "action", "min_variables", "seconds"})
+
+
 def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     if not isinstance(raw, dict):
         raise ParamError({"_": "the benchmark request must be an object"})

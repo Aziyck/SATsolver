@@ -128,9 +128,11 @@ Changed text counts: a label, a hint or a narration line is a visible
 change, also when no layout moves.
 
 A change only to plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)
-needs none. `## Known gaps` is not a place to skip screenshots, and there is
-no "not visible" exception. The "Pull request check" workflow fails a pull
-request that has no `## Screenshots` section with a Before and an After image.
+needs none. `## Known gaps` is not a place to skip screenshots. Write
+`No visible change: <reason>` only when the page truly shows nothing
+different; changed text is visible. The "Pull request check" workflow fails
+a pull request whose `## Screenshots` section has neither a Before and an
+After image nor that line.
 
 **Done when** you have seen the command fail for the item's reason (not for
 a typo or a missing import), or saved the baseline, and a change a user

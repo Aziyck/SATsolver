@@ -88,8 +88,10 @@
 ## Difficulty and models
 
 Every item carries a difficulty (`docs/plans/README.md` defines the levels
-and the hard triggers). This is the one place that maps it to a model, so a
-model change is a one-line edit:
+and the hard triggers). This table maps it to a model. The `model:` lines of
+`.claude/skills/do-item/SKILL.md`, `.claude/skills/do-item-hard/SKILL.md` and
+`.claude/agents/reviewer.md` set it, and the two skills name their model in
+their text: change them together.
 
 | Difficulty | Built by | Review before the item is closed |
 |---|---|---|

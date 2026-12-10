@@ -43,7 +43,8 @@ snippets only for interfaces.
 ## Labels
 
 Every issue has one `difficulty:`, one `area:` and one `type:` label. A parent
-issue has the `plan` label instead (see "Dependencies and parents").
+issue has the `plan` label instead (see "Dependencies and parents"). An idea
+issue has only the `idea` label (see "Idea issues").
 
 | Label | Means |
 |---|---|
@@ -60,6 +61,7 @@ issue has the `plan` label instead (see "Dependencies and parents").
 | `type: fix` | existing code is wrong or worse than it should be (a bug, a risk, a clean-up); the work starts from a reproduction or from reading the code |
 | `type: feature` | a task of a plan that builds something new; the work starts from the design |
 | `needs-decision` | an owner question is open; work stops |
+| `idea` | context for a future plan, not an item: `/do-item` skips it, and `/write-plan` turns it into a plan |
 | `plan` | a parent issue (`Plan: <name>` or `Audit: <date>`) that groups the issues of one plan or audit; for sorting in the issues list |
 
 The area is the folder the fix touches most; when two tie, the one that holds
@@ -101,6 +103,21 @@ and it has no `needs-decision` label.
 - A finding met while working is a standalone `type: fix` issue with
   `Found while #N`. It becomes a sub-issue of a plan only when the plan
   cannot finish without it, and then it also blocks the task it holds up.
+
+## Idea issues
+
+An idea issue keeps the context for a future plan until `/write-plan` writes
+it. Examples: the extension section of a finished plan, or a "later" note in
+a guide.
+
+- The title is `Idea: <what> (future plan)`.
+- The body starts with one paragraph: it is not an item, do not start it with
+  `/do-item`, write the plan with `/write-plan`, and close the issue when the
+  plan exists.
+- Then `From plan <name>, section <heading>` (or the doc it came from), and
+  the source text copied unchanged, with what the plan must settle.
+- It carries only the `idea` label. Without a `type:` label, the queue of
+  `/do-item` never picks it.
 
 ## The `gh` calls
 

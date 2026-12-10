@@ -543,10 +543,11 @@ within the run-to-run spread.
 
 ## Ideas for later
 
-- Compact cardinality encodings (sequential counters) are now a choice for
-  Sudoku and N-Queens (`amo_encoding`). A benchmark that sweeps it shows
-  whether they shrink the solve time of large instances.
+- A benchmark of the clause encodings on large instances (`amo_encoding`,
+  `set_encoding`). It shows whether the compact encodings shrink the solve
+  time. [Comparing encodings](benchmarking.md#comparing-encodings) tells how
+  to set it up.
 - Learned-clause minimisation (removing redundant literals from learned
-  clauses), as MiniSat does.
+  clauses), as MiniSat does: issue #152.
 - Clause weighting for local search (as in SAPS or PAWS), which helps on
-  structured formulas.
+  structured formulas: issue #414.

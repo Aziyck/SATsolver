@@ -120,6 +120,10 @@ def dpll(
     max_var = len(original)
     compact_of = {var: index + 1 for index, var in enumerate(original)} if assignment or choose_var_fn else None
 
+    def name(lit):
+        """The caller's number of a compact literal."""
+        return original[lit - 1] if lit > 0 else -original[-lit - 1]
+
     # values[var]: None (free), True or False.
     values = [None] * (max_var + 1)
     # Occurrence lists: occurs[offset + lit] = indices of clauses containing lit.
@@ -210,7 +214,11 @@ def dpll(
         """
         if choose_var_fn is not None:
             chosen = choose_var_fn(remaining_clauses(), current_assignment())
-            return None if chosen is None else compact_of[abs(int(chosen))]
+            if chosen is None:
+                return None
+            # Keep the sign: a negative answer tries the variable False first.
+            compact = compact_of[abs(int(chosen))]
+            return compact if int(chosen) > 0 else -compact
         best = None
         best_length = None
         for index in range(len(formula)):
@@ -230,7 +238,7 @@ def dpll(
 
     def remaining_clauses():
         return [
-            [original[lit - 1] if lit > 0 else -original[-lit - 1] for lit in clause if values[abs(lit)] is None]
+            [name(lit) for lit in clause if values[abs(lit)] is None]
             for index, clause in enumerate(formula)
             if not true_count[index]
         ]
@@ -270,11 +278,11 @@ def dpll(
                 var, value, position, flipped = decisions.pop()
                 undo(position)
                 if not flipped:
-                    log_debug(f"backtrack: try {original[var - 1]}={not value}")
+                    log_debug(f"backtrack: try {name(var)}={not value}")
                     decisions.append([var, not value, position, True])
                     assign(var if not value else -var, forced=False)
                     break
-                log_debug(f"both values of {original[var - 1]} failed")
+                log_debug(f"both values of {name(var)} failed")
             else:
                 # Every decision has been tried both ways.
                 return finish(None, "UNSAT")
@@ -291,6 +299,6 @@ def dpll(
         stats["decisions"] += 1
         decisions.append([var, True, len(trail), False])
         stats["max_depth"] = max(stats["max_depth"], len(decisions))
-        log_debug(f"choose variable {original[var - 1]}, try {original[var - 1]}=True")
+        log_debug(f"choose variable {name(var)}, try {name(var)}=True")
         log_progress()
         assign(var, forced=False)

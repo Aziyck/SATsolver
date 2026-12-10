@@ -267,6 +267,10 @@ class SparseNumberingTests(unittest.TestCase):
         self.assertEqual(solution, {400: True, 900: True, 700: True, 7_000: False})
         self.assertEqual(seen[0], ([[900, 700]], {400: True, 7_000: False}))
 
+        # A negative answer tries that variable False first, in the caller's numbers.
+        first_false = dpll([[400, 900]], choose_var_fn=lambda remaining, _: -abs(remaining[0][0]) if remaining else None)
+        self.assertEqual(first_false, {400: False, 900: True})
+
 
 def tracked_ids():
     """Ids of the objects the cyclic collector scans: gc.get_objects() leaves frozen ones out."""

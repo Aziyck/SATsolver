@@ -74,9 +74,9 @@ Everything below explains one line of this loop.
 Literals are stored at index `max_var + literal`, so one list covers
 `-max_var .. max_var`.
 
-These lists are as long as the largest variable number. The encoders use
-sparse, readable numbers, and a DIMACS file can name one variable
-10,000,000, so `cdcl()` first renumbers the variables 1..n in the same order
+These lists are indexed by variable number. The encoders use sparse,
+readable numbers, and a DIMACS file can name one variable 10,000,000, so
+`cdcl()` first renumbers the variables 1..n in the same order
 (`compact_numbering` in `solvers/formula.py`). The search is the same,
 because each heuristic breaks ties in the same order. The model and the
 debug lines use the original numbers again. DPLL and WalkSAT do the same.

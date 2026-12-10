@@ -58,8 +58,12 @@ every issue it is blocked by is closed, and it has no `needs-decision`
 label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
-No plan is in progress at the moment. A plan whose tasks are open is listed
-here, with its place in the order, until its last task closes.
+A plan whose tasks are open is listed here, with its place in the order,
+until its last task closes.
+
+1. [benchmark-import-manifest.md](benchmark-import-manifest.md): run a
+   benchmark again from an export manifest. It touches no solver code, so it
+   goes before solver-optimisations.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

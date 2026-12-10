@@ -35,10 +35,17 @@ def satisfies(clauses, model):
 class CDCLTests(unittest.TestCase):
     def test_restarts_option_accepts_enabled_like_walksat_flags(self):
         # The shared flag parser knows "enabled" (WalkSAT's adaptive_noise did already).
-        _, stats = cdcl([[1, 2], [-1, 2]], return_stats=True, logging_options={"restarts": "enabled"})
-        self.assertIn("restarts=luby", stats["solver_options"])
-        _, stats = cdcl([[1, 2], [-1, 2]], return_stats=True, logging_options={"restarts": "disabled"})
-        self.assertIn("restarts=off", stats["solver_options"])
+        # Pigeonhole 5 into 4 is UNSAT and needs many conflicts, so a restart
+        # every conflict shows in the count.
+        clauses = [[p * 4 + h + 1 for h in range(4)] for p in range(5)]
+        clauses += [[-(p * 4 + h + 1), -(q * 4 + h + 1)] for h in range(4) for p in range(5) for q in range(p + 1, 5)]
+        options = {"restart_strategy": "fixed", "restart_interval": 1}
+        _, stats = cdcl(clauses, return_stats=True, logging_options={**options, "restarts": "enabled"})
+        self.assertGreater(stats["restarts"], 0)
+        # Nothing reads a summary string of the options, so the solver builds none.
+        self.assertNotIn("solver_options", stats)
+        _, stats = cdcl(clauses, return_stats=True, logging_options={**options, "restarts": "disabled"})
+        self.assertEqual(stats["restarts"], 0)
 
     def test_lbd_counts_distinct_decision_levels(self):
         levels = [0, 8, 8, 5, 2]

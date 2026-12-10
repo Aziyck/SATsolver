@@ -621,7 +621,7 @@ def public_stats(stats: dict[str, Any]) -> dict[str, Any]:
 
     clean = {}
     for key, value in stats.items():
-        if key.startswith("_") or key in ("status", "solver_options"):
+        if key.startswith("_") or key == "status":
             continue
         if isinstance(value, (bool, int, str)) or value is None:
             clean[key] = value

@@ -28,6 +28,7 @@ import {
   IconChevronUp,
   IconCopy,
   IconDownload,
+  IconInfoCircle,
   IconListDetails,
   IconSettings,
   IconPlayerSkipForward,
@@ -64,6 +65,7 @@ import { AnswerView } from "../components/views/ProblemViews";
 import { draftFromRequest, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
+import { incompleteRuns, missingInformation } from "../lib/incomplete";
 import { interpreterOf } from "../lib/interpreter";
 import { formatValue } from "../lib/params";
 import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
@@ -111,6 +113,8 @@ export default function BenchmarkResults() {
       ),
     [jobId, job?.label, ownRows, compareBenchmarks],
   );
+
+  const selectedMissing = useMemo(() => (selectedRow ? missingInformation(selectedRow, rows) : []), [selectedRow, rows]);
 
   if (isLoading) return <Loader />;
   if (job && job.kind !== "benchmark") return <Navigate to={`/jobs/${job.id}`} replace />;
@@ -271,7 +275,7 @@ export default function BenchmarkResults() {
         </Tabs.Panel>
       </Tabs>
 
-      <RowDrawer row={selectedRow} jobId={jobId} request={job.request} catalog={catalog} onClose={() => setSelectedRow(null)} />
+      <RowDrawer row={selectedRow} missing={selectedMissing} jobId={jobId} request={job.request} catalog={catalog} onClose={() => setSelectedRow(null)} />
     </Stack>
   );
 }
@@ -397,6 +401,7 @@ function RunsTable({
   const [onlySuspicious, setOnlySuspicious] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "index", desc: false });
   const suspicious = useMemo(() => new Set(suspiciousRows(rows)), [rows]);
+  const incomplete = useMemo(() => incompleteRuns(rows), [rows]);
   const solvers = useMemo(() => [...new Set(rows.map((row) => row.solver_label))], [rows]);
   const statuses = useMemo(() => [...new Set(rows.map((row) => row.status))], [rows]);
 
@@ -528,6 +533,7 @@ function RunsTable({
             {virtualizer.getVirtualItems().map((item) => {
               const row = filtered[item.index];
               const flag = suspicious.has(row);
+              const missing = incomplete.get(row);
               return (
                 <div
                   key={item.key}
@@ -580,6 +586,11 @@ function RunsTable({
                     <Group gap={4} wrap="nowrap">
                       <RunStatusBadge status={row.status} size="xs" />
                       {flag ? <IconAlertTriangle size={14} color="var(--mantine-color-red-6)" aria-label="Suspicious answer" /> : null}
+                      {missing ? (
+                        <Tooltip label={`Missing: ${missing.join(", ")}`} withArrow>
+                          <IconInfoCircle size={14} color="var(--mantine-color-blue-6)" aria-label={`Incomplete run, missing: ${missing.join(", ")}`} />
+                        </Tooltip>
+                      ) : null}
                     </Group>
                   </Cell>
                   <Cell right>{formatSeconds(row.elapsed)}</Cell>
@@ -606,7 +617,7 @@ function Cell({ children, right = false }: { children: ReactNode; right?: boolea
   );
 }
 
-function RowDrawer({ row, jobId, request, catalog, onClose }: { row: BenchmarkRow | null; jobId: number; request: BenchmarkRequest; catalog: Catalog; onClose: () => void }) {
+function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { row: BenchmarkRow | null; missing: string[]; jobId: number; request: BenchmarkRequest; catalog: Catalog; onClose: () => void }) {
   const navigate = useNavigate();
   const sourceJob = row?.job_id ?? jobId;
   const own = row !== null && sourceJob === jobId;
@@ -636,6 +647,11 @@ function RowDrawer({ row, jobId, request, catalog, onClose }: { row: BenchmarkRo
             {row.expected ? <Badge variant="outline">expected {row.expected}</Badge> : null}
           </Group>
           {row.error ? <Alert color="red">{row.error}</Alert> : null}
+          {missing.length ? (
+            <Alert color="blue" title="Incomplete run" icon={<IconInfoCircle />}>
+              <Text size="sm">This run lacks: {missing.join(", ")}.</Text>
+            </Alert>
+          ) : null}
           {row.check_errors.length ? (
             <Alert color="red" title="Checks failed">
               {row.check_errors.map((error) => (

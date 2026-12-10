@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it } from "vitest";
-import { applyEvents, mergeJobSnapshot, mergeRowsSnapshot, trackFetch, useLive } from "./live";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyEvents, mergeJobSnapshot, mergeRowsSnapshot, startLiveConnection, trackFetch, useLive } from "./live";
+import type { ServerMessage } from "./types";
 import type { BenchmarkRow, JobDetail, JobSummary, RunEnvironment, SolveResult } from "./types";
 
 function summary(partial: Partial<JobSummary>): JobSummary {
@@ -170,11 +171,75 @@ describe("live events", () => {
     expect(useLive.getState().jobs[1]).toBeDefined();
   });
 
+  it("keeps no late log line of a deleted job, so a new job with its number streams its own lines", () => {
+    const client = new QueryClient();
+    const line = (n: number) => ({ type: "log" as const, job_id: 5, n, line: ["10:00:00", `line ${n}`] as [string, string] });
+    applyEvents([line(300), { type: "deleted", job_id: 5 }, line(301)], client);
+    applyEvents([line(302)], client);
+    applyEvents([{ type: "numbering_reset" }, { type: "job", job: summary({ id: 5, label: "J5" }) }, line(1), line(2)], client);
+    expect(useLive.getState().logs[5].map((entry) => entry.n)).toEqual([1, 2]);
+  });
+
+  it("drops a deleted job's lines that a late detail fetch put back, when the numbering restarts", () => {
+    const client = new QueryClient();
+    applyEvents([{ type: "deleted", job_id: 5 }], client);
+    useLive.getState().seedLogs(5, 1, [["10:00:00", "old 1"], ["10:00:00", "old 2"], ["10:00:00", "old 3"]]);
+    applyEvents([{ type: "numbering_reset" }, { type: "log", job_id: 5, n: 1, line: ["10:00:01", "new 1"] }], client);
+    expect(useLive.getState().logs[5]).toEqual([{ n: 1, line: ["10:00:01", "new 1"] }]);
+  });
+
   it("takes a deleted number again after a reconnect, which may have missed a numbering restart", () => {
     const client = new QueryClient();
     applyEvents([{ type: "deleted", job_id: 1 }], client);
     useLive.getState().setJobs([]);
     useLive.getState().upsertJob(summary({ rev: 1 }));
     expect(useLive.getState().jobs[1]).toBeDefined();
+  });
+});
+
+/** A stand-in for the browser's WebSocket: the test plays the server. */
+class FakeSocket {
+  static opened: FakeSocket[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((message: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  closed = false;
+  constructor() {
+    FakeSocket.opened.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  send(message: ServerMessage) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+}
+
+describe("live connection", () => {
+  beforeEach(() => {
+    FakeSocket.opened = [];
+    vi.stubGlobal("WebSocket", FakeSocket);
+    useLive.setState({ jobs: {}, logs: {}, deleted: {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("loads the server's job list again after a resync, which may have dropped a numbering restart", () => {
+    const stop = startLiveConnection(new QueryClient());
+    const first = FakeSocket.opened[0];
+    first.send({ type: "hello", version: "", jobs: [summary({ id: 1 })] });
+    first.send({ type: "batch", events: [{ type: "deleted", job_id: 1 }] });
+    // The dropped messages held a numbering restart and a new J1; only the resync arrives.
+    first.send({ type: "batch", events: [{ type: "resync" }] });
+
+    const second = FakeSocket.opened.at(-1)!;
+    expect(second).not.toBe(first);
+    expect(first.closed).toBe(true);
+    second.send({ type: "hello", version: "", jobs: [summary({ id: 1, title: "new" }), summary({ id: 2, label: "J2" })] });
+    second.send({ type: "batch", events: [{ type: "job", job: summary({ id: 1, rev: 2, title: "new", status: "running" }) }] });
+
+    const jobs = useLive.getState().jobs;
+    expect(Object.keys(jobs).map(Number)).toEqual([1, 2]);
+    expect(jobs[1].status).toBe("running");
+    stop();
   });
 });

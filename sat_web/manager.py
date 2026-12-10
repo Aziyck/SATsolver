@@ -725,6 +725,10 @@ class JobManager:
         if len(job.logs) == job.logs.maxlen:
             job.log_first += 1  # the append drops logs[0]
         job.logs.append(line)
+        if self.jobs.get(job.id) is not job:
+            # Deleted: its reader thread can still drain lines, and the browser would keep them
+            # under a number that a later job may take (#406). publish_job has the same check.
+            return
         number = job.log_first + len(job.logs) - 1
         now = time.monotonic()
         if now - job.log_window >= 1.0:

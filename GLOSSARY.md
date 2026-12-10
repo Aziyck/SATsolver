@@ -88,6 +88,8 @@ documents; this file only pins the meaning.
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |
 | export job | The job (kind `export`) that builds an extended export. It reads a snapshot of the source rows that the server wrote into its folder, is listed with the other jobs and keeps the zip. |
+| manifest | The `manifest.json` of an extended export: how it was made, and the full request of each benchmark. A minimal one, written by hand, holds only `format_version` and the benchmarks' labels and requests. |
+| import | Opening the benchmarks of a manifest in the builder, with the settings this app no longer knows dropped and listed. The new benchmark keeps its origin in `imported_from`. |
 | outdated export | A done extended export whose source rows or their CNF features changed after it was made, or whose source benchmark was deleted. An outdated export is never reused: the same export starts a new job. |
 
 ## Search solvers (DPLL, CDCL)

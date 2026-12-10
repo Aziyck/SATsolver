@@ -260,6 +260,22 @@ class ActionTests(ManagerCase):
 
         self.assertEqual([first.status, second.status, third.status], ["failed", "running", "running"])
 
+    def test_a_worker_that_cannot_start_logs_why_and_keeps_the_log(self):
+        # A36 (#137): the log ended at "Starting worker process..." and was empty after a restart.
+        manager = self.new_manager(max_parallel_jobs=1)
+        self.addCleanup(manager.store.close)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("no memory")
+
+        job = manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        lines = [text for _, text in job.logs]
+        self.assertIn("Could not start a worker process: no memory", lines)
+        self.assertEqual(lines[-1], "Job failed.")
+        record = next(record for record in manager.store.load_jobs() if record["id"] == job.id)
+        self.assertEqual([text for _, text in record["logs"]], lines)
+        manager.context.Queue.return_value.close.assert_called_once()
+
     def test_shutdown_after_a_worker_could_not_start_does_not_raise(self):
         # A real, unstarted Process: joining it raises AssertionError, as in A34.
         class Unstartable(mp.get_context("spawn").Process):

@@ -689,7 +689,12 @@ class JobManager:
             self._transition(job, "start_failed")
             job.error = f"Could not start a worker process: {exc}"
             job.finished_at = now_iso()
-            self._persist(job)
+            # Logged and saved as _record_end does, or the log ends at "Starting..." and is empty after a restart (#137).
+            self._log(job, job.error)
+            self._log(job, f"Job {job.status}.")
+            self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+            # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
+            event_queue.close()
             self.publish_job(job)
             return False
         job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")

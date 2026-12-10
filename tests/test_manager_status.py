@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_ROW, RunEvent
+from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import JobManager
 from sat_web.store import Store
@@ -345,6 +345,19 @@ class DeleteTests(ManagerCase):
         self.manager._finalize(job, 0)
 
         self.assertEqual([m["type"] for m in messages if m.get("job_id") == job.id or m.get("job", {}).get("id") == job.id], ["deleted"])
+
+    def test_a_deleted_job_publishes_no_late_log_lines(self):
+        # #406: the reader thread can still drain log events after the delete. In the browser,
+        # such a line came back under the deleted id and hid the log of a later job with that number.
+        job = self.job_in("running")
+        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+        messages = self.published()
+
+        self.manager.delete(job.id)
+        self.manager._apply(job, RunEvent(EVENT_LOG, "late line"))
+        self.manager._finalize(job, 0)
+
+        self.assertEqual([m["type"] for m in messages if m.get("job_id") == job.id], ["deleted"])
 
     def test_clear_with_ids_deletes_only_those_finished_jobs(self):
         # #367: one request deletes the finished jobs that the Jobs list shows.

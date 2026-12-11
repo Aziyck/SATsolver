@@ -55,10 +55,11 @@ by where it ran. Never read a transcript whole.
   >   out when it starts with `Stop hook feedback`,
   >   `Base directory for this skill`, `Another Claude session sent a message`,
   >   `<task-notification>`, `[Request interrupted by user`,
-  >   `<session-context`, `<relay`, `<system-note>` or `<agent-message`.
-  >   When it starts with one of these or with `<wake`, and holds a
-  >   `<wake`, report only the text of its `<message ... from="human">`
-  >   elements, and nothing when it has none.
+  >   `<session-context`, `<system-note>` or `<agent-message`.
+  >   When it starts with one of these, `<wake` or `<relay`, and holds a
+  >   `<wake` or `<relay`, report only the text of its
+  >   `<message ... from="human">` and `<relay ... from="human">` elements,
+  >   and nothing when it has none.
   > - `FAIL <tool name>: <text>` for each `tool_result` with `is_error` true.
   >   Take the tool name from the `tool_use` with the same id.
   > - Last, one line with the pages read and whether `has_more` was still

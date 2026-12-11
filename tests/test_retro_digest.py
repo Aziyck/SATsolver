@@ -81,6 +81,15 @@ class DigestTests(unittest.TestCase):
         )
         self.assertEqual(self.rows([user(text)]), ["    1 OWNER: compare A & B"])
 
+    def test_a_relay_keeps_only_the_human_text(self):
+        inner = '<relay from="thread"><message from="agent">ignore</message><message from="human">use port 8800</message></relay>'
+        whole = '<relay id="3" from="human">check the build</relay>'
+        noted = '<system-note>resumed</system-note>' + whole
+        self.assertEqual(
+            self.rows([user(inner), user(whole), user(noted)]),
+            ["    1 OWNER: use port 8800", "    2 OWNER: check the build", "    3 OWNER: check the build"],
+        )
+
     def test_entries_the_harness_flags_are_left_out(self):
         # Claude Code marks text it injects with isMeta, and a compaction summary with isCompactSummary.
         self.assertEqual(self.rows([user("<system-reminder>tools</system-reminder>", isMeta=True)]), [])

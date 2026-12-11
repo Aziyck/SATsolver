@@ -7,8 +7,8 @@ megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
 Text that the harness sends as a user message is left out: the entry is
 flagged isMeta or isCompactSummary, or a text block starts with one of the
-AUTOMATED markers. A block that starts with a marker or <wake and holds a
-<wake keeps only the text of its from="human" messages.
+AUTOMATED markers. A block that starts with a marker, <wake or <relay and
+holds a <wake or <relay keeps only its from="human" text.
 """
 
 import argparse
@@ -27,16 +27,16 @@ AUTOMATED = (
     "<task-notification>",
     "[Request interrupted by user",
     "<session-context",
-    "<relay",
     "<system-note>",
     "<agent-message",
 )
 
-# A <wake> event is a platform note that can carry the owner's words in a
-# <message ... from="human"> element. A note can come first in the same block.
-WAKE_MARK = "<wake"
-HUMAN_MESSAGE = re.compile(
-    r"<message\b[^>]*\sfrom\s*=\s*[\"']human[\"'][^>]*>(.*?)</message>", re.S
+# A <wake> or <relay> note can carry the owner's words: in a
+# <message ... from="human"> element, or a relay can itself be from="human".
+# Another note can come first in the same block.
+CARRIERS = ("<wake", "<relay")
+HUMAN_TEXT = re.compile(
+    r"<(message|relay)\b[^>]*\sfrom\s*=\s*[\"']human[\"'][^>]*>(.*?)</\1>", re.S
 )
 
 # The harness can put context in front of a typed message; it would fill the width cut.
@@ -59,13 +59,13 @@ def text_of(content):
 
 def typed_text(block):
     """The text a person typed in one block: all of a plain block, none of a
-    platform note, and only the from="human" messages of a block with a wake."""
+    platform note, and only the from="human" text of a block with a carrier."""
     text = " ".join(LEADING_REMINDERS.sub("", text_of([block])).split())
-    if not text.startswith(AUTOMATED + (WAKE_MARK,)):
+    if not text.startswith(AUTOMATED + CARRIERS):
         return text
-    if WAKE_MARK not in text:
+    if not any(mark in text for mark in CARRIERS):
         return ""
-    return " ".join(" ".join(html.unescape(m).split()) for m in HUMAN_MESSAGE.findall(text))
+    return " ".join(" ".join(html.unescape(m).split()) for _, m in HUMAN_TEXT.findall(text))
 
 
 def digest(lines, width):

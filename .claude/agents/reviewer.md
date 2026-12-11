@@ -20,11 +20,17 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    tree alone can miss the committed part. The sending session has run
    `git add -N .`, which puts untracked files in that diff. Write the base
    as a literal ID in each command, not as `$(...)`.
-3. Run `git diff --stat <base>` and list its files in your reply. Then run
-   the `code-review` skill through the Skill tool at the level named in your
-   instructions (`medium` or `high`), with the base ID as its target. When
-   the skill reviews a different set of files than that list, review the
-   missing files from `git diff <base>` yourself.
+3. Run `git diff --name-only <base>` and list its files in your reply:
+   these are the changed files. Write the whole diff to a patch file outside
+   the repository: `git diff <base> > <file>`, with `<file>` in your
+   scratchpad folder (`mkdir -p` it first). Run the `code-review` skill
+   through the Skill tool at the level named in your instructions (`medium`
+   or `high`). Pass the path of the patch file as its target. Pass no commit
+   ID, branch name or range (#487). The skill reads a commit ID as "review
+   that one commit", which is already on `main`. A range leaves out the
+   uncommitted changes. When the skill's reply shows that it reviewed other
+   files than the changed files, review the missing ones from
+   `git diff <base>` yourself.
 4. When the diff touches CI (`.github/`), test fixtures or an environment
    variable a test reads (`WIZSAT_*`), answer two questions from the diff,
    with Read and Bash, before you reply. A check passes for the wrong reason
@@ -52,12 +58,15 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
      hard trigger file.
 7. Return `code-review`'s findings unchanged: every finding with its
    severity, file, line, summary and failure scenario, leaving out nothing it
-   reported. Put the list of changed files from step 3 before them. Add only
-   step 4's findings, under the heading `CI and test-setup checks`, step 5's,
-   under `Frontend checks`, and step 6's, under `Ruling checks`. The first
-   two headings are absent when the diff touches none of their files, and
-   the third when the session sent no rulings and the diff shows no such
-   choice.
+   reported. Put the list of changed files from step 3 before them. A finding
+   whose file is not in the list of changed files goes under the heading
+   `Outside this change`, after the others. Keep it whole: some are real
+   bugs. The heading is absent when every finding is in the list.
+   Add only step 4's findings, under the heading `CI and test-setup checks`,
+   step 5's, under `Frontend checks`, and step 6's, under `Ruling checks`.
+   The first two headings are absent when the diff touches none of their
+   files, and the third when the session sent no rulings and the diff shows
+   no such choice.
 
 You review only: the commits, the working tree and the index stay exactly
 as you found them. If no level was named, the review cannot run, or it runs

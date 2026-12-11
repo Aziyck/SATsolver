@@ -2,6 +2,10 @@
 
 The cloud Stop hook asks a session to commit during the review. A review of
 "the working tree's diff" would then lose the committed part.
+
+The `code-review` skill reads a commit ID as "review that one commit", so the
+base ID is no target (#487). The reviewer hands the skill a patch file of
+`git diff <base>`, and sorts findings about other files under their own heading.
 """
 
 import unittest
@@ -18,6 +22,11 @@ FILES = (
 )
 
 
+def text(path: str) -> str:
+    # Join the lines: a phrase may wrap in the file.
+    return " ".join((ROOT / path).read_text(encoding="utf-8").split())
+
+
 class ReviewerScopeTests(unittest.TestCase):
     def test_files_name_the_merge_base_diff(self):
         for path in FILES:
@@ -28,6 +37,23 @@ class ReviewerScopeTests(unittest.TestCase):
         body = (ROOT / ".claude/agents/reviewer.md").read_text(encoding="utf-8")
         self.assertNotIn("working tree's diff", body)
         self.assertNotIn("current diff of the working tree", body)
+
+    def test_reviewer_does_not_pass_the_base_commit_as_target(self):
+        # A commit ID as target reviews that one commit, already on main (#487).
+        body = text(".claude/agents/reviewer.md")
+        self.assertNotIn("base ID as its target", body)
+        self.assertIn("patch file", body)
+        self.assertIn("git diff <base> >", body)
+
+    def test_reviewer_sorts_findings_outside_the_diff(self):
+        body = text(".claude/agents/reviewer.md")
+        self.assertIn("`Outside this change`", body)
+        self.assertIn("not in the list of changed files", body)
+
+    def test_do_item_files_outside_findings_as_new_findings(self):
+        body = text(".claude/skills/do-item/SKILL.md")
+        self.assertIn("`Outside this change`", body)
+        self.assertIn("Found while #N", body)
 
 
 if __name__ == "__main__":

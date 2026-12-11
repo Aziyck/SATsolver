@@ -201,7 +201,11 @@ baseline, the tests pass and the conflicts column matches it.
    the owner to run `/code-review <level>` on that model and wait for the
    findings. Check each finding against the code: fix the ones that hold,
    file a holding one outside this item as a new finding, and list the rest
-   with the reason for `write-pr`.
+   with the reason for `write-pr`. The reviewer puts findings about files
+   the diff does not change under `Outside this change`. Fix one there that
+   this item's change caused, such as a caller it broke. File the others
+   that hold through the `to-issues` skill, each as a standalone issue that
+   says `Found while #N`.
 3. **Checks.** Run every check of "Before you finish" in `AGENTS.md` that
    applies, once, after the last edit, plus the plan's own rules (for a
    "same search" task: the conflicts column matches the baseline).

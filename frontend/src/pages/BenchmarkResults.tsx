@@ -1,9 +1,7 @@
 import {
   Alert,
-  Badge,
   Button,
   Card,
-  Drawer,
   Group,
   Loader,
   MultiSelect,
@@ -27,7 +25,6 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconCopy,
-  IconDownload,
   IconInfoCircle,
   IconListDetails,
   IconSettings,
@@ -37,14 +34,13 @@ import {
   IconSearch,
   IconTable,
   IconTrash,
-  IconWand,
 } from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { api, urls } from "../api/client";
+import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
 import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
@@ -56,19 +52,16 @@ import {
   type ChartSettings,
 } from "../components/charts/BenchmarkCharts";
 import { MeasureSelect } from "../components/charts/MeasureSelect";
-import { BenchmarkSetup, entryForRow } from "../components/BenchmarkSetup";
-import { CnfFeaturesSection } from "../components/CnfFeaturesSection";
+import { BenchmarkSetup } from "../components/BenchmarkSetup";
 import { ExportButtons } from "../components/ExportButtons";
-import { FactsList, LogViewer, StatTile } from "../components/Display";
+import { LogViewer, StatTile } from "../components/Display";
 import { ImportOrigin } from "../components/ImportOrigin";
-import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
-import { AnswerView } from "../components/views/ProblemViews";
+import { RowDrawer } from "../components/BenchmarkRowDrawer";
 import { draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { incompleteRuns, missingInformation } from "../lib/incomplete";
 import { interpreterOf } from "../lib/interpreter";
-import { formatValue } from "../lib/params";
 import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { usePersistentState } from "../lib/storage";
@@ -616,121 +609,5 @@ function Cell({ children, right = false }: { children: ReactNode; right?: boolea
     <div role="cell" style={{ minWidth: 0, textAlign: right ? "right" : undefined, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
       {children}
     </div>
-  );
-}
-
-export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { row: BenchmarkRow | null; missing: string[]; jobId: number; request: BenchmarkRequest; catalog: Catalog; onClose: () => void }) {
-  const navigate = useNavigate();
-  const sourceJob = row?.job_id ?? jobId;
-  const own = row !== null && sourceJob === jobId;
-  const caseQuery = useQuery({
-    queryKey: ["case", sourceJob, row?.index],
-    queryFn: () => api.rowCase(sourceJob, row!.index),
-    enabled: row !== null,
-    staleTime: Infinity,
-  });
-  const problem = catalog.problems.find((item) => item.key === row?.problem);
-  const solverSpec = catalog.solvers.find((item) => item.key === row?.solver);
-  const entry = row && own ? entryForRow(request, row.index) : undefined;
-
-  return (
-    <Drawer opened={row !== null} onClose={onClose} position="right" size="xl" title={row ? <Text fw={650}>{row.case_label}</Text> : null}>
-      {row && problem ? (
-        <Stack gap="md">
-          <Group gap="xs">
-            <RunStatusBadge status={row.status} size="lg" />
-            <Badge variant="default">{row.solver_label}</Badge>
-            <Badge variant="default">{formatSeconds(row.elapsed)}</Badge>
-            {row.verified ? (
-              <Badge color="green" variant="light">
-                verified
-              </Badge>
-            ) : null}
-            {row.expected ? <Badge variant="outline">expected {row.expected}</Badge> : null}
-          </Group>
-          {row.error ? <Alert color="red">{row.error}</Alert> : null}
-          {missing.length ? (
-            <Alert color="blue" title="Incomplete run" icon={<IconInfoCircle />}>
-              <Text size="sm">This run lacks: {missing.join(", ")}.</Text>
-            </Alert>
-          ) : null}
-          {row.check_errors.length ? (
-            <Alert color="red" title="Checks failed">
-              {row.check_errors.map((error) => (
-                <Text key={error} size="sm">
-                  {error}
-                </Text>
-              ))}
-            </Alert>
-          ) : null}
-          {row.rule ? (
-            <Text size="sm" c="dimmed">
-              Limit applied: {row.rule}
-            </Text>
-          ) : null}
-          <FactsList
-            facts={[
-              { label: "Problem", value: problem.title },
-              ...Object.entries(row.params)
-                .filter(([name]) => name !== "problem" && name !== "benchmark")
-                .map(([name, value]) => ({ label: name, value: formatValue(value) })),
-              { label: "Repeat", value: row.repeat },
-              { label: "CNF variables", value: row.variables },
-              { label: "CNF clauses", value: row.clauses },
-              { label: "Time limit", value: row.timeout === null ? "none" : formatSeconds(row.timeout) },
-            ]}
-          />
-          <CnfFeaturesSection instance={row} />
-          {Object.keys(row.stats).length ? <StatsTable stats={row.stats} /> : null}
-          {solverSpec ? (
-            <Paper withBorder p="md" radius="md">
-              <Text fw={600} size="sm" mb="xs">
-                Solver settings
-              </Text>
-              {entry && entry.solver === row.solver ? (
-                <SolverSettingsTable spec={solverSpec} options={entry.options} />
-              ) : (
-                <Text size="sm" c="dimmed">
-                  This run belongs to {row.benchmark_label}; open that benchmark's Setup tab for its settings.
-                </Text>
-              )}
-            </Paper>
-          ) : null}
-          <Group gap="xs">
-            <Button
-              leftSection={<IconWand size={16} />}
-              variant="light"
-              disabled={!caseQuery.data}
-              onClick={() => navigate(`/solve/${row.problem}`, { state: { params: caseQuery.data?.params } })}
-            >
-              Open in Solve
-            </Button>
-            <Button component="a" href={urls.rowCnf(sourceJob, row.index)} variant="default" leftSection={<IconDownload size={16} />}>
-              Download CNF
-            </Button>
-          </Group>
-          <Paper withBorder p="md" radius="md">
-            <Text fw={600} size="sm" mb="xs">
-              {row.decoded ? "Answer" : "Input"}
-            </Text>
-            {/* A SAT run always decodes; none stored means the server dropped a large answer (MAX_ROW_DECODED_CHARS) or the benchmark predates it. */}
-            {row.status === "SAT" && !row.decoded ? (
-              <Text size="sm" c="dimmed" mb="xs">
-                This run has no stored answer: it was too large to keep, or the benchmark is older than stored answers. The input is shown without a solution.
-              </Text>
-            ) : null}
-            {caseQuery.isLoading ? (
-              <Loader size="sm" />
-            ) : caseQuery.data ? (
-              <AnswerView view={problem.result_view} visual={caseQuery.data.instance.visual} decoded={row.decoded} />
-            ) : (
-              <Text size="sm" c="dimmed">
-                Could not rebuild this case{own ? "" : " (it belongs to another run)"}.
-              </Text>
-            )}
-          </Paper>
-        </Stack>
-      ) : null}
-    </Drawer>
   );
 }

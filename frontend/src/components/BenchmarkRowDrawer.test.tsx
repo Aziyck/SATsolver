@@ -6,7 +6,7 @@ import { CATEGORICAL } from "../lib/palette";
 import { catalog } from "../test/catalog";
 import { row } from "../test/rows";
 import { renderWithApp } from "../test/render";
-import { RowDrawer } from "./BenchmarkResults";
+import { RowDrawer } from "./BenchmarkRowDrawer";
 
 // Cytoscape draws on a canvas that jsdom lacks. The fake keeps what the page hands to the graph.
 const drawn = vi.hoisted(() => ({ elements: [] as ElementDefinition[] }));
@@ -73,6 +73,13 @@ describe("the details of a benchmark run", () => {
     expect(screen.getByText(/has no stored answer/)).toBeTruthy();
     expect(screen.getByText("Input")).toBeTruthy();
     expect(screen.queryAllByLabelText(/^Queen at/)).toHaveLength(0);
+  });
+
+  it("leaves the reason to the checks when the decoder failed", () => {
+    open(row({ problem: "n_queens", status: "SAT", decoded: null, verified: false, check_errors: ["decoding failed: boom"] }), "queens", { size: 4 });
+
+    expect(screen.getByText("decoding failed: boom")).toBeTruthy();
+    expect(screen.queryByText(/has no stored answer/)).toBeNull();
   });
 
   it("gives no such explanation for a run that has no answer by nature", () => {

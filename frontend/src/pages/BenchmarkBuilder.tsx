@@ -139,6 +139,8 @@ export default function BenchmarkBuilder() {
             <Button
               variant="default"
               leftSection={<IconDownload size={16} />}
+              // The import blocks an entry that fails validation, so a form with errors would not open again.
+              disabled={Boolean(plan.error)}
               onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
             >
               Save as manifest

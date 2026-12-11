@@ -204,4 +204,15 @@ describe("Saving the builder form as a manifest", () => {
     expect(file.benchmarks[0].request.repeats).toBe(4);
     expect(calls.filter((call) => call.method === "POST" && call.url === "/api/jobs")).toHaveLength(0);
   });
+
+  it("cannot save a form with errors, because the import would list it as blocked", async () => {
+    stubServer();
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    const save = () => screen.getByRole("button", { name: "Save as manifest" }) as HTMLButtonElement;
+    await waitFor(() => expect(save().disabled).toBe(false));
+
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
+    expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+  });
 });

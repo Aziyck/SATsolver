@@ -97,7 +97,8 @@ export interface ImportedFrom {
 
 /**
  * One benchmark of an imported manifest. An open one has its cleaned request: a hand-written file can leave
- * settings out, and the builder fills them with their defaults. A blocked one keeps the request as the file gave
+ * settings out, and the builder fills them with the server's defaults (a left-out time limit is the catalog's
+ * benchmark_timeout, an explicit null is none). A blocked one keeps the request as the file gave
  * it, which can be anything (null when the entry has none).
  */
 export type ManifestBenchmark = { label: string; dropped: string[] } & (

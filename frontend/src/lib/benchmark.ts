@@ -116,7 +116,8 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
       };
     }),
     repeats: request.repeats ?? 1,
-    timeout: request.timeout ?? "",
+    // A left-out timeout is the server's default limit; an explicit null is "none" (blank field).
+    timeout: "timeout" in request ? (request.timeout ?? "") : catalog.defaults.benchmark_timeout,
     seed: request.seed ?? "",
     logLevel: request.log_level ?? "normal",
     rules: (request.rules ?? []).map((rule) => ({ ...rule })),

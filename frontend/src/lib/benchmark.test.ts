@@ -47,6 +47,18 @@ describe("benchmark drafts", () => {
     expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
   });
 
+  it("gives a request without timeout the catalog's time limit, and keeps an explicit null as none", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }] };
+
+    // The server plans such a request with DEFAULT_TIMEOUT, so the builder must show the same limit.
+    expect(draftFromRequest(catalog, base).timeout).toBe(30);
+    expect(draftFromRequest(catalog, { ...base, timeout: null }).timeout).toBe("");
+    expect(draftFromRequest(catalog, { ...base, timeout: 5 }).timeout).toBe(5);
+    // The other left-out settings already match the server: one repeat, no rules, a fresh seed (blank field).
+    const draft = draftFromRequest(catalog, base);
+    expect([draft.repeats, draft.rules, draft.seed]).toEqual([1, [], ""]);
+  });
+
   it("sends measure_memory only when the draft asks for it, and copies it back from a request", () => {
     const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
     const draft = draftFromRequest(catalog, base);

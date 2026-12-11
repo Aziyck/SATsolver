@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { BenchmarkRequest, Catalog, RunEnvironment, SolverSpec } from "../api/types";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
-import { BenchmarkSetup, entryForRow } from "./BenchmarkSetup";
+import { BenchmarkSetup } from "./BenchmarkSetup";
 
 const CDCL: SolverSpec = {
   key: "cdcl",
@@ -97,22 +97,5 @@ describe("BenchmarkSetup", () => {
     renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }], rules)} catalog={CATALOG} environment={null} />);
     expect(screen.getByText("CDCL: skip from 200 variables")).toBeTruthy();
     expect(screen.queryByText(/^None: every solver/)).toBeNull();
-  });
-});
-
-describe("entryForRow", () => {
-  // Rows are numbered case index x number of solvers + solver position.
-  it.each([
-    { entries: 1, rows: [0, 1, 2], positions: [0, 0, 0] },
-    { entries: 2, rows: [0, 1, 2, 3], positions: [0, 1, 0, 1] },
-    { entries: 3, rows: [0, 1, 2, 3, 4, 5, 7], positions: [0, 1, 2, 0, 1, 2, 1] },
-  ])("maps rows to solver entries with $entries entries", ({ entries, rows, positions }) => {
-    const solvers = Array.from({ length: entries }, (_, position) => ({ solver: "cdcl", label: `entry ${position}` }));
-    const req = request(solvers);
-    expect(rows.map((row) => entryForRow(req, row)?.label)).toEqual(positions.map((position) => `entry ${position}`));
-  });
-
-  it("has no entry when the request lists no solvers", () => {
-    expect(entryForRow(request([]), 0)).toBeUndefined();
   });
 });

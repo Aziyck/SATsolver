@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { Catalog } from "../api/types";
+import type { BenchmarkRequest, Catalog } from "../api/types";
+import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { row } from "../test/rows";
 import {
   draftForCopy,
   draftFromRequest,
+  entryForRow,
   isGraphSuite,
   isVisibleSweep,
   manifestFromDraft,
   mergeBenchmarks,
   requestFromDraft,
+  ruleText,
   sweepValue,
 } from "./benchmark";
 
@@ -199,5 +202,37 @@ describe("merging the rows of compared benchmarks", () => {
 
     expect(own.rows[0].benchmark_label).toBeUndefined();
     expect(own.rows[0].params).toEqual({ ratio: 3 });
+  });
+});
+
+describe("entryForRow", () => {
+  const request = (solvers: BenchmarkRequest["solvers"]): BenchmarkRequest => ({ problems: ["sudoku"], segments: [{}], solvers, repeats: 1, timeout: 10, rules: [] });
+
+  // Rows are numbered case index x number of solvers + solver position.
+  it.each([
+    { entries: 1, rows: [0, 1, 2], positions: [0, 0, 0] },
+    { entries: 2, rows: [0, 1, 2, 3], positions: [0, 1, 0, 1] },
+    { entries: 3, rows: [0, 1, 2, 3, 4, 5, 7], positions: [0, 1, 2, 0, 1, 2, 1] },
+  ])("maps rows to solver entries with $entries entries", ({ entries, rows, positions }) => {
+    const solvers = Array.from({ length: entries }, (_, position) => ({ solver: "cdcl", label: `entry ${position}` }));
+    const req = request(solvers);
+    expect(rows.map((index) => entryForRow(req, index)?.label)).toEqual(positions.map((position) => `entry ${position}`));
+  });
+
+  it("has no entry when the request lists no solvers", () => {
+    expect(entryForRow(request([]), 0)).toBeUndefined();
+  });
+});
+
+describe("ruleText", () => {
+  const cat = catalog({ solvers: [{ key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] }] });
+
+  it("says skip, or the time cap, from the variable count", () => {
+    expect(ruleText({ solver: "cdcl", action: "skip", min_variables: 200, seconds: null }, cat)).toBe("CDCL: skip from 200 variables");
+    expect(ruleText({ solver: "cdcl", action: "cap", min_variables: 50, seconds: 2 }, cat)).toBe("CDCL: cap the time at 2.00 s from 50 variables");
+  });
+
+  it("falls back to the solver key when the catalog does not know it", () => {
+    expect(ruleText({ solver: "mystery", action: "skip", min_variables: 1, seconds: null }, cat)).toBe("mystery: skip from 1 variables");
   });
 });

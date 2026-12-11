@@ -1,4 +1,5 @@
-import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, Rule } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, Rule, SolverEntry } from "../api/types";
+import { formatSeconds } from "./format";
 import { cloneValue, defaultValues, isNumericKind, type Values } from "./params";
 
 export interface SolverDraft {
@@ -208,4 +209,17 @@ export function mergeBenchmarks(own: BenchmarkRows, compared: readonly Benchmark
       params: { ...row.params, ...(suite ? { problem: row.problem } : {}), ...(comparing ? { benchmark: benchmark.label } : {}) },
     })),
   );
+}
+
+/** A limit rule in words, for the Setup tab. */
+export function ruleText(rule: Rule, catalog: Catalog): string {
+  const solver = catalog.solvers.find((item) => item.key === rule.solver)?.title ?? rule.solver;
+  const action = rule.action === "skip" ? "skip" : `cap the time at ${formatSeconds(rule.seconds ?? 0)}`;
+  return `${solver}: ${action} from ${rule.min_variables} variables`;
+}
+
+/** The solver entry that produced a row: rows are numbered case * solvers + position. */
+export function entryForRow(request: BenchmarkRequest, rowIndex: number): SolverEntry | undefined {
+  const solvers = request.solvers ?? [];
+  return solvers.length ? solvers[rowIndex % solvers.length] : undefined;
 }

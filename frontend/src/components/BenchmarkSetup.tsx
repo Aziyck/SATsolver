@@ -1,21 +1,10 @@
 import { Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import type { BenchmarkRequest, Catalog, Interpreter, Rule, RunEnvironment, SolverEntry } from "../api/types";
+import type { BenchmarkRequest, Catalog, Interpreter, RunEnvironment } from "../api/types";
+import { ruleText } from "../lib/benchmark";
 import { formatSeconds } from "../lib/format";
 import { interpreterOf } from "../lib/interpreter";
 import { FactsList } from "./Display";
 import { MachineBlock, SolverSettingsTable } from "./SolverSettingsTable";
-
-export function ruleText(rule: Rule, catalog: Catalog): string {
-  const solver = catalog.solvers.find((item) => item.key === rule.solver)?.title ?? rule.solver;
-  const action = rule.action === "skip" ? "skip" : `cap the time at ${formatSeconds(rule.seconds ?? 0)}`;
-  return `${solver}: ${action} from ${rule.min_variables} variables`;
-}
-
-/** The solver entry that produced a row: rows are numbered case * solvers + position. */
-export function entryForRow(request: BenchmarkRequest, rowIndex: number): SolverEntry | undefined {
-  const solvers = request.solvers ?? [];
-  return solvers.length ? solvers[rowIndex % solvers.length] : undefined;
-}
 
 /** Everything a benchmark ran with: run-wide settings, limit rules, the machine and each solver's options. */
 export function BenchmarkSetup({

@@ -63,7 +63,7 @@ import { FactsList, LogViewer, StatTile } from "../components/Display";
 import { ImportOrigin } from "../components/ImportOrigin";
 import { SolverSettingsTable, StatsTable } from "../components/SolverSettingsTable";
 import { AnswerView } from "../components/views/ProblemViews";
-import { draftFromRequest, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
+import { draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { incompleteRuns, missingInformation } from "../lib/incomplete";
@@ -144,7 +144,7 @@ export default function BenchmarkResults() {
       return;
     }
     try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draftFromRequest(catalog, request), title: `${job.title} (copy)` }));
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draftForCopy(catalog, request, `${job.title} (copy)`)));
     } catch {
       // ignore storage errors
     }

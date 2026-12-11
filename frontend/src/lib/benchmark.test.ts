@@ -3,7 +3,7 @@ import type { Catalog } from "../api/types";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { row } from "../test/rows";
-import { draftFromRequest, isGraphSuite, isVisibleSweep, mergeBenchmarks, requestFromDraft, sweepValue } from "./benchmark";
+import { draftForCopy, draftFromRequest, isGraphSuite, isVisibleSweep, mergeBenchmarks, requestFromDraft, sweepValue } from "./benchmark";
 
 describe("field visibility", () => {
   it("treats swept choices as any-of", () => {
@@ -57,6 +57,30 @@ describe("benchmark drafts", () => {
     expect(requestFromDraft(catalog, { ...draft, measureMemory: undefined }).measure_memory).toBe(false);
     expect(draftFromRequest(catalog, { ...base, measure_memory: true }).measureMemory).toBe(true);
     expect(draftFromRequest(catalog, base).measureMemory).toBe(false);
+  });
+
+  it("keeps imported_from through the round trip, and sends none for a draft that has none", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
+    const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: null, dropped: ["solvers.0.options.noise"] };
+
+    const draft = draftFromRequest(catalog, { ...base, imported_from: origin });
+    expect(draft.importedFrom).toEqual(origin);
+    expect(requestFromDraft(catalog, draft).imported_from).toEqual(origin);
+    // A draft stored before the setting existed, and a benchmark that was not imported, send no key at all.
+    expect("imported_from" in requestFromDraft(catalog, draftFromRequest(catalog, base))).toBe(false);
+    // The draft survives the localStorage round trip of the builder.
+    expect(JSON.parse(JSON.stringify(draft)).importedFrom).toEqual(origin);
+  });
+
+  it("makes the copy of a past benchmark without its origin, so the copy shows no origin line", () => {
+    const origin = { label: "J8", id: 8, exported_at: null, fingerprint: null, dropped: [] };
+    const request = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 2, timeout: 5, rules: [], imported_from: origin };
+
+    const copy = draftForCopy(catalog, request, "J8 (copy)");
+    expect(copy.title).toBe("J8 (copy)");
+    expect(copy.repeats).toBe(2);
+    expect(copy.importedFrom).toBeUndefined();
+    expect("imported_from" in requestFromDraft(catalog, copy)).toBe(false);
   });
 
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {

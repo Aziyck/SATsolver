@@ -178,3 +178,50 @@ test("a column of the runs table can be resized, and keeps its width after a rel
   await handle.dblclick();
   await expect.poll(width).toBeCloseTo(before, 0);
 });
+
+test("an imported benchmark opens in the builder, starts, and its request records where it came from", async ({ page }) => {
+  const manifest = {
+    format_version: 1,
+    exported_at: "2026-11-19T10:03:00+00:00",
+    benchmarks: [
+      {
+        label: "J8",
+        id: 8,
+        // "bogus" is an option no solver has: the import drops it and says so.
+        request: { problems: ["n_queens"], segments: [{ size: "4..5" }], solvers: [{ solver: "cdcl", options: { bogus: 1 } }], seed: 1 },
+      },
+      { label: "Old solver", request: { problems: ["n_queens"], segments: [{ size: 4 }], solvers: ["minisat"] } },
+    ],
+  };
+  await page.goto("/benchmarks");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "manifest.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(manifest)),
+  });
+  await expect(page.getByText("Unknown solver: minisat")).toBeVisible();
+
+  await page.getByRole("button", { name: "Open in builder" }).click();
+  await expect(page).toHaveURL(/\/benchmarks\/new$/);
+  await expect(page.getByLabel("Name")).toHaveValue("J8");
+  await expect(page.getByRole("note")).toContainText("solvers.0.options.bogus");
+
+  const created = page.waitForResponse((response) => response.url().endsWith("/api/jobs") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Start benchmark" }).click();
+  const id = (await (await created).json()).id;
+  await expect(page).toHaveURL(new RegExp(`/benchmarks/${id}$`));
+
+  const stored = await (await page.request.get(`/api/jobs/${id}/request`)).json();
+  expect(stored.imported_from).toEqual({
+    label: "J8",
+    id: 8,
+    exported_at: "2026-11-19T10:03:00+00:00",
+    fingerprint: null,
+    dropped: ["solvers.0.options.bogus"],
+  });
+  await expect(page.getByText(/Imported from J8/)).toBeVisible();
+
+  // The list is still there for the next benchmark.
+  await page.getByRole("button", { name: "Benchmarks" }).click();
+  await expect(page.getByText("Unknown solver: minisat")).toBeVisible();
+});

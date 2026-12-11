@@ -8,6 +8,8 @@ import { theme } from "../theme";
 export interface AppRenderOptions extends Omit<RenderOptions, "wrapper"> {
   /** Server data the component reads through React Query, e.g. [["job", 7], job]. */
   queryData?: Array<[QueryKey, unknown]>;
+  /** The router's history, for a test that renders several routes. Default: one entry at "/". */
+  initialEntries?: string[];
 }
 
 /**
@@ -16,7 +18,7 @@ export interface AppRenderOptions extends Omit<RenderOptions, "wrapper"> {
  * retries, so one test's cache or a failing stub never leaks into another.
  * Seeded queryData never goes stale: tests have no server to refetch from.
  */
-export function renderWithApp(ui: ReactElement, { queryData = [], ...options }: AppRenderOptions = {}) {
+export function renderWithApp(ui: ReactElement, { queryData = [], initialEntries, ...options }: AppRenderOptions = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   for (const [key, data] of queryData) queryClient.setQueryData(key, data);
   function Wrapper({ children }: { children: ReactNode }) {
@@ -24,7 +26,7 @@ export function renderWithApp(ui: ReactElement, { queryData = [], ...options }: 
     return (
       <MantineProvider theme={theme} env="test">
         <QueryClientProvider client={queryClient}>
-          <MemoryRouter>{children}</MemoryRouter>
+          <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
         </QueryClientProvider>
       </MantineProvider>
     );

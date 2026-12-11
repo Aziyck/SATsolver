@@ -1,0 +1,172 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JobSummary, ManifestImport } from "../api/types";
+import { catalog } from "../test/catalog";
+import { field } from "../test/fields";
+import { renderWithApp } from "../test/render";
+import BenchmarkBuilder from "./BenchmarkBuilder";
+import BenchmarksPage from "./BenchmarksPage";
+
+const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: "ab".repeat(32), dropped: ["solvers.0.options.noise"] };
+const manifest: ManifestImport = {
+  format_version: 1,
+  benchmarks: [
+    {
+      label: "J8",
+      request: {
+        problems: ["n_queens"],
+        segments: [{ size: 6 }],
+        solvers: [{ solver: "probsat", options: {} }],
+        repeats: 3,
+        timeout: 7,
+        seed: 5,
+        imported_from: origin,
+      },
+      dropped: origin.dropped,
+      blocked: null,
+    },
+    { label: "Old solver", request: { problems: ["n_queens"] }, dropped: [], blocked: "Unknown solver: minisat" },
+  ],
+};
+
+const createdJob: JobSummary = {
+  id: 9, rev: 1, label: "J9", kind: "benchmark", title: "Started job", status: "queued", created_at: "2026-12-10T10:00:00+00:00",
+  started_at: null, finished_at: null, progress: { current: 0, total: 0, message: "" }, row_count: 0, problems: ["n_queens"], solver: null,
+  interpreter: null, result_status: null, verified: null, elapsed: null, error: null, export: null, outdated: false,
+};
+
+const testCatalog = catalog({
+  problems: [
+    {
+      key: "n_queens",
+      title: "N-Queens",
+      summary: "",
+      description: "",
+      category: "",
+      image: null,
+      result_view: "assignment",
+      graph_based: false,
+      fields: [field({ name: "size", label: "Board size", kind: "int", default: 8, sweepable: true, min: 1 })],
+    },
+  ],
+  // cdcl: the builder's empty draft starts on it, and the form is built before the import fills it.
+  solvers: [
+    { key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] },
+    { key: "probsat", title: "ProbSAT", complete: false, summary: "", description: "", fields: [] },
+  ],
+});
+
+/** Stub the server: the manifest and the plan answer fine, the plan refuses a negative time limit as the server does, and every call is logged. */
+function stubServer() {
+  const calls: Array<{ method: string; url: string; body: { request: Record<string, unknown> } }> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method: init?.method ?? "GET", url, body });
+    if (url === "/api/benchmarks/manifest") return new Response(JSON.stringify(manifest));
+    if (url === "/api/benchmarks/plan") {
+      if (Number(body.request.timeout) < 0) {
+        return new Response(JSON.stringify({ detail: "Fix the highlighted fields.", errors: { timeout: "must not be negative" } }), { status: 422 });
+      }
+      return new Response(JSON.stringify({ runs: 3, cases: 1, solvers: ["ProbSAT"], workers: 1, measure_memory: false, rules: [], sample: [], largest: null }));
+    }
+    if (url === "/api/jobs") return new Response(JSON.stringify(createdJob), { status: 201 });
+    return new Response("{}", { status: 404 });
+  });
+  return calls;
+}
+
+function renderApp() {
+  return renderWithApp(
+    <Routes>
+      <Route path="/benchmarks" element={<BenchmarksPage />} />
+      <Route path="/benchmarks/new" element={<BenchmarkBuilder />} />
+    </Routes>,
+    { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks"] },
+  );
+}
+
+async function importAndOpen() {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  fireEvent.change(input, { target: { files: [new File(["{}"], "manifest.json", { type: "application/json" })] } });
+  const entry = (await screen.findByText("J8")).closest<HTMLElement>("[data-manifest-entry]")!;
+  fireEvent.click(within(entry).getByRole("button", { name: "Open in builder" }));
+}
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Opening an imported benchmark in the builder", () => {
+  it("fills the builder with the cleaned request, the label as title and the dropped list above the form", async () => {
+    stubServer();
+    renderApp();
+    await importAndOpen();
+
+    expect(await screen.findByRole("heading", { name: "New benchmark" })).toBeTruthy();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("J8");
+    expect((screen.getByLabelText(/Board size/) as HTMLInputElement).value).toBe("6");
+    expect((screen.getByLabelText("Repeats") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByLabelText(/Time limit/) as HTMLInputElement).value).toBe("7");
+    const note = screen.getByRole("note");
+    expect(note.textContent).toContain("Imported from J8");
+    expect(note.textContent).toContain("solvers.0.options.noise");
+  });
+
+  it("starts the edited benchmark with imported_from in its request", async () => {
+    const calls = stubServer();
+    renderApp();
+    await importAndOpen();
+    await screen.findByRole("heading", { name: "New benchmark" });
+
+    fireEvent.change(screen.getByLabelText("Repeats"), { target: { value: "4" } });
+    await waitFor(() => expect(calls.some((call) => call.url === "/api/benchmarks/plan" && call.body.request.repeats === 4)).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Start benchmark" }));
+
+    await waitFor(() => expect(calls.some((call) => call.url === "/api/jobs")).toBe(true));
+    const sent = calls.find((call) => call.url === "/api/jobs")!.body.request;
+    expect(sent.imported_from).toEqual(origin);
+    expect(sent.repeats).toBe(4);
+    expect(sent.solvers).toEqual([{ solver: "probsat", options: {} }]);
+  });
+
+  it("keeps the import list reachable after the builder", async () => {
+    stubServer();
+    renderApp();
+    await importAndOpen();
+    await screen.findByRole("heading", { name: "New benchmark" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Benchmarks" }));
+    expect(await screen.findByText("Old solver")).toBeTruthy();
+    expect(screen.getByText("J8")).toBeTruthy();
+  });
+
+  it("refuses an edit that makes the request invalid with the builder's usual check, and keeps the list", async () => {
+    stubServer();
+    renderApp();
+    await importAndOpen();
+    await screen.findByRole("heading", { name: "New benchmark" });
+    // The imported request is valid: Start is open until the edit.
+    await waitFor(() => expect((screen.getByRole("button", { name: "Start benchmark" }) as HTMLButtonElement).disabled).toBe(false));
+
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
+    expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+    expect(screen.getByText("must not be negative")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Start benchmark" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Benchmarks" }));
+    expect(await screen.findByText("Old solver")).toBeTruthy();
+  });
+
+  it("drops the origin when the form is reset", async () => {
+    stubServer();
+    renderApp();
+    await importAndOpen();
+    await screen.findByRole("note");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset the form" }));
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+});

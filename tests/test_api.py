@@ -364,12 +364,6 @@ class JobTests(ApiTestCase):
             self.assertEqual(specs[key]["unit"], "MiB")
             self.assertTrue(specs[key]["label"] and specs[key]["help"])
 
-    def test_health_shows_nothing_of_the_data_folder(self):
-        # With --host 0.0.0.0 any client on the network reads it: a path names the user (#445).
-        response = self.client.get("/api/health")
-        self.assertEqual(response.json(), {"ok": True, "version": VERSION})
-        self.assertNotIn(Path(self.folder.name).name, response.text)
-
     def test_a_finished_job_reports_the_environment_it_ran_in(self):
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
         detail = self.wait(job["id"])
@@ -1217,6 +1211,11 @@ class OriginAndHostTests(ApiTestCase):
     """Only this machine's own pages may use the API (audit item A1)."""
 
     request = {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"}
+
+    def test_health_shows_nothing_of_the_data_folder(self):
+        # With --host 0.0.0.0 any client on the network reads it: a path names the user (#445).
+        # Exact equality: any added field (a path, a hash of one) fails.
+        self.assertEqual(self.client.get("/api/health").json(), {"ok": True, "version": VERSION})
 
     def reset_numbering(self, **headers):
         return self.client.post("/api/jobs/reset-numbering", headers=headers)

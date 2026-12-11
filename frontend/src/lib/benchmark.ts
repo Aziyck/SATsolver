@@ -126,6 +126,11 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
   };
 }
 
+/** The draft of "Edit as new": a copy is a new benchmark, so it does not carry the origin of an imported one. */
+export function draftForCopy(catalog: Catalog, request: BenchmarkRequest, title: string): BenchmarkDraft {
+  return { ...draftFromRequest(catalog, request), title, importedFrom: undefined };
+}
+
 /** The request a draft makes. The interpreter is not part of the draft: the form keeps it for one visit (InterpreterSwitch). */
 export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interpreter: Interpreter = "python"): BenchmarkRequest {
   const fields = unionFields(catalog, draft.problems);

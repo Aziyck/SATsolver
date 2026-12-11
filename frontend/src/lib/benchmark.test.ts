@@ -3,7 +3,7 @@ import type { Catalog } from "../api/types";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { row } from "../test/rows";
-import { draftFromRequest, isGraphSuite, isVisibleSweep, mergeBenchmarks, requestFromDraft, sweepValue } from "./benchmark";
+import { draftForCopy, draftFromRequest, isGraphSuite, isVisibleSweep, mergeBenchmarks, requestFromDraft, sweepValue } from "./benchmark";
 
 describe("field visibility", () => {
   it("treats swept choices as any-of", () => {
@@ -70,6 +70,17 @@ describe("benchmark drafts", () => {
     expect("imported_from" in requestFromDraft(catalog, draftFromRequest(catalog, base))).toBe(false);
     // The draft survives the localStorage round trip of the builder.
     expect(JSON.parse(JSON.stringify(draft)).importedFrom).toEqual(origin);
+  });
+
+  it("makes the copy of a past benchmark without its origin, so the copy shows no origin line", () => {
+    const origin = { label: "J8", id: 8, exported_at: null, fingerprint: null, dropped: [] };
+    const request = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 2, timeout: 5, rules: [], imported_from: origin };
+
+    const copy = draftForCopy(catalog, request, "J8 (copy)");
+    expect(copy.title).toBe("J8 (copy)");
+    expect(copy.repeats).toBe(2);
+    expect(copy.importedFrom).toBeUndefined();
+    expect("imported_from" in requestFromDraft(catalog, copy)).toBe(false);
   });
 
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {

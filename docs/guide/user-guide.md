@@ -403,7 +403,8 @@ A benchmark opened from an imported manifest shows one line under its title:
 "Imported from <label> (J<id>, export of <date>)", then "dropped: ..." with
 the settings the import removed, when there are any. A part the manifest did
 not give (the job number or the date) is left out. A benchmark that was not
-imported shows no such line.
+imported shows no such line, and neither does a copy made with **Edit as
+new**: the copy is a new benchmark.
 
 Header buttons: **Rerun** (same request again), **Edit as new** (open the
 request in the builder), **Export**, and delete. A click on **Export** shows

@@ -9,6 +9,7 @@ so a dead server never leaves a stale lock.
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,6 +20,9 @@ LOCK_NAME = "wizsat.lock"
 # the address text that a second start reads. POSIX locks the whole file with
 # flock, which does not stop reads.
 _WINDOWS_LOCK_OFFSET = 1 << 20
+# A second start's probe holds the lock for an instant, and Windows frees the
+# lock of a killed process a moment after it ends: a server retries this long.
+_LOCK_PATIENCE_S = 1.0
 
 if os.name == "nt":
     import msvcrt
@@ -78,8 +82,11 @@ def holding(data_dir: Path, address: str) -> Iterator[None]:
 
     file = _open(data_dir)
     try:
-        if not _try_lock(file):
-            raise DataFolderBusy(data_dir, _read_address(file))
+        deadline = time.monotonic() + _LOCK_PATIENCE_S
+        while not _try_lock(file):
+            if time.monotonic() >= deadline:
+                raise DataFolderBusy(data_dir, _read_address(file))
+            time.sleep(0.05)
         try:
             # A previous holder's address may still be there.
             file.truncate(0)
@@ -99,8 +106,7 @@ def running_server(data_dir: Path) -> str | None:
         return None
     with _open(data_dir) as file:
         if _try_lock(file):
-            # shortcut: a server that starts during this instant finds the lock taken and stops;
-            # retry its lock if that shows up.
+            # A server that starts in this instant waits for it (_LOCK_PATIENCE_S).
             _unlock(file)
             return None
         return _read_address(file)

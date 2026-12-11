@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from sat_web import data_lock
 
@@ -37,7 +41,11 @@ def hold_in_another_process(test: unittest.TestCase, data_dir: Path, address: st
         holder.communicate()
 
     test.addCleanup(stop)
+    # A holder that hangs is killed, so readline returns instead of hanging the test run.
+    watchdog = threading.Timer(30, holder.kill)
+    watchdog.start()
     line = holder.stdout.readline()
+    watchdog.cancel()
     if line.strip() != "locked":
         # The holder failed and exited, so the rest of its output ends.
         test.fail(line + holder.stdout.read())
@@ -58,7 +66,8 @@ class DataLockTests(unittest.TestCase):
     def test_a_held_folder_names_the_holder_and_refuses_a_second_holder(self):
         hold_in_another_process(self, self.data_dir, "http://localhost:8123")
         self.assertEqual(data_lock.running_server(self.data_dir), "http://localhost:8123")
-        with self.assertRaisesRegex(data_lock.DataFolderBusy, "already runs at http://localhost:8123"):
+        with mock.patch.object(data_lock, "_LOCK_PATIENCE_S", 0), \
+                self.assertRaisesRegex(data_lock.DataFolderBusy, "already runs at http://localhost:8123"):
             with data_lock.holding(self.data_dir, "http://localhost:8124"):
                 self.fail("A second holder got the lock")
 
@@ -71,6 +80,10 @@ class DataLockTests(unittest.TestCase):
         holder = hold_in_another_process(self, self.data_dir, "http://localhost:8123")
         holder.kill()
         holder.communicate()
+        # Windows frees the lock of a killed process a moment after it ends.
+        deadline = time.monotonic() + (5 if os.name == "nt" else 0)
+        while data_lock.running_server(self.data_dir) is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
         self.assertIsNone(data_lock.running_server(self.data_dir))
         with data_lock.holding(self.data_dir, "http://localhost:8124"):
             self.assertEqual(data_lock.running_server(self.data_dir), "http://localhost:8124")

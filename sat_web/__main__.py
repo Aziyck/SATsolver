@@ -146,7 +146,8 @@ def main(argv: list[str] | None = None) -> None:
             # The caller wants its own server (a test run, --dev), not the running one.
             raise SystemExit(f"[wizsat] WizSAT already runs {where}. Stop it first.")
         print(f"\n[wizsat] WizSAT already runs {where}. Use that one, or stop it first.\n")
-        if running and not args.no_browser:
+        # Anyone who can write the data folder can write the file: open only a web address.
+        if running.startswith(("http://", "https://")) and not args.no_browser:
             webbrowser.open(running)
         return
 

@@ -1635,22 +1635,35 @@ class PersistenceTests(unittest.TestCase):
         from sat_web.data_lock import DataFolderBusy
         from sat_web.store import Store
 
-        with tempfile.TemporaryDirectory() as folder:
-            settings = make_settings(folder)
-            settings.ensure_dirs()
-            store = Store(settings.db_path)
-            store.insert_job({"kind": "solve", "title": "busy", "status": "running", "request": {}})
-            store.close()
-            hold_in_another_process(self, settings.data_dir, "http://localhost:8123")
+        # Registered before the holder, so the holder stops first: Windows cannot delete an open file.
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = make_settings(folder.name)
+        settings.ensure_dirs()
+        store = Store(settings.db_path)
+        store.insert_job({"kind": "solve", "title": "busy", "status": "running", "request": {}})
+        store.close()
+        hold_in_another_process(self, settings.data_dir, "http://localhost:8123")
 
-            with mock.patch("sat_web.api.find_pypy", return_value=None):
-                with self.assertRaisesRegex(DataFolderBusy, "already runs at http://localhost:8123"):
-                    with local_client(make_settings(folder)):
-                        pass
+        with mock.patch("sat_web.api.find_pypy", return_value=None), \
+                mock.patch("sat_web.data_lock._LOCK_PATIENCE_S", 0):
+            with self.assertRaisesRegex(DataFolderBusy, "already runs at http://localhost:8123"):
+                with local_client(make_settings(folder.name)):
+                    pass
 
-            store = Store(settings.db_path)
-            self.assertEqual([job["status"] for job in store.load_jobs()], ["running"])
-            store.close()
+        store = Store(settings.db_path)
+        self.assertEqual([job["status"] for job in store.load_jobs()], ["running"])
+        store.close()
+
+    def test_a_running_server_publishes_the_address_the_launcher_gave_it(self):
+        from sat_web.data_lock import running_server
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {"WIZSAT_ADDRESS": "http://localhost:8123"}), \
+                mock.patch("sat_web.api.find_pypy", return_value=None):
+            with local_client(make_settings(folder)):
+                self.assertEqual(running_server(Path(folder)), "http://localhost:8123")
+            self.assertIsNone(running_server(Path(folder)))
 
     def test_two_servers_on_two_data_folders_run_at_the_same_time(self):
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second, \

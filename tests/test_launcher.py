@@ -154,6 +154,14 @@ class SecondStartTests(unittest.TestCase):
         self.assertFalse(browser.called)
         self.assertFalse(server.called)
 
+    def test_text_that_is_not_a_web_address_is_never_opened(self):
+        # On Windows webbrowser.open runs a file path through os.startfile.
+        hold_in_another_process(self, self.data_dir, r"C:\Users\me\Downloads\x.exe")
+        with contextlib.redirect_stdout(io.StringIO()):
+            _build, browser, _timer, server = self.start()
+        self.assertFalse(browser.called)
+        self.assertFalse(server.called)
+
     def test_a_strict_start_fails_and_opens_nothing(self):
         hold_in_another_process(self, self.data_dir, "http://localhost:8123")
         for flag in ("--strict-port", "--dev"):

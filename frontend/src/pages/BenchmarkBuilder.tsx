@@ -21,7 +21,7 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import { IconArrowLeft, IconCopy, IconPlayerPlay, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
+import { IconArrowLeft, IconCopy, IconDownload, IconPlayerPlay, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -32,12 +32,14 @@ import {
   draftFromRequest,
   emptyDraft,
   isVisibleSweep,
+  manifestFromDraft,
   newId,
   requestFromDraft,
   sweepDefaults,
   unionFields,
   type BenchmarkDraft,
 } from "../lib/benchmark";
+import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
 import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
 import { defaultValues, errorsUnder } from "../lib/params";
@@ -133,6 +135,17 @@ export default function BenchmarkBuilder() {
               ))}
             </Menu.Dropdown>
           </Menu>
+          <Tooltip label="Download the form as a manifest file, without starting it">
+            <Button
+              variant="default"
+              leftSection={<IconDownload size={16} />}
+              // The import blocks an entry that fails validation, so a form with errors would not open again.
+              disabled={Boolean(plan.error)}
+              onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
+            >
+              Save as manifest
+            </Button>
+          </Tooltip>
           <Tooltip label="Start over with defaults">
             <ActionIcon variant="default" size="lg" onClick={() => {
                 setSubmitErrors({});

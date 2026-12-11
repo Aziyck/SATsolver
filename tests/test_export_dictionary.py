@@ -9,7 +9,9 @@ those sources and with the headers the CSV writers really produce.
 import csv
 import io
 import json
+import re
 import unittest
+from pathlib import Path
 
 from problems import all_problems
 from problems.base import ProblemSpec
@@ -290,3 +292,15 @@ class FilesAndReadmeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuilderManifestVersionTests(unittest.TestCase):
+    """"Save as manifest" in the builder (BIM-7) stamps its own copy of the format version."""
+
+    def test_the_builder_writes_the_format_version_the_export_writes(self):
+        # A builder file stamped with an old version would be read in the old shape after a format change.
+        source = (Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "benchmark.ts").read_text(encoding="utf-8")
+        match = re.search(r"export const MANIFEST_FORMAT_VERSION = (\d+);", source)
+        self.assertIsNotNone(match, "MANIFEST_FORMAT_VERSION not found in frontend/src/lib/benchmark.ts")
+        self.assertEqual(int(match.group(1)), EXPORT_FORMAT_VERSION)
+

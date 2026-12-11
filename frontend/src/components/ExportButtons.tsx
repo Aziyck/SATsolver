@@ -8,18 +8,9 @@ import { sortedJobs, useLive } from "../api/live";
 import { jobOptions, useCreateJob, useJob, useJobActions } from "../api/queries";
 import type { ExportEstimate, ExportFile, JobSummary } from "../api/types";
 import { defaultChoices, exportGroups, exportRequest, exportTotal, extendedExportBlocker, featuresVersion, sameExports } from "../lib/export";
+import { download } from "../lib/download";
 import { formatBytes, formatCount } from "../lib/format";
 import { isActive } from "../lib/status";
-
-/** Starts a download of `href` without leaving the page. */
-function download(href: string) {
-  const link = document.createElement("a");
-  link.href = href;
-  link.setAttribute("download", "");
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 
 /**
  * "Export" on the Results page: a click shows "Benchmark CSV" and "Extended export" (plan benchmark-export, MUST 1).

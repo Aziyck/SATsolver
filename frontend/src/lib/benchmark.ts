@@ -159,6 +159,17 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
   };
 }
 
+/** The `format_version` of the manifest an extended export writes: EXPORT_FORMAT_VERSION in sat_core/export.py (tests/test_export_dictionary.py checks it). */
+export const MANIFEST_FORMAT_VERSION = 1;
+
+/** The form as a minimal manifest of one benchmark. "Import manifest" reads it back as the same form; the label is the title. */
+export function manifestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interpreter: Interpreter = "python") {
+  return {
+    format_version: MANIFEST_FORMAT_VERSION,
+    benchmarks: [{ label: draft.title || "Benchmark", request: requestFromDraft(catalog, draft, interpreter) }],
+  };
+}
+
 /** The rows of one benchmark job, as the results page loads them. */
 export interface BenchmarkRows {
   jobId: number;

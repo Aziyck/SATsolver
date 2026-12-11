@@ -170,3 +170,49 @@ describe("Opening an imported benchmark in the builder", () => {
     expect(screen.queryByRole("note")).toBeNull();
   });
 });
+
+describe("Saving the builder form as a manifest", () => {
+  it("downloads one benchmark in the minimal shape and starts no job", async () => {
+    const calls = stubServer();
+    const blobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob: Blob) => (blobs.push(blob), "blob:manifest"));
+    URL.revokeObjectURL = vi.fn();
+    const clicked: Array<{ download: string; href: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ download: this.download, href: this.href });
+    });
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My sweep" } });
+    fireEvent.change(screen.getByLabelText("Repeats"), { target: { value: "4" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save as manifest" }));
+
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].download).toMatch(/\.json$/);
+    expect(blobs).toHaveLength(1);
+    // jsdom's Blob has no text().
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blobs[0]);
+    });
+    const file = JSON.parse(text);
+    expect(Object.keys(file).sort()).toEqual(["benchmarks", "format_version"]);
+    expect(file.format_version).toBe(1);
+    expect(file.benchmarks).toHaveLength(1);
+    expect(file.benchmarks[0].label).toBe("My sweep");
+    expect(file.benchmarks[0].request.repeats).toBe(4);
+    expect(calls.filter((call) => call.method === "POST" && call.url === "/api/jobs")).toHaveLength(0);
+  });
+
+  it("cannot save a form with errors, because the import would list it as blocked", async () => {
+    stubServer();
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    const save = () => screen.getByRole("button", { name: "Save as manifest" }) as HTMLButtonElement;
+    await waitFor(() => expect(save().disabled).toBe(false));
+
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
+    expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+  });
+});

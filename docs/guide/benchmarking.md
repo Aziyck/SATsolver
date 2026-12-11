@@ -483,8 +483,10 @@ can come from an [extended export](#extended-export) or you can write it
 yourself, for example to prepare an experiment for a colleague. The import
 starts no benchmark: it fills the builder, and you start the benchmark there.
 
-**The minimal shape.** A manifest needs two keys. The import ignores every
-other key.
+**The minimal shape.** A manifest needs two keys. The import also reads
+`exported_at` and `fingerprint` of the manifest and `id` of each benchmark
+into the origin of the new benchmark (`imported_from`, [API](api.md#post-apibenchmarksmanifest)).
+It ignores every other key.
 
 ```json
 {
@@ -501,8 +503,8 @@ what each key means:
 
 | Key | Meaning |
 |---|---|
-| `_comment` | free text for the reader; the import ignores it, like any unknown key of the manifest |
-| `format_version` | `1`. A file without it, or with a higher number, is refused ("This file was made by a newer WizSAT (format N). Update WizSAT to load it.") |
+| `_comment` | free text for the reader; the import ignores it |
+| `format_version` | `1`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
 | `benchmarks` | the list of benchmarks; each one is a line of the import list |
 | `label` | the name in the list, and the title of the builder |
 | `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |

@@ -1,0 +1,120 @@
+import { screen } from "@testing-library/react";
+import type { ElementDefinition } from "cytoscape";
+import { describe, expect, it, vi } from "vitest";
+import type { BenchmarkRequest, BenchmarkRow, ProblemSpec, ResultView, RowCase } from "../api/types";
+import { CATEGORICAL } from "../lib/palette";
+import { catalog } from "../test/catalog";
+import { row } from "../test/rows";
+import { renderWithApp } from "../test/render";
+import { RowDrawer } from "./BenchmarkRowDrawer";
+
+// Cytoscape draws on a canvas that jsdom lacks. The fake keeps what the page hands to the graph.
+const drawn = vi.hoisted(() => ({ elements: [] as ElementDefinition[] }));
+vi.mock("cytoscape", () => {
+  const none = { forEach() {}, filter: () => ({ length: 0 }), remove() {}, addClass() {}, removeClass() {} };
+  const instance = {
+    on() {},
+    destroy() {},
+    nodes: () => none,
+    elements: () => none,
+    batch: (callback: () => void) => callback(),
+    add: (elements: ElementDefinition[]) => {
+      drawn.elements = elements;
+    },
+    style() {},
+    layout: () => ({ run() {} }),
+    $id: () => none,
+    fit() {},
+  };
+  return { default: () => instance };
+});
+
+const JOB = 7;
+const REQUEST: BenchmarkRequest = { problems: [], segments: [], solvers: [], repeats: 1, timeout: null, rules: [] };
+
+function problem(key: string, result_view: ResultView): ProblemSpec {
+  return { key, title: key, summary: "", description: "", category: "", image: null, result_view, graph_based: result_view === "graph", fields: [] };
+}
+
+/** Open the drawer on one run: the row, the instance its case rebuilds, and what the page needs of the catalog. */
+function open(run: BenchmarkRow, view: ResultView, visual: unknown) {
+  const rowCase: RowCase = {
+    row: run,
+    problem: run.problem,
+    params: {},
+    instance: {
+      name: run.case_label,
+      problem: run.problem,
+      params: {},
+      variables: run.variables,
+      clauses: run.clauses,
+      size_variables: run.size_variables,
+      max_variable: run.variables,
+      facts: [],
+      visual,
+      expected: null,
+      encode_seconds: 0,
+      cnf_file: null,
+    },
+  };
+  return renderWithApp(
+    <RowDrawer row={run} missing={[]} jobId={JOB} request={REQUEST} catalog={catalog({ problems: [problem(run.problem, view)] })} onClose={() => {}} />,
+    { queryData: [[["case", JOB, run.index], rowCase]] },
+  );
+}
+
+const nodeData = () => drawn.elements.filter((element) => !("source" in element.data)).map((element) => element.data);
+const edgeData = () => drawn.elements.filter((element) => "source" in element.data).map((element) => element.data);
+
+describe("the details of a benchmark run", () => {
+  it("explains why a SAT run without a stored answer shows only the input", () => {
+    open(row({ problem: "n_queens", status: "SAT", decoded: null }), "queens", { size: 4 });
+
+    expect(screen.getByText(/has no stored answer/)).toBeTruthy();
+    expect(screen.getByText("Input")).toBeTruthy();
+    expect(screen.queryAllByLabelText(/^Queen at/)).toHaveLength(0);
+  });
+
+  it("leaves the reason to the checks when the decoder failed", () => {
+    open(row({ problem: "n_queens", status: "SAT", decoded: null, verified: false, check_errors: ["decoding failed: boom"] }), "queens", { size: 4 });
+
+    expect(screen.getByText("decoding failed: boom")).toBeTruthy();
+    expect(screen.queryByText(/has no stored answer/)).toBeNull();
+  });
+
+  it("gives no such explanation for a run that has no answer by nature", () => {
+    open(row({ problem: "n_queens", status: "TIMEOUT", decoded: null }), "queens", { size: 4 });
+
+    expect(screen.queryByText(/has no stored answer/)).toBeNull();
+    expect(screen.getByText("Input")).toBeTruthy();
+  });
+
+  it("draws a Graph Coloring answer on all five vertices and both edges, each in its stored colour", () => {
+    // Vertex 5 has no edge: it must still be drawn, in the colour the answer gives it.
+    open(row({ problem: "graph_coloring", decoded: { coloring: [1, 2, 1, 2, 3], colors_used: 3 } }), "graph", { nodes: 5, edges: [[1, 2], [3, 4]] });
+
+    expect(screen.getByText("Answer")).toBeTruthy();
+    expect(screen.queryByText(/has no stored answer/)).toBeNull();
+    expect(nodeData().map((data) => [data.id, data.colorIndex, data.fill])).toEqual(
+      [1, 2, 1, 2, 3].map((color, index) => [String(index + 1), color, CATEGORICAL.light[color - 1]]),
+    );
+    expect(edgeData().map((data) => [data.source, data.target])).toEqual([["1", "2"], ["3", "4"]]);
+    expect(screen.getByText("color 3")).toBeTruthy();
+  });
+
+  it("places the queens of an N-Queens answer on the board", () => {
+    open(row({ problem: "n_queens", decoded: { queens: [[1, 2], [2, 4], [3, 1], [4, 3]] } }), "queens", { size: 4 });
+
+    expect(screen.getByText("Answer")).toBeTruthy();
+    const queens = screen.getAllByLabelText(/^Queen at/).map((cell) => cell.getAttribute("aria-label"));
+    expect(queens).toEqual(["Queen at row 1, column 2", "Queen at row 2, column 4", "Queen at row 3, column 1", "Queen at row 4, column 3"]);
+  });
+
+  it("marks the chosen vertices of an Independent Set answer", () => {
+    open(row({ problem: "independent_set", decoded: { selected: [1, 4] } }), "graph", { nodes: 4, edges: [[1, 2], [2, 3], [3, 4]] });
+
+    expect(screen.getByText("Answer")).toBeTruthy();
+    expect(nodeData().map((data) => data.role)).toEqual(["selected", "", "", "selected"]);
+    expect(screen.getByText("chosen: 1, 4")).toBeTruthy();
+  });
+});

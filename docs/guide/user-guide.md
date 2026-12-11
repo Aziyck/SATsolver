@@ -402,7 +402,13 @@ benchmark and keeps the rows so far.
   the **CNF features** of the case's formula (as on the Solve page; a run
   of a benchmark from before the features has none), statistics, the solver's settings for that run, checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
-  **Download CNF**.
+  **Download CNF**. Below the buttons, the **Answer** box draws the run's
+  solution on its problem, in the same view as the Solve page (a colored
+  graph, a Sudoku grid, queens on a board, chosen vertices or a path). A
+  SAT run whose answer is not stored shows the **Input** instead, with a
+  line that says so: WizSAT keeps no answer longer than 16,000 characters,
+  and a benchmark from before answers were stored has none. A graph with
+  too many vertices or edges is not drawn.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,
   time limit, parallel workers, whether memory was measured, seed, the limit rules, the **Machine** it ran
   on (Python, operating system, processor, cores, memory, WizSAT version and

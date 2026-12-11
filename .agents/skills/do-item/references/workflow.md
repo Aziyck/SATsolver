@@ -41,3 +41,5 @@ Run every applicable check in `AGENTS.md` after the last edit and update the are
 ## Close
 
 Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Check whether this is the last sub-issue of a plan and follow the queue's rules for moving a finished plan and closing the parent. Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions.
+
+A comment on the PR that says it conflicts with `main` comes from the "Pull request conflicts" workflow, because GitHub sends no event for a conflict. Merge `origin/main` into the branch (no rebase, no force-push), resolve the conflicts, run the checks again, and push.

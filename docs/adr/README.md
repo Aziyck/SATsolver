@@ -64,3 +64,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0013](0013-pasted-formulas-are-stored-in-the-job-folder.md) | A pasted or dropped formula is stored in its job's folder; the request keeps its name, length and file name |
 | [0014](0014-an-encoding-is-an-option-of-its-problem.md) | An encoding is a parameter field of the problem that offers it; the default is the old encoding, and the encodings live in `problems/encoding.py` |
 | [0015](0015-the-server-cleans-an-imported-manifest.md) | The server cleans the requests of an imported manifest and names what it dropped; the origin lives in the request as `imported_from` |
+| [0016](0016-item-skills-start-from-the-skill-tool.md) | The item skills start from the Skill tool; their model gate stops when the running model is below the item's level |

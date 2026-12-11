@@ -99,9 +99,13 @@ their text: change them together.
 | medium | `/do-item`: Sonnet, high effort | plus the `reviewer` agent at level `medium` (Opus, fresh context); fix what it confirms |
 | hard | `/do-item-hard`: Opus, high effort | plus the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
 
-- The two skills pin their model and effort in their frontmatter, so the
-  session's model does not matter: start any session and type `/do-item`.
-  It re-rates the item against the hard triggers, and at a hard item it
+- The two skills pin their model and effort in their frontmatter. The pin
+  holds only when the owner types the skill: then the session's model does
+  not matter. A session may also start the skill through the Skill tool
+  (for "do A8 too"); it then runs on the session's model, and its model
+  gate stops when that model is below the item's level
+  ([ADR 0016](docs/adr/0016-item-skills-start-from-the-skill-tool.md)).
+  `/do-item` re-rates the item against the hard triggers, and at a hard item it
   stops and names `/do-item-hard <ID>`. A pinned skill's `/code-review` would
   run on the skill's model, so the review always goes through
   `.claude/agents/reviewer.md` (its `model:` is the review model above):

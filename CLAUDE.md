@@ -43,8 +43,8 @@
   section instead of images. Mantine's SegmentedControl
   and Switch hide their inputs: click `label[for$="-<value>"]`, or the
   switch role with `{ force: true }`.
-- A push to `main` starts two workflows: "CI" (the tests) and "pages build
-  and deployment". Check "CI". A push that changes `docs/plans/*.md` also
+- A push to `main` starts three workflows: "CI" (the tests), "pages build
+  and deployment" and "Pull request conflicts" (`AGENTS.md`). Check "CI". A push that changes `docs/plans/*.md` also
   starts "Plan issues", which makes the issues of an accepted plan
   (`AGENTS.md`, after "Before you finish").
 - Run `python`, not `python3`: in Git Bash on Windows `python3` can be WSL's

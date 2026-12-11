@@ -1,0 +1,32 @@
+name: Pull request conflicts
+
+# GitHub sends no event when a pull request becomes unmergeable, so a session
+# that watches the pull request never wakes (#488). After each push to main,
+# scripts/conflicting_pull_requests.py comments on every open pull request
+# that now conflicts. The comment reaches the session as a pull request event.
+# The session merges main into its branch (.claude/skills/do-item/SKILL.md).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write   # the comment on a pull request
+
+concurrency:
+  group: pr-conflicts
+  cancel-in-progress: false   # a second push must not drop the first push's comments
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Comment on pull requests that conflict with main
+        run: python scripts/conflicting_pull_requests.py "${{ github.repository }}"

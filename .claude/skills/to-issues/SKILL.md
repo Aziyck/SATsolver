@@ -62,7 +62,7 @@ rated hard: it reviews the whole plan at level `high`. Its draft:
 ```markdown
 ---
 title: "PLP-8. Close the plan"
-labels: ["difficulty: hard", "area: docs", "type: feature"]
+labels: ["difficulty: hard", "area: <the plan's main area>", "type: feature"]
 parent: "Plan: <name>"
 blocked_by: [every other task of the plan]
 ---

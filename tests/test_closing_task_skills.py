@@ -24,6 +24,9 @@ class ClosingTaskTests(unittest.TestCase):
             "level `high`",
             "Move the plan to [`done/`](done/)",
             "**Plan closing:**",
+            "a `Not hard:` line does not apply to it",
+            "--grep '^<PREFIX>-[0-9]* (#'",
+            "git diff --name-only origin/main",
         ):
             self.assertIn(needle, body)
 
@@ -35,13 +38,15 @@ class ClosingTaskTests(unittest.TestCase):
             self.assertIn("closing task", text(path), path)
 
     def test_to_issues_makes_it_hard_and_blocked_by_every_other_task(self):
-        body = text(".claude/skills/to-issues/SKILL.md")
-        for needle in (
-            "closing task",
-            "`blocked_by` lists every other task of the plan",
-            "`difficulty: hard`",
-        ):
-            self.assertIn(needle, body)
+        # The Codex copy too: its do-item copy already relies on the task.
+        for path in (".claude/skills/to-issues/SKILL.md", ".agents/skills/to-issues/SKILL.md"):
+            body = text(path)
+            for needle in (
+                "closing task",
+                "`blocked_by` lists every other task of the plan",
+                "`difficulty: hard`",
+            ):
+                self.assertIn(needle, body, path)
 
     def test_an_ordinary_task_does_not_close_the_plan(self):
         for path in (

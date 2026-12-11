@@ -94,13 +94,19 @@ still open, so only a task that waits for all of them can close the plan.
 The closing task, in this order:
 
 1. **Review the whole plan.** Run the `reviewer` agent at level `high` on
-   the plan's whole change, not on one task. Give it the base commit: the
-   `base.sha` of the first pull request of the plan
-   (`gh api repos/{owner}/{repo}/pulls/<N> --jq .base.sha`), and the paths
-   that the pull requests of the plan changed
-   (`gh api --paginate repos/{owner}/{repo}/pulls/<N>/files --jq '.[].filename'`).
-   The review runs on the branch of the closing task, so it sees `main`
-   with the plan merged.
+   the plan's whole change, not on one task. The plan's commits carry the
+   subject `<PREFIX>-<n> (#N): ...`; list them with
+   `git log --format=%h --grep '^<PREFIX>-[0-9]* (#' origin/main`.
+   Send the reviewer two things:
+   - the base commit: the parent of the oldest of those commits
+     (`git rev-parse <oldest>^`);
+   - the paths: every file those commits changed
+     (`git show --name-only --format= <commit>` for each), and the files of
+     the closing branch (`git diff --name-only origin/main`).
+
+   The diff from that base also holds other work merged into the same files
+   meanwhile. A finding in a line that no plan commit changed is filed, not
+   fixed in the closing task.
 2. **File what it finds.** Each finding that holds becomes a standalone
    `type: fix` issue that says `Found while #<closing task>`. A finding that
    blocks the plan's goal is fixed in this change. When the fix is too big
@@ -175,7 +181,8 @@ small the change. A one-line change in a hard area is hard.
   small it is. Only a task that later tasks copy matches: the first task of
   a plan whose tasks are independent does not.
 - **Plan closing:** the closing task of a plan (see "Closing a plan"). It
-  reviews the whole plan at level `high`, so it is always hard.
+  reviews the whole plan at level `high`, so it is always hard, and a
+  `Not hard:` line does not apply to it.
 
 An item that matches a trigger is rated lower only with a `Not hard:` line
 in its body that says why the trigger does not apply. When unsure between

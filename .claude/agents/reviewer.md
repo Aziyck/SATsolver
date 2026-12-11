@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "Runs /code-review at the level it is given (medium or high) on everything the branch changed since it left `origin/main`, committed or not, on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item and /do-item-hard."
+description: "Runs /code-review at the level it is given (medium or high) on everything the branch changed since it left `origin/main`, committed or not, or from a base commit and on paths the sender names (a plan's closing task), on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item and /do-item-hard."
 model: opus
 tools: Bash, Read, Grep, Glob, Skill
 ---
@@ -14,10 +14,10 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    prompt>`.
 2. Run `git merge-base origin/main HEAD` on its own. When it prints no
    commit ID, `origin/main` is missing: the review cannot run. Otherwise
-   that ID is the base. When the sender names a base commit (the closing
-   task of a plan does, `docs/plans/README.md`, "Closing a plan"), that
-   commit is the base instead, and the sender's list of paths limits every
-   `git diff` below with `-- <paths>`. The diff to review is
+   that ID is the base. The closing task of a plan names its own base
+   commit and paths (`docs/plans/README.md`, "Closing a plan"). When the
+   sender names a base commit, use that commit as the base. Add
+   `-- <paths>` to every `git diff` below. The diff to review is
    `git diff <base>`: every commit of the branch and every uncommitted change. A cloud session
    commits when its Stop hook asks, also during your review, so the working
    tree alone can miss the committed part. The sending session has run

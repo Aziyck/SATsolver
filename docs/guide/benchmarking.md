@@ -476,6 +476,67 @@ are always in) and the fingerprint of the snapshot.
   clause. On the test benchmarks every estimate is within 10 % of the real
   file (`tests/test_export_estimate.py`); the plan asks for a factor of two.
 
+## Writing a manifest by hand
+
+The Benchmarks page can open a `manifest.json` ("Import manifest"). The file
+can come from an [extended export](#extended-export) or you can write it
+yourself, for example to prepare an experiment for a colleague. The import
+starts no benchmark: it fills the builder, and you start the benchmark there.
+
+**The minimal shape.** A manifest needs two keys. The import ignores every
+other key.
+
+```json
+{
+  "format_version": 1,
+  "benchmarks": [
+    {"label": "Queens, boards 4 to 8", "request": {"problems": ["n_queens"], "segments": [{"size": "4..8"}], "solvers": [{"solver": "cdcl"}]}}
+  ]
+}
+```
+
+[`input/examples/manifest_minimal.json`](../../input/examples/manifest_minimal.json)
+is a complete example with two benchmarks. JSON has no comments, so this is
+what each key means:
+
+| Key | Meaning |
+|---|---|
+| `_comment` | free text for the reader; the import ignores it, like any unknown key of the manifest |
+| `format_version` | `1`. A file without it, or with a higher number, is refused ("This file was made by a newer WizSAT (format N). Update WizSAT to load it.") |
+| `benchmarks` | the list of benchmarks; each one is a line of the import list |
+| `label` | the name in the list, and the title of the builder |
+| `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |
+| `request.problems` | problem keys, such as `n_queens` |
+| `request.segments` | the grids; each has the fields of its problem, written as in the form (`"size": "4..8"` is a sweep, see [Writing parameter values](#writing-parameter-values)) |
+| `request.solvers` | the solvers; each is `{"solver": "<key>", "options": {...}}` |
+| `request.repeats`, `timeout`, `seed` | repeats of each case, the time limit of a run in seconds, and the benchmark seed |
+
+**Where the valid names are.** `GET /api/catalog` lists every problem and
+solver with its `fields`: the `name` of each field, its kind, range, choices
+and default. Write the `name`, not the label of the form. A field you leave
+out takes its default.
+
+**Check the file with one command.** The server must be running:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/benchmarks/manifest \
+  -H "Content-Type: application/json" \
+  --data-binary @input/examples/manifest_minimal.json
+```
+
+The answer has one entry per benchmark: its `label`, the cleaned `request`,
+`dropped` and `blocked`.
+
+- `dropped` lists each key that this WizSAT does not know, for example
+  `segments.0.sizee` for a misspelled field. The benchmark still opens, and the
+  field takes its default. A clean file gives `[]` for every benchmark: read
+  this list as the spell check of the file.
+- `blocked` is `null` when the benchmark can open. Otherwise it is the
+  reason: an unknown solver or problem, or a value out of range.
+- A file that is not a manifest gets 422 with one message and no list.
+
+The [API reference](api.md#post-apibenchmarksmanifest) has the full answer.
+
 ## Running a benchmark from a script
 
 The web UI sends a JSON request that you can also post yourself (the server

@@ -70,9 +70,6 @@ export type Interpreter = "python" | "pypy";
 export interface BenchmarkRequest {
   problems: string[];
   segments: Record<string, unknown>[];
-  /** The one-problem shorthand the server also accepts (`parse_benchmark_request`): `problem` for `problems`, `params` for one segment. A hand-written manifest may use it; the builder never sends it. */
-  problem?: string;
-  params?: Record<string, unknown>;
   solvers: SolverEntry[];
   repeats: number;
   timeout: number | null;
@@ -99,13 +96,13 @@ export interface ImportedFrom {
 }
 
 /**
- * One benchmark of an imported manifest. An open one has its cleaned request: a hand-written file can leave
- * settings out, and the builder fills them with the server's defaults (a left-out time limit is the catalog's
- * benchmark_timeout, an explicit null is none). A blocked one keeps the request as the file gave
+ * One benchmark of an imported manifest. An open one has its request as the server normalized it: the shorthands
+ * of a hand-written file are written out and every setting it left out has its default, but the seed stays as the
+ * file gave it (null when it has none). A blocked one keeps the request as the file gave
  * it, which can be anything (null when the entry has none).
  */
 export type ManifestBenchmark = { label: string; dropped: string[] } & (
-  | { request: Partial<BenchmarkRequest>; blocked: null }
+  | { request: BenchmarkRequest; blocked: null }
   | { request: unknown; blocked: string }
 );
 

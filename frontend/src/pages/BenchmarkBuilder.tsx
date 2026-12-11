@@ -60,11 +60,11 @@ export default function BenchmarkBuilder() {
   const [interpreter, setInterpreter] = useState<Interpreter>(() =>
     interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
   );
-  // A benchmark opened from an imported manifest (BIM-4) brings its cleaned request; its label is the title.
+  // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479); its label is the title.
   // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy
   // and fill the form again.
   useEffect(() => {
-    const imported = (location.state as { imported?: { label: string; request: Partial<BenchmarkRequest> } } | null)?.imported;
+    const imported = (location.state as { imported?: { label: string; request: BenchmarkRequest } } | null)?.imported;
     if (imported) setDraft({ ...draftFromRequest(catalog, imported.request), title: imported.label });
     if (location.state) navigate(location.pathname, { replace: true, state: null });
   }, [location.state, location.pathname, navigate, catalog, setDraft]);

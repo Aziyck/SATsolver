@@ -170,8 +170,18 @@ of the manifest and `id` of each benchmark, and ignores every other key.
 The entries come in the order of the manifest. Each request is cleaned with
 the rule Rerun uses: a key this server does not know (a top-level key, a
 segment field, a solver entry key, a solver option or a limit rule key) is
-removed and named in `dropped`. A solver given as a name (`"cdcl"`) comes
-back as `{"solver": "cdcl"}`. An open entry's request carries
+removed and named in `dropped`. An open entry's request is the normalized
+request: the one `POST /api/jobs` stores for the same benchmark. So the client
+reads one shape, and no shorthand of the file:
+
+- `problem` and `params` come back as `problems` and `segments`.
+- A solver given as a name (`"cdcl"`) comes back as an object.
+- A time limit given as text comes back as a number or `null`.
+- A setting that the file leaves out comes back with its default.
+
+The seed and the solver labels are not filled in. They stay as the file gives
+them: a missing seed is `null`, and a missing label stays missing. Otherwise
+the server would choose a random seed, and labels from the options. The request carries
 [`imported_from`](#post-apijobs---201), and an `imported_from` of the source
 request is replaced, not nested.
 

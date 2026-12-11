@@ -177,6 +177,10 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     A3) still runs. It is blocked when it names a solver or a problem this app does
     not have, or is still invalid after the cleaning: then `blocked` holds the
     message the builder shows for that request (validate_job's ParamError).
+    A request that is not blocked comes back normalized, as validate_job writes it,
+    so the builder reads one shape and no shorthand (#479). Its seed and solver
+    labels stay as the file gives them (absent: a None seed, no label): the parser
+    would pick a random seed and labels nobody chose.
     New requests sent to POST /api/jobs are not cleaned: a mistyped option there
     is still an error.
     """
@@ -186,7 +190,14 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     result = _without_unknown_settings(request)
     if result.blocked is None:
         try:
-            validate_job("benchmark", result.request, None, pypy_available)
+            normalized, _ = validate_job("benchmark", result.request, None, pypy_available)
+            # A label the parser made ("CDCL (branching=MOMS)") would outlive an edit of the options in the builder.
+            solvers = [
+                {**{key: value for key, value in entry.items() if key != "label"},
+                 **({"label": given["label"]} if isinstance(given, dict) and "label" in given else {})}
+                for entry, given in zip(normalized["solvers"], result.request["solvers"])
+            ]
+            result.request = {**normalized, "solvers": solvers, "seed": result.request.get("seed")}
         except ParamError as exc:
             result.blocked = str(exc)
     if result.blocked is not None:
@@ -238,9 +249,7 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
         cleaned = result.request
         if result.blocked is None:
             job_id = item.get("id")
-            # The parser reads "cdcl" as {"solver": "cdcl"}; the builder (and BenchmarkRequest) takes only the object.
-            solvers = [{"solver": entry} if isinstance(entry, str) else entry for entry in cleaned["solvers"]]
-            cleaned = {**cleaned, "solvers": solvers, "imported_from": {
+            cleaned = {**cleaned, "imported_from": {
                 "label": label,
                 "id": job_id if isinstance(job_id, int) and not isinstance(job_id, bool) else None,
                 "exported_at": _text_or_none(manifest.get("exported_at")),

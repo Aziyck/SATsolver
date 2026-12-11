@@ -526,7 +526,7 @@ curl -X POST http://127.0.0.1:8000/api/benchmarks/manifest \
   --data-binary @input/examples/manifest_minimal.json
 ```
 
-The answer has one entry per benchmark: its `label`, the cleaned `request`,
+The answer has one entry per benchmark: its `label`, the normalized `request` (every default filled in, except the seed and the solver labels),
 `dropped` and `blocked`.
 
 - `dropped` lists each key that this WizSAT does not know, for example

@@ -41,6 +41,7 @@ import process_table
 from fake_python import write_fake_python
 from test_data_lock import hold_in_another_process
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
+from sat_core.environment import VERSION
 from sat_core.export import EXPORT_FILES
 from sat_core.models import ProblemInstance
 from sat_core.params import ParamError
@@ -1210,6 +1211,11 @@ class OriginAndHostTests(ApiTestCase):
     """Only this machine's own pages may use the API (audit item A1)."""
 
     request = {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"}
+
+    def test_health_shows_nothing_of_the_data_folder(self):
+        # With --host 0.0.0.0 any client on the network reads it: a path names the user (#445).
+        # Exact equality: any added field (a path, a hash of one) fails.
+        self.assertEqual(self.client.get("/api/health").json(), {"ok": True, "version": VERSION})
 
     def reset_numbering(self, **headers):
         return self.client.post("/api/jobs/reset-numbering", headers=headers)

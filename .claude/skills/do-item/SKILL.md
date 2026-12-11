@@ -238,4 +238,4 @@ the item open, and report what was tried and where it failed.
 5. A comment on the pull request that says it conflicts with `main` is the
    "Pull request conflicts" workflow (GitHub sends no event for a conflict).
    Merge `origin/main` into the branch (no rebase, no force-push), resolve
-   the conflicts, run the checks of step 5 again, and push.
+   the conflicts, run the "Checks" of step 5 again (item 3), and push.

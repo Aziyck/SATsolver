@@ -7,6 +7,7 @@ tests run the script against a fake of the GitHub REST calls.
 
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "conflicting_pull_requests.py"
@@ -15,6 +16,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "conflicting_pull_
 def load():
     spec = importlib.util.spec_from_file_location("conflicting_pull_requests", SCRIPT)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # the dataclass in the script looks itself up there
     spec.loader.exec_module(module)
     return module
 
@@ -25,6 +27,7 @@ class FakeGitHub:
     def __init__(self):
         self.pulls = {}  # number -> {"sha": str, "mergeable": [..]}
         self.comments = {}  # number -> [body]
+        self.locked = set()  # numbers whose comment call fails
 
     def add(self, number, sha, *mergeable):
         self.pulls[number] = {"sha": sha, "mergeable": list(mergeable)}
@@ -39,16 +42,23 @@ class FakeGitHub:
 
     def get_all(self, path):
         if path.startswith("repos/o/r/pulls"):
+            assert "base=main" in path, path  # a pull request into another branch has no conflict with main
             return [{"number": number} for number in self.pulls]
         number = int(path.split("/")[4])
         return [{"body": body} for body in self.comments[number]]
 
     def post(self, path, body):
+        if int(path.split("/")[4]) in self.locked:
+            raise RuntimeError("gh api: HTTP 403")
         self.comments[int(path.split("/")[4])].append(body)
 
 
-def run(github):
+def outcome(github):
     return load().comment_on_conflicts(github, repo="o/r", sleep=lambda seconds: None)
+
+
+def run(github):
+    return outcome(github).commented
 
 
 class ConflictCommentTests(unittest.TestCase):
@@ -91,11 +101,28 @@ class ConflictCommentTests(unittest.TestCase):
         self.assertEqual(run(github), [1])
         self.assertEqual(github.comments[2], [])
 
-    def test_a_pull_request_that_stays_unknown_gets_no_comment(self):
+    def test_an_unknown_pull_request_is_read_again_after_the_others(self):
+        github = FakeGitHub()
+        github.add(1, "aaa", *[None] * load().READS, False)  # unknown for the whole first pass
+        github.add(2, "bbb", True)
+        self.assertEqual(run(github), [1])
+
+    def test_a_pull_request_that_stays_unknown_gets_no_comment_and_is_reported(self):
         github = FakeGitHub()
         github.add(1, "aaa", None)
-        self.assertEqual(run(github), [])
+        result = outcome(github)
+        self.assertEqual(result.commented, [])
+        self.assertEqual(result.unknown, [1])
         self.assertEqual(github.comments[1], [])
+
+    def test_a_failed_call_does_not_stop_the_others(self):
+        github = FakeGitHub()
+        github.add(3, "aaa", False)
+        github.add(5, "bbb", False)
+        github.locked.add(3)
+        result = outcome(github)
+        self.assertEqual(result.commented, [5])
+        self.assertEqual(result.failed, [3])
 
 
 class SkillRuleTests(unittest.TestCase):

@@ -342,6 +342,12 @@ runs, cases x solvers, the largest formula, the limits that apply and the
 first cases. Fields with errors turn red. Press **Start benchmark**. Big plans
 are fine: results stream in, and you can leave the page.
 
+**Save as manifest**, at the top of the builder, downloads the form as a
+`manifest.json` file with one benchmark, and starts nothing. The name of the
+form is the label of the benchmark; a form without a name gets the label
+"Benchmark". Send the file to a colleague, or keep it. "Import manifest" on the
+Benchmarks page reads it back, and the builder opens with the same form.
+
 ### While it runs
 
 The results page fills in live. **Skip case** marks the run in progress as

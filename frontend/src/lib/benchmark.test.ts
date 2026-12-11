@@ -3,7 +3,16 @@ import type { Catalog } from "../api/types";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { row } from "../test/rows";
-import { draftForCopy, draftFromRequest, isGraphSuite, isVisibleSweep, mergeBenchmarks, requestFromDraft, sweepValue } from "./benchmark";
+import {
+  draftForCopy,
+  draftFromRequest,
+  isGraphSuite,
+  isVisibleSweep,
+  manifestFromDraft,
+  mergeBenchmarks,
+  requestFromDraft,
+  sweepValue,
+} from "./benchmark";
 
 describe("field visibility", () => {
   it("treats swept choices as any-of", () => {
@@ -93,6 +102,41 @@ describe("benchmark drafts", () => {
     expect(copy.repeats).toBe(2);
     expect(copy.importedFrom).toBeUndefined();
     expect("imported_from" in requestFromDraft(catalog, copy)).toBe(false);
+  });
+
+  it("writes the form as a minimal manifest that opens as the same form", () => {
+    const draft = {
+      ...draftFromRequest(catalog, {
+        problems: ["g"],
+        segments: [{ mode: "gnp", p: "0.1, 0.2" }, { mode: "manual", edges: "1-2" }],
+        solvers: [{ solver: "cdcl", options: { restarts: true }, label: "with restarts" }],
+        repeats: 2,
+        timeout: null,
+        rules: [{ solver: "dpll", action: "cap", min_variables: 200, seconds: 10 }],
+        seed: 7,
+        workers: 3,
+        measure_memory: true,
+      }),
+      title: "My sweep",
+    };
+
+    // Through a JSON file, as the download and the import read it.
+    const manifest = JSON.parse(JSON.stringify(manifestFromDraft(catalog, draft, "pypy")));
+    expect(Object.keys(manifest).sort()).toEqual(["benchmarks", "format_version"]);
+    expect(manifest.format_version).toBe(1);
+    expect(manifest.benchmarks).toHaveLength(1);
+    expect(manifest.benchmarks[0].label).toBe("My sweep");
+
+    // The builder opens an imported benchmark with the label as its title (BenchmarkBuilder).
+    const back = { ...draftFromRequest(catalog, manifest.benchmarks[0].request), title: manifest.benchmarks[0].label };
+    const withoutIds = (item: typeof draft) => ({ ...item, solvers: item.solvers.map(({ id: _id, ...rest }) => rest) });
+    expect(withoutIds(back)).toEqual(withoutIds(draft));
+    expect(manifest.benchmarks[0].request.interpreter).toBe("pypy");
+  });
+
+  it("gives a nameless form a label, because a manifest entry needs one", () => {
+    const draft = draftFromRequest(catalog, { problems: ["g"], segments: [{}], solvers: [{ solver: "cdcl" }] });
+    expect(manifestFromDraft(catalog, draft).benchmarks[0].label).toBe("Benchmark");
   });
 
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {

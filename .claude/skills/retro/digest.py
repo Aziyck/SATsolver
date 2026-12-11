@@ -7,15 +7,18 @@ megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
 Text that the harness sends as a user message is left out: the entry is
 flagged isMeta or isCompactSummary, or a text block starts with one of the
-AUTOMATED markers.
+AUTOMATED markers. A block that starts with a marker, <wake or <relay and
+holds a <wake or <relay keeps only its from="human" text.
 """
 
 import argparse
+import html
 import json
 import re
 
-# Hook feedback, skill text, a subagent's hand-back, a task notification and
-# an interrupt notice are user messages in the transcript, but no person typed them.
+# Hook feedback, skill text, a subagent's hand-back, a task notification, an
+# interrupt notice and the platform notes of a project thread are user
+# messages in the transcript, but no person typed them.
 # The subagent prompt in SKILL.md step 1 lists the same markers: change both.
 AUTOMATED = (
     "Stop hook feedback",
@@ -23,6 +26,17 @@ AUTOMATED = (
     "Another Claude session sent a message",
     "<task-notification>",
     "[Request interrupted by user",
+    "<session-context",
+    "<system-note>",
+    "<agent-message",
+)
+
+# A <wake> or <relay> note can carry the owner's words: in a
+# <message ... from="human"> element, or a relay can itself be from="human".
+# Another note can come first in the same block.
+CARRIERS = ("<wake", "<relay")
+HUMAN_TEXT = re.compile(
+    r"<(message|relay)\b[^>]*\sfrom\s*=\s*[\"']human[\"'][^>]*>(.*?)</\1>", re.S
 )
 
 # The harness can put context in front of a typed message; it would fill the width cut.
@@ -41,6 +55,17 @@ def text_of(content):
                 parts.append(block)
         return " ".join(parts)
     return ""
+
+
+def typed_text(block):
+    """The text a person typed in one block: all of a plain block, none of a
+    platform note, and only the from="human" text of a block with a carrier."""
+    text = " ".join(LEADING_REMINDERS.sub("", text_of([block])).split())
+    if not text.startswith(AUTOMATED + CARRIERS):
+        return text
+    if not any(mark in text for mark in CARRIERS):
+        return ""
+    return " ".join(" ".join(html.unescape(m).split()) for _, m in HUMAN_TEXT.findall(text))
 
 
 def digest(lines, width):
@@ -72,11 +97,8 @@ def digest(lines, width):
             yield f"{number:>5} FAIL {name}: {text[:width]}"
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             # Check each text block alone: a typed block can follow an automated one.
-            parts = (
-                " ".join(LEADING_REMINDERS.sub("", text_of([b])).split())
-                for b in (blocks or [content])
-            )
-            text = " ".join(p for p in parts if p and not p.startswith(AUTOMATED))
+            parts = (typed_text(b) for b in (blocks or [content]))
+            text = " ".join(p for p in parts if p)
             if text:
                 yield f"{number:>5} OWNER: {text[:width]}"
 

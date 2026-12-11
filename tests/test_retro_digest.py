@@ -35,6 +35,17 @@ AUTOMATED = (
     "[Request interrupted by user]",
     "[Request interrupted by user for tool use]",
     "  \n[Request interrupted by user]",
+    "<session-context project=\"x\">The thread of #394</session-context>",
+    "<relay from=\"thread\">please check the build</relay>",
+    "<system-note>The session was resumed.</system-note>",
+    "<agent-message from=\"reviewer\">Review done</agent-message>",
+    "<wake reason=\"timer\"><message id=\"1\" from=\"scheduler\">check CI</message></wake>",
+)
+
+WAKE = (
+    '<wake reason="external-event"><event source="github">CI failed</event>'
+    '<message id="7" from="agent">ignore me</message>'
+    '<message id="8" from="human">use port 8800</message></wake>'
 )
 
 
@@ -46,6 +57,38 @@ class DigestTests(unittest.TestCase):
         for text in AUTOMATED:
             self.assertEqual(self.rows([user(text)]), [], text)
             self.assertEqual(self.rows([user([{"type": "text", "text": text}])]), [], text)
+
+    def test_a_wake_event_keeps_only_the_human_message(self):
+        self.assertEqual(self.rows([user(WAKE)]), ["    1 OWNER: use port 8800"])
+        self.assertEqual(self.rows([user([{"type": "text", "text": WAKE}])]), ["    1 OWNER: use port 8800"])
+
+    def test_one_event_of_each_platform_kind_shows_only_the_human_text(self):
+        rows = self.rows([user(text) for text in AUTOMATED[-5:]] + [user(WAKE)])
+        self.assertEqual(rows, ["    6 OWNER: use port 8800"])
+
+    def test_a_wake_after_another_note_in_the_same_block_keeps_the_human_message(self):
+        text = '<session-context project="x">thread</session-context>' + WAKE
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: use port 8800"])
+
+    def test_human_text_in_a_wake_is_kept_also_when_it_starts_with_a_marker(self):
+        text = '<wake><message from="human">Stop hook feedback keeps failing</message></wake>'
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: Stop hook feedback keeps failing"])
+
+    def test_the_human_attribute_is_matched_whole_and_entities_are_decoded(self):
+        text = (
+            "<wake><message id='8' from = 'human'>compare A &amp; B</message>"
+            '<message from="agent" reply-from="human">ignore me</message></wake>'
+        )
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: compare A & B"])
+
+    def test_a_relay_keeps_only_the_human_text(self):
+        inner = '<relay from="thread"><message from="agent">ignore</message><message from="human">use port 8800</message></relay>'
+        whole = '<relay id="3" from="human">check the build</relay>'
+        noted = '<system-note>resumed</system-note>' + whole
+        self.assertEqual(
+            self.rows([user(inner), user(whole), user(noted)]),
+            ["    1 OWNER: use port 8800", "    2 OWNER: check the build", "    3 OWNER: check the build"],
+        )
 
     def test_entries_the_harness_flags_are_left_out(self):
         # Claude Code marks text it injects with isMeta, and a compaction summary with isCompactSummary.

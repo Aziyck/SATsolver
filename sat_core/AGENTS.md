@@ -6,8 +6,8 @@ Benchmark request format, limit rules, presets and CSV:
 - Every solver entry of a case runs on the same CNF.
 - Row index = `case.index * len(solvers) + position`, so parallel
   (`"workers" > 1`, `sat_core/parallel.py`) and sequential runs give identical
-  rows. The frontend relies on the same formula (`entryForRow` in
-  `components/BenchmarkSetup.tsx`).
+  rows. The frontend relies on the same formula:
+  `entryForRow` in `frontend/src/lib/benchmark.ts`.
 - Code inside `run_case` must work in a worker process (no globals set by the
   job process).
 - Workers are `spawn` processes, which re-import the main module: a script

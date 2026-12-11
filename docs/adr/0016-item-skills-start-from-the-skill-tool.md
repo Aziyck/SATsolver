@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-11)
 - **Decided by:** the repository owner
 - **Issue:** #486
+- **Refines:** the model-pin point of [ADR 0005](0005-one-item-skill-model-by-difficulty.md): the pin holds only when the owner types the skill
 
 ## Context
 
@@ -18,6 +19,11 @@ Skill tool, ran on the session's model (Sonnet). A running model cannot
 change its own model, and text in `CLAUDE.md` cannot change it either. Only
 a subagent (`model:` of an agent, or the Agent tool's `model` setting) runs
 on a model that the session did not pick.
+
+The same session also showed that a typed, pinned skill names the pinned
+model in its system prompt: after the owner typed `/do-item`, the system
+prompt said Sonnet while the session was set to Opus. So a skill can read
+the model that runs it from its system prompt in both cases.
 
 ## Decision
 

@@ -49,11 +49,7 @@ below and are the most precise reference.
 
 ### `GET /api/health`
 
-`{"ok": true, "version": "2.0.0", "data_dir": "/home/me/SATsolver/output"}`
-
-`data_dir` is the absolute path of the server's data folder. A second
-`python -m sat_web` compares it with its own, and opens the running server
-only when the two are the same.
+`{"ok": true, "version": "2.0.0"}`
 
 ### `GET /api/catalog`
 

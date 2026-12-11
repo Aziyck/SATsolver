@@ -93,6 +93,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 | The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
 | A pasted or dropped formula's text | `inputs/<n>.cnf` in the job's folder ([ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)); the request in the database for a job saved before | `instance.cnf`, rewritten from the parsed clauses |
 | What the page shows | Nothing: the React Query cache only holds copies of the server's replies and events | the cache, which never decides |
+| Which server owns a data folder | The operating system lock on `wizsat.lock` in the folder, held by the server for its whole life ([ADR 0017](../adr/0017-one-server-per-data-folder.md)) | a port that answers; the address written in the file |
 | The interpreter and machine a job ran on | The environment event the job sends first, saved with the job | the server's own interpreter |
 | The CNF features of a formula | The `cnf_features` table, one entry per hash and version; the first entry stored stays, unless it holds an error | the copy in a live `instance` event; a later computation of the same formula |
 | A random instance | Its parameters and seed: the same seed gives the same formula (`sat_core/seeds.py`) | the time of day |
@@ -454,7 +455,9 @@ reach a solver in
 ## The database
 
 `sat_web/store.py` keeps everything in one SQLite file, `output/wizsat.db`
-(`WIZSAT_DATA_DIR` moves it). There are three tables:
+(`WIZSAT_DATA_DIR` moves it). Only one server uses a data folder at a time:
+it holds the lock `wizsat.lock` there (`sat_web/data_lock.py`,
+[ADR 0017](../adr/0017-one-server-per-data-folder.md)). There are three tables:
 
 ```mermaid
 erDiagram

@@ -14,18 +14,17 @@ The server only listens on 127.0.0.1 (this machine) unless --host is given.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import socket
 import subprocess
 import sys
 import threading
-import urllib.request
 import webbrowser
 from pathlib import Path
 
 from sat_web.config import Settings
+from sat_web.data_lock import running_server
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,30 +82,8 @@ def build_frontend() -> bool:
         return False
 
 
-def wizsat_answers(host: str, port: int, data_dir: Path) -> bool:
-    """True when the server on the port answers /api/health as a WizSAT on data_dir does."""
-
-    # A server on every interface is reached through this machine's own address.
-    host = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
-    url = f"http://[{host}]:{port}/api/health" if ":" in host else f"http://{host}:{port}/api/health"
-    # No proxy: a proxy from the environment would answer for a port on another machine.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(url, timeout=0.5) as response:
-            body = json.loads(response.read())
-    except (OSError, ValueError):
-        return False
-    # A WizSAT on another data folder (a test run, a second project) is not this one.
-    return isinstance(body, dict) and body.get("ok") is True and body.get("data_dir") == str(data_dir.resolve())
-
-
-def pick_port(host: str, port: int, data_dir: Path, attempts: int = 20) -> tuple[int, bool]:
-    """The port to start on, and whether a WizSAT on data_dir already runs there.
-
-    A second server on the same database would mark the first one's running
-    jobs as interrupted (audit item A8), so a busy port where WizSAT answers
-    stops the search.
-    """
+def free_port(host: str, port: int, attempts: int = 20) -> int:
+    """The first free port from port on."""
 
     for candidate in range(port, min(port + attempts, 65536)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -117,11 +94,8 @@ def pick_port(host: str, port: int, data_dir: Path, attempts: int = 20) -> tuple
             try:
                 probe.bind((host, candidate))
             except OSError:
-                pass
-            else:
-                return candidate, False
-        if wizsat_answers(host, candidate, data_dir):
-            return candidate, True
+                continue
+            return candidate
     if attempts == 1:
         raise SystemExit(f"[wizsat] Port {port} is already in use. Stop the other server or pass --port.")
     raise SystemExit(f"[wizsat] No free port between {port} and {port + attempts - 1}.")
@@ -156,9 +130,6 @@ def main(argv: list[str] | None = None) -> None:
     except ImportError:
         raise SystemExit("[wizsat] Missing dependencies. Run: python -m pip install -r requirements.txt") from None
 
-    if not args.skip_build and (args.build or frontend_is_stale()):
-        build_frontend()
-
     allow_host(args.host)
     try:
         settings = Settings()
@@ -167,17 +138,27 @@ def main(argv: list[str] | None = None) -> None:
 
     # The Vite dev server proxies to a fixed port, so --dev never moves.
     strict = args.strict_port or args.dev
-    port, running = pick_port(args.host, args.port, settings.data_dir, attempts=1 if strict else 20)
+    # Before the build: Vite empties frontend/dist, which a running server serves (#443).
+    running = running_server(settings.data_dir)
+    if running is not None:
+        where = f"at {running}" if running else f"on the data folder {settings.data_dir}"
+        if strict:
+            # The caller wants its own server (a test run, --dev), not the running one.
+            raise SystemExit(f"[wizsat] WizSAT already runs {where}. Stop it first.")
+        print(f"\n[wizsat] WizSAT already runs {where}. Use that one, or stop it first.\n")
+        # Anyone who can write the data folder can write the file: open only a web address.
+        if running.startswith(("http://", "https://")) and not args.no_browser:
+            webbrowser.open(running)
+        return
+
+    if not args.skip_build and (args.build or frontend_is_stale()):
+        build_frontend()
+
+    port = free_port(args.host, args.port, attempts=1 if strict else 20)
     shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     url = f"http://{shown_host}:{port}"
-    if running:
-        if strict:
-            # The caller wants its own server on this port (a test run, --dev), not the running one.
-            raise SystemExit(f"[wizsat] WizSAT already runs at {url}. Stop it first.")
-        print(f"\n[wizsat] WizSAT already runs at {url}. Use that one, or stop it first.\n")
-        if not args.no_browser:
-            webbrowser.open(url)
-        return
+    # The server publishes it in the lock of its data folder, for a second start (#498).
+    os.environ["WIZSAT_ADDRESS"] = url
     print(f"\n[wizsat] WizSAT is starting at {url}  (press Ctrl+C to stop)\n")
     if args.host in ("", "0.0.0.0", "::"):
         print(

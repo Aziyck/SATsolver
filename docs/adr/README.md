@@ -65,3 +65,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0014](0014-an-encoding-is-an-option-of-its-problem.md) | An encoding is a parameter field of the problem that offers it; the default is the old encoding, and the encodings live in `problems/encoding.py` |
 | [0015](0015-the-server-cleans-an-imported-manifest.md) | The server cleans the requests of an imported manifest and names what it dropped; the origin lives in the request as `imported_from` |
 | [0016](0016-item-skills-start-from-the-skill-tool.md) | The item skills start from the Skill tool; their model gate stops when the running model is below the item's level |
+| [0017](0017-one-server-per-data-folder.md) | One server per data folder: the server holds an operating system lock on `wizsat.lock` in the folder; a second start opens the holder's address |

@@ -42,7 +42,7 @@ the change, and `## Evidence`, nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line (GitHub closes the issue when the pull request merges; a second
-   `Fixes #<parent>` line when the change closes a plan's last sub-issue);
+   `Fixes #<parent>` line when the issue is a plan's closing task);
    then one or two lines: what was wrong or missing, what is true now.
 2. `## Screenshots` (a change a user sees, at any difficulty), the first
    section after the opening line. Take before and after at the addresses

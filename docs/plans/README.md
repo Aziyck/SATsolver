@@ -59,7 +59,7 @@ label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
 A plan whose tasks are open is listed here, with its place in the order,
-until its last task closes.
+until its closing task closes.
 
 No plan is in progress at the moment.
 
@@ -81,6 +81,39 @@ commits the header change. When that run fails (its log says why),
 
 To list the open issues:
 `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`.
+
+## Closing a plan
+
+Every plan ends with one **closing task**, titled
+`<PREFIX>-<n>. Close the plan`. `to-issues` makes it with the other tasks of
+the plan, rated hard, and blocked by every other task of the plan. An
+ordinary task never moves a plan to `done/` and never closes the parent
+issue: when the last tasks run in parallel, each session sees the others
+still open, so only a task that waits for all of them can close the plan.
+
+The closing task, in this order:
+
+1. **Review the whole plan.** Run the `reviewer` agent at level `high` on
+   the plan's whole change, not on one task. Give it the base commit: the
+   `base.sha` of the first pull request of the plan
+   (`gh api repos/{owner}/{repo}/pulls/<N> --jq .base.sha`), and the paths
+   that the pull requests of the plan changed
+   (`gh api --paginate repos/{owner}/{repo}/pulls/<N>/files --jq '.[].filename'`).
+   The review runs on the branch of the closing task, so it sees `main`
+   with the plan merged.
+2. **File what it finds.** Each finding that holds becomes a standalone
+   `type: fix` issue that says `Found while #<closing task>`. A finding that
+   blocks the plan's goal is fixed in this change. When the fix is too big
+   for it, the issue becomes a sub-issue of the plan's parent and blocks the
+   closing task; the closing task stays open until it is closed.
+3. **Close the plan.** Move the plan to [`done/`](done/) (fix its relative
+   links and the links to it), and move decisions worth keeping into an ADR.
+   The pull request body says `Fixes #<closing task>` and `Fixes #<parent>`.
+
+The report to the owner then answers one question against the plan's goal:
+what can the owner still not do that the goal promised (how to install it,
+where to switch it on, where the result shows)? At most three lines, about
+the goal only; it becomes an issue when the owner asks for that.
 
 ## Rules for writing one
 
@@ -141,6 +174,8 @@ small the change. A one-line change in a hard area is hard.
   mistake in it, so it is built and reviewed on the hard level, however
   small it is. Only a task that later tasks copy matches: the first task of
   a plan whose tasks are independent does not.
+- **Plan closing:** the closing task of a plan (see "Closing a plan"). It
+  reviews the whole plan at level `high`, so it is always hard.
 
 An item that matches a trigger is rated lower only with a `Not hard:` line
 in its body that says why the trigger does not apply. When unsure between
@@ -170,13 +205,6 @@ the review, and swaps the `difficulty:` label when a trigger matches.
 - After three failed attempts to make the "done when" test pass, stop, leave
   the issue open, and report to the owner what was tried and where it failed.
   A wrong fix that looks done costs more than an open issue.
-- The pull request that closes a plan's last sub-issue moves the plan to
-  [`done/`](done/) (fix its relative links and the links to it), moves
-  decisions worth keeping into an ADR, and also says `Fixes #<parent>`. The
-  report to the owner then answers one question against the plan's goal:
-  what can the owner still not do that the goal promised (how to install it,
-  where to switch it on, where the result shows)? At most three lines, about
-  the goal only; it becomes an issue when the owner asks for that.
 - A **new finding** met along the way (a bug, a weak spot, a review finding
   left unfixed) is filed the moment it is found, through the `to-issues`
   skill: a standalone `type: fix` issue whose body says `Found while #N`. It

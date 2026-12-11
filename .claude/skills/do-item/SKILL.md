@@ -206,7 +206,9 @@ baseline, the tests pass and the conflicts column matches it.
    ran on; check that it is the one in `CLAUDE.md`. If the
    agent is unavailable, says `REVIEW FAILED`, or ran on another model, ask
    the owner to run `/code-review <level>` on that model and wait for the
-   findings. Check each finding against the code: fix the ones that hold,
+   findings. For a closing task, send `reviewer` the plan's base commit and
+   paths too (`docs/plans/README.md`, "Closing a plan"), so it reviews the
+   plan's whole change. Check each finding against the code: fix the ones that hold,
    file a holding one outside this item as a new finding, and list the rest
    with the reason for `write-pr`. The reviewer puts findings about files
    the diff does not change under `Outside this change`. Fix one there that
@@ -223,10 +225,10 @@ the item open, and report what was tried and where it failed.
 ## 6. Close
 
 1. Close the item. An issue is closed by the pull request: its body starts with `Fixes #N` (`write-pr`), so nothing is
-   ticked. When the issue is the last open sub-issue of its plan's parent
-   (every other one is closed), the same change moves the plan to
-   `docs/plans/done/` (fix its relative links and the links to it), and the
-   pull request body also says `Fixes #<parent>`, so the parent closes too. Update
+   ticked. An ordinary task never moves its plan or closes the parent. The
+   closing task of a plan does, as `docs/plans/README.md` ("Closing a plan")
+   says: the same change moves the plan to `docs/plans/done/`, and the pull
+   request body also says `Fixes #<parent>`. Update
    the docs the item names and those for the area (`docs/plans/README.md`,
    docs table in `AGENTS.md`). Measured numbers go where the plan says.
 2. Write the commit message, pull request and report with the `write-pr`

@@ -54,7 +54,37 @@ requirement becomes the task's `Done when`; a failure path or a quality target
 that the design names must be one task's `Done when` too, so nothing the
 design promises is left without an issue.
 
-**Done when** every MUST of the doc is the `Done when` of at least one task.
+Then add the plan's **closing task**, `<PREFIX>-<n>. Close the plan`, with
+the next free number. It is the last task of every plan
+([`docs/plans/README.md`](../../../docs/plans/README.md), "Closing a plan"),
+rated hard: it reviews the whole plan at level `high`. Its draft:
+
+```markdown
+---
+title: "PLP-8. Close the plan"
+labels: ["difficulty: hard", "area: docs", "type: feature"]
+parent: "Plan: <name>"
+blocked_by: [every other task of the plan]
+---
+**What.** Review the whole of plan `<name>`, file what the review finds, and
+close the plan. Follow "Closing a plan" in
+https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
+
+**Rated hard.** Plan closing: the review runs at level `high`.
+
+**Done when:**
+- the `reviewer` agent has reviewed the plan's whole change at level `high`;
+- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+  or is fixed in this change; one that blocks the plan's goal is fixed, or
+  blocks this task;
+- the plan is in `docs/plans/done/` with its links fixed, and the pull
+  request closes this issue and the parent.
+
+From plan <name>, section "Requirements" (absolute link).
+```
+
+**Done when** every MUST of the doc is the `Done when` of at least one task,
+and the closing task exists.
 
 ## 3. Write one draft per issue
 
@@ -88,7 +118,8 @@ Rules, in this order:
    also ask whether later tasks of the plan copy its output (a tone, a
    pattern, a template): then it is Pattern-setting. A match with no
    `Not hard` line becomes `difficulty: hard`, with one line in the body:
-   `Re-rated (<date>): <trigger>`. A parenthetical after the difficulty
+   `Re-rated (<date>): <trigger>`. The closing task is always
+   `difficulty: hard` (Plan closing). A parenthetical after the difficulty
    (`hard (solver code; speed must not change)`) goes into the body as
    `Rated hard: solver code; speed must not change.`
 3. **Area and type** as in `ISSUE-FORMAT.md`: plan task is `type: feature`,
@@ -97,7 +128,9 @@ Rules, in this order:
    in the body. A `Decided (date)` line stays as text, with no label.
 5. **Dependencies.** `Blocked by` names that are closed in the source, or
    that are not open items, are dropped; the others go in `blocked_by`. A
-   name that cannot be found is a stop: ask the owner.
+   name that cannot be found is a stop: ask the owner. The closing task is
+   the exception: its `blocked_by` lists every other task of the plan, so
+   nothing is dropped, and no other task is blocked by it.
 
 Then the parent, when the source has one: `00-parent.md` with its title, one
 sentence on what it delivers, and the link to the source file by its path

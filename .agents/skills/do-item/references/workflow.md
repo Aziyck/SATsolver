@@ -40,4 +40,4 @@ Run every applicable check in `AGENTS.md` after the last edit and update the are
 
 ## Close
 
-Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Check whether this is the last sub-issue of a plan and follow the queue's rules for moving a finished plan and closing the parent. Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions.
+Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Only the closing task of a plan moves the plan and closes the parent; follow "Closing a plan" in the queue's rules (`docs/plans/README.md`). Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions.

@@ -61,9 +61,7 @@ label. Statuses live on the issues, not here. Finished plans move to
 A plan whose tasks are open is listed here, with its place in the order,
 until its last task closes.
 
-1. [benchmark-import-manifest.md](benchmark-import-manifest.md): run a
-   benchmark again from an export manifest. It touches no solver code, so it
-   goes before solver-optimisations.
+No plan is in progress at the moment.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway:

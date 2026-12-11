@@ -1,11 +1,11 @@
 # Plan: run a benchmark again from an export manifest
 
 - **Written:** 2026-12-10
-- **Related:** [benchmark-export.md](done/benchmark-export.md) (the manifest
+- **Related:** [benchmark-export.md](benchmark-export.md) (the manifest
   and its full requests, MUST 9; the idea in its section "Later"),
   idea issue [#410](https://github.com/Aziyck/SATsolver/issues/410),
-  [Benchmarking](../guide/benchmarking.md) ("Extended export"),
-  [API](../guide/api.md) (`POST /api/jobs/{id}/rerun` drops removed solver
+  [Benchmarking](../../guide/benchmarking.md) ("Extended export"),
+  [API](../../guide/api.md) (`POST /api/jobs/{id}/rerun` drops removed solver
   options), audit item A3 (ProbSAT's old options)
 - **Issues:** #429
 

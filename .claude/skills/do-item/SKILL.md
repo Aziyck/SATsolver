@@ -237,3 +237,7 @@ the item open, and report what was tried and where it failed.
    on items" in `AGENTS.md` says. When the owner corrected the session,
    post the comment of `write-pr` step 5 now.
 4. Report to the owner: the short report from `write-pr`.
+5. A comment on the pull request that says it conflicts with `main` is the
+   "Pull request conflicts" workflow (GitHub sends no event for a conflict).
+   Merge `origin/main` into the branch (no rebase, no force-push), resolve
+   the conflicts, run the "Checks" of step 5 again (item 3), and push.

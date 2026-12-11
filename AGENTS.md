@@ -221,6 +221,13 @@ the line `No visible change: <reason>` with a reason (the check prints it). The
 check also needs the title `<ID> (#N): ...` when the issue title starts with
 an ID.
 
+The "Pull request conflicts" workflow (`.github/workflows/pr-conflicts.yml`)
+runs `scripts/conflicting_pull_requests.py` on every push to `main`. GitHub
+sends no event when a pull request becomes unmergeable. So the script comments
+on each open pull request into `main` whose `mergeable` is `false`, once for
+each branch head. The comment reaches a subscribed session as a pull request event, and
+the close step of `do-item` says what to do with it.
+
 Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
 secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push
 to `main` that changes `docs/plans/*.md`: when

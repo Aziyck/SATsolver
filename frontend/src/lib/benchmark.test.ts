@@ -166,6 +166,17 @@ describe("benchmark drafts", () => {
     expect(manifestFromDraft(catalog, draft).benchmarks[0].label).toBe("Benchmark");
   });
 
+  it("writes the manifest of an imported form without its origin", () => {
+    const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: "abc", dropped: ["solvers.0.options.noise"] };
+    const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [], imported_from: origin });
+    expect(draft.importedFrom).toEqual(origin);
+
+    const request = manifestFromDraft(catalog, draft).benchmarks[0].request;
+    expect("imported_from" in request).toBe(false);
+    // The form itself keeps its origin: only the file leaves it out.
+    expect(requestFromDraft(catalog, draft).imported_from).toEqual(origin);
+  });
+
   it("carries the interpreter the form chose, and runs on Python when none is given", () => {
     const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] });
 

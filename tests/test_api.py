@@ -1263,8 +1263,11 @@ class OriginAndHostTests(ApiTestCase):
             self.assertEqual(socket.receive_json()["type"], "hello")
 
     def test_extra_hosts_come_from_the_environment(self):
+        # Its own data folder: the server of setUp holds self.folder (#498).
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
         with mock.patch.dict(os.environ, {"WIZSAT_ALLOWED_HOSTS": "Wizsat.lan, FE80:0:0:0:0:0:0:1,"}):
-            settings = make_settings(self.folder.name)
+            settings = make_settings(folder.name)
         self.assertEqual(settings.allowed_hosts, ["localhost", "127.0.0.1", "[::1]", "wizsat.lan", "[fe80::1]"])
         with local_client(settings) as client:
             response = client.post("/api/jobs/reset-numbering", headers={"Host": "wizsat.lan:8000", "Origin": "http://wizsat.lan:8000"})

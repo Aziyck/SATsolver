@@ -50,6 +50,17 @@ class ScreenshotSkillTests(unittest.TestCase):
             for needle in ("scripts/screenshots.py shoot main", "--setup", "--script"):
                 self.assertIn(needle, text(path), path)
 
+    def test_do_item_states_the_pull_request_check_rule(self):
+        # The wrap differs between the copies, so compare the words.
+        for path in DO_ITEM:
+            body = " ".join(text(path).split())
+            for needle in (
+                "has no `## Screenshots` section",
+                "plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)",
+                "narration text is in `.ts` files",
+            ):
+                self.assertIn(needle, body, f"{path} lacks {needle!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

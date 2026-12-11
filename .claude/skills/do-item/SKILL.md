@@ -117,22 +117,22 @@ validator includes an input it must reject.
 the problem still shows: the addresses that show it, into the scratchpad,
 with `python scripts/screenshots.py shoot main <dir> <path>...`, plus
 `--setup <file.json>` for a page that needs data and `--script <file.mjs>`
-for one that needs clicks (it builds
-and serves `main` in a temporary worktree, and cleans up; `frontend/AGENTS.md`
-has the options). Note each address; `write-pr` takes the after screenshots
-at the same ones. After the fix, the before state is gone. An item with
-the `area: frontend` label usually makes such a change, but the files decide: a change is one a user sees when it changes a
-non-test `.tsx` or `.css` file under `frontend/src/`, or any non-test file
-under `frontend/src/processes/` (its narration text is in `.ts` files).
-Changed text counts: a label, a hint or a narration line is a visible
-change, also when no layout moves.
+for one that needs clicks (it builds and serves `main` in a temporary worktree, and cleans up;
+`frontend/AGENTS.md` has the options). Note each address; `write-pr` takes the
+after screenshots at the same ones. After the fix, the before state is gone.
+An item with the `area: frontend` label usually makes such a change, but the
+files decide: a change is one a user sees when it changes a non-test `.tsx` or
+`.css` file under `frontend/src/`, or any non-test file under
+`frontend/src/processes/` (its narration text is in `.ts` files). Changed text
+counts: a label, a hint or a narration line is a visible change, also when no
+layout moves.
 
 A change only to plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)
 needs none. `## Known gaps` is not a place to skip screenshots. Write
 `No visible change: <reason>` only when the page truly shows nothing
-different. The "Pull request check" workflow fails
-a pull request whose `## Screenshots` section has neither a Before and an
-After image nor that line.
+different. The "Pull request check" workflow fails a pull request that has no
+`## Screenshots` section, or whose section has neither a Before and an After
+image nor that line.
 
 **Done when** you have seen the command fail for the item's reason (not for
 a typo or a missing import), or saved the baseline, and a change a user

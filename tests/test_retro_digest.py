@@ -66,6 +66,21 @@ class DigestTests(unittest.TestCase):
         rows = self.rows([user(text) for text in AUTOMATED[-5:]] + [user(WAKE)])
         self.assertEqual(rows, ["    6 OWNER: use port 8800"])
 
+    def test_a_wake_after_another_note_in_the_same_block_keeps_the_human_message(self):
+        text = '<session-context project="x">thread</session-context>' + WAKE
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: use port 8800"])
+
+    def test_human_text_in_a_wake_is_kept_also_when_it_starts_with_a_marker(self):
+        text = '<wake><message from="human">Stop hook feedback keeps failing</message></wake>'
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: Stop hook feedback keeps failing"])
+
+    def test_the_human_attribute_is_matched_whole_and_entities_are_decoded(self):
+        text = (
+            "<wake><message id='8' from = 'human'>compare A &amp; B</message>"
+            '<message from="agent" reply-from="human">ignore me</message></wake>'
+        )
+        self.assertEqual(self.rows([user(text)]), ["    1 OWNER: compare A & B"])
+
     def test_entries_the_harness_flags_are_left_out(self):
         # Claude Code marks text it injects with isMeta, and a compaction summary with isCompactSummary.
         self.assertEqual(self.rows([user("<system-reminder>tools</system-reminder>", isMeta=True)]), [])

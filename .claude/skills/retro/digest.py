@@ -7,10 +7,12 @@ megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
 Text that the harness sends as a user message is left out: the entry is
 flagged isMeta or isCompactSummary, or a text block starts with one of the
-AUTOMATED markers. A <wake> block keeps only its from="human" message text.
+AUTOMATED markers. A block that starts with a marker or <wake and holds a
+<wake keeps only the text of its from="human" messages.
 """
 
 import argparse
+import html
 import json
 import re
 
@@ -31,9 +33,11 @@ AUTOMATED = (
 )
 
 # A <wake> event is a platform note that can carry the owner's words in a
-# <message ... from="human"> element; only that text counts as typed.
+# <message ... from="human"> element. A note can come first in the same block.
 WAKE_MARK = "<wake"
-HUMAN_MESSAGE = re.compile(r'<message\b[^>]*\bfrom="human"[^>]*>(.*?)</message>', re.S)
+HUMAN_MESSAGE = re.compile(
+    r"<message\b[^>]*\sfrom\s*=\s*[\"']human[\"'][^>]*>(.*?)</message>", re.S
+)
 
 # The harness can put context in front of a typed message; it would fill the width cut.
 LEADING_REMINDERS = re.compile(r"^(\s*<system-reminder>.*?</system-reminder>)+", re.S)
@@ -54,10 +58,14 @@ def text_of(content):
 
 
 def typed_text(block):
+    """The text a person typed in one block: all of a plain block, none of a
+    platform note, and only the from="human" messages of a block with a wake."""
     text = " ".join(LEADING_REMINDERS.sub("", text_of([block])).split())
-    if text.startswith(WAKE_MARK):
-        return " ".join(" ".join(m.split()) for m in HUMAN_MESSAGE.findall(text)).strip()
-    return text
+    if not text.startswith(AUTOMATED + (WAKE_MARK,)):
+        return text
+    if WAKE_MARK not in text:
+        return ""
+    return " ".join(" ".join(html.unescape(m).split()) for m in HUMAN_MESSAGE.findall(text))
 
 
 def digest(lines, width):
@@ -90,7 +98,7 @@ def digest(lines, width):
         if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             # Check each text block alone: a typed block can follow an automated one.
             parts = (typed_text(b) for b in (blocks or [content]))
-            text = " ".join(p for p in parts if p and not p.startswith(AUTOMATED))
+            text = " ".join(p for p in parts if p)
             if text:
                 yield f"{number:>5} OWNER: {text[:width]}"
 

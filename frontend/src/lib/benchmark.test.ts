@@ -56,6 +56,21 @@ describe("benchmark drafts", () => {
     expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
   });
 
+  it("reads the one-problem shorthand ('problem' and 'params') as the server does", () => {
+    const shorthand = { problem: "g", params: { mode: "manual", edges: "3-4" }, solvers: [{ solver: "cdcl" }] };
+    const draft = draftFromRequest(catalog, shorthand);
+    expect(draft.problems).toEqual(["g"]);
+    expect(draft.segments).toHaveLength(1);
+    expect(draft.segments[0]).toMatchObject({ mode: ["manual"], edges: "3-4" });
+    // It sends the benchmark of the explicit form, not a default one.
+    const explicit = draftFromRequest(catalog, { problems: ["g"], segments: [shorthand.params], solvers: shorthand.solvers });
+    expect(requestFromDraft(catalog, draft)).toEqual(requestFromDraft(catalog, explicit));
+    expect(requestFromDraft(catalog, draft).segments).toEqual([{ mode: ["manual"], edges: "3-4" }]);
+    // 'problems' and 'segments' win when both forms are present, as in the server.
+    const both = draftFromRequest(catalog, { ...shorthand, problems: ["g"], segments: [{ mode: "gnp", p: "0.2" }] });
+    expect(both.segments[0]).toMatchObject({ mode: ["gnp"], p: "0.2" });
+  });
+
   it("gives a request without timeout the catalog's time limit, and keeps an explicit null as none", () => {
     const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }] };
 

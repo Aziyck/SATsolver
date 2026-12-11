@@ -92,9 +92,11 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
 
 /** Turn a stored request (a preset, a past job or a cleaned manifest entry) into an editable draft. */
 export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkRequest>): BenchmarkDraft {
-  const problems = request.problems?.length ? request.problems : ["random_3sat"];
+  // The server accepts "problem" and "params" for one problem and one grid (_expand_cases in sat_core/benchmark.py).
+  const problems = request.problems?.length ? request.problems : request.problem ? [request.problem] : ["random_3sat"];
   const fields = unionFields(catalog, problems);
-  const segments = (request.segments?.length ? request.segments : [{}]).map((segment) => {
+  const given = request.segments ?? [request.params ?? {}];
+  const segments = (given.length ? given : [{}]).map((segment) => {
     const values = sweepDefaults(fields);
     for (const [name, value] of Object.entries(segment)) {
       const field = fields.find((item) => item.name === name);

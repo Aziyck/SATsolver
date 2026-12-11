@@ -7,6 +7,11 @@ records why a plan is a design doc and its tasks are issues.
 
 A plan holds the design only. Its tasks are GitHub issues made by
 `to-issues` after the owner has accepted the doc; the file has no task list.
+Every plan ends with a **closing task** that reviews the whole plan and
+closes it ([`docs/plans/README.md`](../../../docs/plans/README.md), "Closing
+a plan"). `to-issues` adds it to the tasks it cuts from the doc, so the doc
+does not list it. Requirements the closing review must check go in
+"Requirements" like any other.
 
 ## Sections
 
@@ -43,7 +48,7 @@ anyway, so nothing is flipped by hand:
 | draft | the file exists only on its pull request branch (`plan/<name>`) | `write-plan` opens the pull request |
 | accepted | the file is on `main` and its header says `- **Issues:** none yet` | `write-plan` writes `none yet`; the owner's merge accepts |
 | in progress | the header says `- **Issues:** #N`, the plan's parent issue | `to-issues` replaces `none yet`, in a docs-only commit to `main`, run by the "Plan issues" workflow when the plan reaches `main` |
-| done | the file is in `docs/plans/done/` | the pull request that closes the last sub-issue |
+| done | the file is in `docs/plans/done/` | the pull request of the plan's closing task |
 
 - An open question that blocks the decision is closed before the merge,
   since the merge is the acceptance.

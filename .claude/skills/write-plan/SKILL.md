@@ -71,7 +71,11 @@ On a new branch `plan/<name>` from `main` (a clean tree first), create
   dropped any;
 - requirements as observable behaviour, since each MUST becomes the "done
   when" of an issue; for speed or memory work, a quality target before any
-  measurement.
+  measurement;
+- no task list: the plan's tasks are cut from its requirements, and the last
+  one is always the **closing task** that reviews the whole plan and closes
+  it (`DESIGN-DOC-FORMAT.md`); `to-issues` adds it, and the report in step 4
+  names it.
 
 In the same pull request: ask the owner where the plan goes in "Order of
 work" in `README.md`, then add it there and to the table; add an ADR for a
@@ -96,7 +100,8 @@ with line comments, then /write-plan review with this pull request's
 number. After the merge: /write-plan issues <name>.` Stop: the merge is the
 owner's.
 
-Report the plan's path, the pull request, and what is still open.
+Report the plan's path, the pull request, the closing task that will end
+its tasks, and what is still open.
 
 ## 5. Issues (after the merge)
 

@@ -49,7 +49,14 @@ requirement becomes the task's `Done when`; a failure path or a quality target
 that the design names must be one task's `Done when` too, so nothing the
 design promises is left without an issue.
 
-**Done when** every MUST of the doc is the `Done when` of at least one task.
+Then add the plan's **closing task**, `<PREFIX>-<n>. Close the plan`, with
+the next free number: the last task of every plan (`docs/plans/README.md`,
+"Closing a plan"). It is always `difficulty: hard`, and its `blocked_by`
+lists every other task of the plan. Its draft is the one in step 2 of
+`.claude/skills/to-issues/SKILL.md`.
+
+**Done when** every MUST of the doc is the `Done when` of at least one task,
+and the closing task exists.
 
 ## 3. Write one draft per issue
 

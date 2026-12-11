@@ -71,6 +71,18 @@ describe("benchmark drafts", () => {
     expect(both.segments[0]).toMatchObject({ mode: ["gnp"], p: "0.2" });
   });
 
+  it("reads a blank text timeout as no limit, as the server does", () => {
+    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, rules: [] };
+    // The type says number | null, but a manifest file can hold text, and the server accepts it.
+    const text = (timeout: string) => ({ ...base, timeout: timeout as unknown as number });
+    for (const blank of [" ", "\t\n"]) {
+      const draft = draftFromRequest(catalog, text(blank));
+      expect(requestFromDraft(catalog, draft).timeout).toBeNull();
+    }
+    // A real limit survives, also as text with spaces around it.
+    expect(requestFromDraft(catalog, draftFromRequest(catalog, text(" 5 "))).timeout).toBe(5);
+  });
+
   it("gives a request without timeout the catalog's time limit, and keeps an explicit null as none", () => {
     const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }] };
 

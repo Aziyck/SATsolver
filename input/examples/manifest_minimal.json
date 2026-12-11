@@ -1,0 +1,28 @@
+{
+  "_comment": "A manifest written by hand: two small benchmarks. Check it with one curl, see 'Writing a manifest by hand' in docs/guide/benchmarking.md.",
+  "format_version": 1,
+  "benchmarks": [
+    {
+      "label": "Queens, boards 4 to 8",
+      "request": {
+        "problems": ["n_queens"],
+        "segments": [{"size": "4..8"}],
+        "solvers": [{"solver": "cdcl"}, {"solver": "dpll"}],
+        "repeats": 1,
+        "timeout": 10,
+        "seed": 1
+      }
+    },
+    {
+      "label": "Random 3-SAT, ratio sweep",
+      "request": {
+        "problems": ["random_3sat"],
+        "segments": [{"variables": 30, "ratio": "3..5:0.5", "mode": "random", "seed": "1..5"}],
+        "solvers": [{"solver": "cdcl"}],
+        "repeats": 1,
+        "timeout": 10,
+        "seed": 1
+      }
+    }
+  ]
+}

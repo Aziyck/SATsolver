@@ -1447,6 +1447,16 @@ class ManifestImportTests(ApiTestCase):
         )
         self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [], "the import starts no job")
 
+    def test_the_example_manifest_opens_with_nothing_dropped(self):
+        # The file the guide ("Writing a manifest by hand") explains key by key.
+        path = Path(__file__).resolve().parents[1] / "input" / "examples" / "manifest_minimal.json"
+        answer = self.client.post("/api/benchmarks/manifest", content=path.read_bytes(), headers={"Content-Type": "application/json"})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        entries = answer.json()["benchmarks"]
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            self.assertEqual((entry["dropped"], entry["blocked"]), ([], None), entry["label"])
+
     def test_an_export_manifest_fills_the_origin_and_ignores_other_keys(self):
         request = {**self.REQUEST, "solvers": [{"solver": "probsat", "options": {"noise": 0.5}}]}
         manifest = {

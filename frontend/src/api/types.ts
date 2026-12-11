@@ -70,6 +70,9 @@ export type Interpreter = "python" | "pypy";
 export interface BenchmarkRequest {
   problems: string[];
   segments: Record<string, unknown>[];
+  /** The one-problem shorthand the server also accepts (`parse_benchmark_request`): `problem` for `problems`, `params` for one segment. A hand-written manifest may use it; the builder never sends it. */
+  problem?: string;
+  params?: Record<string, unknown>;
   solvers: SolverEntry[];
   repeats: number;
   timeout: number | null;

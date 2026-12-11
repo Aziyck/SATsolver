@@ -167,9 +167,11 @@ export const MANIFEST_FORMAT_VERSION = 1;
 
 /** The form as a minimal manifest of one benchmark. "Import manifest" reads it back as the same form; the label is the title. */
 export function manifestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interpreter: Interpreter = "python") {
+  // The file is a new benchmark, so it does not name the export the form came from (as draftForCopy).
+  const request = requestFromDraft(catalog, { ...draft, importedFrom: undefined }, interpreter);
   return {
     format_version: MANIFEST_FORMAT_VERSION,
-    benchmarks: [{ label: draft.title || "Benchmark", request: requestFromDraft(catalog, draft, interpreter) }],
+    benchmarks: [{ label: draft.title || "Benchmark", request }],
   };
 }
 

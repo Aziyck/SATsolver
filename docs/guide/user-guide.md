@@ -348,6 +348,8 @@ greyed out while a field has an error. The name of the form becomes the label
 of the benchmark. A form without a name gets the label "Benchmark". Send the
 file to a colleague, or keep it. "Import manifest" on the Benchmarks page lists
 the benchmark, and "Open in builder" fills the form with the saved settings.
+A form that came from an import does not keep the origin line in the file:
+the file is a new benchmark.
 
 ### While it runs
 

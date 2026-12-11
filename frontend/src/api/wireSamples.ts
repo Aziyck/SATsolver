@@ -815,10 +815,24 @@ export const manifestImport = {
         "solvers": [
           {
             "solver": "probsat",
-            "options": {}
+            "options": {
+              "max_tries": 10,
+              "max_flips": 100000,
+              "cb": null,
+              "random_seed": null
+            },
+            "label": "ProbSAT"
           }
         ],
+        "repeats": 1,
+        "timeout": 30.0,
+        "rules": [],
+        "log_level": "normal",
         "seed": 1,
+        "title": "",
+        "workers": 1,
+        "interpreter": "python",
+        "measure_memory": false,
         "imported_from": {
           "label": "J8",
           "id": 8,

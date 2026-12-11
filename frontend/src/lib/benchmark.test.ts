@@ -56,43 +56,17 @@ describe("benchmark drafts", () => {
     expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
   });
 
-  it("reads the one-problem shorthand ('problem' and 'params') as the server does", () => {
-    const shorthand = { problem: "g", params: { mode: "manual", edges: "3-4" }, solvers: [{ solver: "cdcl" }] };
-    const draft = draftFromRequest(catalog, shorthand);
-    expect(draft.problems).toEqual(["g"]);
-    expect(draft.segments).toHaveLength(1);
-    expect(draft.segments[0]).toMatchObject({ mode: ["manual"], edges: "3-4" });
-    // It sends the benchmark of the explicit form, not a default one.
-    const explicit = draftFromRequest(catalog, { problems: ["g"], segments: [shorthand.params], solvers: shorthand.solvers });
-    expect(requestFromDraft(catalog, draft)).toEqual(requestFromDraft(catalog, explicit));
-    expect(requestFromDraft(catalog, draft).segments).toEqual([{ mode: ["manual"], edges: "3-4" }]);
-    // 'problems' and 'segments' win when both forms are present, as in the server.
-    const both = draftFromRequest(catalog, { ...shorthand, problems: ["g"], segments: [{ mode: "gnp", p: "0.2" }] });
-    expect(both.segments[0]).toMatchObject({ mode: ["gnp"], p: "0.2" });
-  });
-
-  it("reads a blank text timeout as no limit, as the server does", () => {
-    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, rules: [] };
-    // The type says number | null, but a manifest file can hold text, and the server accepts it.
-    const text = (timeout: string) => ({ ...base, timeout: timeout as unknown as number });
+  it("reads a blank text timeout of the form as no limit, as the server does", () => {
+    const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] });
+    // The field of the form holds text, and Number(" ") would be 0.
     for (const blank of [" ", "\t\n"]) {
-      const draft = draftFromRequest(catalog, text(blank));
-      expect(requestFromDraft(catalog, draft).timeout).toBeNull();
+      expect(requestFromDraft(catalog, { ...draft, timeout: blank as unknown as number }).timeout).toBeNull();
     }
     // A real limit survives, also as text with spaces around it.
-    expect(requestFromDraft(catalog, draftFromRequest(catalog, text(" 5 "))).timeout).toBe(5);
-  });
-
-  it("gives a request without timeout the catalog's time limit, and keeps an explicit null as none", () => {
-    const base = { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }] };
-
-    // The server plans such a request with DEFAULT_TIMEOUT, so the builder must show the same limit.
-    expect(draftFromRequest(catalog, base).timeout).toBe(30);
-    expect(draftFromRequest(catalog, { ...base, timeout: null }).timeout).toBe("");
-    expect(draftFromRequest(catalog, { ...base, timeout: 5 }).timeout).toBe(5);
-    // The other left-out settings already match the server: one repeat, no rules, a fresh seed (blank field).
-    const draft = draftFromRequest(catalog, base);
-    expect([draft.repeats, draft.rules, draft.seed]).toEqual([1, [], ""]);
+    expect(requestFromDraft(catalog, { ...draft, timeout: " 5 " as unknown as number }).timeout).toBe(5);
+    // null is "none" (a blank field), a number stays.
+    expect(draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [], timeout: null }).timeout).toBe("");
+    expect(draft.timeout).toBe(5);
   });
 
   it("sends measure_memory only when the draft asks for it, and copies it back from a request", () => {

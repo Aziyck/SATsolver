@@ -20,6 +20,7 @@ const manifest: ManifestImport = {
         solvers: [{ solver: "probsat", options: {} }],
         repeats: 3,
         timeout: 7,
+        rules: [],
         seed: 5,
         imported_from: origin,
       },

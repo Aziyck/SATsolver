@@ -1348,9 +1348,13 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
 
         return clean_benchmark_request(request, pypy_available=False)
 
-    def test_a_valid_request_comes_back_unchanged(self):
+    def test_a_valid_request_comes_back_normalized_with_its_seed_as_given(self):
+        from sat_web.api import validate_job
+
         cleaned = self.clean(json.loads(json.dumps(self.VALID)))
-        self.assertEqual(cleaned.request, self.VALID)
+        self.assertEqual(cleaned.request, validate_job("benchmark", self.VALID, None)[0])
+        self.assertEqual(cleaned.request["segments"], self.VALID["segments"])
+        self.assertEqual(cleaned.request["seed"], 7)
         self.assertEqual(cleaned.dropped, [])
         self.assertIsNone(cleaned.blocked)
 
@@ -1362,7 +1366,10 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
         request["solvers"][0]["colour"] = "red"
         request["rules"] = [{"solver": "*", "action": "cap", "seconds": 3, "secnds": 4}]
         cleaned = self.clean(request)
-        self.assertEqual(cleaned.request, {**self.VALID, "rules": [{"solver": "*", "action": "cap", "seconds": 3}]})
+        self.assertEqual(cleaned.request["rules"], [{"solver": "*", "action": "cap", "min_variables": 0, "seconds": 3.0}])
+        self.assertEqual(cleaned.request["segments"], self.VALID["segments"])
+        self.assertEqual(cleaned.request["solvers"][1]["options"]["max_flips"], 2000)
+        self.assertNotIn("colour", cleaned.request)
         self.assertEqual(
             sorted(cleaned.dropped),
             ["colour", "rules.0.secnds", "segments.0.board_style", "solvers.0.colour", "solvers.1.options.noise"],
@@ -1389,7 +1396,8 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
         cleaned = self.clean(request)
         self.assertIsNone(cleaned.blocked)
         self.assertEqual(cleaned.dropped, ["params.board_style"])
-        self.assertEqual(cleaned.request["params"], {"size": "4"})
+        self.assertEqual(cleaned.request["segments"], [{"size": "4"}])
+        self.assertNotIn("params", cleaned.request)
 
     def test_a_request_without_problems_drops_no_segment_field(self):
         cleaned = self.clean({**self.VALID, "problems": []})
@@ -1439,8 +1447,10 @@ class ManifestImportTests(ApiTestCase):
         self.assertEqual(body["format_version"], 1)
         [entry] = body["benchmarks"]
         self.assertEqual((entry["label"], entry["dropped"], entry["blocked"]), ("Queens", [], None))
-        # "cdcl" is written as the object the builder reads.
-        self.assertEqual(entry["request"]["solvers"], [{"solver": "cdcl"}])
+        # "cdcl" is written as the object the builder reads, with its options filled in.
+        [solver] = entry["request"]["solvers"]
+        self.assertEqual(solver["solver"], "cdcl")
+        self.assertIn("restarts", solver["options"])
         self.assertEqual(
             entry["request"]["imported_from"],
             {"label": "Queens", "id": None, "exported_at": None, "fingerprint": None, "dropped": []},
@@ -1490,6 +1500,46 @@ class ManifestImportTests(ApiTestCase):
         not_json = self.client.post("/api/benchmarks/manifest", content=b"{not json", headers={"Content-Type": "application/json"})
         self.assertEqual(not_json.status_code, 422)
         self.assertIsInstance(not_json.json()["detail"], str)
+
+    def test_a_shorthand_manifest_returns_the_request_of_its_full_form(self):
+        # The builder reads one shape: the server writes every shorthand out (#479).
+        full = {
+            "problems": ["n_queens"], "segments": [{"size": "4"}], "solvers": [{"solver": "cdcl"}],
+            "timeout": 5, "seed": 3,
+        }
+        shorthands = {
+            "problem and params": {"problem": "n_queens", "params": {"size": "4"}, "solvers": [{"solver": "cdcl"}], "timeout": 5, "seed": 3},
+            "text timeout": {**full, "timeout": " 5 "},
+            "solver as a name": {**full, "solvers": ["cdcl"]},
+        }
+        [expected] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": full}]}).json()["benchmarks"]
+        for name, request in shorthands.items():
+            with self.subTest(name=name):
+                [entry] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": request}]}).json()["benchmarks"]
+                self.assertIsNone(entry["blocked"])
+                self.assertEqual(entry["request"], expected["request"])
+        self.assertEqual(expected["request"]["timeout"], 5)
+
+    def test_a_missing_or_blank_timeout_comes_back_as_the_default_or_no_limit(self):
+        from sat_core.benchmark import DEFAULT_TIMEOUT
+
+        def read_timeout(**extra):
+            request = {key: value for key, value in {**self.REQUEST, **extra}.items() if value is not ...}
+            [entry] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": request}]}).json()["benchmarks"]
+            return entry["request"]["timeout"]
+
+        self.assertEqual(read_timeout(), DEFAULT_TIMEOUT)
+        self.assertIsNone(read_timeout(timeout=None))
+        self.assertIsNone(read_timeout(timeout="  "))
+
+    def test_the_seed_is_returned_as_given_and_null_when_the_file_has_none(self):
+        # A fresh random seed would pin a seed nobody chose.
+        without = {key: value for key, value in self.REQUEST.items() if key != "seed"}
+        [entry] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": without}]}).json()["benchmarks"]
+        self.assertIn("seed", entry["request"])
+        self.assertIsNone(entry["request"]["seed"])
+        [given] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": self.REQUEST}]}).json()["benchmarks"]
+        self.assertEqual(given["request"]["seed"], 3)
 
     def test_a_blocked_benchmark_does_not_stop_the_others(self):
         manifest = {"format_version": 1, "benchmarks": [

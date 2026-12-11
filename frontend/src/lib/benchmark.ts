@@ -90,12 +90,15 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
   };
 }
 
-/** Turn a stored request (a preset, a past job or a cleaned manifest entry) into an editable draft. */
+/**
+ * Turn a stored request (a preset, a past job or a manifest entry) into an editable draft.
+ * It reads the full shape only: the server writes a manifest's shorthands out
+ * (`clean_benchmark_request` in sat_web/api.py), so none is read here.
+ */
 export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkRequest>): BenchmarkDraft {
-  // The server accepts "problem" and "params" for one problem and one grid (_expand_cases in sat_core/benchmark.py).
-  const problems = request.problems?.length ? request.problems : request.problem ? [request.problem] : ["random_3sat"];
+  const problems = request.problems?.length ? request.problems : ["random_3sat"];
   const fields = unionFields(catalog, problems);
-  const given = request.segments ?? [request.params ?? {}];
+  const given = request.segments ?? [{}];
   const segments = (given.length ? given : [{}]).map((segment) => {
     const values = sweepDefaults(fields);
     for (const [name, value] of Object.entries(segment)) {
@@ -118,8 +121,8 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
       };
     }),
     repeats: request.repeats ?? 1,
-    // A left-out timeout is the server's default limit; an explicit null is "none" (blank field).
-    timeout: "timeout" in request ? (request.timeout ?? "") : catalog.defaults.benchmark_timeout,
+    // null is "none" (blank field).
+    timeout: request.timeout ?? "",
     seed: request.seed ?? "",
     logLevel: request.log_level ?? "normal",
     rules: (request.rules ?? []).map((rule) => ({ ...rule })),

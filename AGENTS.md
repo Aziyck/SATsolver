@@ -78,8 +78,9 @@ sat_web/
   lifecycle.py     next_status(): the job status rule, pure (the manager's only source of job.status)
   manager.py       JobManager: worker processes, queue, event fan-out, persistence
   store.py         SQLite store (jobs and benchmark rows)
+  data_lock.py     the lock on a data folder: one server per folder (ADR 0017)
   config.py        Settings from environment variables
-  __main__.py      the launcher (build, free port, browser, uvicorn)
+  __main__.py      the launcher (running server check, build, free port, browser, uvicorn)
 frontend/src/
   api/             types.ts (mirrors the JSON), client.ts, live.ts (WebSocket), queries.ts
   lib/             pure helpers (params, benchmark drafts, stats, formatting) + tests

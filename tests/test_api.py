@@ -39,6 +39,7 @@ except ImportError as exc:  # pragma: no cover
 
 import process_table
 from fake_python import write_fake_python
+from test_data_lock import hold_in_another_process
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.export import EXPORT_FILES
 from sat_core.models import ProblemInstance
@@ -361,9 +362,6 @@ class JobTests(ApiTestCase):
         for key in ("peak_memory_mb", "baseline_memory_mb"):
             self.assertEqual(specs[key]["unit"], "MiB")
             self.assertTrue(specs[key]["label"] and specs[key]["help"])
-
-    def test_health_names_the_data_folder_the_launcher_compares(self):
-        self.assertEqual(self.client.get("/api/health").json()["data_dir"], str(Path(self.folder.name).resolve()))
 
     def test_a_finished_job_reports_the_environment_it_ran_in(self):
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})
@@ -1631,6 +1629,35 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(jobs["ghost"]["status"], "interrupted")
                 restored = client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
                 self.assertEqual(len(restored), 2)
+
+    def test_a_server_on_a_held_data_folder_stops_before_it_touches_the_database(self):
+        # A second server would mark the first one's running jobs as interrupted (#498).
+        from sat_web.data_lock import DataFolderBusy
+        from sat_web.store import Store
+
+        with tempfile.TemporaryDirectory() as folder:
+            settings = make_settings(folder)
+            settings.ensure_dirs()
+            store = Store(settings.db_path)
+            store.insert_job({"kind": "solve", "title": "busy", "status": "running", "request": {}})
+            store.close()
+            hold_in_another_process(self, settings.data_dir, "http://localhost:8123")
+
+            with mock.patch("sat_web.api.find_pypy", return_value=None):
+                with self.assertRaisesRegex(DataFolderBusy, "already runs at http://localhost:8123"):
+                    with local_client(make_settings(folder)):
+                        pass
+
+            store = Store(settings.db_path)
+            self.assertEqual([job["status"] for job in store.load_jobs()], ["running"])
+            store.close()
+
+    def test_two_servers_on_two_data_folders_run_at_the_same_time(self):
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second, \
+                mock.patch("sat_web.api.find_pypy", return_value=None):
+            with local_client(make_settings(first)) as one, local_client(make_settings(second)) as two:
+                self.assertTrue(one.get("/api/health").json()["ok"])
+                self.assertTrue(two.get("/api/health").json()["ok"])
 
     def test_a_partial_zip_and_a_snapshot_left_by_an_export_are_deleted_at_the_next_start(self):
         with tempfile.TemporaryDirectory() as folder:

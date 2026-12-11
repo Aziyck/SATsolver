@@ -1,0 +1,93 @@
+"""The lock on a data folder (sat_web/data_lock.py): one server per data folder (#498)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from sat_web import data_lock
+
+ROOT = Path(__file__).resolve().parents[1]
+
+HOLD = """
+import sys
+from pathlib import Path
+from sat_web.data_lock import holding
+
+with holding(Path(sys.argv[1]), sys.argv[2]):
+    print("locked", flush=True)
+    sys.stdin.read()
+"""
+
+
+def hold_in_another_process(test: unittest.TestCase, data_dir: Path, address: str) -> subprocess.Popen:
+    """A process that holds the lock of data_dir until its stdin closes or it is killed."""
+
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD, str(data_dir), address],
+        cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+
+    def stop():
+        if holder.poll() is None:
+            holder.kill()
+        holder.communicate()
+
+    test.addCleanup(stop)
+    line = holder.stdout.readline()
+    if line.strip() != "locked":
+        # The holder failed and exited, so the rest of its output ends.
+        test.fail(line + holder.stdout.read())
+    return holder
+
+
+class DataLockTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data_dir = Path(folder.name)
+
+    def test_a_free_folder_has_no_running_server(self):
+        self.assertIsNone(data_lock.running_server(self.data_dir))
+        # The probe itself leaves the folder free.
+        self.assertIsNone(data_lock.running_server(self.data_dir))
+
+    def test_a_held_folder_names_the_holder_and_refuses_a_second_holder(self):
+        hold_in_another_process(self, self.data_dir, "http://localhost:8123")
+        self.assertEqual(data_lock.running_server(self.data_dir), "http://localhost:8123")
+        with self.assertRaisesRegex(data_lock.DataFolderBusy, "already runs at http://localhost:8123"):
+            with data_lock.holding(self.data_dir, "http://localhost:8124"):
+                self.fail("A second holder got the lock")
+
+    def test_a_holder_without_an_address_still_counts_as_running(self):
+        hold_in_another_process(self, self.data_dir, "")
+        self.assertEqual(data_lock.running_server(self.data_dir), "")
+
+    def test_a_killed_holder_leaves_the_folder_free(self):
+        # kill() is SIGKILL on POSIX and TerminateProcess on Windows: no cleanup code runs.
+        holder = hold_in_another_process(self, self.data_dir, "http://localhost:8123")
+        holder.kill()
+        holder.communicate()
+        self.assertIsNone(data_lock.running_server(self.data_dir))
+        with data_lock.holding(self.data_dir, "http://localhost:8124"):
+            self.assertEqual(data_lock.running_server(self.data_dir), "http://localhost:8124")
+
+    def test_a_released_lock_leaves_the_folder_free(self):
+        with data_lock.holding(self.data_dir, "http://localhost:8123"):
+            pass
+        self.assertIsNone(data_lock.running_server(self.data_dir))
+
+    def test_two_folders_are_held_at_the_same_time(self):
+        other = self.data_dir / "other"
+        other.mkdir()
+        hold_in_another_process(self, self.data_dir, "http://localhost:8123")
+        with data_lock.holding(other, "http://localhost:8124"):
+            self.assertEqual(data_lock.running_server(other), "http://localhost:8124")
+            self.assertEqual(data_lock.running_server(self.data_dir), "http://localhost:8123")
+
+
+if __name__ == "__main__":
+    unittest.main()

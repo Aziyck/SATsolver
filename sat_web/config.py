@@ -50,6 +50,8 @@ class Settings:
     visualisations_dir: Path = ROOT / "docs" / "visualisations"
     log_lines_per_job: int = 5000
     extra_hosts: tuple[str, ...] = field(default_factory=_extra_hosts)
+    # The launcher sets it; the server writes it into the lock of its data folder for a second start (#498).
+    address: str = field(default_factory=lambda: os.environ.get("WIZSAT_ADDRESS", ""))
 
     @property
     def allowed_hosts(self) -> list[str]:

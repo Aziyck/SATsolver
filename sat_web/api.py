@@ -42,6 +42,7 @@ from sat_core.params import ParamError
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
+from sat_web.data_lock import holding
 from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
 
@@ -513,20 +514,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.ensure_dirs()
-        # The catalog runs the PyPy probe (find_pypy, up to a few seconds): once, here, so the
-        # first page load does not wait for it and concurrent requests do not each start one.
-        catalog_cache.update(await run_in_threadpool(catalog))
-        store = Store(settings.db_path)
-        manager = JobManager(settings, store)
-        manager.attach_loop(asyncio.get_running_loop())
-        app.state.manager = manager
-        flusher = asyncio.create_task(manager.flush_summaries())
-        try:
-            yield
-        finally:
-            flusher.cancel()
-            await run_in_threadpool(manager.shutdown)
-            store.close()
+        # One server per data folder: a second one would mark this one's running jobs as
+        # interrupted. Taken before the database is opened, held until the server stops (#498).
+        with holding(settings.data_dir, settings.address):
+            # The catalog runs the PyPy probe (find_pypy, up to a few seconds): once, here, so the
+            # first page load does not wait for it and concurrent requests do not each start one.
+            catalog_cache.update(await run_in_threadpool(catalog))
+            store = Store(settings.db_path)
+            manager = JobManager(settings, store)
+            manager.attach_loop(asyncio.get_running_loop())
+            app.state.manager = manager
+            flusher = asyncio.create_task(manager.flush_summaries())
+            try:
+                yield
+            finally:
+                flusher.cancel()
+                await run_in_threadpool(manager.shutdown)
+                store.close()
 
     app = FastAPI(title="WizSAT", version=VERSION, lifespan=lifespan)
     app.state.settings = settings
@@ -556,8 +560,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
-        # The launcher compares the data folder, so a second start joins only a server on the same database (A8).
-        return {"ok": True, "version": VERSION, "data_dir": str(settings.data_dir.resolve())}
+        return {"ok": True, "version": VERSION}
 
     @app.get("/api/catalog")
     async def get_catalog() -> dict[str, Any]:

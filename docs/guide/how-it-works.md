@@ -1078,25 +1078,37 @@ usually a real error.
 `python -m sat_web` (`sat_web/__main__.py`) is the launcher. It does these
 steps in order:
 
-1. It builds the frontend again when its sources are newer than
+1. It reads the lock of the data folder, `wizsat.lock`. When a server
+   holds it, the launcher opens the browser at the address in the file and
+   exits. A second server on the same database would mark the first
+   server's running jobs as interrupted. With `--strict-port` or `--dev`,
+   the launcher exits with an error instead. This step comes before the
+   build, because Vite empties `frontend/dist` while the running server
+   serves it.
+2. It builds the frontend again when its sources are newer than
    `frontend/dist`. The sources are `SOURCE_PATHS` (each entry page,
    `index.html` and `processes/`, and the config files that `vite build`
    reads). They also include the notes in `docs/algorithms/`, from which
    the build makes the Learn pages. Without Node.js, the server still
    starts, and the page explains how to build the interface.
-2. It picks a free port: 8000, or the next free one up to 8019. Before it
-   skips a busy port, it requests `/api/health` there. When a WizSAT with
-   the same data folder answers, the launcher opens the browser at that
-   server and exits. A second server
-   on the same database would mark the first server's running jobs as
-   interrupted. With `--strict-port` or `--dev`, the launcher exits with an
-   error instead.
-3. It opens the browser.
-4. It runs Uvicorn with the app factory `sat_web.api:create_app`. Uvicorn is
+3. It picks a free port: 8000, or the next free one up to 8019. It puts
+   the address in `WIZSAT_ADDRESS` for the app.
+4. It opens the browser.
+5. It runs Uvicorn with the app factory `sat_web.api:create_app`. Uvicorn is
    the program that listens on the port and gives each connection to the
    app. A factory is a function that builds a new app. Tests get a new app
    with their own settings, and `--dev` can build the app again after every
    change.
+
+The app takes the lock in its lifespan, before it opens the database, and
+holds it until it stops (`sat_web/data_lock.py`,
+[ADR 0017](../adr/0017-one-server-per-data-folder.md)). The lock is an
+operating system lock, so it ends with the process, also after a crash. The
+app writes its address into the file for a second start. A server that
+cannot take the lock stops with `WizSAT already runs at <address>`, before
+it touches the database. This also holds for a server started without the
+launcher. Two servers on two data folders, such as two git worktrees, run
+side by side.
 
 Ctrl+C starts the graceful shutdown of Uvicorn. Uvicorn asks the connections
 to close, and waits for pending requests to finish. Then the lifespan of the

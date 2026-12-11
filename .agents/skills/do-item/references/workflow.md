@@ -28,6 +28,10 @@ After three different attempts to make the focused check pass, leave the issue o
 
 ## Review and verify
 
+For an item that changes benchmark manifests, use the [manifest example and validation command](../../../../docs/guide/benchmarking.md#writing-a-manifest-by-hand). Exercise the affected path from **Save as manifest** or an extended export through **Import manifest** and **Open in builder**. Check the cleaned settings in the builder and start the benchmark explicitly. For validation changes, cover both a dropped setting and a blocked entry. For provenance changes, check the origin on the results page and its removal on **Edit as new**. Follow [ADR 0015](../../../../docs/adr/0015-the-server-cleans-an-imported-manifest.md) for request cleaning.
+
+For an item that changes run details or statistics, include an incomplete run in the test data. Check the information icon and the detail panel. Check any affected charts and CSV columns against the [Results rules](../../../../docs/guide/user-guide.md#results) for missing values.
+
 Compare the full scoped diff with the hard triggers again before review. If ordinary work became hard, re-rate as authorized and hand it over with the changes in place.
 
 For medium and hard items, spawn `wizsat_reviewer` in a fresh context at review level `medium` or `high`, respectively. Give it the issue, exact worktree and base commit, acceptance criteria, rulings and test evidence. Let it choose its configured model. Keep the working tree unchanged during review. Verify findings against the code, fix those within scope, and document the disposition of the rest. If the Astra reviewer is unavailable, report that and ask the owner to approve a substitute or supply an Astra review. A prior approval covering this work is enough.

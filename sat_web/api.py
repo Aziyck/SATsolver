@@ -178,9 +178,9 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     not have, or is still invalid after the cleaning: then `blocked` holds the
     message the builder shows for that request (validate_job's ParamError).
     A request that is not blocked comes back normalized, as validate_job writes it,
-    so the builder reads one shape and no shorthand (#479). Its seed stays as the
-    file gives it (None when absent): the normalized one is a fresh random seed
-    nobody chose.
+    so the builder reads one shape and no shorthand (#479). Its seed and solver
+    labels stay as the file gives them (absent: a None seed, no label): the parser
+    would pick a random seed and labels nobody chose.
     New requests sent to POST /api/jobs are not cleaned: a mistyped option there
     is still an error.
     """
@@ -191,7 +191,13 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     if result.blocked is None:
         try:
             normalized, _ = validate_job("benchmark", result.request, None, pypy_available)
-            result.request = {**normalized, "seed": result.request.get("seed")}
+            # A label the parser made ("CDCL (branching=MOMS)") would outlive an edit of the options in the builder.
+            solvers = [
+                {**{key: value for key, value in entry.items() if key != "label"},
+                 **({"label": given["label"]} if isinstance(given, dict) and "label" in given else {})}
+                for entry, given in zip(normalized["solvers"], result.request["solvers"])
+            ]
+            result.request = {**normalized, "solvers": solvers, "seed": result.request.get("seed")}
         except ParamError as exc:
             result.blocked = str(exc)
     if result.blocked is not None:

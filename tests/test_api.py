@@ -1348,11 +1348,13 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
 
         return clean_benchmark_request(request, pypy_available=False)
 
-    def test_a_valid_request_comes_back_normalized_with_its_seed_as_given(self):
+    def test_a_valid_request_comes_back_normalized_with_its_seed_and_labels_as_given(self):
         from sat_web.api import validate_job
 
         cleaned = self.clean(json.loads(json.dumps(self.VALID)))
-        self.assertEqual(cleaned.request, validate_job("benchmark", self.VALID, None)[0])
+        normalized = validate_job("benchmark", self.VALID, None)[0]
+        without_labels = [{key: value for key, value in entry.items() if key != "label"} for entry in normalized["solvers"]]
+        self.assertEqual(cleaned.request, {**normalized, "solvers": without_labels})
         self.assertEqual(cleaned.request["segments"], self.VALID["segments"])
         self.assertEqual(cleaned.request["seed"], 7)
         self.assertEqual(cleaned.dropped, [])
@@ -1540,6 +1542,18 @@ class ManifestImportTests(ApiTestCase):
         self.assertIsNone(entry["request"]["seed"])
         [given] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": self.REQUEST}]}).json()["benchmarks"]
         self.assertEqual(given["request"]["seed"], 3)
+
+    def test_a_solver_label_is_returned_as_given_and_none_is_made_up(self):
+        # A made-up label ("CDCL (branching=moms)") would stay in the builder after its options changed.
+        request = {**self.REQUEST, "solvers": [
+            {"solver": "cdcl", "options": {"branching": "moms"}},
+            {"solver": "cdcl", "label": "mine"},
+        ]}
+        [entry] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": request}]}).json()["benchmarks"]
+        first, second = entry["request"]["solvers"]
+        self.assertNotIn("label", first)
+        self.assertEqual(first["options"]["branching"], "moms")
+        self.assertEqual(second["label"], "mine")
 
     def test_a_blocked_benchmark_does_not_stop_the_others(self):
         manifest = {"format_version": 1, "benchmarks": [

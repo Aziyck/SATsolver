@@ -820,8 +820,7 @@ export const manifestImport = {
               "max_flips": 100000,
               "cb": null,
               "random_seed": null
-            },
-            "label": "ProbSAT"
+            }
           }
         ],
         "repeats": 1,

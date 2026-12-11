@@ -290,10 +290,6 @@ class FilesAndReadmeTests(unittest.TestCase):
             self.assertIn(name, names | file_names, line)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BuilderManifestVersionTests(unittest.TestCase):
     """"Save as manifest" in the builder (BIM-7) stamps its own copy of the format version."""
 
@@ -304,3 +300,6 @@ class BuilderManifestVersionTests(unittest.TestCase):
         self.assertIsNotNone(match, "MANIFEST_FORMAT_VERSION not found in frontend/src/lib/benchmark.ts")
         self.assertEqual(int(match.group(1)), EXPORT_FORMAT_VERSION)
 
+
+if __name__ == "__main__":
+    unittest.main()

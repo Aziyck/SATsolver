@@ -281,7 +281,9 @@ A benchmark that is not blocked has an "Open in builder" button. It opens the
 builder filled with the cleaned settings of that benchmark. The label becomes
 the name. Above the form, a note says "Imported from <label>" and names each
 dropped setting, so you can check them before you start. You can change every
-setting. The benchmark you start records where it came from (see "Results").
+setting. A setting the file leaves out gets the server's default: a file without
+`timeout` opens with the default time limit, and `"timeout": null` opens with
+none. The benchmark you start records where it came from (see "Results").
 
 The list stays on the Benchmarks page. The "Benchmarks" button of the builder
 brings you back to it for the next benchmark. Loading a preset or "Reset the

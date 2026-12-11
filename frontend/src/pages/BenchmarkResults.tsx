@@ -619,7 +619,7 @@ function Cell({ children, right = false }: { children: ReactNode; right?: boolea
   );
 }
 
-function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { row: BenchmarkRow | null; missing: string[]; jobId: number; request: BenchmarkRequest; catalog: Catalog; onClose: () => void }) {
+export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { row: BenchmarkRow | null; missing: string[]; jobId: number; request: BenchmarkRequest; catalog: Catalog; onClose: () => void }) {
   const navigate = useNavigate();
   const sourceJob = row?.job_id ?? jobId;
   const own = row !== null && sourceJob === jobId;
@@ -713,6 +713,12 @@ function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { row: Be
             <Text fw={600} size="sm" mb="xs">
               {row.decoded ? "Answer" : "Input"}
             </Text>
+            {/* A SAT run always decodes; none stored means the server dropped a large answer (MAX_ROW_DECODED_CHARS) or the benchmark predates it. */}
+            {row.status === "SAT" && !row.decoded ? (
+              <Text size="sm" c="dimmed" mb="xs">
+                This run has no stored answer: it was too large to keep, or the benchmark is older than stored answers. The input is shown without a solution.
+              </Text>
+            ) : null}
             {caseQuery.isLoading ? (
               <Loader size="sm" />
             ) : caseQuery.data ? (

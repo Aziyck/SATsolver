@@ -1,0 +1,1354 @@
+WizSAT | The benchmark guide
+============================
+From a first four-run experiment to an analysis you can reproduce
+Edition for WizSAT main at d28a0f0 | 11 December 2026
+
+Start with section 01 for a four-run walkthrough. For a specific setting or
+measurement, search this file for its screen label or its API/CSV key.
+
+01  Run your first benchmark
+02  Read a four-run results table
+03  Build a plan: grids, seeds, repeats, limits and execution settings
+04  Choose a problem, generator and encoding
+05  Choose a solver and set its options
+06  Use one of the eight built-in presets
+07  Monitor a job and inspect a problem-specific answer
+08  Read charts and compare benchmarks
+09  Interpret all run statuses and solver statistics
+10  Interpret all structural CNF features
+11  Export, save a manifest and reopen a benchmark
+12  Design and report a fair experiment
+13  Run the same workflow from a script
+14  Troubleshoot an unexpected result
+
+01  Run your first benchmark
+============================
+A benchmark answers a question across inputs. For example, can two different
+solvers distinguish a board that has a solution from a board that has none?
+
+From this project folder on macOS or Linux, use the installed environment to start
+WizSAT.
+
+  .venv/bin/python -m sat_web
+
+Open the local address printed by the launcher, usually http://localhost:8000. The
+launcher builds the web interface when needed. A fresh installation requires
+Python 3.10+ and a supported Node.js with npm (20.19 or later in the 20.x series,
+or 22.13+).
+
+First-time setup on macOS or Linux, from the project folder:
+  python3 -m venv .venv
+  .venv/bin/python -m pip install -r requirements.txt
+  .venv/bin/python -m sat_web
+
+First-time setup on Windows, from the project folder in PowerShell:
+  py -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m sat_web
+
+1. Open Benchmarks > New benchmark. Use Reset the form if an old draft is loaded.
+2. Choose N-Queens. Enter 3, 4 for the board size. Keep the pairwise encoding.
+3. Keep CDCL. Choose Add solver > DPLL. Give the benchmark a recognizable name.
+4. Set Repeats to 1, Time limit to 30 seconds and Parallel cases to 1. Use Python
+   and Normal logging. Leave Measure memory off.
+5. Check the Plan panel for 2 cases and 4 solver runs. Click Start benchmark.
+6. Open Runs. Open a size-4 SAT row and find Answer to see the queens. Open Setup
+   to see the settings that produced the row.
+
+In the checked example, both solvers returned UNSAT at size 3 and verified SAT at
+size 4. Each size gave the two solvers an identical formula hash. One size-4
+answer placed the queens in columns 2, 4, 1, 3 in row order. Other valid
+arrangements exist. These tiny boards demonstrate correctness and navigation.
+Their elapsed times are too short to establish a speed ranking.
+
+The vocabulary behind the four rows
+  CNF is a list of clauses joined by AND. Each clause joins literals by OR. A
+  literal is a Boolean variable or its negation. A model assigns truth values that
+  satisfy every clause.
+  A problem describes a question such as N-Queens. An encoder translates one
+  concrete input into a CNF instance. A decoder translates a satisfying model back
+  into queens, colors, a path or another problem-specific answer.
+  A grid (segment) describes combinations of parameter values. A case is one
+  problem, one concrete combination and one repeat number. A solver entry is a
+  solver together with its options and label.
+  A run executes one solver entry on one case. One row records its outcome. A job
+  is the entire background task, identified by a label such as J24. One job can
+  contain thousands of runs.
+
+02  Read a four-run results table
+======================================================
+Open the results of section 01 and use Runs to read the four rows.
+
+  Board size   Solver   Expected status
+  3            CDCL     UNSAT
+  3            DPLL     UNSAT
+  4            CDCL     SAT
+  4            DPLL     SAT
+
+Four rows represent two cases because both solvers ran on each board.
+Compare solver timings within the same case before summarizing across cases.
+Open a size-4 row to check the verified answer and the formula hash.
+Both solvers receive the same input within a case.
+
+A cancelled benchmark can have fewer rows than planned. Compare solver entries
+only for cases that have the rows you need. Report the observed results and
+number of planned runs separately. Later combinations may be absent, so the
+observed percentages describe the recorded rows.
+
+
+03  Build a plan
+================
+Start with New benchmark, Use this preset, or Edit as new on a finished benchmark.
+Use Import manifest on the Benchmarks page to open a saved configuration.
+Section 11 walks through saving and importing one.
+A preset fills the builder so you can inspect every setting before submitting. The
+browser remembers the draft locally. A fresh visit normally selects Python.
+Editing an earlier benchmark brings back its interpreter choice when available.
+
+Name and problems. Use a name that identifies the workload and comparison, such as
+"Coloring, fixed degree, CDCL vs DPLL". Select one problem or combine graph
+problems into a graph suite. Shared graph parameters and seeds give the suite
+matching graphs. Each problem still has its own encoding, case and solver
+outcomes.
+
+Grids and sweeps. A sweep assigns several values to one field. The builder
+combines the values of all active fields within a grid. In numeric fields use 10,
+20, 30 for a list, 1..10 for whole-number steps, or 0.1..0.5:0.1 for a custom
+step. Commas, spaces and semicolons separate list items. You can mix a list and a
+range. The step must be positive. A range includes the upper endpoint when a step
+lands on it.
+
+Select multiple entries in a sweepable choice field. Fields appear when
+applicable. For example, SAT share multiplies only Mixed 3-SAT cases. A Sudoku
+source or a graph generation mode applies to its grid. Add another parameter grid
+to use a different source, generator or sampling schedule. Duplicate grid copies a
+starting point. Remove a grid to exclude its combinations. Overlapping grids can
+repeat work.
+
+Plan arithmetic. For one problem, two sizes x three densities x four generator
+seeds gives 24 combinations. With two repeats you get 48 cases. Three solver
+entries give 144 runs. Multiple grids contribute their own totals. Conditional
+fields and a graph suite can change simple multiplication. The Plan case count
+already includes repeats.
+
+Seeds and repeat numbers. A problem seed controls generated inputs. Repeat 1 uses
+the case seed. Later repeats derive seeds deterministically for problems with an
+active seed field. A blank grid seed falls back to the benchmark seed. When the
+benchmark seed is blank, the engine chooses one and records it. A fixed manual
+graph, DIMACS file or N-Queens board has the same input on later repeats. A
+solver's Random seed controls search choices separately. Set it explicitly to
+reproduce randomized search. To measure run-to-run time variation on identical
+data, hold the input and search seeds fixed across jobs and record both.
+
+Solver entries. Add or remove entries under Solvers. To vary an algorithm setting,
+add the same solver twice, change one setting, and give each a distinct label. Set
+one scalar option value per entry. Each solver receives the same CNF for a case.
+Advanced options contains less frequently changed fields. The reset arrow restores
+one field, and the solver reset restores all changed options.
+
+Time limit. The builder starts at 30 seconds per run. A blank time limit removes
+the global deadline. A matching cap can still set one. Encoding, extracting CNF
+features and collecting results also take time outside the solver measurement.
+Total runs multiplied by the deadline is a rough solver-time budget for a
+sequential plan, not a prediction for job duration.
+
+Limit rules. Select a solver or Any solver, choose Cap or Skip, and set When
+variables >=. Cap also takes seconds. Threshold 0 applies to all sizes. Skip wins
+over Cap. The smallest applicable cap and the global limit determine the effective
+deadline. The builder starts with a DPLL cap of 10 seconds at 200 variables.
+Presets can add stricter rules. A skipped solver still produces a SKIPPED row when
+its case is processed. Check the row's rule and timeout when comparing coverage.
+
+Which size triggers a rule? Random 3-SAT uses the requested variable count. DIMACS
+uses the parsed formula's variable count, including its declared size where
+applicable. Other encodings use distinct CNF variables, including helpers. Two
+encodings of the same board can cross different thresholds. Check size_variables
+in the export.
+
+Parallel cases. One worker runs cases in sequence. More workers process different
+cases concurrently, up to the logical CPU count. The solver entries of a case stay
+together. The case and solver position determine the row index, even if another
+case finishes first. More workers can shorten the whole job and change per-run
+timings, memory pressure and borderline timeouts. Use one worker and a quiet
+machine for timing comparisons.
+
+Run with. Python runs the job with its standard interpreter. When WizSAT finds
+PyPy, you can select PyPy for the solvers of the whole benchmark. Configure
+WIZSAT_SOLVER_PYTHON with the PyPy executable if needed. Each PyPy solver run uses
+a child process. Startup, formula transfer and warm-up can dominate short runs.
+Record the actual interpreter under Setup > Machine. Compare interpreters by
+running separate, otherwise identical benchmarks.
+
+Measure memory. Enable this to give each run a dedicated solver process and
+collect baseline and peak resident memory in MiB when available. Baseline includes
+the interpreter, imports and input clauses. Peak is a process high-water mark.
+Peak minus baseline estimates additional high-water memory during solving. It is
+not a byte-accurate allocation count. Process start and transfer increase total
+job time. Unmeasured memory appears blank or as "not measured". Peak stored
+literals is a separate algorithmic count available without process memory
+measurement.
+
+Log detail. Normal gives a concise record. Progress adds periodic solver messages.
+Debug adds fine-grained, bounded search output. Detailed logging can change
+timings. Use the same level across comparisons.
+
+Preview before starting. Plan shows solver labels, total runs, expanded cases,
+rules, a sample of the first cases and a largest-formula estimate when available.
+Largest is selected by estimated clause count. An estimated random graph can
+differ from the graph actually generated. Correct highlighted fields before
+submitting. The numeric sweep limit is 10,000 values, a single problem-grid
+expansion is capped at 100,000 combinations, and a benchmark is capped at 200,000
+runs. The standard instance guard is 2,000,000 estimated clauses
+(WIZSAT_MAX_CLAUSES).
+
+04  Choose a problem, generator and encoding
+===========================================
+Use this index to decide what a SAT answer means. The field reference below gives
+the builder label, internal key, default and available choices. A shared field is
+described once for all problems that use it.
+
+Sudoku [sudoku]
+  Fill the grid so every row, column and box holds each value exactly once.
+  Fields: source, size, grid, givens, seed, amo_encoding
+
+N-Queens [n_queens]
+  Place n queens on an n x n board so that no two attack each other.
+  Fields: size, amo_encoding
+
+Graph Coloring [graph_coloring]
+  Color every node with one of k colors so that adjacent nodes differ.
+  Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
+  colors
+
+Hamiltonian Path [hamiltonian_path]
+  Find a path that visits every node exactly once.
+  Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
+  amo_encoding
+
+Independent Set [independent_set]
+  Choose k nodes with no edge between any two of them.
+  Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
+  target, set_encoding
+
+Clique [clique]
+  Choose k nodes that are all connected to each other.
+  Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
+  target, set_encoding
+
+Random 3-SAT [random_3sat]
+  Does an assignment satisfy every generated three-literal clause? The
+  clause-to-variable ratio controls density. The classic threshold is relevant to
+  uniform random formulas.
+  Fields: variables, ratio, mode, sat_percent, seed
+
+DIMACS / CNF [dimacs]
+  Does the supplied CNF have a model? The result is a truth assignment for the
+  formula's numbered variables.
+  Fields: cnf
+
+For undirected graphs, vertices are numbered from 1. A manual input with five
+vertices and edges 1-2, 3-4 has two linked pairs and one isolated vertex. Under
+G(n,p), p is the independent probability of each possible edge. Under G(n,m), m is
+the requested number of edges, capped at the maximum for a simple graph. Under
+G(n,d), WizSAT converts target average degree to round(n*d/2) edges and applies
+the same cap. Individual vertices can have different degrees.
+
+For encoding experiments, sweep amo_encoding on Sudoku, N-Queens or Hamiltonian
+Path, or set_encoding on Clique or Independent Set. Keep the problem instance
+fixed, then inspect clauses, variables, formula hashes, solve status, time and
+memory together. A smaller CNF can take longer to solve. For set encodings, Clique
+forbids incompatible non-edges and Independent Set forbids edges.
+
+For a DIMACS workload, each file is an input. In "p cnf 3 2", 3 is the declared
+number of variables and 2 the declared number of clauses. In "1 -2 0", the clause
+is x1 OR NOT x2. Zero terminates the clause. A line beginning with c is a comment.
+Distinct filenames can still contain the same formula. Use the CNF hash to detect
+that.
+
+Puzzle [source] | Sudoku
+  Choose a board you provide or let the generator create a puzzle.
+  Default manual | one value per grid
+    Enter a puzzle [manual]  Type the givens into the grid.
+    Generate [generated]  A random valid solution with a share of cells kept as
+    givens.
+
+Size [size] | Sudoku
+  The number of rows and columns on the board.
+  Default 9 | sweepable
+  Choices: 4x4, 9x9, 16x16, 25x25
+
+Givens [grid] | Sudoku
+  Leave a cell empty (or 0) when it is unknown.
+  Default the built-in example puzzle | one value per grid
+  Visible when source is manual.
+
+Givens [givens] | Sudoku
+  Share of cells revealed. Fewer givens usually means more search.
+  Default 40.0 | min 0.0 | max 100.0 | unit % | sweepable
+  Visible when source is generated.
+
+Seed [seed] | Sudoku
+  Generator seed. In a benchmark, a blank active grid seed uses the benchmark
+  seed.
+  Default 1 | nonnegative integer | sweepable
+  Visible when source is generated.
+
+At-most-one encoding [amo_encoding] | Sudoku, N-Queens, Hamiltonian Path
+  How each "at most one of these" group becomes clauses. Every choice has the same
+  solutions.
+  Default pairwise | sweepable
+    Pairwise [pairwise]  Forbids every pair: no helper variables, n(n-1)/2 clauses
+    per group.
+    Sequential [sequential]  A counter along the group: n-1 helper variables, 3n-4
+    clauses per group.
+    Commander [commander]  A leader per group of 3, then the leaders: about n/2
+    helper variables, under 3n clauses per group.
+    Product [product]  The literals in a grid, one variable per row and column: 2
+    sqrt(n) to 4 sqrt(n) helper variables, under 3n clauses per group.
+    Binary [binary]  Helper bits spell the index of the true literal: ceil(log2 n)
+    helper variables, n ceil(log2 n) clauses per group.
+
+Board size n [size] | N-Queens
+  The number of rows and columns on the board.
+  Default 8 | min 1 | max 300 | sweepable
+
+Graph [graph_mode] | Graph Coloring, Hamiltonian Path, Independent Set, Clique
+  How the input graph is produced.
+  Default gnp | one value per grid
+    G(n,p) [gnp]  Each possible edge appears independently with probability p.
+    G(n,m) [gnm]  Exactly m edges, chosen uniformly at random.
+    G(n,d) [gnd]  Average degree d, converted to m = round(n*d/2) edges.
+    Manual [manual]  Type the edges yourself, for example 1-2, 2-3.
+
+Nodes [nodes] | Graph Coloring, Hamiltonian Path, Independent Set, Clique
+  Number of vertices, including isolated vertices.
+  Default 10 | min 1 | max 2000 | sweepable
+
+Edges [edges] | Graph Coloring, Hamiltonian Path, Independent Set, Clique
+  Undirected edges such as 1-2, separated by commas or new lines. Nodes are
+  numbered from 1.
+  Default 1-2, 2-3, 3-4, 4-5, 5-1, 1-3, 6-7, 7-8, 8-9, 9-10, 10-6, 5-6 | one value
+  per grid
+  Visible when graph_mode is manual.
+
+Edge probability p [probability] | Graph Coloring, Hamiltonian Path, Independent
+Set, Clique
+  Chance that any particular unordered pair of distinct vertices forms an edge.
+  Default 0.3 | min 0.0 | max 1.0 | sweepable
+  Visible when graph_mode is gnp.
+
+Edges m [edge_count] | Graph Coloring, Hamiltonian Path, Independent Set, Clique
+  Requested number of undirected edges.
+  Default 15 | min 0 | sweepable
+  Visible when graph_mode is gnm.
+
+Average degree d [average_degree] | Graph Coloring, Hamiltonian Path, Independent
+Set, Clique
+  Converted to m = round(n*d/2) edges; capped at the complete graph.
+  Default 3.0 | min 0.0 | sweepable
+  Visible when graph_mode is gnd.
+
+Seed [seed] | Graph Coloring, Hamiltonian Path, Independent Set, Clique
+  Generator seed. In a benchmark, a blank active grid seed uses the benchmark
+  seed.
+  Default 2 | nonnegative integer | sweepable
+  Visible when graph_mode is gnp or gnm or gnd.
+
+Colors k [colors] | Graph Coloring
+  Maximum number of colors available to the solver.
+  Default 3 | min 1 | max 64 | sweepable
+
+Target size k [target] | Independent Set, Clique
+  Number of vertices the solver must select.
+  Default 3 | min 1 | max 500 | sweepable
+
+Set encoding [set_encoding] | Independent Set, Clique
+  How the k chosen nodes become clauses. Every choice has the same solutions.
+  Default slots | sweepable
+    Slots [slots]  Choose a vertex for each of k positions and exclude
+    incompatible choices.
+    Counter [counter]  Use a membership variable per vertex, a cardinality counter
+    and incompatibility clauses.
+
+Variables n [variables] | Random 3-SAT
+  Number of Boolean variables available to the formula generator.
+  Default 50 | min 3 | max 100000 | sweepable
+
+Clauses per variable [ratio] | Random 3-SAT
+  m = round(n x ratio). The phase transition is near 4.26.
+  Default 4.26 | min 0.01 | max 20.0 | sweepable
+
+Formula [mode] | Random 3-SAT
+  How the generator selects clauses and whether the expected answer is known.
+  Default planted | sweepable
+    Planted SAT [planted]  Satisfiable by construction.
+    Forced UNSAT [forced_unsat]  Contains an 8-clause unsatisfiable core.
+    Mixed SAT/UNSAT [mixed]  Planted with probability SAT share, otherwise forced
+    UNSAT.
+    Random [random]  Unconstrained random clauses; SAT or UNSAT is not known in
+    advance.
+
+SAT share [sat_percent] | Random 3-SAT
+  Probability that a formula is planted SAT (otherwise forced UNSAT).
+  Default 50.0 | min 0.0 | max 100.0 | unit % | sweepable
+  Visible when mode is mixed.
+
+Seed [seed] | Random 3-SAT
+  Generator seed. In a benchmark, a blank active grid seed uses the benchmark
+  seed.
+  Default 1 | nonnegative integer | sweepable
+
+Formula [cnf] | DIMACS / CNF
+  Paste DIMACS text or drop .cnf files. In benchmarks, each file is one case.
+  Default example.cnf | sweepable
+
+05  Choose a solver and set its options
+======================================
+DPLL and CDCL are complete search algorithms. With enough resources they can find
+a satisfying assignment or establish UNSAT. DPLL branches, propagates forced
+values, then backtracks when a branch fails. CDCL analyzes conflicts, learns
+clauses, and can jump back several decisions. Search counters help explain
+differences on the same formula.
+
+WalkSAT and ProbSAT begin with candidate assignments and flip variables in
+unsatisfied clauses. A "break" counts clauses a flip would make false. Local
+search can find a SAT witness. Exhausting the try/flip budget yields UNKNOWN. A
+time deadline can end either family of solver earlier. For a task that requires
+proving impossibility, include a complete solver.
+
+CDCL [cdcl] | complete search
+Branching heuristic [branching]
+  How CDCL chooses the next decision variable.
+  Default vsids
+    VSIDS [vsids]  Pick the most active variable; activity is bumped by conflicts.
+    Most frequent [frequent]  Static: the variable with most occurrences.
+    MOMS [moms]  Maximum occurrences in the shortest unresolved clauses.
+    DLIS [dlis]  The literal that satisfies the most unresolved clauses.
+    Random [random]  Uniform random unassigned variable (baseline).
+
+Initial phase [phase]
+  Value tried first for a decision; phase saving reuses the last value afterwards.
+  Default positive
+    Positive first [positive]  Try True first (encoders use positive literals for
+    choices).
+    Negative first [negative]  Try False first.
+    Polarity based [polarity]  Use the more frequent polarity of each variable.
+    Random [random]  Random value for every decision.
+
+Restarts [restarts]
+  Now and then drop all decisions and start again, keeping learned clauses and
+  scores.
+  Default true
+
+Restart schedule [restart_strategy]
+  How CDCL schedules restarts after conflicts.
+  Default luby | advanced
+  Visible when restarts is True.
+    Luby [luby]  Restart after 1, 1, 2, 1, 1, 2, 4, ... times the interval: mostly
+    short runs, a few long ones.
+    Fixed [fixed]  Restart after the same number of conflicts every time.
+
+Restart interval [restart_interval]
+  Conflicts per restart (the unit of the Luby schedule).
+  Default 100 | min 1 | unit conflicts | advanced
+  Visible when restarts is True.
+
+Clean up learned clauses [clause_deletion]
+  Periodically delete half of the weak learned clauses (high LBD, long, unused) so
+  propagation stays fast.
+  Default true | advanced
+
+Learned clause limit [learned_limit]
+  A fixed cap instead of the automatic cleanup: when exceeded, the weakest clauses
+  are deleted down to half of it.
+  Default blank | min 1 | advanced
+  Visible when clause_deletion is True.
+
+Random seed [random_seed]
+  Makes Random branching and Random phase reproducible.
+  Default blank | nonnegative integer | advanced
+
+
+DPLL [dpll] | complete search
+  DPLL exposes no algorithm-specific options. Time limits, rules and other job
+  settings still apply.
+
+WalkSAT [walksat] | local search
+Max tries [max_tries]
+  Random restarts: each try starts again from a fresh random assignment.
+  Default 10 | min 1 | max 1000000
+
+Max flips per try [max_flips]
+  Flips before giving up on a try. Tries x flips is the whole budget; then the
+  answer is UNKNOWN.
+  Default 100000 | min 1 | max 1000000000
+
+Noise [noise]
+  When no free move exists, the probability of choosing a random variable in the
+  false clause. Otherwise WalkSAT uses a minimum-break choice.
+  Default 0.567 | min 0.0 | max 1.0
+
+Adaptive noise [adaptive_noise]
+  Raise noise after stagnation, lower it again after a new best assignment.
+  Default false | advanced
+
+Random seed [random_seed]
+  Makes the local search reproducible.
+  Default blank | nonnegative integer | advanced
+
+
+ProbSAT [probsat] | local search
+Max tries [max_tries]
+  Random restarts: each try starts again from a fresh random assignment.
+  Default 10 | min 1 | max 1000000
+
+Max flips per try [max_flips]
+  Flips before giving up on a try. Tries x flips is the whole budget; then the
+  answer is UNKNOWN.
+  Default 100000 | min 1 | max 1000000000
+
+Break exponent cb [cb]
+  How strongly low-break variables are preferred. Blank uses the published values:
+  (0.9 + break)^-2.06 for 3-SAT, cb^-break with cb = 3.0 to 5.4 for longer
+  clauses.
+  Default blank | min 0.1 | max 20.0 | advanced
+
+Random seed [random_seed]
+  Makes the local search reproducible.
+  Default blank | nonnegative integer | advanced
+
+06  Use one of the eight built-in presets
+========================================
+These are the shipped requests at this revision. Counts include rule-skipped runs
+planned for processed cases. A saved job can use a preset title after its settings
+have been edited. Every preset below uses benchmark seed 1, one repeat, and a
+30-second global deadline.
+
+Random 3-SAT A: Planted SAT [3sat_planted]
+  350 cases | 1,400 runs | CDCL, DPLL, WalkSAT, ProbSAT
+  Use this to compare model-finding on guaranteed satisfiable instances. Verify
+  the answers and count unresolved runs.
+  Grid 1: variables = 50, 100, 150, 200 | ratio = 2.5, 3.5, 4.25, 5.5 | mode =
+  planted | seed = 1..20
+  Grid 2: variables = 300 | ratio = 3.5, 4.25, 5.5 | mode = planted | seed = 1..10
+  Rules: skip DPLL when variables >= 200 / cap DPLL at 10 s when variables >= 200
+
+Random 3-SAT B: Forced UNSAT [3sat_forced_unsat]
+  100 cases | 200 runs | CDCL, DPLL
+  Compare the complete solvers on a hidden contradictory core. Include DPLL's
+  skips and caps in any coverage statement.
+  Grid 1: variables = 50, 100 | ratio = 3.5, 4.25, 5.5 | mode = forced_unsat |
+  seed = 1..10
+  Grid 2: variables = 150, 200 | ratio = 4.25, 5.5 | mode = forced_unsat | seed =
+  1..10
+  Rules: cap DPLL at 10 s when variables >= 150 / skip DPLL when variables >= 200
+  / cap DPLL at 10 s when variables >= 200
+
+Random 3-SAT C: Mixed SAT/UNSAT [3sat_mixed]
+  270 cases | 1,080 runs | CDCL, DPLL, WalkSAT, ProbSAT
+  The SAT share is the generator's probability, so a finite sample can differ from
+  the requested percentage. Split the export by expected status.
+  Grid 1: variables = 100, 150, 200 | ratio = 4.25 | mode = mixed | sat_percent =
+  30, 50, 70 | seed = 1..30
+  Rules: cap WalkSAT at 1 s / cap ProbSAT at 1 s / cap DPLL at 10 s when variables
+  >= 200
+
+Random 3-SAT phase transition [3sat_phase_transition]
+  260 cases | 260 runs | CDCL
+  Plot ratio on X and separate the two sizes. Compare status share and effort near
+  the transition for uniform random inputs.
+  Grid 1: variables = 30, 50 | ratio = 3..6:0.25 | mode = random | seed = 1..10
+  Rules: cap DPLL at 10 s when variables >= 200
+
+CDCL branching heuristics [cdcl_heuristics]
+  10 cases | 40 runs | CDCL VSIDS, CDCL MOMS, CDCL DLIS, CDCL random
+  Each case has four CDCL entries. Compare branching decisions, conflicts and time
+  on matching cases.
+  Grid 1: variables = 60 | ratio = 4.26 | mode = random | seed = 1..10
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Graph suite: Clique vs Independent Set [graph_suite]
+  120 cases | 120 runs | CDCL
+  Compare the two questions on matching graphs and target sizes. Their CNFs
+  generally differ even when the input graph is identical.
+  Grid 1: graph_mode = gnp | nodes = 10, 20, 30 | probability = 0.3, 0.5 | target
+  = 3, 4 | seed = 1..5
+  Rules: cap DPLL at 10 s when variables >= 200
+
+3-coloring threshold [coloring_threshold]
+  90 cases | 90 runs | CDCL
+  Choose average_degree on X. Observe how often a graph can be colored with three
+  colors at each size.
+  Grid 1: graph_mode = gnd | nodes = 20, 40 | average_degree = 2..6:0.5 | colors =
+  3 | seed = 1..5
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Sudoku sizes [sudoku_sizes]
+  18 cases | 36 runs | CDCL, DPLL
+  Separate board size and givens. Compare successful answers and time on the same
+  puzzles.
+  Grid 1: source = generated | size = 4, 9, 16 | givens = 30, 50 | seed = 1..3
+  Rules: cap DPLL at 10 s when variables >= 200
+
+07  Monitor a job and inspect a problem-specific answer
+======================================================
+The server saves the request and queues the job. A worker encodes each case,
+computes its CNF features and runs the solver entries. Results stream to the
+browser as rows. You can change pages or close the tab while the local server
+continues running. Reopen the job from Benchmarks > Your benchmarks or from Jobs.
+
+Queued means waiting for a job slot. Running means work has started. Cancelling
+means a stop is in progress. Done means the benchmark finished processing. Failed
+means the job itself encountered an error. Cancelled means it was stopped.
+Interrupted means a formerly active job was interrupted, for example by server
+shutdown. Read individual statuses in Runs even when the job is Done.
+
+Skip case preserves completed rows and skips the current and remaining entries of
+the affected case. With several workers it affects the cases active at that
+moment. Stop ends the benchmark and keeps rows already reported. Later cases can
+have no rows at all. A timeout applies to an individual run and the benchmark can
+continue with the next entry.
+
+Open Runs, then click a row or focus it and press Enter. The detail panel shows
+the problem, parameters, repeat, size, effective limit, checks, CNF features and
+available solver statistics. It identifies the solver settings or directs you to
+the source benchmark's Setup. Expand CNF features and hover the labels for
+definitions.
+
+A blue information icon next to a run's answer marks missing information.
+Hover over the icon or open the detail panel. An ERROR row shows its error.
+A row without a formula hash shows "no CNF features". Missing statistics
+are identified using other runs of the same solver in the same benchmark.
+A run with no statistics shows "no statistics", for example after an
+immediate timeout. SKIPPED and CANCELLED runs are excluded from these markers.
+Charts and CSV represent absent values as missing. An empty value cannot
+contribute a zero to an average.
+
+To see the original answer, look in the row's Answer panel. WizSAT rebuilds the
+case input and overlays the decoded answer saved for that run. Open in Solve
+instead puts the case parameters into the Solve page for a new investigation.
+Running it again can find a different valid answer. Download CNF retrieves the
+rebuilt case as a formula. A CNF file describes the constraints. A model records
+an assignment satisfying them.
+
+Worked graph example. Select Graph Coloring, Manual, 5 vertices, edges 1-2, 3-4,
+and 2 colors. Use CDCL and run the single case. In the checked example, the stored
+colors for vertices 1 through 5 were [1, 2, 1, 2, 1]. Both edges join different
+colors. Vertex 5 has a color although it has no edge. Other valid colorings can
+swap the colors on either component independently.
+
+Sudoku overlays solved digits on the givens. N-Queens shows queen positions.
+Hamiltonian Path shows the visit order. Clique and Independent Set highlight
+selected vertices. Random 3-SAT and DIMACS show truth assignments. The bit grid
+shows at most 2,000 cells. Graph rendering has limits of 600 nodes and 20,000
+edges. Graph color swatches repeat beyond the eighth color. The benchmark stores a
+decoded answer inline only when its serialized form fits 16,000 characters. Thus a
+SAT row can show Input or a size message. Its status and verification are separate
+facts.
+
+08  Read charts and compare benchmarks
+======================================
+Start with the summary tiles. Runs shows stored rows against the plan. SAT and
+UNSAT count definite answers. No answer groups UNKNOWN and TIMEOUT. Skipped /
+errors gives two separate counts. Solver time sums the rows' elapsed times. For a
+job using four workers, that sum can exceed elapsed job duration. With a
+comparison open, the header tiles describe the main job. The Runs and Charts tabs
+can include overlaid benchmarks.
+
+Charts. Choose a varying parameter for X axis, or "each case" for a categorical
+view by case label. A numeric axis with several values draws lines. Categories use
+grouped bars. Split into panels by a second varying parameter, up to six values.
+Different seeds and other unselected parameters can contribute to the same point.
+For example, use ratio on X and variables as the panel to study random 3-SAT at
+fixed sizes.
+
+Measure selects time in seconds or a chart-enabled solver statistic. Summary
+chooses median (middle), mean (arithmetic average), minimum or maximum per group.
+The median is less sensitive to a single slow run. Log scale is useful when values
+span orders of magnitude. Zero and negative values cannot be plotted on a log
+axis. Hover a point for its value and count. Table view lists aggregates and n per
+X value and series. This table pools across facet values.
+
+What enters the metric chart? SAT, UNSAT, UNKNOWN and TIMEOUT rows contribute
+whenever the selected number exists. SKIPPED, CANCELLED and ERROR rows contribute
+no metric. A missing statistic is excluded from n. A fast UNKNOWN or a capped
+TIMEOUT can therefore influence a time line. For a solved-only median, export the
+CSV and select SAT and UNSAT explicitly. Runs-tab filters apply to the table and
+do not change the Charts calculation or the exported rows.
+
+Answers by X shows status shares for the solver series selected next to that
+chart. Its denominator is all recorded rows for that series and X value, including
+skips and timeouts. Hover for counts. Use this chart alongside the time chart. A
+50% SAT share with 50% timeouts leaves half the outcomes unresolved. The chart
+cannot infer their satisfiability.
+
+Compare with other benchmarks overlays their rows and names each series by
+benchmark label and solver label. Compare like problems, cases, limits and
+interpreters. Each chart's image-save control makes a figure, while CSV retains
+the numbers. On Runs, search and filter by solver, status or Only suspicious. Sort
+columns, resize headers by dragging or using arrow keys on a focused edge, and
+double-click an edge to reset widths. Open an individual row when a plotted point
+needs explanation.
+
+Setup lists run settings, machine and solver option values, including changes from
+defaults. Log provides the chronological diagnostic messages kept for the job. For
+raw measurements, use Runs or CSV. Job logs retain a bounded history.
+
+09  Interpret all run statuses and solver statistics
+===================================================
+SAT        The solver returned a satisfying assignment. Check Verified.
+UNSAT      A complete solver established that no satisfying assignment exists.
+UNKNOWN    An incomplete solver exhausted its search without finding a model.
+TIMEOUT    The run hit its time allowance before obtaining an answer.
+SKIPPED    A limit rule or a user skip bypassed or stopped this run.
+CANCELLED  A stop requested cancellation. A cancelled benchmark can end before a
+row for the active run is stored.
+ERROR      The run or its encoding failed. Read the error and job log.
+
+Expected is supplied when the generator or problem knows the answer in advance.
+Verified checks a returned SAT model against every CNF clause and checks the
+decoded answer with the problem's rules when applicable. A blank verification cell
+is normal for UNSAT. A failed verification or a definite answer contradicting
+Expected makes a run suspicious. Investigate its input, original settings and log
+before treating it as a successful result.
+
+Solver statistic reference. Each entry names its internal key and meaning. "Chart"
+also identifies measures available in the Runs table. Fields can be absent for a
+particular solver. Elapsed time is a separate measure in seconds. CDCL and DPLL
+share several search counters. Flips and decisions count different operations.
+
+Decisions [decisions] | CSV, chart
+  Times the solver guessed a value for a variable.
+
+Conflicts [conflicts] | CSV, chart
+  Times a guess led to a clause with every literal false, forcing a backtrack.
+
+Propagations [propagations] | CSV, chart
+  Values forced by unit propagation (a clause with one literal left).
+
+Learned clauses [learned_clauses] | CSV, chart
+  Clauses CDCL derived from conflicts so it never repeats the same mistake.
+
+Active learned clauses [active_learned_clauses] | row detail when reported
+  Learned clauses still kept at the end (the rest were cleaned up).
+
+Deleted learned clauses [deleted_learned_clauses] | row detail when reported
+  Learned clauses thrown away by the clean-ups to keep propagation fast.
+
+Average LBD [avg_lbd] | row detail when reported
+  Mean literal block distance of learned clauses. LBD counts distinct decision
+  levels in a clause. Lower values often mark useful learned clauses.
+
+Restarts [restarts] | CSV
+  Times CDCL dropped all its guesses (keeping what it learned) to start the search
+  again.
+
+Clause cleanups [reductions] | row detail when reported
+  Times CDCL deleted its least useful learned clauses.
+
+Max decision depth [max_depth] | row detail when reported
+  Most guesses DPLL had open at the same time.
+
+Tries [tries] | CSV
+  Random starting assignments used; each try runs at most 'max flips' flips.
+
+Flips [flips] | CSV, chart
+  Variables flipped in total over all tries.
+
+Best unsatisfied [best_unsatisfied] | CSV
+  Fewest clauses left false at any moment; 0 means a model was found.
+
+Stopped because [termination_reason] | row detail when reported
+  Why the search ended.
+
+Strategy [selection_mode] | row detail when reported
+  How a variable is picked from a false clause.
+
+Adaptive noise [adaptive_noise] | row detail when reported
+  Whether WalkSAT tuned its noise during the run instead of keeping it fixed.
+
+Final noise [final_noise] | row detail when reported
+  Noise at the end of the run (differs from the setting only with adaptive noise).
+
+Stagnation limit [stagnation_limit] | row detail when reported
+  Flips without progress before adaptive noise raises the noise.
+
+Free flips [free_flips] | row detail when reported
+  Flips that broke no clause; WalkSAT always takes such a move when it has one.
+
+Random flips [noise_flips] | row detail when reported
+  Flips of a random variable of the clause (taken with probability 'noise').
+
+Greedy flips [greedy_flips] | row detail when reported
+  Flips of the variable that breaks the fewest clauses.
+
+cb [cb] | row detail when reported
+  Actual ProbSAT parameter used in the formula named by weight_function. Larger
+  values penalize moves that break clauses more heavily.
+
+Weight function [weight_function] | row detail when reported
+  ProbSAT's formula for turning a break count into a probability weight.
+
+Break total [flip_break_total] | row detail when reported
+  Sum of the break counts of every flip: clauses made false along the way.
+
+Last break [last_break] | row detail when reported
+  Break count of the last flip.
+
+Stored literals [peak_stored_literals] | CSV, chart
+  Most literals the solver kept in clauses at once: the formula's, plus learned
+  clauses for CDCL. Independent of Python and the machine, so it compares
+  algorithms.
+
+Solver time [elapsed] | CSV, chart, s
+  Time spent inside the solver, without encoding and checking.
+
+Peak memory [peak_memory_mb] | CSV, chart, MiB
+  Highest resident memory of the solver process, including the interpreter and
+  clauses. Benchmarks collect this with Measure memory enabled.
+
+Memory before the solver [baseline_memory_mb] | CSV, MiB
+  Process high-water memory just before solving, after loading the clauses.
+  Compare with peak_memory_mb for the same run.
+
+10  Interpret all structural CNF features
+=========================================
+A CNF feature describes the formula. A solver statistic describes one solver
+execution. WizSAT computes the features once per encoded case before solving. The
+store keeps them by formula hash and feature version. Several solver rows can
+share the same measurements.
+
+Read a formula in layers. Size describes how much input the solver received.
+Clause lengths indicate which constraints can force assignments early. Polarity
+and degree describe how occurrences are distributed. Structure describes
+relationships among variables in the encoded formula. The connected components
+counted here belong to the CNF variable graph. An input graph's components can
+differ after encoding adds helper variables or global constraints.
+
+Worked miniature. In the two clauses (x1 OR NOT x2) AND (x2), there are 2 distinct
+variables, 2 clauses and 3 literal occurrences. Clauses per variable is 1. Each of
+the unit and binary shares is 1/2. Root propagation first forces x2 true, then
+forces x1 true. A high unit share or low compression ratio can suggest a pattern
+to investigate. Neither alone establishes how long a solver will take.
+
+Fractions run from 0 to 1. Multiply by 100 to get a percentage. "Std" denotes
+population standard deviation. When the quantity is undefined, an empty cell can
+be the correct value. The hash normalizes clause and literal order. Logically
+equivalent formulas, including alternative encodings, can have different hashes.
+Equal hashes also do not certify identical clause order during search.
+
+IDENTITY
+
+CNF hash [cnf_sha256]
+  SHA-256 of the canonical DIMACS text; equal hashes mean the same clauses.
+
+SIZE
+
+Variables [cnf_variables] | variables
+  Distinct variables that occur in a clause.
+
+Largest variable [cnf_max_variable]
+  The largest variable number used; above the variable count when numbers are
+  skipped.
+
+Clauses [cnf_clauses] | clauses
+  Number of clauses, duplicates and empty clauses included.
+
+Literal occurrences [cnf_literals] | literals
+  Total length of all clauses.
+
+Clauses per variable [cnf_clause_variable_ratio] | clauses/variable
+  Clauses divided by distinct variables; empty when no variable occurs.
+
+CLAUSE LENGTHS
+
+Shortest clause [cnf_clause_length_min] | literals
+  Fewest literals in a clause; 0 for an empty clause.
+
+Mean clause length [cnf_clause_length_mean] | literals
+  Literal occurrences divided by clauses.
+
+Longest clause [cnf_clause_length_max] | literals
+  Most literals in a clause.
+
+Unit clauses [cnf_unit_share] | fraction
+  Share of clauses with exactly one literal.
+
+Binary clauses [cnf_binary_share] | fraction
+  Share of clauses with exactly two literals.
+
+Ternary clauses [cnf_ternary_share] | fraction
+  Share of clauses with exactly three literals.
+
+Horn clauses [cnf_horn_share] | fraction
+  Share of clauses with at most one positive literal.
+
+POLARITY
+
+Positive literals [cnf_positive_share] | fraction
+  Share of literal occurrences that are positive.
+
+Pure variables [cnf_pure_variables] | variables
+  Variables that occur with one sign only.
+
+Pure variables after elimination [cnf_pure_fixpoint_variables] | variables
+  Variables absent from the formula left once pure literal elimination is repeated
+  until nothing changes.
+
+Polarity balance, mean [cnf_polarity_balance_mean] | ratio
+  Mean over variables of the rarer sign's occurrences divided by the commoner
+  sign's: 1 balanced, 0 pure.
+
+Polarity balance, std [cnf_polarity_balance_std] | ratio
+  Population standard deviation of the per-variable polarity balance.
+
+Polarity balance, min [cnf_polarity_balance_min] | ratio
+  Lowest per-variable polarity balance.
+
+Polarity balance, max [cnf_polarity_balance_max] | ratio
+  Highest per-variable polarity balance.
+
+VARIABLE DEGREE
+
+Variable degree, mean [cnf_degree_mean] | occurrences
+  Mean over variables of the degree, the number of literal occurrences of the
+  variable in either sign.
+
+Variable degree, std [cnf_degree_std] | occurrences
+  Population standard deviation of the variable degree.
+
+Variable degree, max [cnf_degree_max] | occurrences
+  The highest variable degree.
+
+Variable degree, Gini [cnf_degree_gini] | ratio
+  Gini coefficient of the variable degrees: 0 when every variable has the same
+  degree, towards 1 when a few carry most occurrences.
+
+STRUCTURE
+
+Connected components [cnf_components] | components
+  Connected components of the variable graph, where two variables are joined when
+  they share a clause.
+
+Largest component [cnf_largest_component_share] | fraction
+  Variables in the largest connected component divided by the variable count.
+
+Variables fixed by unit propagation [cnf_root_units] | variables
+  Variables whose value unit propagation forces with no decisions; empty when
+  propagation meets a conflict.
+
+Conflict by unit propagation [cnf_root_conflict]
+  True when unit propagation with no decisions falsifies a clause (an empty clause
+  included): the formula is UNSAT.
+
+Implication classes [cnf_implication_sccs] | classes
+  Strongly connected components of two or more literals in the binary implication
+  graph; a component and its mirror image (every literal negated) count once.
+
+Equivalent variables [cnf_equivalent_variables] | variables
+  Variables that lie in an implication class together with a different variable:
+  equal to it or to its negation in every model.
+
+RANDOM 3-SAT
+
+Distance to the 3-SAT threshold [cnf_threshold_ratio] | ratio
+  Clauses per variable divided by 4.267, the satisfiability threshold of uniform
+  random 3-SAT; empty for every other problem.
+
+REGULARITY
+
+Compression ratio [cnf_compression_ratio] | ratio
+  zlib-compressed size of the canonical DIMACS text divided by its size; low means
+  a regular formula.
+
+BOOKKEEPING
+
+Time to compute [cnf_seconds] | s
+  Seconds spent computing the features; not part of any run's elapsed time.
+
+11  Export, save a manifest and reopen a benchmark
+====================================
+For a quick spreadsheet, open the results page and choose Export > Benchmark CSV.
+Each row is one solver entry on one case. Comparing benchmarks first includes each
+source job's rows in one download. Inspect the benchmark column before grouping.
+To share a self-describing dataset, choose Export > Extended export.
+
+The extended export requires every selected source benchmark to have finished and
+to have a recorded CNF feature version. The dialog shows file choices, estimated
+sizes before compression, and earlier exports. Start export creates a background
+job that works from a snapshot. When it finishes, the open dialog downloads the
+ZIP. If you leave, use Jobs > the export job > Download zip. Stop discards a
+partial ZIP.
+
+  runs.csv         Always included. One row per run with measurements, CNF
+  features and export check fields.
+  manifest.json    Always included. Records format version, time, commit, selected
+  files, fingerprint, full benchmark requests, run-to-hash mapping and any
+  mismatched cases. A request can contain the full text of a pasted formula.
+  instances.csv    Selected by default. One row per distinct hash and feature
+  version. An unhashable case can have an empty hash and a diagnostic. For a
+  shared formula, the first encountered case supplies its problem and parameters.
+  dictionary.json  Selected by default with README.md. Machine-readable column
+  names, types, units, groups and meanings. README.md describes the same data for
+  a human reader.
+  cnf/<hash>.cnf   Optional. One canonical DIMACS file per distinct matching
+  formula. Choosing this can dominate disk use and export time.
+
+If CNF files are requested, the exporter rebuilds each case and compares hashes. A
+match produces the file. A mismatch or rebuild error omits that case's file, sets
+cnf_match to false for its runs and records it in mismatched_cases. If no CNF
+files were requested, cnf_match is blank. Match a formula to its runs using
+cnf_sha256 and cnf_features_version. Several runs of one formula belong in
+runs.csv, while formula-level analyses can use instances.csv.
+
+CSV field map. The keys of solver statistics are in section 09, problem parameters
+in section 04, and CNF features in section 10. The following fields supply the
+remaining context.
+
+benchmark
+  Label of the benchmark job the run belongs to (J12); tells benchmarks apart when
+  several are exported.
+
+case
+  Case number inside its benchmark, from 1.
+
+problem
+  Problem key, such as random_3sat or graph_coloring.
+
+case_label
+  Readable description of the case.
+
+repeat
+  Repeat number of the case, from 1.
+
+solver
+  Solver key, such as cdcl or walksat.
+
+solver_label
+  Label of the solver entry in this benchmark, such as CDCL (VSIDS); it names the
+  solver options.
+
+status
+  Outcome of the run: SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED, ERROR.
+  UNKNOWN is never UNSAT.
+
+expected
+  SAT or UNSAT when the case is satisfiable or not by construction; empty when
+  unknown.
+
+verified
+  True when a SAT answer passed the checks of the model and of the problem; empty
+  for other statuses.
+
+size_variables [variables]
+  The size the limit rules compare with their threshold.
+
+timeout [s]
+  The time limit that applied to this run; empty when there was none.
+
+rule
+  The limit rule that applied to this run, if any.
+
+error
+  Error message of an ERROR run, or of a case whose encoding failed; empty
+  otherwise.
+
+python
+  The interpreter that ran the solvers, such as CPython 3.11.15.
+
+cpu
+  Model of the processor.
+
+cores [cores]
+  Logical cores of the processor.
+
+ram_gb [GiB]
+  RAM the run could use; the container's limit when that is smaller.
+
+os
+  Operating system, release and architecture.
+
+wizsat_commit
+  Git commit of WizSAT; -dirty is added when the working tree had uncommitted
+  changes.
+
+cnf_features_version
+  Version of the CNF feature catalogue that computed the features; empty when the
+  benchmark has none.
+
+cnf_features_error
+  Why the feature cells are empty: the error of the computation, the encoding
+  error, or no stored features; empty when they are filled.
+
+cnf_match
+  Whether the formula rebuilt for the export has the hash of the run; empty when
+  no CNF files were asked for.
+
+Plain CSV begins with benchmark, case, problem and case_label, followed by the
+parameter columns used by those rows. Solver, outcome, timing, size, limits,
+CSV-enabled statistics, error and machine information follow. The case number
+starts at 1 in CSV. A colliding parameter name gets a param_ prefix. Empty cells
+can mean inapplicable, unavailable or from an older schema. Earlier exports called
+the benchmark column "run". The extended runs file adds structural fields and the
+three bookkeeping columns. Use its dictionary to interpret a file from a different
+revision.
+
+Reusing results. A finished export with the same selected benchmarks, file choices
+and data can be reused. A change to the source data can mark a previous ZIP
+outdated. Use the export job's Rerun for a fresh export. On a benchmark job, Rerun
+instead submits the saved benchmark request as a new experiment. Edit as new
+opens a copy of the settings in the builder for modification.
+
+Save and reopen a benchmark
+  1. Fill in the builder. Click Save as manifest to download manifest.json.
+     The button requires a valid form. The file holds one configuration
+     labeled with the form name, or "Benchmark" when the name is blank.
+  2. Open Benchmarks and click Import manifest. Choose that JSON file or the
+     manifest.json extracted from an extended export. You can also use
+     input/examples/manifest_minimal.json to try a file with multiple entries.
+  3. Review the list. Dropped settings names keys this WizSAT does not know.
+     Their defaults apply. A blocked entry explains the invalid value or
+     unknown problem or solver. You can still open other valid entries.
+  4. Click Open in builder. Review the settings and the Imported from note.
+     An omitted timeout takes the catalog default. An explicit JSON null
+     or a blank timeout string leaves the time limit unset. Adjust settings as needed.
+  5. Click Start benchmark to create the job. Saving and importing both leave
+     the job list alone. The new job measures a fresh run of the configuration.
+
+The import list stays available when you return from the builder. Reload the
+page or choose another file to replace it. Reset the form and loading a preset
+clear the import note. The results page shows the source label, any available
+original job ID and export date, and the dropped settings. Edit as new opens
+a fresh draft without this origin. Keep the original ZIP or CSV for historical
+measurements. The manifest is a way to reopen the configuration.
+
+Check a manifest for inline input before sharing it. A saved request can include
+pasted DIMACS text. A manifest that refers to a local DIMACS path still needs
+access to that input on the machine where you run it.
+
+Storage. Jobs and rows normally survive restarts in output/wizsat.db. Job files
+live under output/jobs/<id>/. Set WIZSAT_DATA_DIR to choose a different data
+folder. Keep the database and job folders together for a backup taken with the
+server stopped. Deleting a finished job removes its records and associated files.
+Download data you intend to keep first. Jobs > Delete finished uses the current
+list filters. Restart numbering becomes available after all jobs have been
+deleted. For disk reclamation after deletions, stop the server and run python
+scripts/compact_db.py.
+
+12  Design and report a fair experiment
+======================================
+1. State the question before choosing the workload. "Does MOMS reduce CDCL
+   conflicts on these random 3-SAT instances?" gives you a controlled change and a
+   measurable outcome.
+2. Fix the problem, generator, encodings and seed list. Include several seeds for
+   random inputs. Record their range and the number of distinct formulas.
+3. Place the solver variants in one benchmark when possible. Choose explicit
+   labels. One case then supplies every entry with the same clauses.
+4. Hold the machine, interpreter, worker count, measurement mode, logging, time
+   limit and solver budgets steady. For timing experiments, close competing work
+   and use one worker.
+5. Review the Plan and pilot a small grid. Check at least one decoded SAT answer,
+   its hash and its expected status where available.
+6. Report coverage and correctness before time. Give planned runs, recorded runs,
+   verified SAT, UNSAT, unknowns, timeouts, skips, errors and suspicious answers.
+   Explain cancellations separately.
+7. For paired timings, compare the same case or formula across entries. Summarize
+   the common answered set, state its size, and give each solver's full coverage.
+   Easy-only samples can make the slower solver appear fast.
+8. Report the median and the sample count per group. Also report spread, such as
+   quartiles, from the CSV. A timeout is a censored observation: the budget
+   expired before an answer. A skipped row supplies no solve time. Neither is a
+   zero-second success.
+9. Keep the request, settings, machine details, commit and extended export with
+   the figure or table. Include formula files when exact inputs matter. A seed
+   reproduces a generator's choices within a compatible implementation. A matching
+   hash checks the resulting clauses.
+
+A reporting example with invented numbers
+  Suppose A answers 10 of 10 cases. B answers 8 of 10 and reaches its 5-second
+  deadline twice. Report both counts. Compare A and B on their eight common
+  answered cases. State that this comparison omits the two difficult cases for B.
+  A chart median over all ten recorded times answers a different question: time
+  consumed under this stopping policy.
+
+Do this with a spreadsheet
+  1. Download Benchmark CSV. Import it as comma-delimited text with its header
+     row. Preserve empty cells and treat elapsed as seconds.
+  2. Make a pivot table with solver_label as rows, status as columns and the count
+     of case as values. Include benchmark in the grouping if several jobs share
+     one CSV.
+  3. For paired times within one benchmark, group by case and solver_label. Keep
+     cases for which both selected entries supplied acceptable answers. Exclude
+     suspicious answers before computing a speed comparison.
+  4. For a speedup of B over A, divide elapsed_A by elapsed_B on each retained
+     case with positive times. A value of 2 means B used half the time on that
+     case. Report the median case-wise ratio, its sample count and the separate
+     coverage table.
+  5. When matching across jobs, use the extended export's hash and check settings.
+     Case numbers restart in each benchmark. Repeats can share a hash, so a join
+     on hash alone can multiply rows. Pair entries and repeats deliberately.
+
+Three questions the presets can answer
+  Branching: start with CDCL branching heuristics. Keep the formulas fixed and
+  compare conflicts, decisions and time by entry. Equal answers with different
+  search counts are plausible.
+  Density: start with Random 3-SAT phase transition. Put ratio on X and variables
+  in the panels. Inspect the CDCL SAT/UNSAT shares and the time or conflicts.
+  Finite samples can move or blur a peak.
+  Encodings: choose N-Queens and select pairwise and sequential at the same sizes.
+  Use one solver entry. Compare formula size, stored literals and decisions on
+  each input. Watch for a size rule that caps only one encoding.
+
+13  Run the same workflow from a script
+======================================
+The API accepts the same settings as the builder. Start WizSAT first. This
+standalone Python 3 example uses the standard library. Use the port printed by the
+launcher. It previews the four-run tutorial, starts a job, waits for a terminal
+status and downloads its CSV into the current folder.
+
+import json
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+base = "http://127.0.0.1:8000"
+plan = {
+    "problems": ["n_queens"],
+    "segments": [{"size": "3, 4", "amo_encoding": "pairwise"}],
+    "solvers": ["cdcl", "dpll"],
+    "repeats": 1, "workers": 1, "seed": 1, "timeout": 30,
+    "rules": [{"solver": "dpll", "action": "cap",
+               "min_variables": 200, "seconds": 10}],
+}
+
+def post(path, body):
+    request = Request(base + path, data=json.dumps(body).encode(),
+                      headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+preview = post("/api/benchmarks/plan", {"request": plan})
+print(preview["cases"], "cases,", preview["runs"], "runs")
+job = post("/api/jobs", {"kind": "benchmark", "title": "Queens tutorial",
+                         "request": plan})
+job_id = job["id"]
+while True:
+    with urlopen(f"{base}/api/jobs/{job_id}", timeout=30) as response:
+        detail = json.load(response)
+    if detail["status"] not in {"queued", "running", "cancelling"}:
+        break
+    time.sleep(0.5)
+
+print("Job", job_id, detail["status"], "with", detail["row_count"], "rows")
+with urlopen(f"{base}/api/jobs/{job_id}/export.csv", timeout=30) as response:
+    Path(f"wizsat-J{job_id}.csv").write_bytes(response.read())
+
+Useful endpoints, with {id} replaced by a job number:
+  GET  /api/catalog                         Problem fields, solver options,
+  defaults, statistics, feature definitions and presets.
+  POST /api/benchmarks/plan                 Request body has a request field.
+  Returns the expanded count, estimates and sample.
+  POST /api/jobs                            Use kind "benchmark", an optional
+  title, and a request object.
+  GET  /api/jobs/{id}                       Job detail, state, progress, result
+  and environment.
+  GET  /api/jobs/{id}/request               Full saved request, including the text
+  of pasted formulas.
+  GET  /api/jobs/{id}/rows                  Result rows. index and case_index
+  start at zero here.
+  GET  /api/jobs/{id}/logs                  Retained log lines and the number of
+  the first line.
+  GET  /api/jobs/{id}/rows/{index}/case     Rebuilt case and stored row.
+  GET  /api/jobs/{id}/rows/{index}/cnf      Rebuilt DIMACS formula.
+  GET  /api/cnf-features/{sha256}           Stored feature object for a hash.
+  POST /api/jobs/{id}/skip or /cancel       Skip the active case(s), or stop the
+  job.
+  POST /api/jobs/{id}/rerun                 Create a new job from the saved
+  settings.
+  GET  /api/jobs/{id}/export.csv             Download one benchmark's CSV.
+  GET  /api/export.csv?jobs=3,4             Download a combined CSV for those
+  example IDs.
+  POST /api/exports/estimate                Estimate an extended export for jobs
+  and file choices.
+  POST /api/jobs                            Use kind "export" and a request such
+  as {"jobs":[3],"files":["instances","dictionary","cnf"]}.
+  GET  /api/jobs/{id}/files/export.zip       Download a completed export using the
+  export job's ID.
+  WS   /api/ws                              Live job, progress, row and log events
+  for connected clients.
+
+A direct benchmark request with omitted rules receives an empty rule list. To
+reproduce the builder's default DPLL cap, send its explicit rule or reuse a full
+saved request.
+
+To validate a manifest through the API, send the whole file while WizSAT is
+running from the project folder.
+
+  curl -X POST http://127.0.0.1:8000/api/benchmarks/manifest \
+    -H 'Content-Type: application/json' \
+    --data-binary @input/examples/manifest_minimal.json
+
+The endpoint checks the format and returns one entry per benchmark. Inspect
+dropped for removed keys and blocked for a reason the entry cannot open.
+For an entry with blocked set to null, use the cleaned request in
+POST /api/benchmarks/preview. Submit a benchmark job through POST /api/jobs
+when ready. Keep the request.imported_from field the server added to show
+the source on the results page. Validation alone starts no job.
+A bad manifest or unsupported format returns HTTP 422. Section 11 covers the
+equivalent steps in the browser.
+
+14  Troubleshoot an unexpected result
+=====================================
+The plan is larger than expected. Check for a Cartesian product of swept fields,
+additional grids, repeats, solver entries and multiple graph problems. Narrow one
+field at a time while watching Solver runs.
+
+A field turned red. Read its validation message. Check range direction, numeric
+bounds, active choices, graph vertex IDs and DIMACS line numbers. For Mixed or
+Forced UNSAT 3-SAT, allow enough clauses for the forced core. An HTTP 422
+identifies invalid input.
+
+Nothing is moving. A queued job needs a free job slot. A running job can still be
+encoding or computing features before its first row. Read Log and the progress
+message. A sequential benchmark with a long first run can have zero completed rows
+for some time.
+
+The same settings yield a different answer or time. Check generator seeds, solver
+seeds, repeats, interpreter, options, commit, parallel workers and caps. Multiple
+models can satisfy one formula. A SAT/UNSAT disagreement on an identical formula
+deserves investigation. Preserve the two rows and the CNF.
+
+I cannot see a solution. Open a SAT row in Runs and scroll to Answer. Check
+verification, saved decoded data and drawing limits. An older missing input file
+can prevent rebuilding the case. Open in Solve creates the opportunity for a fresh
+solve. It cannot recover the exact original assignment after that assignment was
+discarded.
+
+The chart looks empty. Check whether the chosen solver reports that statistic,
+whether memory measurement was enabled and whether any eligible rows arrived. Try
+a linear axis if values are zero. The tooltip or table shows how many measurements
+entered a point.
+
+Extended export is unavailable. Check every compared job for an active status or a
+missing feature version. A completed older job can still use ordinary CSV. For CNF
+mismatches, inspect the manifest's mismatched_cases and the commit used to rebuild
+the inputs.
+
+My manifest will not open. Extract manifest.json from the ZIP and choose that
+file. Check that it contains valid JSON with format_version and a benchmarks
+list. Update WizSAT if the file uses a newer format. For a blocked entry, read
+its error and check the parameter names, choices and ranges in /api/catalog.
+Review dropped keys before running a configuration from an older revision.
+
+Where to verify details for this edition
+  Repository revision: https://github.com/Aziyck/SATsolver/tree/d28a0f0
+  User guide: docs/guide/user-guide.md, especially Benchmarks and Jobs
+  Benchmark guide: docs/guide/benchmarking.md
+  API formats and errors: docs/guide/api.md
+  CNF feature formulas and worked examples: docs/algorithms/cnf-features.md
+  Encoding and solver algorithms: docs/algorithms/encodings.md, cdcl.md, dpll.md
+  and walksat.md
+  Timing methodology and interpreter overhead: docs/guide/performance.md
+  Exact terms: GLOSSARY.md
+
+End of guide

@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Drawer, Group, Indicator, Progress, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, Drawer, Group, Indicator, Progress, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconChartLine, IconCpu, IconFileCode, IconFileZip, IconPlayerStop, IconStack2 } from "@tabler/icons-react";
 import { useNavigate } from "react-router-dom";
@@ -32,64 +32,64 @@ export function JobCard({ job, onOpen }: { job: JobSummary; onOpen: () => void }
   const { cancel } = useJobActions();
   const progress = jobProgress(job);
   const active = isActive(job.status);
+  // The card is a box, not a button: Cancel is a second button, and a button cannot sit inside a button (#455).
+  // The open button fills the box. Cancel floats over its top right corner, where a gap of the same size stays free.
   return (
-    <UnstyledButton
-      onClick={onOpen}
-      p="sm"
-      style={{ borderRadius: "var(--mantine-radius-md)", border: "1px solid var(--wz-hairline)" }}
-      aria-label={`Open ${job.label}`}
-    >
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-          <KindIcon kind={job.kind} />
-          <Text fw={600} size="sm">
-            {job.label}
-          </Text>
-          <Text size="sm" truncate>
-            {job.title}
+    <Box pos="relative" style={{ borderRadius: "var(--mantine-radius-md)", border: "1px solid var(--wz-hairline)" }}>
+      <UnstyledButton onClick={onOpen} p="sm" w="100%" aria-label={`Open ${job.label}`}>
+        <Group justify="space-between" wrap="nowrap" gap="xs">
+          <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
+            <KindIcon kind={job.kind} />
+            <Text fw={600} size="sm">
+              {job.label}
+            </Text>
+            <Text size="sm" truncate>
+              {job.title}
+            </Text>
+          </Group>
+          {active ? <Box w={28} h={28} style={{ flex: "none" }} /> : null}
+        </Group>
+        <Group gap="xs" mt={6}>
+          <JobStatusBadge status={job.status} />
+          {job.result_status ? <RunStatusBadge status={job.result_status} /> : null}
+          <InterpreterBadge interpreter={job.interpreter} />
+          {job.kind === "benchmark" && job.row_count ? (
+            <Badge variant="default" radius="sm">
+              {job.row_count} runs
+            </Badge>
+          ) : null}
+          {job.elapsed !== null ? (
+            <Text size="xs" c="dimmed">
+              {formatSeconds(job.elapsed)}
+            </Text>
+          ) : null}
+          <Text size="xs" c="dimmed" ml="auto">
+            {formatTime(job.created_at)}
           </Text>
         </Group>
-        {active ? (
-          <Tooltip label="Cancel">
-            <ActionIcon
-              variant="subtle"
-              color="red"
-              aria-label={`Cancel ${job.label}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                cancel.mutate(job.id);
-              }}
-            >
-              <IconPlayerStop size={16} />
-            </ActionIcon>
-          </Tooltip>
-        ) : null}
-      </Group>
-      <Group gap="xs" mt={6}>
-        <JobStatusBadge status={job.status} />
-        {job.result_status ? <RunStatusBadge status={job.result_status} /> : null}
-        <InterpreterBadge interpreter={job.interpreter} />
-        {job.kind === "benchmark" && job.row_count ? (
-          <Badge variant="default" radius="sm">
-            {job.row_count} runs
-          </Badge>
-        ) : null}
-        {job.elapsed !== null ? (
-          <Text size="xs" c="dimmed">
-            {formatSeconds(job.elapsed)}
+        {active && progress !== null ? <Progress value={progress} size="sm" mt={8} animated={job.status === "running"} /> : null}
+        {job.error && job.status === "failed" ? (
+          <Text size="xs" c="red" mt={4} lineClamp={2}>
+            {job.error}
           </Text>
         ) : null}
-        <Text size="xs" c="dimmed" ml="auto">
-          {formatTime(job.created_at)}
-        </Text>
-      </Group>
-      {active && progress !== null ? <Progress value={progress} size="sm" mt={8} animated={job.status === "running"} /> : null}
-      {job.error && job.status === "failed" ? (
-        <Text size="xs" c="red" mt={4} lineClamp={2}>
-          {job.error}
-        </Text>
+      </UnstyledButton>
+      {active ? (
+        <Tooltip label="Cancel">
+          <ActionIcon
+            variant="subtle"
+            color="red"
+            aria-label={`Cancel ${job.label}`}
+            pos="absolute"
+            top="var(--mantine-spacing-sm)"
+            right="var(--mantine-spacing-sm)"
+            onClick={() => cancel.mutate(job.id)}
+          >
+            <IconPlayerStop size={16} />
+          </ActionIcon>
+        </Tooltip>
       ) : null}
-    </UnstyledButton>
+    </Box>
   );
 }
 

@@ -2,7 +2,6 @@
 name: do-item
 description: "Work one item: a GitHub issue (#12, or an old ID such as A4 that its title starts with), a plan name, a pasted bug report, or the next item in the work queue. Test-first, reviewed, closed."
 argument-hint: "[#N, old item ID, plan name or bug report; empty for the next item]"
-disable-model-invocation: true
 model: sonnet
 effort: high
 ---
@@ -69,10 +68,18 @@ then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>
 and add a comment
 `Re-rated <date>: <trigger>`. A small change in a hard area is hard.
 
-**The model gate.** In `/do-item` (Sonnet), stop at a hard item: tell the
-owner "<ID> is hard: run `/do-item-hard <ID>`", and change nothing else. In
-`/do-item-hard` (Opus), an easy or medium item belongs to `/do-item`: say
-so, and go on only when the owner confirms.
+**The model gate.** The `model:` line pins the model only when the owner
+types the skill. Started through the Skill tool, the skill runs on the
+session's model (ADR 0016). So first read the model that runs you: the
+system prompt names it. An easy or medium item needs Sonnet or Opus; a hard
+item needs Opus. When your model is below that, stop: tell the owner
+"<ID> needs <model>: type `/do-item <ID>`" (`/do-item-hard` for a hard
+item), and change nothing else. Then:
+
+- In `/do-item`, stop at a hard item: tell the owner "<ID> is hard: run
+  `/do-item-hard <ID>`", and change nothing else.
+- In `/do-item-hard`, an easy or medium item belongs to `/do-item`: say so,
+  and go on only when the owner confirms.
 
 **The fork.** A hard item gets one more read, of the item and for a plan
 task its Design: is a choice left open that would need an ADR (hard to

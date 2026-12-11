@@ -2,7 +2,6 @@
 name: write-plan
 description: "Write a design doc for a plan, answer the review comments on its pull request, or make its issues once it is merged. Modes: <idea> | review <PR#> | issues <name>."
 argument-hint: "<idea> | review <PR#> | issues <name>"
-disable-model-invocation: true
 ---
 
 Plan: $ARGUMENTS

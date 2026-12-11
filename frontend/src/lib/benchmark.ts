@@ -147,7 +147,8 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
       return { solver: entry.solver, options, label: entry.label.trim() || undefined };
     }),
     repeats: Number(draft.repeats) || 1,
-    timeout: draft.timeout === "" || draft.timeout === null ? null : Number(draft.timeout),
+    // Blank after trimming is "no limit", as in parse_timeout (sat_core/benchmark.py); Number(" ") would be 0.
+    timeout: draft.timeout === null || String(draft.timeout).trim() === "" ? null : Number(draft.timeout),
     rules: draft.rules,
     log_level: draft.logLevel,
     seed: draft.seed === "" ? null : draft.seed,

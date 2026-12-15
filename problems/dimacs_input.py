@@ -33,9 +33,16 @@ def _parse_formula(text: str):
 
     A 21 MB file takes seconds to parse. Errors are not cached (an exception
     leaves no entry). Two entries cover the file being edited plus the one
-    before it; a big formula stays in memory until it is pushed out.
+    before it; a big formula stays in memory until it is pushed out. The
+    server calls `release_parse_cache` after each request, so only a worker
+    process keeps one (#505).
     """
     return parse_dimacs(text)
+
+
+def release_parse_cache() -> None:
+    """Forget every parsed formula. A thread that still needs one parses it again."""
+    _parse_formula.cache_clear()
 
 
 @register_problem

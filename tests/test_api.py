@@ -1951,6 +1951,33 @@ class StoredFormulaTests(ApiTestCase):
         self.assertLess(len(self.client.get(f"/api/jobs/{job['id']}").content), 20_000)
         self.assertEqual(self.full_request(job["id"])["segments"][0]["cnf"], [{"name": "", "text": text}])
 
+    def parse_cache_entries(self):
+        import problems.dimacs_input as dimacs_input
+
+        return dimacs_input._parse_formula.cache_info().currsize
+
+    def test_the_server_keeps_no_parsed_formula_after_it_answers(self):
+        # #505: the server's parse cache held a big formula (text and clauses) until two others pushed it out.
+        import problems.dimacs_input as dimacs_input
+
+        dimacs_input._parse_formula.cache_clear()
+        self.addCleanup(dimacs_input._parse_formula.cache_clear)
+        cnf = {"name": "x.cnf", "text": "c big\np cnf 3 2\n1 -2 0\n2 3 0\n"}
+        solve = {"problem": "dimacs", "params": {"cnf": cnf}, "solver": "cdcl"}
+        benchmark = {"problems": ["dimacs"], "segments": [{"cnf": [cnf]}], "solvers": ["cdcl"]}
+        self.assertEqual(self.client.post("/api/problems/dimacs/preview", json={"params": {"cnf": cnf}}).status_code, 200)
+        self.assertEqual(self.parse_cache_entries(), 0, "preview")
+        self.assertEqual(self.client.post("/api/benchmarks/plan", json={"request": benchmark}).status_code, 200)
+        self.assertEqual(self.parse_cache_entries(), 0, "plan")
+        job = self.submit("solve", solve)
+        self.assertEqual(self.parse_cache_entries(), 0, "validate a solve job")
+        self.wait(job["id"])
+        job = self.submit("benchmark", benchmark)
+        self.assertEqual(self.parse_cache_entries(), 0, "validate a benchmark job")
+        self.assertEqual(self.wait(job["id"])["row_count"], 1)
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 200)
+        self.assertEqual(self.parse_cache_entries(), 0, "rebuild a row's case")
+
     def test_a_job_whose_formula_file_was_deleted_says_so(self):
         job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}, "solver": "cdcl"})
         self.wait(job["id"])

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
-import { changedFields, defaultValues, displayValue, isDefaultValue, isVisible, parseNumberList, visibleValues } from "./params";
+import { changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
 
 describe("parseNumberList", () => {
   it("parses lists and ranges like the server", () => {
@@ -64,5 +64,39 @@ describe("defaults and display", () => {
     expect(displayValue(strategy, "fixed")).toBe("Fixed interval");
     expect(displayValue(timeout, 30)).toBe("30 s");
     expect(displayValue(field({ name: "flips", kind: "int" }), 100000)).toBe("100,000");
+  });
+});
+
+describe("compact form rows", () => {
+  const a = field({ name: "a", kind: "int" });
+  const b = field({ name: "b", kind: "bool" });
+  const choice = field({
+    name: "choice",
+    kind: "choice",
+    choices: [
+      { value: "x", label: "X", help: "" },
+      { value: "y", label: "Y", help: "" },
+    ],
+  });
+  const d = field({ name: "d", kind: "float" });
+  const names = (groups: { name: string }[][]) => groups.map((group) => group.map((item) => item.name));
+
+  it("groups consecutive short fields and leaves every other field alone", () => {
+    expect(names(compactGroups([a, b, choice, d]))).toEqual([["a", "b"], ["choice"], ["d"]]);
+    expect(names(compactGroups([a, choice, b, d]))).toEqual([["a"], ["choice"], ["b", "d"]]);
+    expect(compactGroups([])).toEqual([]);
+  });
+
+  it("keeps a long field in a group of its own, also next to another long field", () => {
+    const text = field({ name: "text", kind: "text" });
+    expect(names(compactGroups([text, choice, a]))).toEqual([["text"], ["choice"], ["a"]]);
+  });
+
+  it("counts a switch as short and a number with choices as not short", () => {
+    expect(isShortField(b)).toBe(true);
+    expect(isShortField(a)).toBe(true);
+    const withChoices = field({ name: "n", kind: "int", choices: [{ value: "1", label: "One", help: "" }] });
+    expect(isShortField(withChoices)).toBe(false);
+    expect(isShortField(choice)).toBe(false);
   });
 });

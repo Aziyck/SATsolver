@@ -22,7 +22,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import type { Field } from "../../api/types";
 import { edgesAsText, parseEdges } from "../../lib/edges";
 import { formatCount } from "../../lib/format";
-import { changedFields, cloneValue, displayValue, isDefaultValue, isNumericKind, isVisible, parseNumberList, type Values } from "../../lib/params";
+import { changedFields, cloneValue, compactGroups, displayValue, isDefaultValue, isNumericKind, isVisible, parseNumberList, type Values } from "../../lib/params";
 import { asGrid, emptyGrid, parsePuzzle, sudokuSize } from "../../lib/sudoku";
 import { SudokuEditor } from "../views/SudokuBoard";
 
@@ -57,31 +57,17 @@ export function ParamForm({ fields, values, onChange, errors = {}, sweep = false
     );
   };
 
-  // Compact mode puts consecutive short fields (plain numbers, switches) two per row.
   const layout = (list: Field[]) => {
     if (!compact) return list.map(render);
-    const blocks: ReactNode[] = [];
-    let run: Field[] = [];
-    const flush = () => {
-      if (run.length === 1) blocks.push(render(run[0]));
-      else if (run.length) {
-        blocks.push(
-          <SimpleGrid key={`pair-${run[0].name}`} cols={2} spacing="sm" verticalSpacing="sm">
-            {run.map(render)}
-          </SimpleGrid>,
-        );
-      }
-      run = [];
-    };
-    for (const field of list) {
-      if (isShortField(field)) run.push(field);
-      else {
-        flush();
-        blocks.push(render(field));
-      }
-    }
-    flush();
-    return blocks;
+    return compactGroups(list).map((group) =>
+      group.length === 1 ? (
+        render(group[0])
+      ) : (
+        <SimpleGrid key={`pair-${group[0].name}`} cols={2} spacing="sm" verticalSpacing="sm" data-testid="field-row">
+          {group.map(render)}
+        </SimpleGrid>
+      ),
+    );
   };
 
   return (
@@ -138,11 +124,6 @@ export function ResetToDefaults({ fields, values, onReset, size = "xs" }: { fiel
  * screen. The benchmark builder keeps the help inline.
  */
 export const CompactHelp = createContext(false);
-
-/** Fields narrow enough to share a row in compact mode. */
-function isShortField(field: Field): boolean {
-  return (isNumericKind(field) && !field.choices.length) || field.kind === "bool";
-}
 
 /** The help line under a field, or nothing in compact mode. */
 export function useHelpLine() {

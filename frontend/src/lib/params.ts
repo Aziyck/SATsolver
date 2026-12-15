@@ -29,6 +29,29 @@ export function isNumericKind(field: Field): boolean {
   return field.kind === "int" || field.kind === "float" || field.kind === "seed";
 }
 
+/** Fields narrow enough to share a row in compact mode (the Solve page): plain numbers and switches. */
+export function isShortField(field: Field): boolean {
+  return (isNumericKind(field) && !field.choices.length) || field.kind === "bool";
+}
+
+/**
+ * Rows of the compact form: consecutive short fields form one group, every
+ * other field a group of its own. The form shows a group of two or more as
+ * one two-column row.
+ */
+export function compactGroups(fields: Field[]): Field[][] {
+  const groups: Field[][] = [];
+  let shortRun: Field[] | null = null;
+  for (const field of fields) {
+    if (!isShortField(field)) {
+      groups.push([field]);
+      shortRun = null;
+    } else if (shortRun) shortRun.push(field);
+    else groups.push((shortRun = [field]));
+  }
+  return groups;
+}
+
 /**
  * Parse "10, 20, 30", "1..20" or "0.1..0.5:0.1" like the server does.
  * Returns the numbers, or an error message.

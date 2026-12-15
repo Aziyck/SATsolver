@@ -92,9 +92,9 @@ describe("ParamForm inside CompactHelp", () => {
     expect(screen.queryByText("Random restarts per run.")).toBeNull();
     expect(screen.queryByText("Start again now and then.")).toBeNull();
 
-    const row = (label: string) => input(label).closest(".mantine-SimpleGrid-root");
-    expect(row("Max tries")).not.toBeNull();
-    expect(row("Max tries")).toBe(row("Noise"));
-    expect(screen.getByRole("radiogroup", { name: "Branching" }).closest(".mantine-SimpleGrid-root")).toBeNull();
+    const row = (element: HTMLElement) => element.closest('[data-testid="field-row"]');
+    expect(row(input("Max tries"))).not.toBeNull();
+    expect(row(input("Max tries"))).toBe(row(input("Noise")));
+    expect(row(screen.getByRole("radiogroup", { name: "Branching" }))).toBeNull();
   });
 });

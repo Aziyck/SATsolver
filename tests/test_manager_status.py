@@ -8,7 +8,9 @@ status they need and call the same methods the reader thread calls.
 
 import dataclasses
 import multiprocessing as mp
+import os
 import re
+import sys
 import tempfile
 import threading
 import unittest
@@ -145,6 +147,18 @@ class FinalizeTests(ManagerCase):
 
 
 class ActionTests(ManagerCase):
+    def worker(self, exited):
+        """A stand-in worker whose sentinel is ready once it has exited, as a real one's is."""
+        reader, writer = mp.Pipe(duplex=False)
+        self.addCleanup(reader.close)
+        if exited:
+            writer.close()
+        else:
+            self.addCleanup(writer.close)
+        process = mock.Mock()
+        process.sentinel = reader
+        return process
+
     def test_stop_cancels_a_queued_job_at_once(self):
         job = self.job_in("queued")
 
@@ -166,8 +180,7 @@ class ActionTests(ManagerCase):
         # A40: the timer thread changes the log counters the reader thread
         # changes under the lock. Another thread tries the lock while the
         # line is written; it must find the lock taken.
-        process = mock.Mock()
-        process.is_alive.return_value = True
+        process = self.worker(exited=False)
         job = self.job_in("running", cancel_event=mock.Mock(), process=process)
         with mock.patch("threading.Timer") as timer:
             self.manager.cancel(job.id)
@@ -196,8 +209,7 @@ class ActionTests(ManagerCase):
         process.terminate.assert_called_once_with()
 
     def test_the_stop_timer_leaves_a_worker_that_has_stopped_alone(self):
-        process = mock.Mock()
-        process.is_alive.return_value = False
+        process = self.worker(exited=True)
         for worker in (process, None):
             with self.subTest(worker=worker):
                 job = self.job_in("running", cancel_event=mock.Mock(), process=worker)
@@ -209,6 +221,41 @@ class ActionTests(ManagerCase):
 
                 self.assertEqual(len(job.logs), lines)
         process.terminate.assert_not_called()
+
+    def test_the_stop_timer_does_nothing_after_the_job_ended(self):
+        # #138: the reader's join timed out on a worker that hangs on exit, so
+        # _finalize saved the log and dropped the worker before the timer fired.
+        process = self.worker(exited=False)
+        job = self.job_in("running", cancel_event=mock.Mock(), process=process)
+        with mock.patch("threading.Timer") as timer:
+            self.manager.cancel(job.id)
+        self.manager._finalize(job, None)
+        lines = list(job.logs)
+
+        timer.call_args.args[1]()
+
+        self.assertEqual(job.status, "cancelled")
+        self.assertEqual(list(job.logs), lines)
+        process.terminate.assert_not_called()
+
+    @unittest.skipIf(sys.platform == "win32", "POSIX reaps a child with waitpid")
+    def test_the_stop_timer_leaves_a_worker_another_thread_reaped_alone(self):
+        # #138: the reader thread reaped the exited child, and the Process has
+        # not stored its exit code yet. is_alive() then says True (waitpid
+        # gives ECHILD), and the PID may already belong to another process.
+        process = mp.get_context("spawn").Process(target=int)
+        process.start()
+        os.waitpid(process.pid, 0)
+        job = self.job_in("running", cancel_event=mock.Mock(), process=process)
+        with mock.patch("threading.Timer") as timer:
+            self.manager.cancel(job.id)
+        lines = len(job.logs)
+
+        with mock.patch.object(process, "terminate") as terminate:
+            timer.call_args.args[1]()
+
+        self.assertEqual(len(job.logs), lines)
+        terminate.assert_not_called()
 
     def test_stop_on_a_job_that_is_not_active_changes_nothing(self):
         for status in ("cancelling", "done", "failed", "cancelled", "interrupted"):

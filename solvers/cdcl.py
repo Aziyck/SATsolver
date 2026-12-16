@@ -880,7 +880,8 @@ def cdcl(
         nonlocal conflicts_since_restart, luby_index, restart_limit, reduce_interval, next_reduce
         stats["conflicts"] += 1
         conflicts_since_restart += 1
-        log_debug(f"conflict {stats['conflicts']} at level {current_level()}")
+        if log_mode == "debug" and log_debug.emitted < log_debug.limit:
+            log_debug(f"conflict {stats['conflicts']} at level {current_level()}")
         log_progress()
 
         # A level-0 conflict means the original formula itself is
@@ -895,12 +896,14 @@ def cdcl(
         # clause, and jump to the level where that clause becomes asserting.
         learnt_lits, backjump_level = analyse_conflict(conflict)
         decay_activity()
-        log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
+        if log_mode == "debug" and log_debug.emitted < log_debug.limit:
+            log_debug(f"learned clause size {len(learnt_lits)}; backjump to level {backjump_level}")
 
         learnt_lbd = clause_lbd(learnt_lits, levels)
         learnt_clause = add_clause(learnt_lits, learnt=True, lbd=learnt_lbd)
         stats["learned_clauses"] += 1
-        log_debug(f"learned clause LBD {learnt_lbd}")
+        if log_mode == "debug" and log_debug.emitted < log_debug.limit:
+            log_debug(f"learned clause LBD {learnt_lbd}")
 
         backtrack(backjump_level)
 
@@ -970,6 +973,9 @@ def cdcl(
 
         value = choose_phase(decision_var, branch_phase)
 
-        log_debug(f"decision {stats['decisions']} at level {current_level()}: {name(decision_var)}={value}")
+        # The guards on per-decision and per-conflict debug lines skip
+        # building the text (and the name() call) outside debug mode.
+        if log_mode == "debug" and log_debug.emitted < log_debug.limit:
+            log_debug(f"decision {stats['decisions']} at level {current_level()}: {name(decision_var)}={value}")
         log_progress()
         enqueue(decision_var if value else -decision_var, reason=None)

@@ -47,6 +47,41 @@ class CDCLTests(unittest.TestCase):
         _, stats = cdcl(clauses, return_stats=True, logging_options={**options, "restarts": "disabled"})
         self.assertEqual(stats["restarts"], 0)
 
+    def test_debug_lines_are_built_only_in_debug_mode(self):
+        # Per decision and per conflict, CDCL builds no debug text unless the
+        # mode is "debug": the f-string (and name()) would cost time on
+        # every step only to be thrown away (#508).
+        from unittest import mock
+
+        import solvers.cdcl as cdcl_module
+        from solvers.formula import DebugLog
+
+        messages = []
+
+        class CountingDebugLog(DebugLog):
+            def __call__(self, message):
+                messages.append(message)
+                super().__call__(message)
+
+        # Pigeonhole 5 into 4: no unit clauses, many decisions and conflicts.
+        clauses = [[p * 4 + h + 1 for h in range(4)] for p in range(5)]
+        clauses += [[-(p * 4 + h + 1), -(q * 4 + h + 1)] for h in range(4) for p in range(5) for q in range(p + 1, 5)]
+        # No restarts and no cleanup, so every debug line is a decision or a conflict line.
+        options = {"restarts": False, "clause_deletion": False}
+        with mock.patch.object(cdcl_module, "DebugLog", CountingDebugLog):
+            _, stats = cdcl(clauses, return_stats=True, logging_options=options)
+            self.assertGreater(stats["decisions"], 0)
+            self.assertGreater(stats["conflicts"], 0)
+            self.assertEqual(messages, [])
+
+            events = []
+            cdcl(clauses, event_callback=events.append, logging_options={**options, "mode": "debug", "verbose_limit": 5})
+        lines = [event.message for event in events if "debug:" in event.message]
+        self.assertEqual(len(lines), 5)
+        self.assertTrue(lines[0].endswith("CDCL debug: decision 1 at level 1: 1=True"), lines[0])
+        # Past the limit, the messages stop being built too.
+        self.assertEqual(len(messages), 5)
+
     def test_lbd_counts_distinct_decision_levels(self):
         levels = [0, 8, 8, 5, 2]
 

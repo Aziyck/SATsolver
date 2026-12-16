@@ -61,6 +61,11 @@ Smaller changes: literal values in one list indexed by literal (a lookup
 instead of a function call), watch lists in a list instead of a dictionary,
 and the watched literals kept at positions 0 and 1 of each clause.
 
+CDCL builds a debug line for each decision and each conflict only in the
+debug mode, below the debug-line limit (#508). Before, it formatted each line
+and then discarded it. The guard made 40-Queens 13%, 60-Queens 9% and the
+25x25 Sudoku 5% faster, with the same conflict counts.
+
 CDCL and DPLL sized their arrays by the largest variable number. The two
 clauses `10000000 0` and `-5 0` took CDCL 20 s and 2.3 GB and DPLL 10 s and
 1.5 GB, and variable 1,000,000,000 ran the process out of memory.

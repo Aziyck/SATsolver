@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from problems import all_problems, get_problem
+from problems import all_problems, get_problem, release_parse_cache
 from problems.base import MAX_CLAUSES
 from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
 from sat_core.cnf_features import CNF_FEATURE_SPECS
@@ -307,7 +307,10 @@ def validate_job(
     the catalog): a job that could only fail never gets queued (INTERP-2).
     """
 
-    normalized, default_title = _validate_job(kind, request, title)
+    try:
+        normalized, default_title = _validate_job(kind, request, title)
+    finally:
+        release_parse_cache()  # the worker parses the text for itself; the server keeps none (#505)
     if normalized.get("interpreter") == "pypy" and not pypy_available:
         raise ParamError({"interpreter": "PyPy was not found on this server: install it, then add its folder to PATH or set WIZSAT_SOLVER_PYTHON, and restart"})
     return normalized, default_title
@@ -600,18 +603,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/problems/{key}/preview")
     async def preview(key: str, body: ParamsBody) -> dict[str, Any]:
         def work() -> dict[str, Any]:
-            spec = lookup_problem(key)
-            params = spec.parse(body.params)
             try:
-                estimate = spec.estimate(params)
-            except ParamError:
-                estimate = None
-            return {
-                "label": spec.case_label(params),
-                "estimate": estimate,
-                "too_large": bool(estimate and estimate["clauses"] > MAX_CLAUSES),
-                "preview": spec.preview(params),
-            }
+                spec = lookup_problem(key)
+                params = spec.parse(body.params)
+                try:
+                    estimate = spec.estimate(params)
+                except ParamError:
+                    estimate = None
+                return {
+                    "label": spec.case_label(params),
+                    "estimate": estimate,
+                    "too_large": bool(estimate and estimate["clauses"] > MAX_CLAUSES),
+                    "preview": spec.preview(params),
+                }
+            finally:
+                release_parse_cache()
 
         return await run_in_threadpool(work)
 
@@ -629,7 +635,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/benchmarks/plan")
     async def plan_benchmark(body: PlanBody) -> dict[str, Any]:
-        return await run_in_threadpool(lambda: parse_request(body.request).summary())
+        def work() -> dict[str, Any]:
+            try:
+                return parse_request(body.request).summary()
+            finally:
+                release_parse_cache()
+
+        return await run_in_threadpool(work)
 
     # -- jobs -----------------------------------------------------------------
 
@@ -802,7 +814,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except MissingFormula as exc:
             raise formula_missing(request, job, exc) from None
         spec = get_problem(case.problem)
-        instance = spec.build(case.params)
+        try:
+            instance = spec.build(case.params)
+        finally:
+            release_parse_cache()
         return row, case, spec, instance
 
     @app.get("/api/jobs/{job_id}/rows/{index}/case")

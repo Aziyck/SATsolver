@@ -15,6 +15,7 @@ from problems import independent_set  # noqa: F401
 from problems import clique  # noqa: F401
 from problems import random_3sat  # noqa: F401
 from problems import dimacs_input  # noqa: F401
+from problems.dimacs_input import release_parse_cache
 
 
 def build_problem(key: str, raw_params: dict | None = None):
@@ -24,4 +25,4 @@ def build_problem(key: str, raw_params: dict | None = None):
     return spec.build(spec.parse(raw_params))
 
 
-__all__ = ["ProblemSpec", "all_problems", "build_problem", "get_problem", "register_problem"]
+__all__ = ["ProblemSpec", "all_problems", "build_problem", "get_problem", "register_problem", "release_parse_cache"]

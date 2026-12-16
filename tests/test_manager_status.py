@@ -291,6 +291,20 @@ class ActionTests(ManagerCase):
         self.assertEqual(lines[-1], "Job failed.")
         manager.context.Process.assert_not_called()
 
+    def test_a_store_error_at_the_start_fails_the_job_instead_of_leaving_it_running(self):
+        # Review of #424: a running job without its cancel flag made Stop raise.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        with mock.patch.object(manager, "_persist", side_effect=[OSError("disk full"), None]):
+            manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertIn("Could not start a worker process: disk full", job.error)
+        manager.context.Process.return_value.start.assert_not_called()
+        manager.cancel(job.id)
+
     def test_a_worker_that_cannot_start_logs_why_and_keeps_the_log(self):
         # A36 (#137): the log ended at "Starting worker process..." and was empty after a restart.
         manager = self.new_manager(max_parallel_jobs=1)

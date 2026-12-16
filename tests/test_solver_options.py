@@ -85,10 +85,6 @@ class SolverResultTests(unittest.TestCase):
         self.assertIsNone(solver_result(None, stats, False))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OccurrenceListsTests(unittest.TestCase):
     def test_lists_are_indexed_by_offset_plus_literal(self):
         formula = [[1, -2], [2, 3], [-1, -2, 3]]
@@ -112,3 +108,7 @@ class OccurrenceListsTests(unittest.TestCase):
 
     def test_no_clauses(self):
         self.assertEqual(occurrence_lists([], 0), [[]])
+
+
+if __name__ == "__main__":
+    unittest.main()

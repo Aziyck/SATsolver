@@ -222,9 +222,10 @@ class ActionTests(ManagerCase):
                 self.assertEqual(len(job.logs), lines)
         process.terminate.assert_not_called()
 
-    def test_the_stop_timer_does_nothing_after_the_job_ended(self):
+    def test_the_stop_timer_ends_a_finalized_worker_without_a_log_line(self):
         # #138: the reader's join timed out on a worker that hangs on exit, so
         # _finalize saved the log and dropped the worker before the timer fired.
+        # A line now would show live but not after a reload.
         process = self.worker(exited=False)
         job = self.job_in("running", cancel_event=mock.Mock(), process=process)
         with mock.patch("threading.Timer") as timer:
@@ -236,7 +237,21 @@ class ActionTests(ManagerCase):
 
         self.assertEqual(job.status, "cancelled")
         self.assertEqual(list(job.logs), lines)
-        process.terminate.assert_not_called()
+        process.terminate.assert_called_once_with()
+
+    def test_the_stop_timer_ends_a_worker_that_hangs_after_its_done_event(self):
+        # The work finished as Stop was pressed: the job is done, but its
+        # worker hangs on exit, so the reader has not finalized it.
+        process = self.worker(exited=False)
+        job = self.job_in("running", cancel_event=mock.Mock(), process=process)
+        with mock.patch("threading.Timer") as timer:
+            self.manager.cancel(job.id)
+        self.manager._apply(job, RunEvent(EVENT_DONE, {}))
+
+        timer.call_args.args[1]()
+
+        self.assertEqual(job.logs[-1][1], "The worker did not stop in time; terminating it.")
+        process.terminate.assert_called_once_with()
 
     @unittest.skipIf(sys.platform == "win32", "POSIX reaps a child with waitpid")
     def test_the_stop_timer_leaves_a_worker_another_thread_reaped_alone(self):

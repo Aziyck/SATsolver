@@ -675,8 +675,10 @@ Several threads in the server use the same `Job` objects:
   still alive after `CANCEL_GRACE_SECONDS`. It checks the job and the process
   and writes its log line under the lock. It terminates the process after it
   releases the lock.
-  - When the job has ended meanwhile, the timer does nothing. The job's log
-    is saved by then, so a later line would show live but not after a reload.
+  - The reader's join can time out on a worker that hangs on exit. The job
+    then ends while its worker runs. The timer still terminates that worker,
+    but it writes no log line: the log is saved, so a later line would show
+    live but not after a reload.
   - The timer reads the process sentinel and does not call `is_alive()`. The
     sentinel shows that the process exited, and it does not reap the process.
     `is_alive()` reaps it, and two threads that reap the same process at once

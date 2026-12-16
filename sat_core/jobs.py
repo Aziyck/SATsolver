@@ -398,6 +398,25 @@ def choose_solver_python(kind: str, request: dict[str, Any]) -> str | None:
     return path
 
 
+def error_text(exc: Exception) -> str:
+    """The exception as `Type: message`, safe to show to network clients (#501).
+
+    An OSError names its files by their full path, and the data folder's path
+    names the user. Here it names them by their file name; the full text stays
+    in the server's own log.
+    """
+
+    if isinstance(exc, OSError) and exc.strerror and exc.filename is not None:
+        names = " -> ".join(repr(_file_name(name)) for name in (exc.filename, exc.filename2) if name is not None)
+        return f"{type(exc).__name__}: [Errno {exc.errno}] {exc.strerror}: {names}"
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _file_name(name: Any) -> Any:
+    # A file descriptor (an int) names no folder; it stays as it is.
+    return os.path.basename(os.fsdecode(name)) if isinstance(name, (str, bytes, os.PathLike)) else name
+
+
 def execute_job(
     kind: str,
     request: dict[str, Any],
@@ -434,7 +453,8 @@ def execute_job(
         emit_event(RunEvent(EVENT_ERROR, str(exc), payload={"errors": exc.errors}))
         return
     except Exception as exc:  # noqa: BLE001 - reported to the UI
-        emit_event(RunEvent(EVENT_ERROR, f"{type(exc).__name__}: {exc}", payload={"traceback": traceback.format_exc()}))
+        # The traceback keeps the full paths: the server logs it and never sends it (#501).
+        emit_event(RunEvent(EVENT_ERROR, error_text(exc), payload={"traceback": traceback.format_exc()}))
         return
     if completed:
         emit_event(RunEvent(EVENT_DONE, "Finished."))

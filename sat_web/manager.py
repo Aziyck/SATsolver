@@ -17,6 +17,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
+import logging
 import multiprocessing as mp
 import os
 import queue as queue_module
@@ -49,6 +50,8 @@ from sat_core.runtime import (
 from sat_web.config import Settings
 from sat_web.lifecycle import ACTIVE, FINISHED, Happening, next_status
 from sat_web.store import Store
+
+log = logging.getLogger(__name__)
 
 
 CANCEL_GRACE_SECONDS = 3.0
@@ -820,6 +823,9 @@ class JobManager:
                 return
             if kind == EVENT_ERROR:
                 job.terminal_seen = True
+                if "traceback" in event.payload:
+                    # The message names files without their folders (#501); the server's console gets the full text.
+                    log.error("%s failed:\n%s", job.label, event.payload["traceback"].rstrip())
                 # A job that already finished stays as it is; the message is
                 # still logged.
                 if self._transition(job, "error_event"):

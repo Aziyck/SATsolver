@@ -47,6 +47,7 @@ from sat_core.models import ProblemInstance
 from sat_core.params import ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
+from sat_web.manager import JobManager, write_inputs
 
 
 MACHINE_COLUMNS = ["python", "cpu", "cores", "ram_gb", "os", "wizsat_commit"]
@@ -686,6 +687,19 @@ class ExportJobTests(ApiTestCase):
         self.assertEqual(detail["result"]["runs"], 6)
         # The delete came before or after the result event; either way the export is outdated.
         self.assertTrue(detail["result"]["outdated"])
+
+    def test_a_snapshot_that_cannot_be_written_is_refused_without_the_data_folder(self):
+        # #501: the reply reaches network clients; the folder's path names the user.
+        source = self.benchmark()
+        name = str(self.client.app.state.manager.settings.jobs_dir / "wizsat-snapshot-abcd")
+        data_dir = str(self.client.app.state.manager.settings.data_dir)
+        for failure, status in ((PermissionError(13, "Permission denied", name), 500), (OSError(28, "No space left on device", name), 507)):
+            with self.subTest(status=status), mock.patch.object(JobManager, "_write_snapshot", side_effect=failure), self.assertLogs("sat_web.api", "ERROR") as server_log:
+                response = self.client.post("/api/jobs", json={"kind": "export", "request": {"jobs": [source["id"]]}})
+            self.assertEqual(response.status_code, status, response.text)
+            self.assertIn(f"{failure.strerror}: 'wizsat-snapshot-abcd'", response.json()["detail"])
+            self.assertNotIn(data_dir, response.text)
+            self.assertIn(name, "\n".join(server_log.output))
 
     def export_count(self):
         return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")
@@ -1997,6 +2011,28 @@ class StoredFormulaTests(ApiTestCase):
             job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": text}}, "solver": "cdcl"})
         self.wait(job["id"])
         self.assertEqual(self.full_request(job["id"])["params"]["cnf"]["text"], text)
+
+    def test_a_file_the_worker_cannot_write_is_named_without_the_data_folder(self):
+        # #501: a folder named instance.cnf makes the worker's write_cnf fail with the file's absolute path.
+        def write_and_block(workdir, files):
+            write_inputs(workdir, files)
+            (workdir / "instance.cnf").mkdir()
+
+        with mock.patch("sat_web.manager.write_inputs", side_effect=write_and_block), self.assertLogs("sat_web.manager", "ERROR") as server_log:
+            job = self.submit("solve", {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}, "solver": "cdcl"})
+            detail = self.wait(job["id"])
+
+        self.assertEqual(detail["status"], "failed")
+        self.assertIn("instance.cnf", detail["error"])
+        self.assertIn("Is a directory", detail["error"])
+        data_dir = self.client.app.state.manager.settings.data_dir
+        full_log = self.client.get(f"/api/jobs/{job['id']}/logs").json()["logs"]
+        for text in (detail["error"], json.dumps(detail["logs"]), json.dumps(full_log)):
+            self.assertNotIn(str(data_dir), text)
+            self.assertNotIn(data_dir.name, text)
+        self.assertIn("ERROR: " + detail["error"], [line[1] for line in full_log])
+        # The server's own log keeps the full message, path included.
+        self.assertIn(str(data_dir / "jobs"), "\n".join(server_log.output))
 
     def test_a_text_utf8_cannot_encode_stays_in_the_database(self):
         # A lone surrogate passes JSON and the DIMACS parser but cannot be written as UTF-8.

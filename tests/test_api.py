@@ -699,7 +699,8 @@ class ExportJobTests(ApiTestCase):
             self.assertEqual(response.status_code, status, response.text)
             self.assertIn(f"{failure.strerror}: 'wizsat-snapshot-abcd'", response.json()["detail"])
             self.assertNotIn(data_dir, response.text)
-            self.assertIn(name, "\n".join(server_log.output))
+            # OSError shows its file with repr(): Windows backslashes are doubled.
+            self.assertIn(repr(name), "\n".join(server_log.output))
 
     def export_count(self):
         return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")
@@ -2024,7 +2025,8 @@ class StoredFormulaTests(ApiTestCase):
 
         self.assertEqual(detail["status"], "failed")
         self.assertIn("instance.cnf", detail["error"])
-        self.assertIn("Is a directory", detail["error"])
+        # Windows opens a folder for writing with "Permission denied".
+        self.assertRegex(detail["error"], "Is a directory|Permission denied")
         data_dir = self.client.app.state.manager.settings.data_dir
         full_log = self.client.get(f"/api/jobs/{job['id']}/logs").json()["logs"]
         for text in (detail["error"], json.dumps(detail["logs"]), json.dumps(full_log)):
@@ -2032,7 +2034,7 @@ class StoredFormulaTests(ApiTestCase):
             self.assertNotIn(data_dir.name, text)
         self.assertIn("ERROR: " + detail["error"], [line[1] for line in full_log])
         # The server's own log keeps the full message, path included.
-        self.assertIn(str(data_dir / "jobs"), "\n".join(server_log.output))
+        self.assertIn(data_dir.name, "\n".join(server_log.output))
 
     def test_a_text_utf8_cannot_encode_stays_in_the_database(self):
         # A lone surrogate passes JSON and the DIMACS parser but cannot be written as UTF-8.

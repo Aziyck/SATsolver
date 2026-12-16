@@ -249,7 +249,9 @@ means.
 The Python result also has `best_assignment` (the assignment with the fewest
 false clauses), `restart_stats` (per try: best count, the flip where it was
 reached, the final count) and `hard_clause_hits` (how often each clause was
-picked). They are too large for the web stats table.
+picked). They are too large for the web stats table. A stopped run keeps
+the best assignment and the hits of the tries it ran; a run stopped before
+its first try has `best_assignment` None and no hits.
 
 ## Logs
 

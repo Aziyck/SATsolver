@@ -381,6 +381,8 @@ def walksat(
 
     for try_index in range(1, max_tries + 1):
         if stop_requested(cancel_token):
+            # No try is open here, so no end_try(); earlier tries keep their best.
+            export(best_values)
             return finish(None, cancellation_status(cancel_token))
 
         # Each try restarts from a fresh random assignment: a jump to another

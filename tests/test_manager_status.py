@@ -257,8 +257,39 @@ class ActionTests(ManagerCase):
         manager.context.Process.side_effect = process
         with mock.patch("threading.Thread"):
             manager._schedule()
+            # #424: the failed start ends that pass; the next one has both slots.
+            manager._schedule()
 
         self.assertEqual([first.status, second.status, third.status], ["failed", "running", "running"])
+
+    def test_a_failed_start_ends_the_scheduling_pass(self):
+        # #424: a short shortage of file descriptors failed every queued job in one pass.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=2)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("too many open files")
+
+        manager._schedule()
+
+        self.assertEqual([first.status, second.status], ["failed", "queued"])
+
+    def test_a_setup_error_before_the_start_fails_the_job_and_leaves_the_pass(self):
+        # #424: an error from Queue() left _schedule with the job queued and no log line.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        manager.context.Queue.side_effect = OSError("too many open files")
+
+        manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertIsNone(job.process)
+        lines = [text for _, text in job.logs]
+        self.assertIn("Could not start a worker process: too many open files", lines)
+        self.assertEqual(lines[-1], "Job failed.")
+        manager.context.Process.assert_not_called()
 
     def test_a_worker_that_cannot_start_logs_why_and_keeps_the_log(self):
         # A36 (#137): the log ended at "Starting worker process..." and was empty after a restart.

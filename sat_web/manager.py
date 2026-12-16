@@ -662,34 +662,41 @@ class JobManager:
             for job in self.jobs.values():
                 if running >= self.settings.max_parallel_jobs:
                     break
-                # A job whose worker could not start is failed and takes no slot (#136).
-                if job.status == "queued" and self._start(job):
-                    running += 1
+                if job.status != "queued":
+                    continue
+                if not self._start(job):
+                    # The failed job takes no slot (#136). A shortage such as EMFILE often lasts a moment:
+                    # leave the rest queued for the next _finalize or submit, or they all fail now (#424).
+                    break
+                running += 1
 
     def _start(self, job: Job) -> bool:
         """Start the worker of a queued job; False when it could not start (the job is then failed)."""
 
-        job.workdir.mkdir(parents=True, exist_ok=True)
-        event_queue = self.context.Queue()
-        job.cancel_event = self.context.Event()
-        job.skip_event = self.context.Event()
-        job.process = self.context.Process(
-            target=run_job,
-            args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
-            # Not a daemon: a benchmark job may start its own worker pool,
-            # which daemon processes are not allowed to do. Jobs end with the
-            # server anyway: shutdown() stops them, and each job watches its
-            # parent (sat_core.parallel.exit_when_parent_dies).
-            daemon=False,
-        )
-        # The Process holds it until start() sends it (and then drops its args).
-        job.launch_request = None
+        # The Process holds the request until start() sends it (and then drops its args).
+        request, job.launch_request = job.launch_request, None
         self._transition(job, "slot_free")
         job.started_at = now_iso()
         self._log(job, "Starting worker process...")
         self._persist(job)
         self.publish_job(job)
+        event_queue = None
+        # The setup is in the try too: it fails on the same shortages (no file descriptors, disk full),
+        # and an error that left _schedule kept the job queued and killed a reader thread (#424).
         try:
+            job.workdir.mkdir(parents=True, exist_ok=True)
+            event_queue = self.context.Queue()
+            job.cancel_event = self.context.Event()
+            job.skip_event = self.context.Event()
+            job.process = self.context.Process(
+                target=run_job,
+                args=(job.kind, request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
+                # Not a daemon: a benchmark job may start its own worker pool,
+                # which daemon processes are not allowed to do. Jobs end with the
+                # server anyway: shutdown() stops them, and each job watches its
+                # parent (sat_core.parallel.exit_when_parent_dies).
+                daemon=False,
+            )
             job.process.start()
         except Exception as exc:  # noqa: BLE001
             # Drop the unstarted Process: shutdown() joins every job that has one.
@@ -702,7 +709,8 @@ class JobManager:
             self._log(job, f"Job {job.status}.")
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
             # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
-            event_queue.close()
+            if event_queue is not None:
+                event_queue.close()
             self.publish_job(job)
             return False
         job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")

@@ -405,7 +405,7 @@ the GIL costs them nothing: they sleep almost all the time.
 
 | Process | Lives | Its threads besides the main one | What they wait on |
 |---|---|---|---|
-| server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; the pool threads of slow endpoints | the job's event queue; `CANCEL_GRACE_SECONDS`; requests |
+| server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; at most one start retry timer; the pool threads of slow endpoints | the job's event queue; `CANCEL_GRACE_SECONDS`; `START_RETRY_SECONDS`; requests |
 | job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop and Skip to pass on |
 | pool worker (`workers` > 1) | one benchmark | `parent-watchdog` | the job process ending |
 | solver child (PyPy jobs, and benchmarks with Measure memory) | one run | `stdin-lifeline` | its stdin reaching its end |
@@ -675,6 +675,10 @@ Several threads in the server use the same `Job` objects:
   still alive after `CANCEL_GRACE_SECONDS`. It checks the process and writes
   its log line under the lock. It terminates the process after it releases
   the lock.
+- At most one start retry timer, after a worker process could not start. It
+  calls `_schedule()` under the lock after `START_RETRY_SECONDS`, because
+  with no job running, no job end would start the queued jobs. It is not
+  started while the server stops.
 
 `JobManager.lock` makes these threads take turns. A thread takes the lock,
 reads or changes the jobs, and releases the lock. On this page, "under the
@@ -716,8 +720,10 @@ To add a status or an arrow, change the table, the diagram and
   process. When the start fails, the job log gets the error and "Job
   failed.", and the store keeps that log. The failed job takes no slot. The scheduling pass stops after it, so
   a short shortage (no free file descriptors) fails one job, not every
-  queued job. The next queued job starts when another job ends or a new job
-  is submitted.
+  queued job. The next queued job starts when another job ends, when a new
+  job is submitted, or when the start retry timer fires
+  (`START_RETRY_SECONDS`, 5 s). During a long shortage, one more job fails
+  at each retry.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.

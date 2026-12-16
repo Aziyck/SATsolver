@@ -52,6 +52,8 @@ from sat_web.store import Store
 
 
 CANCEL_GRACE_SECONDS = 3.0
+# After a failed worker start, the queue is tried again this much later (#424).
+START_RETRY_SECONDS = 5.0
 LOG_LINES_PER_SECOND = 60
 LOG_TAIL_STORED = 1000
 SUMMARY_INTERVAL = 0.2
@@ -306,6 +308,8 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
+        # A start retry timer is waiting: one at most.
+        self._retry_armed = False
         # Exports whose snapshot is being written: their folder exists before the job is listed.
         self.exports_in_submit = 0
         self._load()
@@ -666,9 +670,30 @@ class JobManager:
                     continue
                 if not self._start(job):
                     # The failed job takes no slot (#136). A shortage such as EMFILE often lasts a moment:
-                    # leave the rest queued for the next _finalize or submit, or they all fail now (#424).
+                    # leave the rest queued and try again later, or they all fail now (#424).
+                    self._arm_start_retry()
                     break
                 running += 1
+
+    def _arm_start_retry(self) -> None:
+        """Call _schedule again after START_RETRY_SECONDS: with no job running, no _finalize would (call it under the lock)."""
+
+        if self._retry_armed or self.closing:
+            return
+        timer = threading.Timer(START_RETRY_SECONDS, self._retry_start)
+        timer.daemon = True
+        try:
+            timer.start()
+        except RuntimeError:
+            return  # no thread to spare either: the next submit or _finalize tries again
+        self._retry_armed = True
+
+    def _retry_start(self) -> None:
+        # Runs on the timer's thread. After shutdown no job is queued, so _schedule would start nothing.
+        with self.lock:
+            self._retry_armed = False
+            if not self.closing:
+                self._schedule()
 
     def _start(self, job: Job) -> bool:
         """Start the worker of a queued job; False when it could not start (the job is then failed)."""

@@ -85,8 +85,15 @@ def build_frontend() -> bool:
 def free_port(host: str, port: int, attempts: int = 20) -> int:
     """The first free port from port on."""
 
+    # The family uvicorn binds with: IPv6 for a host with a colon ("::1", "::"), else IPv4 (#444).
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
     for candidate in range(port, min(port + attempts, 65536)):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe = socket.socket(family, socket.SOCK_STREAM)
+        except OSError as exc:
+            # A machine without IPv6 has no socket for "::1"; no other port would help.
+            raise SystemExit(f"[wizsat] Cannot listen on {host}: {exc}") from None
+        with probe:
             if os.name != "nt":
                 # uvicorn binds with SO_REUSEADDR, so a port that only has
                 # TIME_WAIT connections left from a previous run is free for it.
@@ -111,13 +118,37 @@ def allow_host(host: str) -> None:
         os.environ["WIZSAT_ALLOWED_HOSTS"] = f"{os.environ.get('WIZSAT_ALLOWED_HOSTS', '')},{host}"
 
 
+def port_number(text: str) -> int:
+    """An argparse type: a TCP port a server can listen on."""
+
+    try:
+        port = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"{port} is not a port: use a number from 1 to 65535")
+    return port
+
+
+def shown_host(host: str) -> str:
+    """The host as the address of the server shows it: a loopback name for this machine or every interface."""
+
+    if host in ("", "127.0.0.1", "0.0.0.0"):
+        return "localhost"
+    if host == "::":
+        # asyncio listens on "::" for IPv6 only, and localhost may resolve to 127.0.0.1.
+        return "[::1]"
+    # A URL writes an IPv6 address in brackets: http://[::1]:8000 (#444).
+    return f"[{host}]" if ":" in host else host
+
+
 def main(argv: list[str] | None = None) -> None:
     if sys.version_info < (3, 10):
         raise SystemExit("WizSAT needs Python 3.10 or newer.")
 
     parser = argparse.ArgumentParser(prog="python -m sat_web", description="Start the WizSAT web app.")
     parser.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: 127.0.0.1, this machine only)")
-    parser.add_argument("--port", type=int, default=8000, help="port to listen on (default: 8000, or the next free one)")
+    parser.add_argument("--port", type=port_number, default=8000, help="port to listen on (default: 8000, or the next free one)")
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     parser.add_argument("--build", action="store_true", help="rebuild the web UI before starting")
     parser.add_argument("--skip-build", action="store_true", help="never build the web UI")
@@ -155,8 +186,7 @@ def main(argv: list[str] | None = None) -> None:
         build_frontend()
 
     port = free_port(args.host, args.port, attempts=1 if strict else 20)
-    shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
-    url = f"http://{shown_host}:{port}"
+    url = f"http://{shown_host(args.host)}:{port}"
     # The server publishes it in the lock of its data folder, for a second start (#498).
     os.environ["WIZSAT_ADDRESS"] = url
     print(f"\n[wizsat] WizSAT is starting at {url}  (press Ctrl+C to stop)\n")

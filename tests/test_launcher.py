@@ -114,6 +114,27 @@ class FreePortTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "No free port"):
                 launcher.free_port("127.0.0.1", 65530, attempts=20)
 
+    def test_an_ipv6_host_is_probed_with_an_ipv6_socket(self):
+        # #444: an IPv4 probe can never bind "::1", so every port looked busy.
+        with mock.patch.object(launcher.socket, "socket") as make_socket:
+            self.assertEqual(launcher.free_port("::1", 8000, attempts=1), 8000)
+        make_socket.assert_called_once_with(socket.AF_INET6, socket.SOCK_STREAM)
+
+    def test_a_machine_without_the_socket_family_gets_a_message(self):
+        with mock.patch.object(launcher.socket, "socket", side_effect=OSError(97, "Address family not supported")):
+            with self.assertRaisesRegex(SystemExit, r"Cannot listen on ::1: .*Address family not supported"):
+                launcher.free_port("::1", 8000, attempts=20)
+
+    @unittest.skipUnless(socket.has_ipv6, "Python was built without IPv6")
+    def test_a_free_ipv6_port_is_taken(self):
+        try:
+            with socket.socket(socket.AF_INET6) as probe:
+                probe.bind(("::1", 0))
+                port = probe.getsockname()[1]
+        except OSError as exc:
+            self.skipTest(f"this machine has no IPv6 loopback ({exc})")
+        self.assertEqual(launcher.free_port("::1", port, attempts=1), port)
+
 
 class SecondStartTests(unittest.TestCase):
     """A second start on a data folder that a server holds opens that server (A8, #498)."""
@@ -178,6 +199,26 @@ class SecondStartTests(unittest.TestCase):
         self.assertTrue(server.called)
         self.assertFalse(timer.called)
         self.assertEqual(os.environ["WIZSAT_ADDRESS"], f"http://localhost:{port}")
+
+    def test_an_ipv6_host_gets_its_address_in_brackets(self):
+        # #444: "http://::1:8000" is no web address.
+        with mock.patch.object(launcher, "free_port", return_value=8123):
+            self.start("--no-browser", "--host", "::1")
+        self.assertEqual(os.environ["WIZSAT_ADDRESS"], "http://[::1]:8123")
+
+    def test_every_ipv6_interface_is_shown_as_the_ipv6_loopback(self):
+        # Python listens on "::" for IPv6 only, so "localhost" could resolve to an unused 127.0.0.1.
+        with mock.patch.object(launcher, "free_port", return_value=8123), contextlib.redirect_stdout(io.StringIO()):
+            self.start("--no-browser", "--host", "::")
+        self.assertEqual(os.environ["WIZSAT_ADDRESS"], "http://[::1]:8123")
+
+    def test_a_port_out_of_range_is_refused_with_the_valid_range(self):
+        for port in ("0", "70000"):
+            with self.subTest(port):
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                    self.start("--port", port)
+                self.assertIn("1 to 65535", errors.getvalue())
 
 
 class EnvironmentTests(unittest.TestCase):

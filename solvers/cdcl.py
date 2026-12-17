@@ -496,7 +496,11 @@ def cdcl(
         # The caller counts a learned clause in stats["learned_clauses"] after
         # this call, so the new clause is number learned_clauses + 1.
         created = stats["learned_clauses"] + 1 if learnt else 0
-        clause = Clause(list(lits), learnt=learnt, created=created, lbd=lbd)
+        # An input clause keeps the fresh list that normalise_formula built (the
+        # caller's list is never reused), so the formula is not stored twice:
+        # 80 bytes less per clause (OPT-7). A learned clause keeps its own
+        # copy: the saving is in the input formula, not in the learned clauses.
+        clause = Clause(list(lits) if learnt else lits, learnt=learnt, created=created, lbd=lbd)
         watches[offset + clause.lits[0]].append(clause)
         if len(clause.lits) > 1:
             watches[offset + clause.lits[1]].append(clause)

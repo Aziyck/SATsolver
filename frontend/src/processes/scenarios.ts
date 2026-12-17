@@ -624,7 +624,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "pipe-stdin-job": 0 },
       },
       {
-        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts it on the lines queue, the main thread checks it, and it goes up as a log event. stderr carries error text, quoted if a run ends without a result.",
+        what: "While the solver runs, each log message becomes one JSON line on stdout. The stdout reader puts it on the lines queue, the main thread checks it, and it goes up as a log event. stderr carries error text, for the server's console if the run fails.",
         where: ["sat_core/solver_process.py:_read_lines", "sat_core/solver_process.py:run_in_child", "sat_core/solver_protocol.py:parse_line"],
         light: ["cj-main", "pipe-stdout-job", "job-reader-out", "lines-job", "job-main", "put", "job-feeder", "event-queue"],
         fill: { "pipe-stdout-job": 0.3, "lines-job": 0.3, "event-queue": 0.3 },

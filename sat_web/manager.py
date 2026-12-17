@@ -32,7 +32,7 @@ from typing import Any, Callable
 from problems import get_problem
 from sat_core.environment import machine_facts
 from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, write_snapshot
-from sat_core.jobs import recorded_interpreter, run_job
+from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
     EVENT_CANCELLED,
@@ -736,7 +736,9 @@ class JobManager:
             if event_queue is not None:
                 event_queue.close()
             self._transition(job, "start_failed")
-            job.error = f"Could not start a worker process: {exc}"
+            # The job folder is made in this try: the message names files without their folders (#515).
+            log.error("%s: could not start a worker process: %s", job.label, exc)
+            job.error = f"Could not start a worker process: {error_text(exc)}"
             job.finished_at = now_iso()
             # Logged and saved as _record_end does, or the log ends at "Starting..." and is empty after a restart (#137).
             self._log(job, job.error)

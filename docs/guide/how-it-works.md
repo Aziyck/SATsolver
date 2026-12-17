@@ -620,8 +620,10 @@ child. The parent writes the request (clauses, solver, options, log level,
 timeout) as one line on stdin. The child writes one line on stdout for each
 log message, then one result line (status, model, statistics, error,
 elapsed), and exits. The stderr pipe carries only error text. The parent
-reads stderr on its own thread, and quotes it when a run ends without a
-result.
+reads stderr on its own thread. When a run ends without a result, the parent
+writes the end of stderr to the server's console. The run's error names the
+interpreter by its file name and says that the output is in the console:
+a traceback names files by their full path, which names the user.
 
 `sat_core/solver_protocol.py` builds and checks the lines (`log_message`,
 `result_message`, `parse_line`), apart from the processes. The parent

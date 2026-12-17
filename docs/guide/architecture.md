@@ -244,7 +244,7 @@ What the user sees when something goes wrong:
 | A bad request (a value out of range, an unknown solver) | Validation refuses it before any job exists | HTTP 422; the form names the field |
 | The solver ignores Stop | The job is `cancelling`; after 3 seconds the timer thread terminates the process | The job ends `cancelled` |
 | The job or a pool worker crashes | No final event arrives, or a worker dies; the job process reports an error or simply ends | The job ends `failed`, with the error or the exit code |
-| A solver child (PyPy) breaks the protocol or dies | The job process kills it and makes the run's result itself | That run ends `ERROR` with the end of the child's stderr; the job goes on |
+| A solver child (PyPy) breaks the protocol or dies | The job process kills it and makes the run's result itself | That run ends `ERROR`; the end of the child's stderr goes to the server's console; the job goes on |
 | The server dies mid-job | Each job process's watchdog sees it within a second and exits; pool workers follow their job; each solver child ends when its stdin closes ([ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md)) | On the next start the job is marked `interrupted`; rows already saved stay |
 
 ### Quality goals

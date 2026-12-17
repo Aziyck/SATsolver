@@ -89,7 +89,7 @@ function addProcess(spec: Omit<ProcessSpec, "rows">, rows: RowArgs[]) {
 const CHILD_PIPES = {
   writer: "Writes the request into the solver child's stdin, so the main thread never waits on a full pipe.",
   readerOut: "Reads the solver child's stdout line by line and hands each line to the main thread.",
-  readerErr: "Reads the solver child's stderr and keeps its last lines, for the error message if the child fails.",
+  readerErr: "Reads the solver child's stderr and keeps its last lines, for the server's console if the child fails.",
 };
 
 function channel(id: string, kind: ChannelKind, from: [string, Side], to: [string, Side], extra: Partial<Channel> = {}) {

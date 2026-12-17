@@ -44,7 +44,7 @@ describe("the catalogue of the process map", () => {
   });
 
   it("has every server thread that changes jobs take JobManager.lock", () => {
-    for (const thread of ["event-loop", "endpoint-pool", "reader", "stop-timer"]) expect(channel(thread, "lock")?.kind, thread).toBe("lock");
+    for (const thread of ["event-loop", "endpoint-pool", "reader", "stop-timer", "start-retry-timer"]) expect(channel(thread, "lock")?.kind, thread).toBe("lock");
   });
 
   it("has the event loop hand slow work to the endpoint thread pool, which never talks HTTP (run_in_threadpool)", () => {
@@ -88,7 +88,7 @@ describe("the catalogue of the process map", () => {
 
   it("shows the threads of plan MUST 2", () => {
     const labels = ROWS.map((r) => r.label);
-    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
+    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "Start retry timer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
       expect(labels, wanted).toContain(wanted);
     }
   });
@@ -101,6 +101,7 @@ describe("the catalogue of the process map", () => {
     const code: Record<string, string> = {
       live: "live.ts",
       reader: "job-N",
+      "start-retry-timer": "START_RETRY_SECONDS",
       lock: "JobManager",
       "job-watchdog": "parent-watchdog",
       "job-mirror": "benchmark-mirror",

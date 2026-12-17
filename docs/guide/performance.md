@@ -536,6 +536,30 @@ propagations on every case. Times did not move beyond the run-to-run spread
 (Sudoku 25x25: 25.54 s before, 25.55 s after). The plan's bar was 10% lower
 memory or 3% faster; the owner accepted the change below it.
 
+**One copy less of the formula (OPT-7, #154).** `add_clause()` in
+`solvers/cdcl.py` now keeps the cleaned list from `normalise_formula` for an
+input clause, instead of a `list(lits)` copy. A learned clause keeps its
+copy. The caller's own list is unchanged and is still held for the whole
+solve: freeing it is a separate item. Measured 2026-12-17 on a CDCL solve of
+110-Queens (2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`), peak read with
+`peak_memory_mb()` in a fresh process, two runs each:
+
+| Interpreter | Peak before | Peak after | Change |
+|---|---:|---:|---:|
+| CPython 3.13.18, Linux | 978 MiB | 810 MiB | 17.2% lower |
+| PyPy 7.3.15 (Python 3.9 level) | 1,342 MiB | 1,154 MiB | 14.0% lower |
+
+The search did not change: conflicts (409), decisions (10,607) and
+propagations (91,737) are the same on both interpreters, and the conflicts
+column of `scripts/solver_timings.py` is the same on every case. Times stayed
+within the run-to-run spread (Sudoku 25x25, three runs each: 20.8-23.1 s
+before, 20.5-23.1 s after). The PyPy peak includes reading the formula from a
+JSON file in the same process, as the child does from a pipe, but it did not
+go through `solver_process.py`. This machine had no PyPy 3.10 (the solvers
+need it, for `slots=True`), so the PyPy run used a throwaway harness with
+PyPy 3.9 and a stand-in for `slots=True`. Repeat it under PyPy 3.10 when
+one is at hand.
+
 ## N-Queens diagonal clause order
 
 N-Queens writes each diagonal as one at-most-one group

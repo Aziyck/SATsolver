@@ -152,7 +152,7 @@ decisions and conflicts change.
 
 This solver has no blockers. Step 2 above opens the clause and tests
 `lits[0]`, which is the same test with an up-to-date blocker. Two versions
-were measured or planned:
+were measured, and both were dropped:
 
 - **Up-to-date blocker** (OPT-1, [#149](https://github.com/Aziyck/SATsolver/issues/149),
   dropped): each move also updated the blocker in the other watch's entry,
@@ -160,9 +160,10 @@ were measured or planned:
   saved. The numbers are in
   [Solver performance](../guide/performance.md#blocker-literals-opt-1-tried-dropped).
 - **Out-of-date blocker, as in MiniSat** (OPT-12,
-  [#527](https://github.com/Aziyck/SATsolver/issues/527), open): no extra
-  write, but the search changes. It is planned as a solver option, off by
-  default, so the conflict counts that the thesis uses stay the same.
+  [#527](https://github.com/Aziyck/SATsolver/issues/527), dropped): no extra
+  write, but the search changes. As a solver option, it skipped half of the
+  watch visits, but propagations per second went down by 5%. The numbers are in
+  [Solver performance](../guide/performance.md#out-of-date-blockers-opt-12-tried-dropped).
 
 ## Two-literal clauses
 

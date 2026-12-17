@@ -59,8 +59,10 @@ between machines, ratios are what matter.
 
 1. Measure before and after: `python scripts/solver_timings.py` (run nothing
    else heavy at the same time).
-2. Correctness: `python -m unittest tests.test_solver_agreement tests.test_cdcl
-   tests.test_walksat tests.test_runtime`.
+2. Correctness, from the repository root: `PYTHONPATH=.:tests python -m unittest
+   tests.test_solver_agreement tests.test_cdcl tests.test_walksat
+   tests.test_runtime`. `test_runtime` imports a helper from `tests/`, so that
+   folder must be on the path.
 3. Tasks marked "same search" must give identical decisions and conflicts:
    compare the conflicts column of `solver_timings.py` before and after. A
    different count means the task changed the search, which is a bug for

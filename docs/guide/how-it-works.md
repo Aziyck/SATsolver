@@ -672,9 +672,17 @@ Several threads in the server use the same `Job` objects:
 - One reader thread for each running job, which applies the events of that
   job.
 - One timer thread for each Stop. It ends the process if the process is
-  still alive after `CANCEL_GRACE_SECONDS`. It checks the process and writes
-  its log line under the lock. It terminates the process after it releases
-  the lock.
+  still alive after `CANCEL_GRACE_SECONDS`. It checks the job and the process
+  and writes its log line under the lock. It terminates the process after it
+  releases the lock.
+  - The reader's join can time out on a worker that hangs on exit. The job
+    then ends while its worker runs. The timer still terminates that worker,
+    but it writes no log line: the log is saved, so a later line would show
+    live but not after a reload.
+  - The timer reads the process sentinel and does not call `is_alive()`. The
+    sentinel shows that the process exited, and it does not reap the process.
+    `is_alive()` reaps it, and two threads that reap the same process at once
+    can make it report a dead process as alive.
 - At most one start retry timer, after a worker process could not start. It
   calls `_schedule()` under the lock after `START_RETRY_SECONDS`, because
   with no job running, no job end would start the queued jobs. It is not

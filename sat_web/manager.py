@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import logging
 import multiprocessing as mp
+from multiprocessing import connection
 import os
 import queue as queue_module
 import shutil
@@ -945,9 +946,14 @@ class JobManager:
             # Runs on the timer's thread: _log changes the log counters the
             # reader thread changes under the same lock (A40).
             with self.lock:
-                if process is None or not process.is_alive():
+                # The sentinel shows an exit without reaping the child. is_alive() calls waitpid, which
+                # says True when the reader thread or a start() reaps the same child at once (#138).
+                if process is None or connection.wait([process.sentinel], 0):
                     return
-                self._log(job, "The worker did not stop in time; terminating it.")
+                # Once _record_end has run (the reader's join timed out), the log is saved and a
+                # line now would show live but not after a reload; the worker is still ended (#138).
+                if job.process is process:
+                    self._log(job, "The worker did not stop in time; terminating it.")
             process.terminate()
 
         timer = threading.Timer(CANCEL_GRACE_SECONDS, force_stop)

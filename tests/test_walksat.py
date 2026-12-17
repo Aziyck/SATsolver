@@ -150,6 +150,56 @@ class WalkSATTests(unittest.TestCase):
         timed_out = RunToken(timeout_seconds=0)
         self.assertEqual(walksat([[1]], return_stats=True, cancel_token=timed_out)[1]["status"], "TIMEOUT")
 
+    def test_stop_between_tries_keeps_the_best_assignment_of_earlier_tries(self):
+        # [1] and [-1] make it UNSAT, so no try ends the run with a model.
+        rng = random.Random(5)
+        formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 16), 3)] for _ in range(60)]
+        for mode in ("walksat", "probsat"):
+            with self.subTest(mode=mode):
+                # Fewer flips than CHECK_EVERY: try 1 runs whole, and the next
+                # stop check is the one at the start of try 2.
+                options = {"random_seed": 3, "selection_mode": mode, "max_flips": 40, "mode": "debug"}
+                _, one_try = walksat(formula, return_stats=True, logging_options={**options, "max_tries": 1})
+
+                token = RunToken()
+
+                def skip_during_try_one(event, token=token):
+                    if "try 1:" in event.message:
+                        token.skip()
+
+                _, stopped = walksat(
+                    formula,
+                    return_stats=True,
+                    cancel_token=token,
+                    event_callback=skip_during_try_one,
+                    logging_options={**options, "max_tries": 5},
+                )
+                self.assertEqual(stopped["status"], "SKIPPED")
+                self.assertEqual(stopped["tries"], 1)
+                self.assertIsNotNone(one_try["best_assignment"])
+                self.assertEqual(stopped["best_assignment"], one_try["best_assignment"])
+                self.assertTrue(one_try["hard_clause_hits"])
+                self.assertEqual(stopped["hard_clause_hits"], one_try["hard_clause_hits"])
+
+    def test_stop_before_the_first_try_reports_no_best_assignment(self):
+        token = RunToken()
+
+        def skip_before_try_one(event):
+            if "WalkSAT options" in event.message:
+                token.skip()
+
+        _, stats = walksat(
+            [[1], [-1], [1, 2]],
+            return_stats=True,
+            cancel_token=token,
+            event_callback=skip_before_try_one,
+            logging_options={"random_seed": 3, "mode": "periodic"},
+        )
+        self.assertEqual(stats["status"], "SKIPPED")
+        self.assertEqual(stats["tries"], 0)
+        self.assertIsNone(stats["best_assignment"])
+        self.assertEqual(stats["hard_clause_hits"], {})
+
     def test_timeout_stops_a_long_search(self):
         token = RunToken(timeout_seconds=0.2)
         _solution, stats = walksat([[1], [-1]], return_stats=True, cancel_token=token, logging_options={"max_tries": 10**6, "max_flips": 10**6})

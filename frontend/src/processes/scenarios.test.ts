@@ -29,6 +29,15 @@ describe("the lock in the text of a step", () => {
   }
 });
 
+// #512: the start retry timer takes the lock like the Stop timer, so the text that lists the lock's users names it.
+describe("the threads that change the jobs", () => {
+  it("are listed with the start retry timer where the text says which threads share the lock", () => {
+    const lists = SCENARIOS.flatMap((s) => s.steps.flatMap((step) => (step.why && /all change the same jobs/.test(step.why.text) ? [step.why.text] : [])));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const text of lists) expect(text).toMatch(/start retry timer/i);
+  });
+});
+
 describe("the scenarios", () => {
   it("have unique ids that fit in an address", () => {
     const ids = SCENARIOS.map((s) => s.id);

@@ -134,6 +134,8 @@ addProcess(
     ["endpoint-pool", "endpoint thread pool", "helper", "Threads that do the slow part of a request (database reads, file reads, deletes) while the event loop stays free (run_in_threadpool).", "pool"],
     ["reader", "job event reader", "helper", "One thread per running job: it reads the job's events from the event queue and records them in the job list (the thread job-N).", "daemon"],
     ["stop-timer", "Stop timer", "helper", "Started by Stop: it waits a grace period and ends the job process by force if the job has not stopped by itself.", "daemon"],
+    // At most one waits at a time; it exists only after a worker process could not start (#424).
+    ["start-retry-timer", "Start retry timer", "helper", "Started when a worker process could not start: after START_RETRY_SECONDS it tries the jobs still waiting in the queue again. At most one waits at a time.", "daemon"],
     // The part id stays "lock": scenarios light it when a thread holds JobManager.lock.
     [
       "lock",
@@ -304,11 +306,12 @@ channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.
 
 // Every server thread that reads or changes jobs takes JobManager.lock first
 // (sat_web/manager.py: submit and cancel on the event loop, rows, delete and an
-// export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer).
+// export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
 channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
+channel("lock-retry", "lock", ["start-retry-timer", "l"], ["lock", "l"], { offset: 36 });
 // The manager calls the Store while it holds its lock; the Store never calls back. Four calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
 // folder (stored_request loads it without them: the row view then reads only its row's file);

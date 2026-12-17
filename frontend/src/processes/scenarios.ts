@@ -126,7 +126,7 @@ export const SCENARIOS: Scenario[] = [
         what: "The job event reader takes the event off the pipe. With the Job list's lock held, it updates the job and saves what must be kept in the Database, here the report on the machine and the software.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply"],
         why: {
-          text: "The event loop, the endpoint thread pool, every job event reader and the Stop timer all change the same jobs. The GIL does not prevent a mix-up: a thread switch can come between any two operations. The lock makes a change of several operations look like one to everyone else.",
+          text: "The event loop, the endpoint thread pool, every job event reader, the Stop timer and the start retry timer all change the same jobs. The GIL does not prevent a mix-up: a thread switch can come between any two operations. The lock makes a change of several operations look like one to everyone else.",
           link: "docs/guide/how-it-works.md#locks-and-threads",
         },
         light: ["reader", "lock-reader", "db-save"],

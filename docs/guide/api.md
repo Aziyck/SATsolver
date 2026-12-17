@@ -176,7 +176,8 @@ reads one shape, and no shorthand of the file:
 - A setting that the file leaves out comes back with its default.
 
 The seed and the solver labels are not filled in. They stay as the file gives
-them: a missing seed is `null`, and a missing label stays missing. Otherwise
+them: a missing seed is `null`, and a missing label stays missing. A label
+that is not text is left out. Otherwise
 the server would choose a random seed, and labels from the options. The request carries
 [`imported_from`](#post-apijobs---201), and an `imported_from` of the source
 request is replaced, not nested.

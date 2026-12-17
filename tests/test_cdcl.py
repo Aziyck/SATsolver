@@ -82,6 +82,20 @@ class CDCLTests(unittest.TestCase):
         # Past the limit, the messages stop being built too.
         self.assertEqual(len(messages), 5)
 
+    def test_clause_has_no_attribute_dict(self):
+        # slots=True drops the per-clause __dict__ (OPT-2): about 100 MB less on 110-Queens.
+        clause = Clause([1, -2], learnt=True, created=1, lbd=2)
+
+        self.assertFalse(hasattr(clause, "__dict__"))
+        # A misspelled field must fail loudly, not create a new attribute.
+        with self.assertRaises(AttributeError):
+            clause.delted = True
+        # Every field still reads and writes.
+        clause.deleted = True
+        clause.last_used = 7
+        self.assertEqual((clause.lits, clause.learnt, clause.created, clause.lbd, clause.last_used, clause.deleted),
+                         ([1, -2], True, 1, 2, 7, True))
+
     def test_lbd_counts_distinct_decision_levels(self):
         levels = [0, 8, 8, 5, 2]
 

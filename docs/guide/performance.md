@@ -143,7 +143,8 @@ not measured.
 
 Only the input's lists are frozen. Each solver copies the formula into its
 own structures when it starts (CDCL cleans every clause into a new list,
-then wraps it in a `Clause` object with its watches), and those copies are
+then wraps it in a `Clause` object with its watches, or for a clause of
+two literals adds it to the two-literal lists), and those copies are
 made after the freeze, so the collector still scans them
 ([F14](../reviews/findings.md)).
 
@@ -535,6 +536,34 @@ of 1,080 MB, 9.4% lower, the same in two runs. The search did not change:
 propagations on every case. Times did not move beyond the run-to-run spread
 (Sudoku 25x25: 25.54 s before, 25.55 s after). The plan's bar was 10% lower
 memory or 3% faster; the owner accepted the change below it.
+
+## Two-literal clauses (OPT-3, #151)
+
+CDCL keeps each input clause of two literals only as "the other literal" in
+a list per literal, without a `Clause` object ([CDCL](../algorithms/cdcl.md#two-literal-clauses)).
+Propagation forces the other literal directly, with no watch to move.
+Measured 2026-12-17: Linux, Intel Xeon 2.3 GHz, CPython 3.13.18,
+`scripts/solver_timings.py` and single CDCL runs, nothing else running:
+
+| Instance | Before | After |
+|---|---:|---:|
+| Sudoku 16x16, 40% givens | 0.36 s | 0.19 s |
+| Sudoku 25x25, 40% givens | 24.13 s | 12.99 s |
+| 40-Queens | 0.27 s | 0.14 s |
+| 60-Queens | 1.25 s | 0.51 s |
+| 25-Queens | 0.060 s | 0.043 s |
+| 110-Queens, peak memory | 978 MB | 640 MB (35% lower) |
+| 110-Queens, time | 6.3 s, 6.9 s | 2.9 s, 2.8 s |
+| 3-SAT n=250 ratio 4.26 | 45.8 s | 43.3 s |
+
+110-Queens ran with `WIZSAT_MAX_CLAUSES=3000000`; its peak is `VmHWM` of a
+fresh process. Random 3-SAT has no two-literal clauses, so it changes only
+within the run-to-run spread. The conflict counts did not change on any
+case, nor did the decisions and propagations of the Sudoku 25x25, 25-Queens
+and 110-Queens runs. The search can still change on other formulas,
+because implications come in a different order: on 18 of 300 random
+formulas of two- and three-literal clauses the conflict counts differed.
+The owner accepted that change of the search.
 
 ## N-Queens diagonal clause order
 

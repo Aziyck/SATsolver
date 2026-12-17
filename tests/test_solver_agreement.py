@@ -45,6 +45,21 @@ def random_formula(rng):
     return clauses, variables
 
 
+def binary_heavy_formula(rng):
+    """Mostly two-literal clauses, as in the "at most one" encodings.
+
+    CDCL propagates two-literal clauses on their own path (OPT-3), with the
+    other literal as the reason; these formulas make most implications and
+    conflicts go through it.
+    """
+    variables = rng.randint(2, 11)
+    clauses = [
+        [rng.choice((-1, 1)) * rng.randint(1, variables) for _ in range(2 if rng.random() < 0.75 else 3)]
+        for _ in range(rng.randint(1, 45))
+    ]
+    return clauses, variables
+
+
 class SolverAgreementTests(unittest.TestCase):
     def test_complete_solvers_agree_with_brute_force(self):
         rng = random.Random(2024)
@@ -60,6 +75,18 @@ class SolverAgreementTests(unittest.TestCase):
                         # Every variable of the input gets a value.
                         mentioned = {abs(lit) for clause in clauses for lit in clause}
                         self.assertTrue(mentioned <= set(model), clauses)
+
+    def test_cdcl_agrees_with_brute_force_on_binary_heavy_formulas(self):
+        rng = random.Random(151)
+        for case in range(300):
+            clauses, variables = binary_heavy_formula(rng)
+            expected = brute_force_sat(clauses, variables)
+            for config in CDCL_CONFIGS:
+                with self.subTest(case=case, config=config):
+                    model = cdcl(clauses, logging_options=config)
+                    self.assertEqual(model is not None, expected, clauses)
+                    if model is not None:
+                        self.assertTrue(check_assignment(clauses, model), clauses)
 
     def test_local_search_finds_models_and_never_claims_unsat_ones(self):
         rng = random.Random(77)

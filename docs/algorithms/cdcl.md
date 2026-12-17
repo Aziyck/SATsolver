@@ -71,10 +71,11 @@ each step.
 | `assignment` | variable | `True`, `False` or `None` |
 | `val` | literal | `TRUE`, `FALSE` or `UNASSIGNED` for every literal, so "is this literal false?" is one list lookup |
 | `levels` | variable | the decision level at which it was assigned |
-| `reasons` | variable | the clause that forced it (`None` for a decision) |
+| `reasons` | variable | the clause that forced it (`None` for a decision); for an input clause of two literals, its other literal |
 | `trail` | time | every assigned literal, in order |
 | `trail_lim` | level | where each decision level starts on the trail |
 | `watches` | literal | the clauses currently watching that literal |
+| `binary_watches` | literal | for each input clause of two literals that contains it, the other literal |
 | `activity` | variable | VSIDS score |
 | `heap` | rank | unassigned variables ordered by activity |
 | `saved_phase` | variable | the last value the variable had |
@@ -125,6 +126,32 @@ Backtracking does not touch the watches at all: unassigning literals can
 only make watched literals "not false" again, which keeps every clause
 valid. This is why watched literals are much cheaper than DPLL's counters on
 large formulas.
+
+## Two-literal clauses
+
+Most clauses of the "at most one" encodings have two literals: N-Queens at
+n=110 has 2,194,280 clauses, nearly all of them pairs. A clause `(a or b)`
+needs no watch to move: when `a` becomes false, `b` is forced. So `cdcl()`
+keeps each input clause of two literals only in `binary_watches`: `b` in
+the list of `a`, and `a` in the list of `b`. Such a clause has no `Clause`
+object and no literal list of its own.
+
+For each false literal, `propagate()` visits its two-literal clauses first,
+then the clauses in `watches`. A forced literal records the other, false
+literal as its reason, an `int` instead of a clause. Conflict analysis reads
+that one literal, because the forced literal itself is the one it resolves
+away. A two-literal conflict is returned as the pair of its literals.
+
+Learned clauses of two literals stay `Clause` objects in `watches`, so the
+clean-up and the learned-clause statistics treat them as before.
+
+This can change the search (OPT-3, #151). Implications are found in a
+different order than when the pairs sat in `watches` with the other
+clauses, so a conflict can be reached along a different path. On the
+encodings of the app the conflict counts did not change, but on 18 of 300
+random formulas of two- and three-literal clauses they did. So a benchmark
+from before this change may not match one made after it
+([performance](../guide/performance.md#two-literal-clauses-opt-3-151)).
 
 ## Conflict analysis: the First UIP
 

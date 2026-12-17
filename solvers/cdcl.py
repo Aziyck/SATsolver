@@ -327,6 +327,8 @@ def cdcl(
 
     # Per-variable arrays, indexed by variable number. reasons[var] is the
     # clause that forced var; None means it was a decision (or is unassigned).
+    # An input clause of two literals has no Clause object: its reason is the
+    # int of its other literal, which was false (see binary_watches).
     max_var = len(original)
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
@@ -343,6 +345,13 @@ def cdcl(
     offset = max_var
     val = [UNASSIGNED] * (2 * max_var + 1)
     watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
+    # Input clauses of two literals, the "at most one" pairs of the encodings,
+    # live only here: binary_watches[offset + a] holds b for each clause
+    # (a or b). When a becomes false, b is forced, with no watch to move.
+    # That also saves a Clause object and a literal list per pair, nearly all
+    # of the clauses of a large N-Queens. Learned two-literal clauses stay
+    # Clause objects, so cleanup and the learned-clause statistics count them.
+    binary_watches = [[] for _ in range(2 * max_var + 1)]
 
     original_clauses = []
     cancelled = object()
@@ -464,7 +473,8 @@ def cdcl(
         Assign a literal.
 
         reason=None means this is a decision. Otherwise reason is the clause
-        that became unit and forced the assignment.
+        that became unit and forced the assignment, or for an input clause of
+        two literals the other literal, as an int.
         """
         current = val[offset + lit]
         if current != UNASSIGNED:
@@ -515,6 +525,12 @@ def cdcl(
         if index % CHECK_EVERY == 0 and stop_requested(cancel_token):
             return finish(None, cancellation_status(cancel_token))
 
+        if len(lits) == 2:
+            first, second = lits
+            binary_watches[offset + first].append(second)
+            binary_watches[offset + second].append(first)
+            continue
+
         # Input unit clauses are facts at decision level 0. If two such facts
         # contradict each other, the formula is UNSAT without any search.
         clause = add_clause(lits)
@@ -531,13 +547,30 @@ def cdcl(
         becomes false the clause looks for another literal that is not false
         and watches that one instead. If there is none, the clause is unit
         (lits[0] is forced) or, if lits[0] is false too, conflicting.
-        Returns the conflicting clause, None, or `cancelled`.
+        Input clauses of two literals go first, through binary_watches.
+        Returns the conflicting clause (a pair of literals for a two-literal
+        input clause), None, or `cancelled`.
         """
         nonlocal qhead, countdown
 
         while qhead < len(trail):
             false_lit = -trail[qhead]
             qhead += 1
+
+            # Two-literal clauses (false_lit or other): other is forced.
+            partners = binary_watches[offset + false_lit]
+            if partners:
+                countdown -= len(partners)
+                if countdown <= 0:
+                    countdown = CHECK_EVERY
+                    if stop_requested(cancel_token):
+                        return cancelled
+                for other in partners:
+                    value = val[offset + other]
+                    if value == UNASSIGNED:
+                        enqueue(other, false_lit)
+                    elif value == FALSE:
+                        return (other, false_lit)
 
             watch_list = watches[offset + false_lit]
             i = 0
@@ -640,9 +673,19 @@ def cdcl(
         conflicts_now = stats["conflicts"]
 
         while True:
-            if clause.learnt:
-                clause.last_used = conflicts_now
-            for lit in clause.lits:
+            kind = clause.__class__
+            if kind is int:
+                # The reason of a two-literal input clause is its other,
+                # false literal; the implied literal is skip_var anyway.
+                lits = (clause,)
+            elif kind is tuple:
+                # A two-literal input clause in conflict.
+                lits = clause
+            else:
+                if clause.learnt:
+                    clause.last_used = conflicts_now
+                lits = clause.lits
+            for lit in lits:
                 var = abs(lit)
 
                 if var == skip_var or seen[var] or levels[var] == 0:
@@ -728,7 +771,7 @@ def cdcl(
         locked = set()
         for lit in trail:
             reason = reasons[abs(lit)]
-            if reason is not None and reason.learnt:
+            if reason.__class__ is Clause and reason.learnt:
                 locked.add(reason)
         return locked
 
@@ -768,20 +811,31 @@ def cdcl(
         stats["reductions"] += 1
         log_debug(f"cleanup removed {len(remove_set)} learned clauses, {len(learned_db)} left")
 
-    def unresolved_clause_lits():
-        """Yield the still-unresolved literals of clauses not yet satisfied."""
+    def stored_clause_lits():
+        """Yield the literals of every clause: Clause objects, then input pairs."""
         for clause_list in (original_clauses, learned_db):
             for clause in clause_list:
-                unresolved = []
-                for lit in clause.lits:
-                    value = val[offset + lit]
-                    if value == TRUE:
-                        break
-                    if value == UNASSIGNED:
-                        unresolved.append(lit)
-                else:
-                    if unresolved:
-                        yield unresolved
+                yield clause.lits
+        for index, partners in enumerate(binary_watches):
+            lit = index - offset
+            for other in partners:
+                # Each pair sits in the lists of both its literals; yield it once.
+                if lit < other:
+                    yield (lit, other)
+
+    def unresolved_clause_lits():
+        """Yield the still-unresolved literals of clauses not yet satisfied."""
+        for lits in stored_clause_lits():
+            unresolved = []
+            for lit in lits:
+                value = val[offset + lit]
+                if value == TRUE:
+                    break
+                if value == UNASSIGNED:
+                    unresolved.append(lit)
+            else:
+                if unresolved:
+                    yield unresolved
 
     def pick_heap_var():
         """VSIDS / most frequent: the unassigned variable with the best score."""

@@ -99,12 +99,12 @@ again, activate the environment and run `python -m sat_web`.
 ```text
 python -m sat_web                 build the UI if it changed, start, open the browser
 python -m sat_web --no-browser    do not open a browser window
-python -m sat_web --port 8080     use another port (moves to the next free one if busy)
+python -m sat_web --port 8080     use another port, 1 to 65535 (moves to the next free one if busy)
 python -m sat_web --strict-port   exit instead of moving when the port is busy, or when WizSAT already runs on the data folder
 python -m sat_web --build         force a rebuild of the web UI
 python -m sat_web --skip-build    never build (serve whatever is in frontend/dist)
 python -m sat_web --dev           auto-reload the Python server while you edit it
-python -m sat_web --host NAME     listen on another interface (default: 127.0.0.1, this machine only)
+python -m sat_web --host NAME     listen on another interface, IPv4 or IPv6 (default: 127.0.0.1, this machine only)
 ```
 
 Environment variables:

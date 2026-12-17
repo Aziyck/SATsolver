@@ -162,6 +162,32 @@ class ChildMatchesInProcessTests(unittest.TestCase):
         self.assertLess(result["elapsed"], 5)
 
 
+class HandOverTests(unittest.TestCase):
+    """OPT-10: the child holds the formula once, so its request's list goes to CDCL."""
+
+    CLAUSES = [[1, 2], [-1, 3], [-3, -2], [2, 3, 4]]
+
+    def test_serve_hands_the_request_clauses_over_to_cdcl(self):
+        request = request_for("cdcl", [list(clause) for clause in self.CLAUSES])
+        out = io.StringIO()
+        solver_process.serve(request, out)
+        result = json.loads(out.getvalue().splitlines()[-1])
+        self.assertEqual(result["status"], "SAT")
+        self.assertEqual(request["clauses"], [])
+
+    def test_a_handed_over_run_still_reports_its_clause_count(self):
+        clauses = [list(clause) for clause in self.CLAUSES]
+        result = run_solver(clauses, "cdcl", hand_over=True)
+        self.assertEqual(clauses, [])
+        self.assertEqual((result.status, result.clauses, result.variables), ("SAT", 4, 4))
+
+    def test_run_solver_keeps_the_list_without_the_opt_in(self):
+        for solver in ("cdcl", "dpll"):
+            clauses = [list(clause) for clause in self.CLAUSES]
+            run_solver(clauses, solver, options_for(solver))
+            self.assertEqual(clauses, self.CLAUSES)
+
+
 class ChildMemoryTests(unittest.TestCase):
     """Each run measures its own memory in its own child (MEM-3, docs/plans/done/memory-measurement.md)."""
 

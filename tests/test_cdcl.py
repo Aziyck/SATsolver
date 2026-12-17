@@ -306,5 +306,33 @@ class CDCLTests(unittest.TestCase):
         self.assertIn([sudoku_var(1, 1, 1), sudoku_var(1, 1, 2), sudoku_var(1, 1, 3), sudoku_var(1, 1, 4)], clauses)
 
 
+
+class HandOverTests(unittest.TestCase):
+    """OPT-10: a caller that hands its list over gets it back empty; any other caller gets it back unchanged."""
+
+    # A tautology, a duplicate literal and a 0 make normalise_formula build
+    # new lists instead of returning the caller's.
+    CLAUSES = [[1, 2, 0], [-1, 3, 3], [2, -2], [-3, -2], [1]]
+
+    def test_a_caller_that_does_not_opt_in_gets_its_clauses_back_unchanged(self):
+        for options in (None, {}, {"hand_over": False}):
+            clauses = [list(clause) for clause in self.CLAUSES]
+            inner = list(clauses)
+            model = cdcl(clauses, logging_options=options)
+            self.assertTrue(satisfies(self.CLAUSES, model))
+            self.assertEqual(clauses, self.CLAUSES)
+            # The same list objects, not equal copies put back.
+            self.assertTrue(all(a is b for a, b in zip(clauses, inner)))
+
+    def test_a_caller_that_hands_over_gets_an_empty_list_and_the_same_answer(self):
+        clauses = [list(clause) for clause in self.CLAUSES]
+        model, stats = cdcl(clauses, return_stats=True, logging_options={"hand_over": True})
+        expected, expected_stats = cdcl([list(c) for c in self.CLAUSES], return_stats=True)
+        self.assertEqual(clauses, [])
+        self.assertEqual(model, expected)
+        self.assertEqual(stats["conflicts"], expected_stats["conflicts"])
+        self.assertEqual(stats["peak_stored_literals"], expected_stats["peak_stored_literals"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -741,11 +741,17 @@ def run_solver(
     event_callback=None,
     cancel_token: RunToken | None = None,
     label: str | None = None,
+    hand_over: bool = False,
 ) -> SolveResult:
     """
     Run one solver on a CNF formula.
 
     timeout is in seconds (None means no limit, 0 times out immediately).
+    hand_over=True is for a caller that does not read `clauses` afterwards:
+    CDCL then empties the list while it reads it, so the formula is held once
+    during the search (OPT-10). The other solvers leave it as it is, and so
+    does a run in a child process (WIZSAT_SOLVER_PYTHON): the child hands
+    over its own copy.
     The returned SolveResult never raises for solver-side failures; they come
     back as status ERROR with a readable message.
     """
@@ -756,6 +762,7 @@ def run_solver(
     token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
     numbers = {abs(lit) for clause in clauses for lit in clause}
     variables = len(numbers)
+    clause_count = len(clauses)  # counted now: a handed-over list is empty after the solve
 
     def result(status, elapsed=0.0, solution=None, stats=None, error=None):
         return SolveResult(
@@ -764,7 +771,7 @@ def run_solver(
             elapsed=elapsed,
             solution=solution,
             stats=stats or {},
-            clauses=len(clauses),
+            clauses=clause_count,
             variables=variables,
             error=error,
         )
@@ -776,6 +783,8 @@ def run_solver(
 
     # An unknown log level raises here, before a child process starts.
     log_options = log_options_for(log_level, progress_interval or spec.progress_interval)
+    if hand_over:
+        log_options["hand_over"] = True
     python = os.environ.get(SOLVER_PYTHON_ENV, "").strip()
     if python:
         # Imported here: solver_process imports this module, and without the

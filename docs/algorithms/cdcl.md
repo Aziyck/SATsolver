@@ -29,6 +29,14 @@ surviving clauses and literals, collects all variables for the model, and
 flags empty clauses. CDCL returns UNSAT for an empty clause and takes the
 largest variable number from the sorted list when it allocates its arrays.
 
+CDCL keeps the cleaned clauses from this helper as its input clauses, so the
+caller's list is not needed once they are read. With the option `hand_over`,
+CDCL lets go of each of the caller's clauses as it reads it and leaves the
+list empty, so the formula is held once during the search. The solver child
+(`sat_core/solver_process.py`) uses it: nothing there reads the formula
+again. Every other caller gets its list back unchanged
+([performance](../guide/performance.md#memory), OPT-10).
+
 The same module parses the options all three solvers read: `positive_int`
 and `flag` (a boolean option may be `true`, `1`, `yes`, `on` or `enabled`,
 in any letter case), `make_rng` (a seeded `random.Random` unless the seed is

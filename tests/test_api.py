@@ -1577,6 +1577,14 @@ class ManifestImportTests(ApiTestCase):
         self.assertEqual(first["options"]["branching"], "moms")
         self.assertEqual(second["label"], "mine")
 
+    def test_a_solver_label_that_is_not_text_is_left_out(self):
+        # #492: the builder calls label.trim(), so a number would break the form.
+        request = {**self.REQUEST, "solvers": [{"solver": "cdcl", "label": 5}]}
+        [entry] = self.read({"format_version": 1, "benchmarks": [{"label": "A", "request": request}]}).json()["benchmarks"]
+        self.assertIsNone(entry["blocked"])
+        [solver] = entry["request"]["solvers"]
+        self.assertNotIn("label", solver)
+
     def test_a_blocked_benchmark_does_not_stop_the_others(self):
         manifest = {"format_version": 1, "benchmarks": [
             {"label": "Old", "request": {**self.REQUEST, "solvers": ["minisat"]}},

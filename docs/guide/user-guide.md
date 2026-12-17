@@ -344,8 +344,9 @@ are fine: results stream in, and you can leave the page.
 
 **Save as manifest**, at the top of the builder, downloads the form as a
 `manifest.json` file with one benchmark, and starts nothing. The button is
-greyed out while a field has an error. The name of the form becomes the label
-of the benchmark. A form without a name gets the label "Benchmark". Send the
+greyed out while a field has an error, and its tooltip then says why. The
+name of the form becomes the label of the benchmark. A form without a name, or
+with a name of only spaces, gets the label "Benchmark". Send the
 file to a colleague, or keep it. "Import manifest" on the Benchmarks page lists
 the benchmark, and "Open in builder" fills the form with the saved settings.
 A form that came from an import does not keep the origin line in the file:

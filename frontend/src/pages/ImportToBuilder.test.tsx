@@ -216,4 +216,13 @@ describe("Saving the builder form as a manifest", () => {
     expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
     expect(save().disabled).toBe(true);
   });
+
+  it("explains on hover why it cannot save (#476)", async () => {
+    stubServer();
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    fireEvent.change(await screen.findByLabelText(/Time limit/), { target: { value: "-1" } });
+    expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "Save as manifest" }).parentElement!);
+    expect((await screen.findByRole("tooltip")).textContent).toMatch(/Fix the highlighted fields first/);
+  });
 });

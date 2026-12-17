@@ -196,9 +196,10 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
         try:
             normalized, _ = validate_job("benchmark", result.request, None, pypy_available)
             # A label the parser made ("CDCL (branching=MOMS)") would outlive an edit of the options in the builder.
+            # A label that is not text is left out: the builder trims it as a string (#492).
             solvers = [
                 {**{key: value for key, value in entry.items() if key != "label"},
-                 **({"label": given["label"]} if isinstance(given, dict) and "label" in given else {})}
+                 **({"label": given["label"]} if isinstance(given, dict) and isinstance(given.get("label"), str) else {})}
                 for entry, given in zip(normalized["solvers"], result.request["solvers"])
             ]
             result.request = {**normalized, "solvers": solvers, "seed": result.request.get("seed")}

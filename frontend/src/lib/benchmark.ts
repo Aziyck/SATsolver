@@ -175,7 +175,7 @@ export function manifestFromDraft(catalog: Catalog, draft: BenchmarkDraft, inter
   const request = requestFromDraft(catalog, { ...draft, importedFrom: undefined }, interpreter);
   return {
     format_version: MANIFEST_FORMAT_VERSION,
-    benchmarks: [{ label: draft.title || "Benchmark", request }],
+    benchmarks: [{ label: draft.title.trim() || "Benchmark", request }],
   };
 }
 

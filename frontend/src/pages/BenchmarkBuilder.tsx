@@ -135,16 +135,19 @@ export default function BenchmarkBuilder() {
               ))}
             </Menu.Dropdown>
           </Menu>
-          <Tooltip label="Download the form as a manifest file, without starting it">
-            <Button
-              variant="default"
-              leftSection={<IconDownload size={16} />}
-              // The import blocks an entry that fails validation, so a form with errors would not open again.
-              disabled={Boolean(plan.error)}
-              onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
-            >
-              Save as manifest
-            </Button>
+          <Tooltip label={plan.error ? "Fix the highlighted fields first: a manifest with errors would not open again" : "Download the form as a manifest file, without starting it"}>
+            {/* Some browsers send no mouse events to a disabled button, so the span carries the hover (#476). */}
+            <span>
+              <Button
+                variant="default"
+                leftSection={<IconDownload size={16} />}
+                // The import blocks an entry that fails validation, so a form with errors would not open again.
+                disabled={Boolean(plan.error)}
+                onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
+              >
+                Save as manifest
+              </Button>
+            </span>
           </Tooltip>
           <Tooltip label="Start over with defaults">
             <ActionIcon variant="default" size="lg" onClick={() => {

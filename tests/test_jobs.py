@@ -277,6 +277,31 @@ class JobTests(unittest.TestCase):
         events = run("solve", {"problem": "n_queens", "params": {}, "solver": "cdcl", "options": {"branching": "?"}})
         self.assertIn("options.branching", events[-1].payload["errors"])
 
+    def test_a_file_error_names_the_file_and_the_reason_but_not_the_folder(self):
+        # #501: the message reaches network clients, and the folder's path names the user.
+        failure = PermissionError(13, "Permission denied", "/home/someone/wizsat/output/jobs/job-1/instance.cnf")
+        with mock.patch("sat_core.jobs.save_dimacs", side_effect=failure):
+            events = run("solve", self.SOLVE_REQUEST, "/home/someone/wizsat/output/jobs/job-1")
+
+        error = events[-1]
+        self.assertEqual(error.type, EVENT_ERROR)
+        self.assertEqual(error.message, "PermissionError: [Errno 13] Permission denied: 'instance.cnf'")
+        # The traceback stays in full: only the server's own log shows it.
+        self.assertIn("/home/someone/wizsat/output/jobs/job-1/instance.cnf", error.payload["traceback"])
+
+    def test_a_rename_error_names_both_files_without_their_folders(self):
+        failure = FileExistsError(17, "File exists", "/data/jobs/a.part", None, "/data/jobs/a.zip")
+        with mock.patch("sat_core.jobs.save_dimacs", side_effect=failure):
+            message = run("solve", self.SOLVE_REQUEST, "/data/jobs/job-1")[-1].message
+
+        self.assertEqual(message, "FileExistsError: [Errno 17] File exists: 'a.part' -> 'a.zip'")
+
+    def test_an_error_without_a_file_keeps_its_own_text(self):
+        with mock.patch("sat_core.jobs.save_dimacs", side_effect=OSError("disk full")):
+            message = run("solve", self.SOLVE_REQUEST, "/data/jobs/job-1")[-1].message
+
+        self.assertEqual(message, "OSError: disk full")
+
     def test_unknown_kind_or_problem(self):
         self.assertEqual(run("dance", {})[-1].type, EVENT_ERROR)
         self.assertEqual(run("solve", {"problem": "chess"})[-1].type, EVENT_ERROR)

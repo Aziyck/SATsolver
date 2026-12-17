@@ -718,15 +718,19 @@ To add a status or an arrow, change the table, the diagram and
 - `running -> failed` has three causes: the job sent an error event, the
   process ended without a final event, or the manager could not start the
   process. When the start fails, the job log gets the error and "Job
-  failed.", and the store keeps that log. The failed job takes no slot. The scheduling pass stops after it, so
-  a short shortage (no free file descriptors) fails one job, not every
-  queued job. The next queued job starts when another job ends, when a new
-  job is submitted, or when the start retry timer fires
-  (`START_RETRY_SECONDS`, 5 s). During a long shortage, one more job fails
-  at each retry.
+  failed.", and the store keeps that log. The failed job takes no slot. The
+  scheduling pass stops after it, so a short shortage (no free file
+  descriptors) fails one job, not every queued job. The next queued job
+  starts when another job ends, when a new job is submitted, or when the
+  start retry timer fires (`START_RETRY_SECONDS`, 5 s). During a long
+  shortage, one more job fails at each retry.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.
+- The error event's message becomes the job's `error` and a log line.
+  `error_text` (`sat_core/jobs.py`) names a file by its file name, not by its
+  path, because clients on the network read it. The manager writes the
+  event's traceback, with the full paths, to the server's console.
 - `cancelling -> done` depends on timing: the Stop came after the work was
   finished. A job body returns whether it did all its work. `execute_job`
   (`sat_core/jobs.py`) sends `done` or `cancelled` from that answer, not

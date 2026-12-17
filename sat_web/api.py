@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -37,7 +38,7 @@ from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
-from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
+from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
@@ -45,6 +46,8 @@ from sat_web.config import Settings
 from sat_web.data_lock import holding
 from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
 from sat_web.store import Store
+
+log = logging.getLogger(__name__)
 
 # The CNF line index keeps the offsets of this many files: a few viewers open at once (#104).
 CNF_INDEX_FILES = 4
@@ -663,7 +666,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
         except OSError as exc:
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
-            raise HTTPException(507 if full else 500, f"The export's snapshot could not be written: {exc}") from None
+            # The reply names the file without its folder (#501); the server's console gets the full text.
+            log.error("The export's snapshot could not be written: %s", exc)
+            raise HTTPException(507 if full else 500, f"The export's snapshot could not be written: {error_text(exc)}") from None
         return manager.summary(job)
 
     @app.get("/api/jobs/{job_id}")

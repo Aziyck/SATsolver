@@ -1,0 +1,86 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Route, Routes } from "react-router-dom";
+import { useLive } from "../api/live";
+import type { BenchmarkRow, JobDetail, JobSummary } from "../api/types";
+import { benchmarkJobDetail, jobSummary } from "../api/wireSamples";
+import { catalog } from "../test/catalog";
+import { renderWithApp } from "../test/render";
+import { row } from "../test/rows";
+import BenchmarkResults from "./BenchmarkResults";
+
+// jsdom has no canvas: the charts are not what these tests read.
+vi.mock("../components/charts/EChart", () => ({ EChart: () => null }));
+
+function summary(id: number, created_at: string): JobSummary {
+  return { ...jobSummary, id, label: `J${id}`, kind: "benchmark", title: `Benchmark ${id}`, created_at, row_count: 1 };
+}
+
+function rowsOf(id: number, rows: BenchmarkRow[]) {
+  return { job_id: id, label: `J${id}`, rows };
+}
+
+/** The results page of benchmark 1, with benchmark 2 in the live list; fetches of rows answer `serverRows`. */
+function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}) {
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    const id = Number(/\/api\/jobs\/(\d+)\/rows/.exec(url)?.[1]);
+    if (serverRows[id]) return new Response(JSON.stringify(rowsOf(id, serverRows[id])));
+    return new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
+  });
+  const job: JobDetail = { ...benchmarkJobDetail, id: 1, label: "J1" };
+  const view = renderWithApp(
+    <Routes>
+      <Route path="/benchmarks/:id" element={<BenchmarkResults />} />
+    </Routes>,
+    {
+      initialEntries: ["/benchmarks/1"],
+      queryData: [
+        [["catalog"], catalog()],
+        [["job", 1], job],
+        [["rows", 1], rowsOf(1, [row({ index: 0 })])],
+      ],
+    },
+  );
+  return { ...view, fetched };
+}
+
+/** Pick benchmark `label` in "Compare with other benchmarks". */
+function compareWith(label: RegExp) {
+  fireEvent.click(screen.getByRole("textbox", { name: "Compare with other benchmarks" }));
+  fireEvent.click(screen.getByRole("option", { name: label }));
+}
+
+function runsTab() {
+  return screen.getByRole("tab", { name: /^Runs/ });
+}
+
+beforeEach(() => {
+  useLive.setState({ loaded: true, deleted: {}, logs: {}, jobs: { 1: summary(1, "2026-12-01T10:00:00Z"), 2: summary(2, "2026-12-01T11:00:00Z") } });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("comparing benchmarks", () => {
+  it("shows both patches of a compared run's rows, also when they carry the same update time (#130)", async () => {
+    const { queryClient } = renderPage({ 2: [row({ index: 0 })] });
+    compareWith(/J2: Benchmark 2/);
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+
+    const now = Date.now();
+    act(() => {
+      queryClient.setQueryData(["rows", 2], rowsOf(2, [row({ index: 0 }), row({ index: 1 })]), { updatedAt: now });
+    });
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (3)"));
+    act(() => {
+      queryClient.setQueryData(["rows", 2], rowsOf(2, [row({ index: 0 }), row({ index: 1 }), row({ index: 2 })]), { updatedAt: now });
+    });
+
+    // React Query tells its observers on a timer, so the page shows a patch a moment later.
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (4)"));
+  });
+});

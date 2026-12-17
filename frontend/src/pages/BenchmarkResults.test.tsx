@@ -1,7 +1,7 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router-dom";
-import { useLive } from "../api/live";
+import { applyEvents, useLive } from "../api/live";
 import type { BenchmarkRow, JobDetail, JobSummary } from "../api/types";
 import { benchmarkJobDetail, jobSummary } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
@@ -92,5 +92,38 @@ describe("comparing benchmarks", () => {
     compareWith(/J2: Benchmark 2/);
 
     expect(await screen.findByRole("columnheader", { name: /^Problem/ })).toBeTruthy();
+  });
+
+  it("drops a compared run that is deleted, and does not fetch it again (#133)", async () => {
+    const { queryClient, fetched } = renderPage({ 2: [row({ index: 0 })] });
+    compareWith(/J2: Benchmark 2/);
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+
+    const before = fetched.length;
+    act(() => applyEvents([{ type: "deleted", job_id: 2 }], queryClient));
+
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (1)"));
+    const picker = screen.getByRole("textbox", { name: "Compare with other benchmarks" }).closest(".mantine-MultiSelect-root") as HTMLElement;
+    expect(within(picker).queryByText(/J2/)).toBeNull();
+    expect(fetched.slice(before).filter((url) => url.startsWith("/api/jobs/2"))).toEqual([]);
+  });
+
+  it("does not mix in a new job that took a compared run's number after a numbering reset (#133)", async () => {
+    const { queryClient, fetched } = renderPage({ 2: [row({ index: 0 })] });
+    compareWith(/J2: Benchmark 2/);
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+
+    const before = fetched.length;
+    // Every job was deleted and the numbers restarted: new benchmarks took numbers 1 and 2.
+    act(() => {
+      applyEvents([{ type: "deleted", job_id: 1 }, { type: "deleted", job_id: 2 }, { type: "numbering_reset" }], queryClient);
+      queryClient.setQueryData(["job", 1], { ...benchmarkJobDetail, id: 1, label: "J1" });
+      queryClient.setQueryData(["rows", 1], rowsOf(1, [row({ index: 0 })]));
+      useLive.getState().upsertJob(summary(1, "2026-12-02T09:00:00Z"));
+      useLive.getState().upsertJob({ ...summary(2, "2026-12-02T09:01:00Z"), title: "Newer benchmark" });
+    });
+
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (1)"));
+    expect(fetched.slice(before).filter((url) => url.startsWith("/api/jobs/2"))).toEqual([]);
   });
 });

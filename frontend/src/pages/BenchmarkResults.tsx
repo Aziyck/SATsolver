@@ -90,14 +90,19 @@ export default function BenchmarkResults() {
     () => sortedJobs(liveJobs).filter((item) => item.kind === "benchmark" && item.id !== jobId),
     [liveJobs, jobId],
   );
+  // A picked benchmark is named by its number and creation time: a deleted one leaves the
+  // live list, and a new job that takes its number after a numbering reset has another time (#133).
+  const compareOptions = otherBenchmarks.map((item) => ({ value: `${item.id}@${item.created_at}`, label: `${item.label}: ${item.title}` }));
+  const shownCompare = compare.filter((key) => compareOptions.some((option) => option.value === key));
+  const compareIds = shownCompare.map((key) => Number(key.split("@")[0]));
   const compareBenchmarks = useQueries({
-    queries: compare.map((compareId) => rowsOptions(Number(compareId))),
+    queries: compareIds.map((compareId) => rowsOptions(compareId)),
     combine: loadedBenchmarks,
   });
 
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
-  const comparing = compare.length > 0;
-  const exportIds = useMemo(() => [jobId, ...compare.map(Number)], [jobId, compare]);
+  const comparing = compareIds.length > 0;
+  const exportIds = [jobId, ...compareIds];
   const rows = useMemo(
     () =>
       mergeBenchmarks(
@@ -233,8 +238,8 @@ export default function BenchmarkResults() {
         <MultiSelect
           label="Compare with other benchmarks"
           placeholder={otherBenchmarks.length ? "Add benchmarks to overlay" : "No other benchmarks yet"}
-          data={otherBenchmarks.map((item) => ({ value: String(item.id), label: `${item.label}: ${item.title}` }))}
-          value={compare}
+          data={compareOptions}
+          value={shownCompare}
           onChange={setCompare}
           clearable
           searchable

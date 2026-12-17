@@ -177,7 +177,6 @@ export const jobDetail = {
       "restart_interval": 100,
       "clause_deletion": true,
       "learned_limit": null,
-      "minimise_learned": false,
       "random_seed": null
     },
     "timeout": 60.0,
@@ -430,7 +429,6 @@ export const jobDetail = {
       "restart_interval": 100,
       "clause_deletion": true,
       "learned_limit": null,
-      "minimise_learned": false,
       "random_seed": null
     },
     "options_summary": "defaults",
@@ -635,7 +633,6 @@ export const benchmarkJobDetail = {
           "restart_interval": 100,
           "clause_deletion": true,
           "learned_limit": null,
-          "minimise_learned": false,
           "random_seed": null
         },
         "label": "CDCL"

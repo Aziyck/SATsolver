@@ -556,13 +556,31 @@ running:
 Only 60-Queens took a different path (6 more conflicts). The times stay
 within the run-to-run spread.
 
+## Learned-clause minimisation (tried, dropped)
+
+MiniSat removes the literals of a learned clause that its other literals
+imply. This was built as a CDCL option ([#152](https://github.com/Aziyck/SATsolver/issues/152),
+commit `03e36c3`) and dropped: it stayed below its bar of 10% less time on
+3-SAT n=250 (UNSAT).
+
+Measured on 2026-12-17: Linux, CPython 3.13, `scripts/solver_timings.py`
+with a 120 s limit, nothing else running:
+
+| Instance | Option off: time, conflicts | Option on: time, conflicts |
+|---|---:|---:|
+| 3-SAT n=250 r=4.26 seed 2 (UNSAT), two runs | 54.52 s, 55.66 s; 101,834 | 53.72 s, 53.78 s; 98,920 |
+| 3-SAT n=200 r=4.26 seed 1 (SAT) | 4.15 s; 13,417 | 5.95 s; 17,587 |
+| Sudoku 25x25 40% seed 1 (SAT) | 27.21 s; 40,804 | 83.59 s; 94,622 |
+
+The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
+literals), but the run was only about 3% faster. On the satisfiable
+instances the search took a different, longer path.
+
 ## Ideas for later
 
 - A benchmark of the clause encodings on large instances (`amo_encoding`,
   `set_encoding`). It shows whether the compact encodings shrink the solve
   time. [Comparing encodings](benchmarking.md#comparing-encodings) tells how
   to set it up.
-- Learned-clause minimisation (removing redundant literals from learned
-  clauses), as MiniSat does: issue #152.
 - Clause weighting for local search (as in SAPS or PAWS), which helps on
   structured formulas: issue #414.

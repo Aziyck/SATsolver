@@ -155,37 +155,6 @@ and then c5 has every literal false: a conflict.
 The learned clause is `(-4 or -6)`: "x4 and x6 cannot both be true". Its
 only level-2 literal is `-4`, the asserting literal.
 
-### Minimising the learned clause (option)
-
-A first-UIP clause can hold a literal that its other literals already imply.
-With the option *Minimise learned clauses* on, the solver removes such
-literals before it stores the clause, as MiniSat does. The option is off by
-default.
-
-Example. Clauses:
-
-```text
-c1 = (-1 or 5)      c2 = (-5 or 2)
-c3 = (-3 or -1 or 4)      c4 = (-3 or -2 or -4)
-```
-
-The solver decides `x1 = True` at level 1; c1 and c2 force `x5` and `x2`.
-It decides `x3 = True` at level 2; c3 forces `x4`, and c4 is a conflict.
-First-UIP analysis learns `(-3 or -2 or -1)`. But `x2` is true only because
-of `x5`, and `x5` only because of `x1`. So `-1` already implies `-2`, and
-the minimised clause is `(-3 or -1)`.
-
-The check follows the reason of each literal back through the implication
-graph. A literal is redundant when every path ends in a literal of the
-clause or of level 0. A path that reaches a decision, or a level that no
-literal of the clause has, keeps the literal. The asserting literal always
-stays.
-
-Shorter clauses propagate sooner and give lower LBD values. The search
-changes, so runs with the option on and off are not directly comparable.
-On 3-SAT the clauses lose few literals, and the check costs time on every
-conflict ([performance](../guide/performance.md#learned-clause-minimisation)).
-
 ## Backjumping
 
 The learned clause is stored as `[asserting literal, highest-level other
@@ -344,7 +313,6 @@ WalkSAT report for the formula.
 | Restart interval (advanced) | `restart_interval` | 100 conflicts |
 | Clean up learned clauses (advanced) | `clause_deletion` | on |
 | Learned clause limit (advanced) | `learned_clause_limit` | automatic |
-| Minimise learned clauses (advanced) | `minimise_learned` | off |
 | Random seed (advanced) | `random_seed` | random |
 
 The registry (`sat_core/solver_registry.py`) turns the app's options into

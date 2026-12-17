@@ -82,39 +82,6 @@ class CDCLTests(unittest.TestCase):
         # Past the limit, the messages stop being built too.
         self.assertEqual(len(messages), 5)
 
-    def test_minimise_learned_drops_literals_the_others_imply(self):
-        # Decisions x1 (level 1), then x3 (level 2). x1 forces x5, x5 forces
-        # x2; x3 with x1 forces x4, and x3 with x2 forbids x4: a conflict.
-        # First UIP learns (-3 or -2 or -1). -2 is implied by -1 through x5,
-        # which is not in the clause, so only the recursive check removes it.
-        # The decision -1 and the asserting literal -3 must stay (OPT-5).
-        clauses = [[-1, 5], [-5, 2], [-3, -1, 4], [-3, -2, -4]]
-
-        def first_learned_size(options):
-            events = []
-            cdcl(clauses, event_callback=events.append, logging_options={**options, "mode": "debug"})
-            sizes = [event.message.split("learned clause size ")[1].split(";")[0]
-                     for event in events if "learned clause size" in event.message]
-            return int(sizes[0])
-
-        self.assertEqual(first_learned_size({}), 3)
-        self.assertEqual(first_learned_size({"minimise_learned": False}), 3)
-        self.assertEqual(first_learned_size({"minimise_learned": True}), 2)
-
-    def test_minimise_learned_option_reaches_the_solver(self):
-        # The app's option changes the search: pigeonhole 6 into 5 needs a
-        # different number of conflicts with minimisation on.
-        from sat_core.solver_registry import CDCL_FIELDS, run_solver
-
-        field = next(field for field in CDCL_FIELDS if field.name == "minimise_learned")
-        self.assertIs(field.default, False)
-        clauses = [[p * 5 + h + 1 for h in range(5)] for p in range(6)]
-        clauses += [[-(p * 5 + h + 1), -(q * 5 + h + 1)] for h in range(5) for p in range(6) for q in range(p + 1, 6)]
-        off = run_solver(clauses, "cdcl", {})
-        on = run_solver(clauses, "cdcl", {"minimise_learned": True})
-        self.assertEqual((off.status, on.status), ("UNSAT", "UNSAT"))
-        self.assertNotEqual(off.stats["conflicts"], on.stats["conflicts"])
-
     def test_clause_has_no_attribute_dict(self):
         # slots=True drops the per-clause __dict__ (OPT-2): about 100 MB less on 110-Queens.
         clause = Clause([1, -2], learnt=True, created=1, lbd=2)

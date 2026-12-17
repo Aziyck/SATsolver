@@ -171,17 +171,6 @@ CDCL_FIELDS = (
         advanced=True,
     ),
     ParamField(
-        "minimise_learned",
-        "Minimise learned clauses",
-        "bool",
-        default=False,
-        help=(
-            "Remove the literals of each learned clause that its other literals imply. "
-            "Shorter clauses, but a different search: compare runs with the same setting."
-        ),
-        advanced=True,
-    ),
-    ParamField(
         "random_seed",
         "Random seed",
         "seed",
@@ -288,7 +277,6 @@ def _run_cdcl(clauses, options, log_options, event_callback, token):
             "restart_interval": options["restart_interval"],
             "clause_deletion": options["clause_deletion"],
             "learned_clause_limit": options["learned_limit"] if options["clause_deletion"] else None,
-            "minimise_learned": options["minimise_learned"],
             "random_seed": options["random_seed"],
         }
     )

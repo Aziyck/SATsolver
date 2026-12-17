@@ -180,5 +180,15 @@ class SecondStartTests(unittest.TestCase):
         self.assertEqual(os.environ["WIZSAT_ADDRESS"], f"http://localhost:{port}")
 
 
+class EnvironmentTests(unittest.TestCase):
+    def test_a_start_in_a_test_leaves_the_environment_as_it_was(self):
+        # #446: main() appends the host to WIZSAT_ALLOWED_HOSTS; a leak would change later tests.
+        before = dict(os.environ)
+        result = unittest.TestResult()
+        SecondStartTests("test_a_first_start_tells_the_server_its_address").run(result)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        self.assertEqual(dict(os.environ), before)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -130,7 +130,9 @@ def dpll(
     trail = []
     qhead = 0
     # One entry per open decision: [variable, value tried, trail position,
-    # whether the second value is being tried].
+    # whether the second value is being tried, first clause unsatisfied when
+    # the variable was chosen]. Clauses before that one stay satisfied while
+    # the decision is open, so the next choice starts its scan there.
     decisions = []
     countdown = CHECK_EVERY
 
@@ -195,7 +197,9 @@ def dpll(
         del trail[position:]
         qhead = min(qhead, position)
 
-    def choose_variable():
+    clause_count = len(formula)
+
+    def choose_variable(start):
         """
         Small-clause rule: a free variable from a shortest remaining clause.
 
@@ -203,23 +207,32 @@ def dpll(
         on them tends to expose contradictions early. Ties go to the earliest
         clause and, inside it, the earliest free literal, exactly like the
         recursive version.
+
+        Every clause before start is satisfied (the caller passes the first
+        unsatisfied clause of the open decision above), so the scan skips
+        them and the choice stays the same. Returns (variable, first
+        unsatisfied clause), or (None, None) when every clause is satisfied.
         """
-        best = None
-        best_length = None
-        for index in range(len(formula)):
-            if true_count[index]:
-                continue
-            length = lengths[index] - false_count[index]
-            if best_length is None or length < best_length:
-                best, best_length = index, length
-                if length <= 2:
-                    break  # nothing shorter can remain after propagation
-        if best is None:
-            return None
+        for first in range(start, clause_count):
+            if not true_count[first]:
+                break
+        else:
+            return None, None
+        best = first
+        best_length = lengths[first] - false_count[first]
+        if best_length > 2:
+            for index in range(first + 1, clause_count):
+                if true_count[index]:
+                    continue
+                length = lengths[index] - false_count[index]
+                if length < best_length:
+                    best, best_length = index, length
+                    if length <= 2:
+                        break  # nothing shorter can remain after propagation
         for lit in formula[best]:
             if values[abs(lit)] is None:
-                return abs(lit)
-        return None
+                return abs(lit), first
+        return None, None
 
     # Input unit clauses are forced from the start.
     for clause in formula:
@@ -243,11 +256,11 @@ def dpll(
             # Chronological backtracking: undo the most recent decision whose
             # second value has not been tried yet, and try it.
             while decisions:
-                var, value, position, flipped = decisions.pop()
+                var, value, position, flipped, first = decisions.pop()
                 undo(position)
                 if not flipped:
                     log_debug(f"backtrack: try {name(var)}={not value}")
-                    decisions.append([var, not value, position, True])
+                    decisions.append([var, not value, position, True, first])
                     assign(var if not value else -var, forced=False)
                     break
                 log_debug(f"both values of {name(var)} failed")
@@ -256,7 +269,7 @@ def dpll(
                 return finish(None, "UNSAT")
             continue
 
-        var = choose_variable()
+        var, first = choose_variable(decisions[-1][4] if decisions else 0)
         if var is None:
             # No clause is left unsatisfied. Variables that are still free can
             # take any value; they get True, like CDCL's default phase.
@@ -264,7 +277,7 @@ def dpll(
             return finish(solution, "SAT")
 
         stats["decisions"] += 1
-        decisions.append([var, True, len(trail), False])
+        decisions.append([var, True, len(trail), False, first])
         stats["max_depth"] = max(stats["max_depth"], len(decisions))
         log_debug(f"choose variable {name(var)}, try {name(var)}=True")
         log_progress()

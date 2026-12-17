@@ -83,4 +83,14 @@ describe("comparing benchmarks", () => {
     // React Query tells its observers on a timer, so the page shows a patch a moment later.
     await waitFor(() => expect(runsTab().textContent).toContain("Runs (4)"));
   });
+
+  it("shows the Problem column when the compared run is a graph suite (#134)", async () => {
+    renderPage({ 2: [row({ index: 0, problem: "clique" }), row({ index: 1, problem: "graph_coloring" })] });
+    fireEvent.click(runsTab());
+    expect(screen.queryByRole("columnheader", { name: /^Problem/ })).toBeNull();
+
+    compareWith(/J2: Benchmark 2/);
+
+    expect(await screen.findByRole("columnheader", { name: /^Problem/ })).toBeTruthy();
+  });
 });

@@ -98,7 +98,6 @@ export default function BenchmarkResults() {
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
   const comparing = compare.length > 0;
   const exportIds = useMemo(() => [jobId, ...compare.map(Number)], [jobId, compare]);
-  const suite = isGraphSuite(ownRows);
   const rows = useMemo(
     () =>
       mergeBenchmarks(
@@ -108,6 +107,8 @@ export default function BenchmarkResults() {
     [jobId, job?.label, ownRows, compareBenchmarks],
   );
 
+  // Over the merged rows, as mergeBenchmarks decides it: a compared suite shows the Problem column too.
+  const suite = isGraphSuite(rows);
   const selectedMissing = useMemo(() => (selectedRow ? missingInformation(selectedRow, rows) : []), [selectedRow, rows]);
 
   if (isLoading) return <Loader />;

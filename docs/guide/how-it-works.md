@@ -716,6 +716,10 @@ To add a status or an arrow, change the table, the diagram and
   process. When the start fails, the job log gets the error and "Job
   failed.", and the store keeps that log. The failed job takes no slot, so
   the next queued job starts at once.
+- The error event's message becomes the job's `error` and a log line.
+  `error_text` (`sat_core/jobs.py`) names a file by its file name, not by its
+  path, because clients on the network read it. The manager writes the
+  event's traceback, with the full paths, to the server's console.
 - `cancelling -> done` depends on timing: the Stop came after the work was
   finished. A job body returns whether it did all its work. `execute_job`
   (`sat_core/jobs.py`) sends `done` or `cancelled` from that answer, not

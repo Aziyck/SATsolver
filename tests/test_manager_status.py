@@ -17,7 +17,7 @@ from unittest import mock
 
 from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
-from sat_web.manager import JobManager
+from sat_web.manager import START_RETRY_SECONDS, JobManager
 from sat_web.store import Store
 
 WEB_SOURCES = sorted((Path(__file__).resolve().parents[1] / "sat_web").glob("*.py"))
@@ -30,6 +30,10 @@ class ManagerCase(unittest.TestCase):
         self.folder = folder.name
         self.manager = self.new_manager(max_parallel_jobs=0)
         self.addCleanup(self.manager.store.close)
+        # A failed start arms a retry timer (#424); a real one would fire after the test.
+        patcher = mock.patch("threading.Timer")
+        self.timer = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def new_manager(self, **settings):
         values = {"data_dir": Path(self.folder), "max_parallel_jobs": 0, "frontend_dist": Path(self.folder) / "no-dist"}
@@ -257,8 +261,86 @@ class ActionTests(ManagerCase):
         manager.context.Process.side_effect = process
         with mock.patch("threading.Thread"):
             manager._schedule()
+            # #424: the failed start ends that pass; the next one has both slots.
+            manager._schedule()
 
         self.assertEqual([first.status, second.status, third.status], ["failed", "running", "running"])
+
+    def test_a_failed_start_ends_the_scheduling_pass(self):
+        # #424: a short shortage of file descriptors failed every queued job in one pass.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=2)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("too many open files")
+
+        manager._schedule()
+
+        self.assertEqual([first.status, second.status], ["failed", "queued"])
+
+    def test_a_failed_start_tries_the_queue_again_later(self):
+        # #424: with no job running, no _finalize comes, so a timer tries the rest of the queue again.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=2)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = [OSError("too many open files"), None]
+        manager._schedule()
+        self.assertEqual([first.status, second.status], ["failed", "queued"])
+        self.assertEqual(self.timer.call_args.args[0], START_RETRY_SECONDS)
+
+        with mock.patch("threading.Thread"):
+            self.timer.call_args.args[1]()
+
+        self.assertEqual(second.status, "running")
+        self.assertFalse(manager._retry_armed)
+
+    def test_no_retry_timer_while_one_waits_or_the_server_stops(self):
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("too many open files")
+        for _ in range(3):
+            manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager._schedule()
+        manager._schedule()
+        self.assertEqual(self.timer.call_count, 1)
+
+        manager._retry_armed = False
+        manager.closing = True
+        manager._schedule()
+        self.assertEqual(self.timer.call_count, 1)
+
+    def test_a_setup_error_before_the_start_fails_the_job_and_leaves_the_pass(self):
+        # #424: an error from Queue() left _schedule with the job queued and no log line.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        manager.context.Queue.side_effect = OSError("too many open files")
+
+        manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertIsNone(job.process)
+        lines = [text for _, text in job.logs]
+        self.assertIn("Could not start a worker process: too many open files", lines)
+        self.assertEqual(lines[-1], "Job failed.")
+        manager.context.Process.assert_not_called()
+
+    def test_a_store_error_at_the_start_fails_the_job_instead_of_leaving_it_running(self):
+        # Review of #424: a running job without its cancel flag made Stop raise.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        with mock.patch.object(manager, "_persist", side_effect=[OSError("disk full"), None]):
+            manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertIn("Could not start a worker process: disk full", job.error)
+        manager.context.Process.return_value.start.assert_not_called()
+        manager.cancel(job.id)
 
     def test_a_worker_that_cannot_start_logs_why_and_keeps_the_log(self):
         # A36 (#137): the log ended at "Starting worker process..." and was empty after a restart.

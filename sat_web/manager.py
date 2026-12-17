@@ -55,6 +55,8 @@ log = logging.getLogger(__name__)
 
 
 CANCEL_GRACE_SECONDS = 3.0
+# After a failed worker start, the queue is tried again this much later (#424).
+START_RETRY_SECONDS = 5.0
 LOG_LINES_PER_SECOND = 60
 LOG_TAIL_STORED = 1000
 SUMMARY_INTERVAL = 0.2
@@ -309,6 +311,8 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
+        # A start retry timer is waiting: one at most.
+        self._retry_armed = False
         # Exports whose snapshot is being written: their folder exists before the job is listed.
         self.exports_in_submit = 0
         self._load()
@@ -665,38 +669,71 @@ class JobManager:
             for job in self.jobs.values():
                 if running >= self.settings.max_parallel_jobs:
                     break
-                # A job whose worker could not start is failed and takes no slot (#136).
-                if job.status == "queued" and self._start(job):
-                    running += 1
+                if job.status != "queued":
+                    continue
+                if not self._start(job):
+                    # The failed job takes no slot (#136). A shortage such as EMFILE often lasts a moment:
+                    # leave the rest queued and try again later, or they all fail now (#424).
+                    self._arm_start_retry()
+                    break
+                running += 1
+
+    def _arm_start_retry(self) -> None:
+        """Call _schedule again after START_RETRY_SECONDS: with no job running, no _finalize would (call it under the lock)."""
+
+        if self._retry_armed or self.closing:
+            return
+        timer = threading.Timer(START_RETRY_SECONDS, self._retry_start)
+        timer.daemon = True
+        try:
+            timer.start()
+        except RuntimeError:
+            return  # no thread to spare either: the next submit or _finalize tries again
+        self._retry_armed = True
+
+    def _retry_start(self) -> None:
+        # Runs on the timer's thread. After shutdown no job is queued, so _schedule would start nothing.
+        with self.lock:
+            self._retry_armed = False
+            if not self.closing:
+                self._schedule()
 
     def _start(self, job: Job) -> bool:
         """Start the worker of a queued job; False when it could not start (the job is then failed)."""
 
-        job.workdir.mkdir(parents=True, exist_ok=True)
-        event_queue = self.context.Queue()
-        job.cancel_event = self.context.Event()
-        job.skip_event = self.context.Event()
-        job.process = self.context.Process(
-            target=run_job,
-            args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
-            # Not a daemon: a benchmark job may start its own worker pool,
-            # which daemon processes are not allowed to do. Jobs end with the
-            # server anyway: shutdown() stops them, and each job watches its
-            # parent (sat_core.parallel.exit_when_parent_dies).
-            daemon=False,
-        )
-        # The Process holds it until start() sends it (and then drops its args).
-        job.launch_request = None
-        self._transition(job, "slot_free")
-        job.started_at = now_iso()
-        self._log(job, "Starting worker process...")
-        self._persist(job)
-        self.publish_job(job)
+        event_queue = None
+        # The setup is in the try too: it fails on the same shortages (no file descriptors, disk full),
+        # and an error that left _schedule kept the job queued and killed a reader thread (#424).
+        # A setup error fails the job while it is still queued; the flags exist before it is running.
         try:
+            job.workdir.mkdir(parents=True, exist_ok=True)
+            event_queue = self.context.Queue()
+            job.cancel_event = self.context.Event()
+            job.skip_event = self.context.Event()
+            job.process = self.context.Process(
+                target=run_job,
+                args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
+                # Not a daemon: a benchmark job may start its own worker pool,
+                # which daemon processes are not allowed to do. Jobs end with the
+                # server anyway: shutdown() stops them, and each job watches its
+                # parent (sat_core.parallel.exit_when_parent_dies).
+                daemon=False,
+            )
+            # The Process holds it until start() sends it (and then drops its args).
+            job.launch_request = None
+            self._transition(job, "slot_free")
+            job.started_at = now_iso()
+            self._log(job, "Starting worker process...")
+            self._persist(job)
+            self.publish_job(job)
             job.process.start()
         except Exception as exc:  # noqa: BLE001
             # Drop the unstarted Process: shutdown() joins every job that has one.
             job.process = None
+            job.launch_request = None
+            # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
+            if event_queue is not None:
+                event_queue.close()
             self._transition(job, "start_failed")
             job.error = f"Could not start a worker process: {exc}"
             job.finished_at = now_iso()
@@ -704,8 +741,6 @@ class JobManager:
             self._log(job, job.error)
             self._log(job, f"Job {job.status}.")
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
-            # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
-            event_queue.close()
             self.publish_job(job)
             return False
         job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")

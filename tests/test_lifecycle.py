@@ -15,6 +15,7 @@ ARROWS = {
     ("queued", "stop"): "cancelled",
     ("queued", "server_stopping"): "interrupted",
     ("queued", "found_at_startup"): "interrupted",
+    ("queued", "start_failed"): "failed",
     ("running", "start_failed"): "failed",
     ("running", "stop"): "cancelling",
     ("running", "done_event"): "done",

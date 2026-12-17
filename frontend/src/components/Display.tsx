@@ -7,6 +7,7 @@ import { api, urls } from "../api/client";
 import { useLive } from "../api/live";
 import type { Estimate, Fact, LogLine } from "../api/types";
 import { formatCount } from "../lib/format";
+import { type NumberedLog, withFullLog } from "../lib/logLines";
 
 export function FactsList({ facts }: { facts: Fact[] }) {
   return (
@@ -103,11 +104,9 @@ function VirtualLines({
   );
 }
 
-/** The full log of one job; `first` is the number of its first line. */
-interface FullLog {
+/** The full log of one job. */
+interface FullLog extends NumberedLog {
   jobId: number;
-  first: number;
-  lines: LogLine[];
 }
 
 /** Live log of a job: streamed lines, with a search box and a "full log" loader. */
@@ -120,15 +119,7 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
   const fullLog = full?.jobId === jobId ? full : null;
   const error = failure?.jobId === jobId ? failure.message : null;
   const filtered = useMemo(() => {
-    let lines: LogLine[];
-    if (fullLog) {
-      // The live lines numbered after the full log's last line came later; a held-back notice
-      // for lines the full log has is dropped too, as its number is that of its last line.
-      const next = fullLog.first + fullLog.lines.length;
-      lines = [...fullLog.lines, ...(live ?? []).filter((entry) => entry.n >= next).map((entry) => entry.line)];
-    } else {
-      lines = live?.map((entry) => entry.line) ?? initial ?? [];
-    }
+    const lines = fullLog ? withFullLog(fullLog, live) : (live?.map((entry) => entry.line) ?? initial ?? []);
     return query ? lines.filter(([, message]) => message.toLowerCase().includes(query.toLowerCase())) : lines;
   }, [fullLog, live, initial, query]);
   // Only the last request counts: an older answer that lands later is dropped.

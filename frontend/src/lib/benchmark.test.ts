@@ -143,6 +143,11 @@ describe("benchmark drafts", () => {
     expect(manifestFromDraft(catalog, draft).benchmarks[0].label).toBe("Benchmark");
   });
 
+  it("gives a form named only with spaces the same label (#476)", () => {
+    const draft = { ...draftFromRequest(catalog, { problems: ["g"], segments: [{}], solvers: [{ solver: "cdcl" }] }), title: "   " };
+    expect(manifestFromDraft(catalog, draft).benchmarks[0].label).toBe("Benchmark");
+  });
+
   it("writes the manifest of an imported form without its origin", () => {
     const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: "abc", dropped: ["solvers.0.options.noise"] };
     const draft = draftFromRequest(catalog, { problems: ["graph_coloring"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [], imported_from: origin });

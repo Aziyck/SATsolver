@@ -10,7 +10,9 @@ without a process); this module is the processes, pipes and threads.
 
 The request is {"clauses", "solver", "options", "log_level",
 "progress_interval", "timeout"}, and optionally "label" (the name the log
-lines use, as run_solver's label). It comes as one line (json.dumps writes no
+lines use, as run_solver's label). Its "clauses" are handed over to the
+solver (run_solver's hand_over): CDCL empties the list while it reads it,
+so the child holds the formula once (OPT-10). It comes as one line (json.dumps writes no
 line breaks), and stdin then stays open for the whole run: it is the child's
 lifeline (below). "timeout" is
 enforced here, by run_solver; its clock starts after the interpreter has
@@ -389,6 +391,9 @@ def serve(request: dict[str, Any], out: TextIO) -> None:
         progress_interval=request.get("progress_interval"),
         event_callback=on_event,
         label=request.get("label"),
+        # Nothing here reads the request's formula again, and the job process
+        # keeps its own copy for the answer check: CDCL may empty it (OPT-10).
+        hand_over=True,
     )
     peak_mb = peak_memory_mb()
     if baseline_mb is not None and peak_mb is not None:  # not measured: absent, never 0

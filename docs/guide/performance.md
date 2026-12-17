@@ -607,8 +607,8 @@ memory or 3% faster; the owner accepted the change below it.
 **One copy less of the formula (OPT-7, #154).** `add_clause()` in
 `solvers/cdcl.py` now keeps the cleaned list from `normalise_formula` for an
 input clause, instead of a `list(lits)` copy. A learned clause keeps its
-copy. The caller's own list is unchanged and is still held for the whole
-solve: freeing it is a separate item. Measured 2026-12-17 on a CDCL solve of
+copy. The caller's own list is unchanged and was still held for the whole
+solve; OPT-10 (below) frees it in the solver child. Measured 2026-12-17 on a CDCL solve of
 110-Queens (2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`), peak read with
 `peak_memory_mb()` in a fresh process, two runs each:
 
@@ -627,6 +627,42 @@ go through `solver_process.py`. This machine had no PyPy 3.10 (the solvers
 need it, for `slots=True`), so the PyPy run used a throwaway harness with
 PyPy 3.9 and a stand-in for `slots=True`. Repeat it under PyPy 3.10 when
 one is at hand.
+
+**The child hands the formula over (OPT-10, #525).** The solver child reads
+the formula from its request, and nothing there reads it again: the job
+process keeps its own copy to check the answer. So `serve()` in
+`sat_core/solver_process.py` calls `run_solver(..., hand_over=True)`, and
+CDCL lets go of each of the request's clauses as it reads it
+(`_handed_over` in `solvers/cdcl.py`). The child holds the formula once:
+every PyPy solve, and every CPython benchmark case with **Measure memory**
+on. A solve job on CPython runs the solver in the job process, which checks
+the answer against its list after the solve, so it keeps both copies.
+
+CPython frees a released clause at once. PyPy frees it only at a major
+collection, which otherwise comes after the solver's copy has grown. So on
+PyPy, CDCL runs a full collection after every 1,000,000 clauses it reads,
+and one at the end (`HAND_OVER_COLLECT_EVERY`). On CPython it runs none:
+they would only add to the solve's time. Measured 2026-12-17 on a CDCL solve
+of 110-Queens (2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`) through
+`run_solver` with `WIZSAT_SOLVER_PYTHON` set, peak from the child's
+`peak_memory_mb` stat, the same in every run:
+
+| Interpreter | Peak before | Peak after | Change | Solve time before / after |
+|---|---:|---:|---:|---|
+| CPython 3.13.18, Linux | 674 MiB | 456 MiB | 32% lower | 2.92-3.29 s / 2.78-3.52 s |
+| PyPy 7.3.16 (Python 3.9 level) | 932 MiB | 725 MiB | 22% lower | 1.51-1.58 s / 1.66-1.79 s |
+
+On PyPy, a collection every 500,000 clauses gave 671 MiB, but made the
+solve 0.3-0.6 s slower; collecting only at the end gave 844 MiB. The
+child's baseline (the formula parsed from JSON, before the solve) did not
+change: 409 MiB on CPython, 526 MiB on PyPy. The search did not change:
+conflicts (409), decisions (10,607) and propagations (91,737) are the same
+on both interpreters, and so is the conflicts column of
+`scripts/solver_timings.py` on every case. This machine had no PyPy 3.10,
+so PyPy 3.9 ran the real child with two stand-ins in a `sitecustomize.py`:
+it dropped `slots=True` and compiled every module with
+`from __future__ import annotations`. Repeat it under PyPy 3.10 when one is
+at hand.
 
 ## Two-literal clauses (OPT-3, #151)
 

@@ -14,6 +14,8 @@ at the matching section.
 
 from collections import defaultdict
 from dataclasses import dataclass
+import gc
+import sys
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
@@ -44,6 +46,15 @@ UNASSIGNED = 0
 # after REDUCE_FIRST conflicts and each later one waits REDUCE_STEP longer.
 REDUCE_FIRST = 2000
 REDUCE_STEP = 300
+
+# On PyPy, a handed-over formula (OPT-10) runs a full collection after every
+# so many clauses read, and one at the end. PyPy frees released clauses only
+# at a major collection, which otherwise comes after the solver's copy has
+# grown: 110-Queens in a PyPy child peaked at 932 MiB without them, 725 MiB
+# with this value (solve 0.1 s slower) and 671 MiB with half of it (0.3-0.6 s
+# slower). CPython frees each clause at once, so it runs none: they would
+# only add to the solve's time.
+HAND_OVER_COLLECT_EVERY = 1_000_000 if sys.implementation.name == "pypy" else None
 
 # Learned clauses with LBD <= GLUE_LBD ("glue clauses") are never deleted by
 # the automatic cleanup; they connect only a couple of decision levels and
@@ -185,6 +196,25 @@ def _read_options(logging_options):
     )
 
 
+def _handed_over(clauses):
+    """
+    Yield the caller's clauses in order and let go of each one once read; empty the list at the end.
+
+    Emptied, not just dropped: the caller's frames still refer to the list.
+    Freed one by one, so the caller's copy shrinks while normalise_formula
+    builds the solver's own, and the two are never whole at the same time (OPT-10).
+    """
+    every = HAND_OVER_COLLECT_EVERY
+    for index, clause in enumerate(clauses):
+        clauses[index] = None
+        if every and index % every == every - 1:
+            gc.collect()
+        yield clause
+    clauses.clear()
+    if every:
+        gc.collect()
+
+
 def cdcl(
     clauses,
     max_conflicts=None,
@@ -211,6 +241,9 @@ def cdcl(
     - learned_clause_limit: a fixed cap on learned clauses instead of the
       automatic schedule
     - random_seed, mode (normal/periodic/debug), progress_interval
+    - hand_over: True when the caller no longer reads `clauses`: the solver
+      lets go of each clause as it reads it and leaves the list empty, so
+      the formula is held once. Default False: the list stays unchanged.
 
     Return:
     - dict {variable: True/False} if SAT
@@ -305,7 +338,8 @@ def cdcl(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    normalised, variables, has_empty_clause = normalise_formula(clauses)
+    hand_over = flag(logging_options.get("hand_over"), False)
+    normalised, variables, has_empty_clause = normalise_formula(_handed_over(clauses) if hand_over else clauses)
     stored_literals = sum(len(lits) for lits in normalised)
     stored_literals_peak = stored_literals
 

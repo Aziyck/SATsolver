@@ -131,7 +131,8 @@ class CDCLTests(unittest.TestCase):
         cleaned_ids = {id(lits) for lits in cleaned_lists}
         inputs = [clause for clause in created if not clause.learnt]
         learned = [clause for clause in created if clause.learnt]
-        self.assertEqual(len(inputs), len(clauses))
+        # Two-literal input clauses get no Clause object at all (OPT-3).
+        self.assertEqual(len(inputs), sum(1 for clause in clauses if len(clause) != 2))
         self.assertGreater(len(learned), 0)
         self.assertTrue(all(id(clause.lits) in cleaned_ids for clause in inputs))
         self.assertFalse(any(id(clause.lits) in cleaned_ids for clause in learned))

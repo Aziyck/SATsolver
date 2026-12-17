@@ -1,21 +1,27 @@
 import { describe, expect, it } from "vitest";
+import numberListCases from "../../../tests/fixtures/number_list_cases.json";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
 
-describe("parseNumberList", () => {
-  it("parses lists and ranges like the server", () => {
-    expect(parseNumberList("10, 20; 30", true)).toEqual([10, 20, 30]);
-    expect(parseNumberList("1..4", true)).toEqual([1, 2, 3, 4]);
-    expect(parseNumberList("1 .. 3, 10", true)).toEqual([1, 2, 3, 10]);
-    expect(parseNumberList("0.1..0.3:0.1", false)).toEqual([0.1, 0.2, 0.3]);
-  });
+// The same cases run on the server in tests/test_number_list_agreement.py: both sides must agree.
+type NumberListCase = { text: string; integer: boolean; values?: number[]; count?: number; error?: string };
+// The words of each error kind in the form's message.
+const KIND_WORDS: Record<string, RegExp> = {
+  empty: /enter at least one value/,
+  "ends before it starts": /ends before it starts/,
+  "positive step": /needs a positive step/,
+  "not a whole number": /is not a whole number|needs whole numbers/,
+  "not a number": /is not a number|invalid range/,
+  "too many values": /too many values \(limit 10000\)/,
+};
 
-  it("returns readable errors", () => {
-    expect(parseNumberList("5..1", true)).toMatch(/ends before/);
-    expect(parseNumberList("1.5", true)).toMatch(/whole number/);
-    expect(parseNumberList("abc", false)).toMatch(/not a number/);
-    expect(parseNumberList("", true)).toMatch(/at least one/);
+describe("parseNumberList agrees with the server", () => {
+  it.each(numberListCases.cases as NumberListCase[])("$text (integer: $integer)", ({ text, integer, values, count, error }) => {
+    const parsed = parseNumberList(text, integer);
+    if (error) expect(parsed).toMatch(KIND_WORDS[error]);
+    else if (count !== undefined) expect((parsed as number[]).length).toBe(count);
+    else expect(parsed).toEqual(values);
   });
 });
 

@@ -280,6 +280,13 @@ differently if it depends on a field that has a condition of its own. So
 `check_field_order` refuses such a field when its problem or solver is
 registered.
 
+Two places parse a sweep list or range such as `"1..30"`:
+`parse_number_list` in `sat_core/params.py` and `parseNumberList` in
+`frontend/src/lib/params.ts`. Both sides check one shared set of examples,
+`tests/fixtures/number_list_cases.json`
+(`tests/test_number_list_agreement.py`, `frontend/src/lib/params.test.ts`).
+A change to the grammar or to the limit of 10,000 values must go into both.
+
 ## Jobs
 
 Solving, encoding, benchmarks and exports always run as a **job** in its own process,

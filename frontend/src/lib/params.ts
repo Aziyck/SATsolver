@@ -52,6 +52,9 @@ export function compactGroups(fields: Field[]): Field[][] {
   return groups;
 }
 
+/** MAX_SWEEP_VALUES of sat_core/params.py; tests/fixtures/number_list_cases.json checks both sides. */
+const MAX_SWEEP_VALUES = 10000;
+
 /**
  * Parse "10, 20, 30", "1..20" or "0.1..0.5:0.1" like the server does.
  * Returns the numbers, or an error message.
@@ -71,7 +74,7 @@ export function parseNumberList(text: string, integer: boolean): number[] | stri
       if (step <= 0) return `range "${item}" needs a positive step`;
       if (stop < start) return `range "${item}" ends before it starts`;
       const count = Math.floor((stop - start) / step + 1e-9) + 1;
-      if (values.length + count > 10000) return "too many values (limit 10000)";
+      if (values.length + count > MAX_SWEEP_VALUES) return `too many values (limit ${MAX_SWEEP_VALUES})`;
       for (let index = 0; index < count; index += 1) {
         values.push(integer ? start + index * step : Math.round((start + index * step) * 1e10) / 1e10);
       }

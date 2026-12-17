@@ -96,6 +96,60 @@ class CDCLTests(unittest.TestCase):
         self.assertEqual((clause.lits, clause.learnt, clause.created, clause.lbd, clause.last_used, clause.deleted),
                          ([1, -2], True, 1, 2, 7, True))
 
+    def test_input_clauses_keep_the_cleaned_list_without_a_second_copy(self):
+        # An input clause holds each literal once (OPT-7): its Clause keeps the
+        # list that normalise_formula built, instead of a copy of it. At 110-Queens
+        # the copies were about 170 MB. A learned clause still keeps its own copy.
+        from unittest import mock
+
+        import solvers.cdcl as cdcl_module
+
+        cleaned_lists = []
+        real_normalise = cdcl_module.normalise_formula
+
+        def spy_normalise(clauses):
+            result = real_normalise(clauses)
+            cleaned_lists.extend(result[0])
+            return result
+
+        created = []
+        real_clause = cdcl_module.Clause
+
+        def spy_clause(*args, **kwargs):
+            clause = real_clause(*args, **kwargs)
+            created.append(clause)
+            return clause
+
+        # Pigeonhole 5 into 4: UNSAT, so conflicts happen and clauses are learned.
+        clauses = [[p * 4 + h + 1 for h in range(4)] for p in range(5)]
+        clauses += [[-(p * 4 + h + 1), -(q * 4 + h + 1)] for h in range(4) for p in range(5) for q in range(p + 1, 5)]
+        with mock.patch.object(cdcl_module, "normalise_formula", spy_normalise), mock.patch.object(
+            cdcl_module, "Clause", spy_clause
+        ):
+            _, stats = cdcl(clauses, return_stats=True)
+
+        cleaned_ids = {id(lits) for lits in cleaned_lists}
+        inputs = [clause for clause in created if not clause.learnt]
+        learned = [clause for clause in created if clause.learnt]
+        # Two-literal input clauses get no Clause object at all (OPT-3).
+        self.assertEqual(len(inputs), sum(1 for clause in clauses if len(clause) != 2))
+        self.assertGreater(len(learned), 0)
+        self.assertTrue(all(id(clause.lits) in cleaned_ids for clause in inputs))
+        self.assertFalse(any(id(clause.lits) in cleaned_ids for clause in learned))
+        self.assertGreater(stats["conflicts"], 0)
+
+    def test_solving_never_changes_the_callers_clauses(self):
+        # Sharing the cleaned list is safe only because it is never the caller's
+        # list: propagation swaps literals inside a clause's list. The sparse
+        # formula takes the renumbering path of array_numbering.
+        dense = [[p * 4 + h + 1 for h in range(4)] for p in range(5)]
+        dense += [[-(p * 4 + h + 1), -(q * 4 + h + 1)] for h in range(4) for p in range(5) for q in range(p + 1, 5)]
+        sparse = [[10, -2000, 30000], [-10, 2000], [-30000, 2000, 10], [-2000, -10, 30000], [10, 10, -30000]]
+        for clauses in (dense, sparse):
+            before = [list(clause) for clause in clauses]
+            cdcl(clauses)
+            self.assertEqual(clauses, before)
+
     def test_lbd_counts_distinct_decision_levels(self):
         levels = [0, 8, 8, 5, 2]
 

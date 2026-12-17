@@ -124,6 +124,71 @@ MOMS and DLIS remain slow on large formulas by design: they look at every
 clause at every decision. That cost is part of what comparing them with
 VSIDS shows.
 
+## Where DPLL and WalkSAT spend their time
+
+Profiled for OPT-6 (#153) on 2026-12-17: CPython 3.13.18, Linux, 4 cores,
+one run at a time. The method is the one in "How to measure". `cProfile`
+makes a run about 1.4 to 3.3 times slower, and it charges the most to code
+that makes many small calls, so read the shares as a ranking, not as exact
+numbers. The instances run long enough to profile: DPLL on 3-SAT n=200
+(ratio 4.26, seed 1, SAT, 91,191 conflicts), 25-Queens and 30-Queens (10 s
+limit, TIMEOUT), and WalkSAT and ProbSAT on 3-SAT n=60 (ratio 6, seed 1,
+UNSAT) with 10 tries of 100,000 flips.
+
+**DPLL** (share of the profiled run):
+
+| Function | 3-SAT n=200 | 25-Queens | 30-Queens |
+|---|---:|---:|---:|
+| `propagate` (counter updates, unit search) | 44% | 34% | 33% |
+| `undo` (restore the counters) | 17% | 21% | 20% |
+| `assign` | 13% | 5% | 4% |
+| `abs()` calls from the three above | 11% | 6% | 5% |
+| `choose_variable` (scan for the shortest clause) | 2% | 23% | 31% |
+| the main loop, `append`, `len` | about 11% | about 8% | about 5% |
+
+On random 3-SAT the whole run is the counter bookkeeping of `propagate` and
+`undo`: one Python statement per clause update, so what remains is interpreter
+overhead (PyPy runs DPLL up to 8 times faster,
+[below](#running-the-solvers-under-pypy)). On the Queens formulas
+`choose_variable` joins them. It starts at clause 0 at every decision and
+walks past every satisfied clause, so its cost grows with the formula and the
+depth, not with the work done. That is the one cost here that is not
+interpreter overhead.
+
+**WalkSAT and ProbSAT** on 1,000,000 flips (one run takes 2.6 to 3.2 s, so
+about 350,000 flips per second on this machine):
+
+| Part | WalkSAT | ProbSAT |
+|---|---:|---:|
+| `LocalSearchState.flip` | 30% | 34% |
+| the loop in `walksat()` (choose a clause and a variable) | 27% | 31% |
+| `random.randrange` (two calls per flip in WalkSAT, one in ProbSAT) | 27% | 16% |
+| `abs()`, `len()`, `append()`, `pop()` | about 15% | about 17% |
+
+**What a rough version gave.** Each idea was built as a throwaway copy of the
+solver outside the repository, and timed without the profiler: best of three
+runs, alternating with the unchanged code, same instances. Run-to-run
+spread on this machine is 10 to 20%.
+
+| Idea | Result | Same search? |
+|---|---|---|
+| DPLL without `abs()`: values and occurrence lists indexed by the literal (negative index wraps) | 25-Queens 1.51 s -> 1.50 s; 3-SAT n=200 5.29 s -> 5.20 s | yes |
+| DPLL `choose_variable` starts after the clauses already satisfied higher in the decision stack | 25-Queens 1.51 s -> 1.05 s (31% faster); 3-SAT n=200 5.29 s -> 5.30 s | yes: 7,271 decisions, 7,255 conflicts, 239,421 propagations |
+| WalkSAT/ProbSAT with `flip` written inside the main loop | WalkSAT 2.62 s -> 2.61 s; ProbSAT 2.55 s -> 2.58 s | yes |
+| WalkSAT/ProbSAT with `int(rng.random() * n)` instead of `rng.randrange(n)` | WalkSAT 2.62 s -> 2.32 s; ProbSAT 2.55 s -> 2.38 s | no: other random numbers, so a seed gives another run |
+
+**Verdict.**
+
+- DPLL on 3-SAT and the WalkSAT and ProbSAT flip loop have nothing worth
+  doing. The profile is flat interpreter overhead, and the hand-tuned
+  versions above stay inside the run-to-run spread or gain 7 to 11% by
+  changing what a seed means. Counters in local variables and the
+  critical-variable trick, already in the code, were the gains that
+  mattered.
+- DPLL's `choose_variable` is worth a task on large structured formulas:
+  OPT-9 (#520), with the bar "at least 10% faster on 25-Queens, same
+  conflicts".
+
 ## The garbage collector and big formulas
 
 CPython's cyclic garbage collector (3.13 and earlier) runs a full collection
@@ -537,6 +602,30 @@ propagations on every case. Times did not move beyond the run-to-run spread
 (Sudoku 25x25: 25.54 s before, 25.55 s after). The plan's bar was 10% lower
 memory or 3% faster; the owner accepted the change below it.
 
+**One copy less of the formula (OPT-7, #154).** `add_clause()` in
+`solvers/cdcl.py` now keeps the cleaned list from `normalise_formula` for an
+input clause, instead of a `list(lits)` copy. A learned clause keeps its
+copy. The caller's own list is unchanged and is still held for the whole
+solve: freeing it is a separate item. Measured 2026-12-17 on a CDCL solve of
+110-Queens (2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`), peak read with
+`peak_memory_mb()` in a fresh process, two runs each:
+
+| Interpreter | Peak before | Peak after | Change |
+|---|---:|---:|---:|
+| CPython 3.13.18, Linux | 978 MiB | 810 MiB | 17.2% lower |
+| PyPy 7.3.15 (Python 3.9 level) | 1,342 MiB | 1,154 MiB | 14.0% lower |
+
+The search did not change: conflicts (409), decisions (10,607) and
+propagations (91,737) are the same on both interpreters, and the conflicts
+column of `scripts/solver_timings.py` is the same on every case. Times stayed
+within the run-to-run spread (Sudoku 25x25, three runs each: 20.8-23.1 s
+before, 20.5-23.1 s after). The PyPy peak includes reading the formula from a
+JSON file in the same process, as the child does from a pipe, but it did not
+go through `solver_process.py`. This machine had no PyPy 3.10 (the solvers
+need it, for `slots=True`), so the PyPy run used a throwaway harness with
+PyPy 3.9 and a stand-in for `slots=True`. Repeat it under PyPy 3.10 when
+one is at hand.
+
 ## Two-literal clauses (OPT-3, #151)
 
 CDCL keeps each input clause of two literals only as "the other literal" in
@@ -585,13 +674,31 @@ running:
 Only 60-Queens took a different path (6 more conflicts). The times stay
 within the run-to-run spread.
 
+## Learned-clause minimisation (tried, dropped)
+
+MiniSat removes the literals of a learned clause that its other literals
+imply. This was built as a CDCL option ([#152](https://github.com/Aziyck/SATsolver/issues/152),
+commit `03e36c3`) and dropped: it stayed below its bar of 10% less time on
+3-SAT n=250 (UNSAT).
+
+Measured on 2026-12-17: Linux, CPython 3.13, `scripts/solver_timings.py`
+with a 120 s limit, nothing else running:
+
+| Instance | Option off: time, conflicts | Option on: time, conflicts |
+|---|---:|---:|
+| 3-SAT n=250 r=4.26 seed 2 (UNSAT), two runs | 54.52 s, 55.66 s; 101,834 | 53.72 s, 53.78 s; 98,920 |
+| 3-SAT n=200 r=4.26 seed 1 (SAT) | 4.15 s; 13,417 | 5.95 s; 17,587 |
+| Sudoku 25x25 40% seed 1 (SAT) | 27.21 s; 40,804 | 83.59 s; 94,622 |
+
+The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
+literals), but the run was only about 3% faster. On the satisfiable
+instances the search took a different, longer path.
+
 ## Ideas for later
 
 - A benchmark of the clause encodings on large instances (`amo_encoding`,
   `set_encoding`). It shows whether the compact encodings shrink the solve
   time. [Comparing encodings](benchmarking.md#comparing-encodings) tells how
   to set it up.
-- Learned-clause minimisation (removing redundant literals from learned
-  clauses), as MiniSat does: issue #152.
 - Clause weighting for local search (as in SAPS or PAWS), which helps on
   structured formulas: issue #414.

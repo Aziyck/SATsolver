@@ -135,6 +135,35 @@ only make watched literals "not false" again, which keeps every clause
 valid. This is why watched literals are much cheaper than DPLL's counters on
 large formulas.
 
+### Blocker literals (not used)
+
+MiniSat adds one more step before step 1. Each entry of a watch list keeps
+the clause and one other literal of that clause, the **blocker**. When the
+blocker is true, the clause is satisfied, and propagation skips the entry
+without opening the clause. In C, opening a clause often reads memory that
+is not in the cache, so the skip saves real time.
+
+A blocker can be any literal of its clause. MiniSat sets it to the other
+watched literal and does not update it when that watch moves. A blocker that
+is out of date is still safe: if it is true, the clause is still satisfied.
+But it can skip a clause that `lits[0]` would not skip, or fail to skip one
+that `lits[0]` would skip. So the watches move differently, and the
+decisions and conflicts change.
+
+This solver has no blockers. Step 2 above opens the clause and tests
+`lits[0]`, which is the same test with an up-to-date blocker. Two versions
+were measured or planned:
+
+- **Up-to-date blocker** (OPT-1, [#149](https://github.com/Aziyck/SATsolver/issues/149),
+  dropped): each move also updated the blocker in the other watch's entry,
+  so the search stayed the same. The extra write cost as much as the skips
+  saved. The numbers are in
+  [Solver performance](../guide/performance.md#blocker-literals-opt-1-tried-dropped).
+- **Out-of-date blocker, as in MiniSat** (OPT-12,
+  [#527](https://github.com/Aziyck/SATsolver/issues/527), open): no extra
+  write, but the search changes. It is planned as a solver option, off by
+  default, so the conflict counts that the thesis uses stay the same.
+
 ## Two-literal clauses
 
 Most clauses of the "at most one" encodings have two literals: N-Queens at

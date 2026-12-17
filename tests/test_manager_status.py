@@ -303,7 +303,22 @@ class ActionTests(ManagerCase):
         job = manager.submit("solve", {"problem": "n_queens"}, "t")
 
         self.assertEqual(job.status, "failed")
-        self.assertIn("Could not start a worker process: no memory", job.error)
+        self.assertIn("Could not start a worker process: OSError: no memory", job.error)
+
+    def test_a_start_error_that_names_a_file_shows_no_folder(self):
+        # #515: the job folder is created in the same try, and its path names the user.
+        manager = self.new_manager(max_parallel_jobs=1)
+        self.addCleanup(manager.store.close)
+        folder = str(manager.settings.jobs_dir / "J1")
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = PermissionError(13, "Permission denied", folder)
+
+        with self.assertLogs("sat_web.manager", "ERROR") as console:
+            job = manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        self.assertEqual(job.error, "Could not start a worker process: PermissionError: [Errno 13] Permission denied: 'J1'")
+        self.assertNotIn(str(manager.settings.data_dir), "\n".join(text for _, text in job.logs))
+        self.assertIn(repr(folder), "\n".join(console.output))
 
     def test_a_worker_that_cannot_start_does_not_hold_a_slot(self):
         # A35 (#136): a failed start took a slot, so the third job waited while one was free.
@@ -386,7 +401,7 @@ class ActionTests(ManagerCase):
         self.assertEqual(job.status, "failed")
         self.assertIsNone(job.process)
         lines = [text for _, text in job.logs]
-        self.assertIn("Could not start a worker process: too many open files", lines)
+        self.assertIn("Could not start a worker process: OSError: too many open files", lines)
         self.assertEqual(lines[-1], "Job failed.")
         manager.context.Process.assert_not_called()
 
@@ -400,7 +415,7 @@ class ActionTests(ManagerCase):
             manager._schedule()
 
         self.assertEqual(job.status, "failed")
-        self.assertIn("Could not start a worker process: disk full", job.error)
+        self.assertIn("Could not start a worker process: OSError: disk full", job.error)
         manager.context.Process.return_value.start.assert_not_called()
         manager.cancel(job.id)
 
@@ -414,7 +429,7 @@ class ActionTests(ManagerCase):
         job = manager.submit("solve", {"problem": "n_queens"}, "t")
 
         lines = [text for _, text in job.logs]
-        self.assertIn("Could not start a worker process: no memory", lines)
+        self.assertIn("Could not start a worker process: OSError: no memory", lines)
         self.assertEqual(lines[-1], "Job failed.")
         record = next(record for record in manager.store.load_jobs() if record["id"] == job.id)
         self.assertEqual([text for _, text in record["logs"]], lines)

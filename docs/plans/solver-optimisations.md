@@ -1,6 +1,6 @@
 # Plan: further solver optimisations (pure Python)
 
-- **Status:** in progress (issues created 2026-11-30; no task started)
+- **Status:** in progress
 - **Written:** 2026-10-19, against commit `9e11958`; tasks rewritten 2026-11-13
 - **Issues:** #101
 - **Related:** [PyPy solver runner](done/pypy-solver-runner.md),

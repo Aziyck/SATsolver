@@ -81,6 +81,10 @@ variable numbers) was audit item A2 and was done there. OPT-8 closes the plan.
 OPT-9 (DPLL: skip the satisfied clauses when choosing a variable) was added on
 2026-12-17 by OPT-6, which profiled DPLL and WalkSAT: see
 [Where DPLL and WalkSAT spend their time](../guide/performance.md#where-dpll-and-walksat-spend-their-time).
+OPT-12 (out-of-date blocker literals, as in MiniSat, a solver option off by
+default) was added on 2026-12-17 after OPT-1 was dropped, and was dropped
+the same day: see
+[Blocker literals](../guide/performance.md#blocker-literals-opt-1-tried-dropped).
 
 ## How to profile one instance
 

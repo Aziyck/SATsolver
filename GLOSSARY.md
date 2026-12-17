@@ -111,6 +111,7 @@ Details: [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md).
 | first UIP | The point where conflict analysis stops: the learned clause has exactly one literal from the current level. |
 | asserting literal | That one literal. After the backjump the learned clause forces it. |
 | watched literals | Two literals per clause that propagation tracks; a clause is visited only when one of them becomes false. |
+| blocker | A literal of the clause kept in a watch-list entry; when it is true, propagation skips the clause without opening it. CDCL here has none (OPT-1 and OPT-12 dropped). |
 | branching heuristic | How the decision variable is chosen: VSIDS, most frequent, MOMS, DLIS, random. |
 | VSIDS / activity | A score per variable, raised when it takes part in a conflict; the highest unassigned score is decided next. |
 | phase | The value tried first for a decision variable. Phase saving reuses the value it had last. |

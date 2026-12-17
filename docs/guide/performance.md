@@ -735,6 +735,127 @@ running:
 Only 60-Queens took a different path (6 more conflicts). The times stay
 within the run-to-run spread.
 
+## Blocker literals (OPT-1, tried, dropped)
+
+A blocker is a second literal stored in each watch-list entry. When it is
+true, propagation skips the clause without opening it
+([CDCL](../algorithms/cdcl.md#blocker-literals-not-used)). OPT-1
+([#149](https://github.com/Aziyck/SATsolver/issues/149)) built it and
+dropped it: it stayed below its bar of 10% less time on 3-SAT n=250 and
+Sudoku 25x25.
+
+The task had to keep the same search. So each entry was a list
+`[clause, blocker, partner]`, and the blocker was always the clause's other
+watched literal. When a watch moved, the move also wrote the new blocker into
+the partner entry. A deleted clause got blocker 0, a literal that is never
+true. Conflicts, decisions and propagations were identical on every case of
+`scripts/solver_timings.py`.
+
+Measured on 2026-12-17: Linux cloud container, CPython 3.13, 300 s limit,
+nothing else running:
+
+| Instance | Before | After |
+|---|---:|---:|
+| 3-SAT n=250, `solver_timings.py` | 47.6 s | 56.5 s |
+| 3-SAT n=250, `cdcl()` called directly, old and new alternating | 49.3 s, 48.7 s | 55.3 s, 64.5 s |
+| Sudoku 25x25, `solver_timings.py` | 25.5 s | 25.9 s |
+| Sudoku 25x25, `cdcl()` called directly, alternating | 29.6 s, 29.5 s | 25.6 s, 27.6 s |
+| 3-SAT n=200, `cdcl()` directly, best of 3, two rounds | 3.21 s, 3.51 s | 3.12 s, 3.14 s |
+| 60-Queens, `cdcl()` directly, best of 3, two rounds | 1.19 s, 1.34 s | 1.69 s, 1.89 s |
+
+Sudoku 25x25 gained only when `cdcl()` was called directly. Through
+`run_solver()`, which freezes the garbage collector on the input formula, it
+did not gain.
+
+Why it did not pay:
+
+- On 3-SAT n=200, propagation made 7.1 million watch visits. The blocker
+  skipped 46% of them, but 45% were moves, and each move now also wrote the
+  partner's blocker. The saving and the new cost cancelled.
+- On 60-Queens (352,880 clauses), the blocker skipped 89% of only 483,524
+  visits. The two entry lists per clause cost more at setup, mostly in the
+  garbage collector, which had more objects to scan. The new code took
+  1.97 s with the collector on and 0.88 s with it off.
+- A second version found a deleted clause by `entry[0] is None` instead of
+  `clause.deleted`. It was not faster.
+
+In C, a skip saves a memory read that often misses the cache. In CPython,
+opening the clause object is cheap compared with the interpreter's own cost
+per step, so the skip saves less.
+
+### Out-of-date blockers (OPT-12, tried, dropped)
+
+MiniSat's blocker is allowed to go out of date, so a move writes nothing in
+the partner entry. That changes the search. OPT-12
+([#527](https://github.com/Aziyck/SATsolver/issues/527)) built it as a
+solver option, off by default, and dropped it: propagations per second went
+down, not up by its bar of 10% on 3-SAT n=250 and Sudoku 25x25. 3-SAT n=250
+also got slower.
+
+The version that was measured:
+
+- Two parallel lists per literal, `watches[i]` for the clauses and
+  `blockers[i]` for the blockers, not a small list per entry.
+- `add_clause()` gave each watch the other watched literal as its blocker.
+- A true blocker skipped the entry without opening the clause. When
+  `lits[0]` was true, the entry kept the clause and got `lits[0]` as its
+  blocker. A move gave the new entry `lits[0]` and left the partner entry
+  as it was.
+- `cdcl()` chose one of two `propagate` functions at setup, so the option
+  added no test to the loop. With the option off, every conflict count of
+  `scripts/solver_timings.py` stayed the same. The agreement test
+  (`tests.test_solver_agreement`) passed with the option on and off.
+
+Measured on 2026-12-17: Linux cloud container with 4 cores, CPython 3.13,
+`scripts/solver_timings.py` with a 300 s limit and a propagations column
+added for this task, each run alone. The cases under 0.05 s and the DPLL
+cases are left out:
+
+| Instance | Option | Time | Conflicts | Propagations | Propagations per second |
+|---|---|---:|---:|---:|---:|
+| 3-SAT n=200 | off | 3.50 s | 13,417 | 656,374 | 187,402 |
+| 3-SAT n=200 | on | 5.13 s | 18,470 | 909,261 | 177,327 |
+| 3-SAT n=250 (UNSAT) | off | 43.96 s | 101,834 | 5,730,122 | 130,337 |
+| 3-SAT n=250 (UNSAT) | on | 57.79 s | 127,267 | 7,172,180 | 124,100 |
+| Sudoku 16x16 | off | 0.20 s | 16 | 5,395 | 26,330 |
+| Sudoku 16x16 | on | 0.29 s | 16 | 5,395 | 18,408 |
+| Sudoku 25x25 | off | 13.71 s | 40,804 | 3,185,051 | 232,308 |
+| Sudoku 25x25 | on | 25.43 s | 71,201 | 5,615,469 | 220,801 |
+| 40-Queens | off | 0.15 s | 220 | 14,821 | 96,498 |
+| 40-Queens | on | 0.30 s | 568 | 26,111 | 87,882 |
+| 60-Queens | off | 0.58 s | 409 | 41,965 | 71,861 |
+| 60-Queens | on | 0.56 s | 393 | 39,075 | 69,614 |
+
+The OPT-1 table above came from other runs of an older solver, so its
+times do not compare with these: Sudoku 25x25 took 25.5 s there and 13.71 s
+here. Compare the rows of one table only.
+
+Propagations per second went down by 5% on 3-SAT n=250 and on Sudoku
+25x25. The changed search needed 25% more conflicts on 3-SAT n=250 and 75%
+more on Sudoku 25x25.
+
+Why it did not pay, from a count of the watch visits:
+
+| Instance | Option | Visits per propagation | Skipped by the blocker | Satisfied by `lits[0]` | Moves | Clauses opened per propagation | Moves per propagation |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 3-SAT n=200 | off | 10.78 | - | 46% | 45% | 10.78 | 4.81 |
+| 3-SAT n=200 | on | 12.64 | 51% | 4% | 38% | 6.25 | 4.76 |
+| Sudoku 25x25 | off | 3.37 | - | 53% | 42% | 3.37 | 1.41 |
+| Sudoku 25x25 | on | 3.77 | 51% | 5% | 39% | 1.86 | 1.49 |
+
+- The blocker skipped half of the visits, and the clauses opened per
+  propagation went down by 42-45%. But without the blocker, about half of
+  the visits already ended at the test of `lits[0]`, and in CPython a skip
+  costs nearly as much as that test.
+- The moves per propagation stayed the same, and a move did more work:
+  it also wrote the blocker list, so it changed two lists, not one.
+- The visits per propagation went up by 12-17%.
+- Deleted clauses that a true blocker hides stay in the watch lists until a
+  visit opens them. After each cleanup, about as many of them stayed with the
+  option on as off, and their count grew with the learned clauses, not
+  without a bound. On 3-SAT n=250 at the last cleanup: 14,784 entries off,
+  17,642 on, after a longer run.
+
 ## Learned-clause minimisation (tried, dropped)
 
 MiniSat removes the literals of a learned clause that its other literals

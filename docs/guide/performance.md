@@ -150,10 +150,11 @@ On random 3-SAT the whole run is the counter bookkeeping of `propagate` and
 `undo`: one Python statement per clause update, so what remains is interpreter
 overhead (PyPy runs DPLL up to 8 times faster,
 [below](#running-the-solvers-under-pypy)). On the Queens formulas
-`choose_variable` joins them. It starts at clause 0 at every decision and
-walks past every satisfied clause, so its cost grows with the formula and the
-depth, not with the work done. That is the one cost here that is not
-interpreter overhead.
+`choose_variable` joins them. When this was profiled, it started at clause 0
+at every decision and walked past every satisfied clause, so its cost grew
+with the formula and the depth, not with the work done. That was the one cost
+here that is not interpreter overhead; OPT-9 removed it
+([below](#dpll-the-scan-skips-satisfied-clauses-opt-9-520)).
 
 **WalkSAT and ProbSAT** on 1,000,000 flips (one run takes 2.6 to 3.2 s, so
 about 350,000 flips per second on this machine):
@@ -187,7 +188,8 @@ spread on this machine is 10 to 20%.
   mattered.
 - DPLL's `choose_variable` is worth a task on large structured formulas:
   OPT-9 (#520), with the bar "at least 10% faster on 25-Queens, same
-  conflicts".
+  conflicts". Done:
+  [below](#dpll-the-scan-skips-satisfied-clauses-opt-9-520).
 
 ## The garbage collector and big formulas
 
@@ -654,6 +656,28 @@ and 110-Queens runs. The search can still change on other formulas,
 because implications come in a different order: on 18 of 300 random
 formulas of two- and three-literal clauses the conflict counts differed.
 The owner accepted that change of the search.
+
+## DPLL: the scan skips satisfied clauses (OPT-9, #520)
+
+DPLL's small-clause rule now starts its scan at the first clause that was
+unsatisfied when the open decision above was made, not at clause 0
+([DPLL](../algorithms/dpll.md#choosing-the-decision-variable)). The skipped
+clauses are all satisfied, so the search is the same.
+
+Measured on 2026-12-17: Linux, Intel Xeon 2.1 GHz, 4 cores, CPython
+3.13.18, nothing else running. DPLL runs are the best of three;
+`scripts/solver_timings.py` ran once before and once after:
+
+| Instance | Before | After | Decisions, conflicts, propagations (both) |
+|---|---:|---:|---|
+| 25-Queens, DPLL | 2.11 s | 1.42 s (33% faster) | 7,271, 7,255, 239,421 |
+| 3-SAT n=100 r=4.26 seed 1, DPLL | 0.137 s | 0.133 s | 2,566, 2,549, 67,299 |
+| 3-SAT n=120 r=5.5 seed 4 (UNSAT), DPLL | 0.073 s | 0.071 s | 978, 979, 33,393 |
+| 3-SAT n=200 r=4.26 seed 1, DPLL | 7.25 s | 7.31 s | 91,213, 91,191, 3,725,183 |
+
+Random 3-SAT gains nothing: its scan was 2% of the run time. The 1% on
+n=200 is inside the run-to-run spread. The conflicts column of
+`scripts/solver_timings.py` did not change on any case.
 
 ## N-Queens diagonal clause order
 

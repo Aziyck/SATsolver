@@ -113,6 +113,14 @@ deciding there exposes contradictions early. The scan stops as soon as it
 finds a clause with 2 free literals, since nothing shorter can remain after
 propagation.
 
+The scan does not start at the first clause. Each decision remembers the
+first clause that was unsatisfied when it was made. Every clause before that
+one stays satisfied while the decision stands, so the next choice, and the
+other value of the same decision, start the scan there. Only satisfied
+clauses are skipped, so the decisions are the same as with a scan from the
+first clause. On 25-Queens the scan was about a quarter of the run time
+before this change (OPT-9, [Solver performance](../guide/performance.md#where-dpll-and-walksat-spend-their-time)).
+
 The value tried first is always `True`, then `False`. DPLL has no options in
 the app.
 
@@ -135,9 +143,9 @@ checking negligible while still reacting within a fraction of a second.
 ## Cost
 
 Unit propagation with counters costs, per assigned literal, the number of
-clauses that literal appears in. The small-clause rule scans the clauses at
-every decision. The search tree itself can have up to 2^n leaves, and DPLL
-never learns: the same conflict can be rediscovered in many different
+clauses that literal appears in. At every decision the small-clause rule
+scans the clauses from the first one unsatisfied at the decision above.
+The search tree itself can have up to 2^n leaves, and DPLL never learns: the same conflict can be rediscovered in many different
 branches. On hard random 3-SAT formulas that is what makes it slow compared
 with CDCL, and why benchmarks cap it at 10 s from 200 variables by default.
 

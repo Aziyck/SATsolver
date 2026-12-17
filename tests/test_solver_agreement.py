@@ -26,6 +26,8 @@ CDCL_CONFIGS = (
     {"initial_phase": "negative"},
     {"restarts": False, "clause_deletion": False},
     {"restart_strategy": "fixed", "restart_interval": 1, "learned_clause_limit": 1},
+    {"minimise_learned": True},
+    {"minimise_learned": True, "restart_strategy": "fixed", "restart_interval": 1, "learned_clause_limit": 1},
 )
 
 

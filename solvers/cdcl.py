@@ -160,6 +160,7 @@ class CdclOptions:
     restart_interval: int
     learned_clause_limit: int | None
     auto_cleanup: bool
+    minimise_learned: bool
 
 
 def _read_options(logging_options):
@@ -182,6 +183,7 @@ def _read_options(logging_options):
         learned_clause_limit=learned_clause_limit,
         # A fixed limit replaces the automatic schedule.
         auto_cleanup=flag(logging_options.get("clause_deletion"), True) and learned_clause_limit is None,
+        minimise_learned=flag(logging_options.get("minimise_learned"), False),
     )
 
 
@@ -210,6 +212,8 @@ def cdcl(
     - clause_deletion: True (default) for the automatic learned-clause cleanup
     - learned_clause_limit: a fixed cap on learned clauses instead of the
       automatic schedule
+    - minimise_learned: False (default); True removes the literals of each
+      learned clause that its other literals imply
     - random_seed, mode (normal/periodic/debug), progress_interval
 
     Return:
@@ -246,6 +250,7 @@ def cdcl(
     restart_strategy = options.restart_strategy
     restart_interval = options.restart_interval
     learned_clause_limit = options.learned_clause_limit
+    minimise_learned = options.minimise_learned
     rng = make_rng(logging_options.get("random_seed"))
     last_progress_work = 0
 
@@ -678,6 +683,9 @@ def cdcl(
             clause = reasons[pivot_var]
             skip_var = pivot_var
 
+        if minimise_learned:
+            learnt = minimise(learnt, touched)
+
         for var in touched:
             seen[var] = False
 
@@ -697,6 +705,52 @@ def cdcl(
             learnt[1], learnt[best] = learnt[best], learnt[1]
 
         return learnt, backjump_level
+
+    def minimise(learnt, touched):
+        """
+        Recursive learned-clause minimisation, as in MiniSat.
+
+        A literal other than learnt[0] is redundant when its reason clause,
+        followed back through the implication graph, ends only in literals of
+        the clause (or of level 0): the other literals then imply it. seen[]
+        marks exactly the variables of learnt[1:] on entry; the check marks
+        more, and appends them to touched so the caller clears them.
+        """
+        # A bit per decision level of the clause. A literal from a level with
+        # no bit cannot be implied by the clause, so the check stops early.
+        clause_levels = 0
+        for lit in learnt[1:]:
+            clause_levels |= 1 << (levels[abs(lit)] & 31)
+
+        kept = [learnt[0]]
+        for lit in learnt[1:]:
+            var = abs(lit)
+            if reasons[var] is None or not redundant(var, clause_levels, touched):
+                kept.append(lit)
+        return kept
+
+    def redundant(var, clause_levels, touched):
+        """Whether the clause's marked literals imply var (see minimise)."""
+        stack = [var]
+        start = len(touched)
+        while stack:
+            for lit in reasons[stack.pop()].lits:
+                other = abs(lit)
+                # The implied variable itself is marked, so it is skipped too.
+                if seen[other] or levels[other] == 0:
+                    continue
+                if reasons[other] is None or not (1 << (levels[other] & 31)) & clause_levels:
+                    # A decision, or a level the clause lacks: not implied.
+                    # Unmark what this check marked; marks from earlier
+                    # successful checks stay, as known-redundant variables.
+                    for marked in touched[start:]:
+                        seen[marked] = False
+                    del touched[start:]
+                    return False
+                seen[other] = True
+                touched.append(other)
+                stack.append(other)
+        return True
 
     def backtrack(level):
         """

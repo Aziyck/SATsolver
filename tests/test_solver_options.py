@@ -4,6 +4,9 @@ import random
 import unittest
 
 from sat_core.runtime import EVENT_LOG
+from solvers.cdcl import cdcl
+from solvers.dpll import dpll
+from solvers.walksat import walksat
 from solvers.formula import (
     DebugLog,
     flag,
@@ -13,6 +16,68 @@ from solvers.formula import (
     positive_int,
     solver_result,
 )
+
+
+
+
+def _pigeons(pigeons, holes):
+    """Each pigeon in a hole, no two in one hole: UNSAT when pigeons > holes."""
+
+    def var(pigeon, hole):
+        return holes * pigeon + hole + 1
+
+    clauses = [[var(pigeon, hole) for hole in range(holes)] for pigeon in range(pigeons)]
+    for hole in range(holes):
+        for first in range(pigeons):
+            clauses += [[-var(first, hole), -var(second, hole)] for second in range(first + 1, pigeons)]
+    return clauses
+
+
+# Five pigeons, four holes: enough conflicts for CDCL to restart and for DPLL to backtrack.
+PIGEONS = _pigeons(5, 4)
+# A satisfiable formula for local search.
+FORMULA = [[1, 2, 3], [-1, -2], [-1, -3], [-2, -3], [1, -4], [2, 4], [-3, 4, 5], [-5, 1]]
+
+SOLVERS = (
+    ("cdcl", cdcl, PIGEONS, {"branching": "Random", "random_seed": 3, "restart_strategy": "fixed", "restart_interval": 1}),
+    ("dpll", dpll, PIGEONS, {"mode": "periodic", "progress_interval": 1}),
+    ("walksat", walksat, FORMULA, {"random_seed": 5, "max_tries": 2, "max_flips": 50}),
+    ("probsat", walksat, FORMULA, {"random_seed": 5, "max_tries": 2, "max_flips": 50, "selection_mode": "probsat"}),
+)
+
+
+def _without_time(result):
+    model, stats = result
+    return model, {key: value for key, value in stats.items() if key != "elapsed"}
+
+
+class OptionsKeywordTests(unittest.TestCase):
+    """The solvers take options= (A25); the old name logging_options= still works."""
+
+    def test_options_and_the_old_name_give_the_same_run(self):
+        for name, solver, clauses, options in SOLVERS:
+            with self.subTest(solver=name):
+                new_events, old_events = [], []
+                new = solver(clauses, return_stats=True, event_callback=new_events.append, options=dict(options))
+                old = solver(clauses, return_stats=True, event_callback=old_events.append, logging_options=dict(options))
+                self.assertEqual(_without_time(new), _without_time(old))
+                self.assertEqual(len(new_events), len(old_events))
+
+    def test_options_are_read(self):
+        # Without its options, CDCL would branch by VSIDS and restart by Luby: the counts would differ.
+        _model, stats = cdcl(PIGEONS, return_stats=True, options=dict(SOLVERS[0][3]))
+        self.assertGreater(stats["conflicts"], 0)
+        self.assertGreater(stats["restarts"], 0)
+        _model, default = cdcl(PIGEONS, return_stats=True)
+        self.assertNotEqual((stats["restarts"], stats["decisions"]), (default["restarts"], default["decisions"]))
+        # On an UNSAT formula the default WalkSAT budget is 10 x 100,000 flips: one try of one flip shows the options.
+        _model, stats = walksat([[1], [-1]], return_stats=True, options={"random_seed": 5, "max_tries": 1, "max_flips": 1})
+        self.assertEqual(stats["flips"], 1)
+
+    def test_both_names_at_once_are_refused(self):
+        for name, solver, clauses, options in SOLVERS:
+            with self.subTest(solver=name), self.assertRaises(TypeError):
+                solver(clauses, options=dict(options), logging_options=dict(options))
 
 
 class OptionParsingTests(unittest.TestCase):

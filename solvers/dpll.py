@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, array_numbering, log_settings, normalise_formula, occurrence_lists, solver_result
+from solvers.formula import DebugLog, array_numbering, log_settings, normalise_formula, occurrence_lists, solver_options, solver_result
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -39,12 +39,15 @@ def dpll(
     cancel_token=None,
     return_stats=False,
     event_callback=None,
+    options=None,
     logging_options=None,
 ):
     """
     Iterative DPLL SAT solver.
 
-    clauses is a CNF formula (a list of lists of non-zero ints).
+    clauses is a CNF formula (a list of lists of non-zero ints). `options`
+    (old name `logging_options`, still accepted) holds mode,
+    progress_interval and verbose_limit.
 
     Return:
     - dict {variable: True/False} if SAT
@@ -61,8 +64,8 @@ def dpll(
         "elapsed": 0.0,
     }
 
-    logging_options = logging_options or {}
-    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 100)
+    settings = solver_options(options, logging_options)
+    log_mode, progress_interval, verbose_limit = log_settings(settings, 100)
     debug = DebugLog("DPLL", log_mode, verbose_limit, event_callback)
     last_progress_work = 0
 

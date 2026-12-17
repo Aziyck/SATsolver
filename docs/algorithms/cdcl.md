@@ -339,7 +339,7 @@ WalkSAT report for the formula.
 
 ## Options
 
-| In the app | `logging_options` key | Default |
+| In the app | `options` key | Default |
 |---|---|---|
 | Branching heuristic | `branching` | `VSIDS` |
 | Initial phase | `initial_phase` | `Positive first` |
@@ -364,7 +364,7 @@ solution, stats = cdcl(clauses, return_stats=True)
 print(stats["status"], stats["conflicts"])
 
 # The same solver without restarts or clean-up, for comparison:
-cdcl(clauses, return_stats=True, logging_options={"restarts": False, "clause_deletion": False})
+cdcl(clauses, return_stats=True, options={"restarts": False, "clause_deletion": False})
 ```
 
 To see a solver work step by step in the app, solve a small formula with

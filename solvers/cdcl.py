@@ -27,6 +27,7 @@ from solvers.formula import (
     make_rng,
     normalise_formula,
     positive_int,
+    solver_options,
     solver_result,
 )
 
@@ -173,26 +174,26 @@ class CdclOptions:
     auto_cleanup: bool
 
 
-def _read_options(logging_options):
+def _read_options(settings):
     """Parse cdcl()'s search options; an unknown or missing value takes its default."""
-    learned_clause_limit = _optional_positive_int(logging_options.get("learned_clause_limit"))
+    learned_clause_limit = _optional_positive_int(settings.get("learned_clause_limit"))
     return CdclOptions(
         branching=_choice(
-            logging_options.get("branching"),
+            settings.get("branching"),
             ("VSIDS", "Most frequent", "MOMS", "DLIS", "Random"),
             "VSIDS",
         ),
         initial_phase=_choice(
-            logging_options.get("initial_phase"),
+            settings.get("initial_phase"),
             ("Positive first", "Negative first", "Polarity based", "Random"),
             "Positive first",
         ),
-        restarts=flag(logging_options.get("restarts"), True),
-        restart_strategy=_choice(logging_options.get("restart_strategy"), ("luby", "fixed"), "luby"),
-        restart_interval=positive_int(logging_options.get("restart_interval"), 100),
+        restarts=flag(settings.get("restarts"), True),
+        restart_strategy=_choice(settings.get("restart_strategy"), ("luby", "fixed"), "luby"),
+        restart_interval=positive_int(settings.get("restart_interval"), 100),
         learned_clause_limit=learned_clause_limit,
         # A fixed limit replaces the automatic schedule.
-        auto_cleanup=flag(logging_options.get("clause_deletion"), True) and learned_clause_limit is None,
+        auto_cleanup=flag(settings.get("clause_deletion"), True) and learned_clause_limit is None,
     )
 
 
@@ -221,6 +222,7 @@ def cdcl(
     return_stats=False,
     event_callback=None,
     cancel_token=None,
+    options=None,
     logging_options=None,
 ):
     """
@@ -231,7 +233,8 @@ def cdcl(
     analysis, which produces a learned clause and a non-chronological
     backjump level.
 
-    Options (all optional) are read from logging_options:
+    Options (all optional) are read from `options` (its old name,
+    `logging_options`, still works):
     - branching: VSIDS (default), Most frequent, MOMS, DLIS, Random
     - initial_phase: Positive first (default), Negative first, Polarity based, Random
     - restarts: True (default) or False
@@ -264,11 +267,11 @@ def cdcl(
         "reductions": 0,
         "elapsed": 0.0,
     }
-    logging_options = logging_options or {}
-    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 100)
+    settings = solver_options(options, logging_options)
+    log_mode, progress_interval, verbose_limit = log_settings(settings, 100)
     log_debug = DebugLog("CDCL", log_mode, verbose_limit, event_callback)
 
-    options = _read_options(logging_options)
+    options = _read_options(settings)
     # Plain locals, not options.x: the closures below read these on every
     # conflict or decision (branching_mode in bump_var, initial_phase_mode in
     # choose_phase), where an attribute lookup costs time.
@@ -279,7 +282,7 @@ def cdcl(
     restart_strategy = options.restart_strategy
     restart_interval = options.restart_interval
     learned_clause_limit = options.learned_clause_limit
-    rng = make_rng(logging_options.get("random_seed"))
+    rng = make_rng(settings.get("random_seed"))
     last_progress_work = 0
 
     # Learned-clause statistics are kept as running totals. (Recomputing them
@@ -338,7 +341,7 @@ def cdcl(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    hand_over = flag(logging_options.get("hand_over"), False)
+    hand_over = flag(settings.get("hand_over"), False)
     normalised, variables, has_empty_clause = normalise_formula(_handed_over(clauses) if hand_over else clauses)
     stored_literals = sum(len(lits) for lits in normalised)
     stored_literals_peak = stored_literals

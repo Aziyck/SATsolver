@@ -285,7 +285,7 @@ def _run_cdcl(clauses, options, log_options, event_callback, token):
         return_stats=True,
         event_callback=event_callback,
         cancel_token=token,
-        logging_options=solver_options,
+        options=solver_options,
     )
 
 
@@ -295,7 +295,7 @@ def _run_dpll(clauses, options, log_options, event_callback, token):
         cancel_token=token,
         return_stats=True,
         event_callback=event_callback,
-        logging_options=dict(log_options),
+        options=dict(log_options),
     )
 
 
@@ -309,7 +309,7 @@ def _local_search_runner(selection_mode: str) -> Runner:
             return_stats=True,
             event_callback=event_callback,
             cancel_token=token,
-            logging_options=solver_options,
+            options=solver_options,
         )
 
     return run

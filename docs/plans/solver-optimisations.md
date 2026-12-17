@@ -73,13 +73,16 @@ between machines, ratios are what matter.
 
 ## Tasks
 
-The tasks, OPT-1 to OPT-7, are the sub-issues of
+The tasks, OPT-1 to OPT-9, are the sub-issues of
 [#101](https://github.com/Aziyck/SATsolver/issues/101). OPT-4 (renumber huge
-variable numbers) was audit item A2 and was done there.
+variable numbers) was audit item A2 and was done there. OPT-8 closes the plan.
+OPT-9 (DPLL: skip the satisfied clauses when choosing a variable) was added on
+2026-12-17 by OPT-6, which profiled DPLL and WalkSAT: see
+[Where DPLL and WalkSAT spend their time](../guide/performance.md#where-dpll-and-walksat-spend-their-time).
 
 ## How to profile one instance
 
-OPT-6 starts here.
+OPT-6 started here.
 
 ```bash
 python - <<'EOF'

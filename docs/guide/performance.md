@@ -124,6 +124,71 @@ MOMS and DLIS remain slow on large formulas by design: they look at every
 clause at every decision. That cost is part of what comparing them with
 VSIDS shows.
 
+## Where DPLL and WalkSAT spend their time
+
+Profiled for OPT-6 (#153) on 2026-12-17: CPython 3.13.18, Linux, 4 cores,
+one run at a time. The method is the one in "How to measure". `cProfile`
+makes a run about 1.4 to 3.3 times slower, and it charges the most to code
+that makes many small calls, so read the shares as a ranking, not as exact
+numbers. The instances run long enough to profile: DPLL on 3-SAT n=200
+(ratio 4.26, seed 1, SAT, 91,191 conflicts), 25-Queens and 30-Queens (10 s
+limit, TIMEOUT), and WalkSAT and ProbSAT on 3-SAT n=60 (ratio 6, seed 1,
+UNSAT) with 10 tries of 100,000 flips.
+
+**DPLL** (share of the profiled run):
+
+| Function | 3-SAT n=200 | 25-Queens | 30-Queens |
+|---|---:|---:|---:|
+| `propagate` (counter updates, unit search) | 44% | 34% | 33% |
+| `undo` (restore the counters) | 17% | 21% | 20% |
+| `assign` | 13% | 5% | 4% |
+| `abs()` calls from the three above | 11% | 6% | 5% |
+| `choose_variable` (scan for the shortest clause) | 2% | 23% | 31% |
+| the main loop, `append`, `len` | about 11% | about 8% | about 5% |
+
+On random 3-SAT the whole run is the counter bookkeeping of `propagate` and
+`undo`: one Python statement per clause update, so what remains is interpreter
+overhead (PyPy runs DPLL up to 8 times faster,
+[below](#running-the-solvers-under-pypy)). On the Queens formulas
+`choose_variable` joins them. It starts at clause 0 at every decision and
+walks past every satisfied clause, so its cost grows with the formula and the
+depth, not with the work done. That is the one cost here that is not
+interpreter overhead.
+
+**WalkSAT and ProbSAT** on 1,000,000 flips (one run takes 2.6 to 3.2 s, so
+about 350,000 flips per second on this machine):
+
+| Part | WalkSAT | ProbSAT |
+|---|---:|---:|
+| `LocalSearchState.flip` | 30% | 34% |
+| the loop in `walksat()` (choose a clause and a variable) | 27% | 31% |
+| `random.randrange` (two calls per flip in WalkSAT, one in ProbSAT) | 27% | 16% |
+| `abs()`, `len()`, `append()`, `pop()` | about 15% | about 17% |
+
+**What a rough version gave.** Each idea was built as a throwaway copy of the
+solver outside the repository, and timed without the profiler: best of three
+runs, alternating with the unchanged code, same instances. Run-to-run
+spread on this machine is 10 to 20%.
+
+| Idea | Result | Same search? |
+|---|---|---|
+| DPLL without `abs()`: values and occurrence lists indexed by the literal (negative index wraps) | 25-Queens 1.51 s -> 1.50 s; 3-SAT n=200 5.29 s -> 5.20 s | yes |
+| DPLL `choose_variable` starts after the clauses already satisfied higher in the decision stack | 25-Queens 1.51 s -> 1.05 s (31% faster); 3-SAT n=200 5.29 s -> 5.30 s | yes: 7,271 decisions, 7,255 conflicts, 239,421 propagations |
+| WalkSAT/ProbSAT with `flip` written inside the main loop | WalkSAT 2.62 s -> 2.61 s; ProbSAT 2.55 s -> 2.58 s | yes |
+| WalkSAT/ProbSAT with `int(rng.random() * n)` instead of `rng.randrange(n)` | WalkSAT 2.62 s -> 2.32 s; ProbSAT 2.55 s -> 2.38 s | no: other random numbers, so a seed gives another run |
+
+**Verdict.**
+
+- DPLL on 3-SAT and the WalkSAT and ProbSAT flip loop have nothing worth
+  doing. The profile is flat interpreter overhead, and the hand-tuned
+  versions above stay inside the run-to-run spread or gain 7 to 11% by
+  changing what a seed means. Counters in local variables and the
+  critical-variable trick, already in the code, were the gains that
+  mattered.
+- DPLL's `choose_variable` is worth a task on large structured formulas:
+  OPT-9 (#520), with the bar "at least 10% faster on 25-Queens, same
+  conflicts".
+
 ## The garbage collector and big formulas
 
 CPython's cyclic garbage collector (3.13 and earlier) runs a full collection

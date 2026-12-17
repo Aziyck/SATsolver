@@ -245,7 +245,9 @@ source rows into the job's folder before it answers, so a source deleted later
 does not stop the export. Its progress counts cases, and its `result` is
 `{"fingerprint", "files", "cases", "runs", "mismatched_cases"}` (the last one
 a count). A snapshot the disk has no room for gives a 507; another write
-error gives a 500.
+error gives a 500. The message names the file and the reason, not the
+file's folder: the data folder's path names the user. The server's console
+gets the full message.
 
 The same export twice gives one job. When a `done` export job has the same
 `jobs`, the same `files` and the same fingerprint, and its zip is still in its

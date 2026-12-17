@@ -428,6 +428,7 @@ stateDiagram-v2
     [*] --> queued: submit
     queued --> running: a slot is free
     queued --> cancelled: Stop before it started
+    queued --> failed: no job folder, queue or flags
     running --> cancelling: Stop
     running --> done: done event, process exited
     running --> failed: error event, or the process died or could not start

@@ -13,6 +13,10 @@ every item.
 
 ## 1. Gather, cheaply
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 Start with what the repository already records, before any transcript:
 
 - the pull requests' review findings and the owner's comments:

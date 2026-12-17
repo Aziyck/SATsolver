@@ -156,6 +156,10 @@ read, run it), then the issue creation calls in file order, the sub-issue calls 
 variable set from the previous call's output. `-F body=@<file>` gets the
 draft without its front matter (everything after the second `---` line).
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 In draft mode, stop here: report the folder, the count of issues by source,
 and any decision you took (an area chosen between two, a re-rating). The
 owner reads the drafts.

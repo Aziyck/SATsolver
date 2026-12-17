@@ -51,7 +51,7 @@ REDUCE_STEP = 300
 GLUE_LBD = 2
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class Clause:
     """
     One CNF clause plus solver metadata.

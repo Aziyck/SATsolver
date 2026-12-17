@@ -526,6 +526,16 @@ To repeat the table, run a benchmark of those cases with **Measure memory**
 on and **Parallel cases** at 1, then read the `peak_memory_mb`,
 `baseline_memory_mb` and `peak_stored_literals` columns of its CSV.
 
+**Lighter clause objects (OPT-2, #150).** CDCL's `Clause` is a dataclass
+with `slots=True`, so a clause has no attribute dictionary. Measured
+2026-12-17 on CPython 3.13.18, Linux: a CDCL solve of 110-Queens
+(2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`) peaked at 978 MB instead
+of 1,080 MB, 9.4% lower, the same in two runs. The search did not change:
+`scripts/solver_timings.py` gave the same conflicts, decisions and
+propagations on every case. Times did not move beyond the run-to-run spread
+(Sudoku 25x25: 25.54 s before, 25.55 s after). The plan's bar was 10% lower
+memory or 3% faster; the owner accepted the change below it.
+
 ## N-Queens diagonal clause order
 
 N-Queens writes each diagonal as one at-most-one group

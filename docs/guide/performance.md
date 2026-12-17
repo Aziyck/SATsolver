@@ -10,13 +10,21 @@ was slow, what changed, and how to measure them yourself.
 ```bash
 python scripts/solver_timings.py        # fixed set of instances, 60 s limit each
 python scripts/solver_timings.py 10     # 10 s limit
+python scripts/solver_timings.py 300 restarts=false   # an option on every CDCL case
 ```
 
-The script prints the status, the time, the number of conflicts and
-**conflicts per second** for each instance. Conflicts per second measures
-how fast the solver works, independently of how lucky its search was. Total
+The script prints the status, the time, the number of conflicts,
+**conflicts per second**, the number of propagations and **propagations per
+second** for each instance. These two rates measure how fast the solver
+works, independently of how lucky its search was. Propagations per second is
+the fairer one when a change makes the search different, because the same
+formula then needs another number of conflicts. Total
 time on satisfiable instances depends a lot on luck: a different restart or
 decision can find a model ten times sooner or later.
+
+A `name=value` argument after the time limit sets one option of the CDCL
+cases (the names are those of `CDCL_FIELDS` in `sat_core/solver_registry.py`,
+the value is read as JSON). The DPLL cases keep their own options.
 
 To find out *where* the time goes, profile one run:
 

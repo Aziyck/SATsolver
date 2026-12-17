@@ -60,6 +60,7 @@ from __future__ import annotations
 from collections import deque
 import contextlib
 import json
+import logging
 import os
 from pathlib import Path
 import queue
@@ -74,6 +75,8 @@ from sat_core.models import STATUS_TIMEOUT
 from sat_core.runtime import EVENT_LOG, RunEvent, RunToken, cancellation_status, emit, stop_requested
 from sat_core.solver_protocol import BrokenLine, log_message, parse_line, result_message, stopped_result
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
+
+log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[1]
 STDERR_TAIL_LINES = 20
@@ -124,10 +127,12 @@ def run_in_child(
     model's variables come back as ints. The request is not checked here:
     run_solver validates it before it calls this.
 
-    SolverProcessError, with a message that carries the end of the child's
-    stderr, when the interpreter cannot be started, the child ends without a
-    result, or it sends a line that is not part of the protocol (the child is
-    killed then: whatever it sends next cannot be trusted either).
+    SolverProcessError when the interpreter cannot be started, the child ends
+    without a result, or it sends a line that is not part of the protocol (the
+    child is killed then: whatever it sends next cannot be trusted either). Its
+    message names the interpreter without its folder, and the end of the
+    child's stderr goes to the server's console only (#515): a traceback names
+    files by their full path.
 
     A cancel or skip on cancel_token, or a child still running
     KILL_MARGIN_SECONDS past the request's timeout, kills the child. The
@@ -255,30 +260,38 @@ def run_in_child(
                 thread.join(timeout=5)
     stderr = "".join(stderr_tail).strip()
     if len(stderr) > STDERR_TAIL_CHARACTERS:
-        # The message lands in the log, the database and the page.
+        # One huge line must not flood the console.
         stderr = "..." + stderr[-STDERR_TAIL_CHARACTERS:]
     if broken is not None:
         quoted = broken.strip()
         if len(quoted) > QUOTED_CHARACTERS:
             quoted = quoted[:QUOTED_CHARACTERS] + "..."
-        raise SolverProcessError(
-            _with_stderr(f"The solver process ({python}) sent a line that is not part of the protocol: {quoted!r}.", stderr)
-        )
+        raise SolverProcessError(_failure(python, "sent a line that is not part of the protocol: {quoted!r}.", quoted, stderr))
     if stop_status is not None:
         return stopped_result(stop_status, time.perf_counter() - (first_line_at or started), killed_by)
     if result is None:
-        raise SolverProcessError(_with_stderr(f"The solver process ({python}) ended without a result.", stderr))
+        raise SolverProcessError(_failure(python, "ended without a result.", None, stderr))
     return result
 
 
+# The messages below reach the page, the job log and the database. They name the
+# interpreter by its file name: its folder, like the repository's, is under the
+# user's home folder (#515). The server's console gets the full text.
+
+
 def _start_failure(python: str, exc: OSError) -> str:
+    log.error("The solver interpreter %s could not be started: %s", python, exc)
+    name = os.path.basename(python)
     if isinstance(exc, FileNotFoundError):
-        return f"The solver interpreter {python} was not found. Check {SOLVER_PYTHON_ENV}."
-    return f"The solver interpreter {python} could not be started ({exc}). Check {SOLVER_PYTHON_ENV}."
+        return f"The solver interpreter {name} was not found. Check {SOLVER_PYTHON_ENV}."
+    return f"The solver interpreter {name} could not be started ({exc.strerror or type(exc).__name__}). Check {SOLVER_PYTHON_ENV}."
 
 
-def _with_stderr(message: str, stderr: str) -> str:
-    return f"{message} Its last output: {stderr}" if stderr else message
+def _failure(python: str, what: str, quoted: str | None, stderr: str) -> str:
+    what = what.format(quoted=quoted)
+    log.error("The solver process (%s) %s\nIts last output:\n%s", python, what, stderr or "(none)")
+    message = f"The solver process ({os.path.basename(python)}) {what}"
+    return f"{message} Its output is in the server's console." if stderr else message
 
 
 def _stop_reason(

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -297,12 +298,14 @@ class ParentSideTests(unittest.TestCase):
                 outcome.append(exc)
 
         worker = threading.Thread(target=run, daemon=True)  # a hang fails the test instead of the test run
-        worker.start()
-        worker.join(timeout=30)
+        with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+            worker.start()
+            worker.join(timeout=30)
 
         self.assertFalse(worker.is_alive(), "run_in_child did not return")
-        # No result: the error carries the end of stderr, past the byte that is not UTF-8.
-        self.assertTrue(str(outcome[0]).endswith("end"))
+        # No result: the console gets the end of stderr, past the byte that is not UTF-8.
+        self.assertIsInstance(outcome[0], SolverProcessError)
+        self.assertTrue(console.output[0].endswith("end"))
 
 
 # A WalkSAT budget that would run for minutes on UNSAT_CLAUSES: only a stop ends the run.
@@ -599,16 +602,39 @@ class ChildFailuresBecomeErrorTests(unittest.TestCase):
     def test_an_interpreter_that_does_not_exist(self):
         missing = str(Path(ROOT, "no-such-folder", "python"))
 
-        result, messages, _ = self.run_solver_with(python=missing)
+        with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+            result, messages, _ = self.run_solver_with(python=missing)
 
-        self.assert_error(result, messages, missing, "not found", "WIZSAT_SOLVER_PYTHON")
+        self.assert_error(result, messages, "python", "not found", "WIZSAT_SOLVER_PYTHON")
+        # #515: the page names the interpreter without its folder; the server's console has the path.
+        self.assertNotIn(str(ROOT), result.error)
+        self.assertIn(missing, "\n".join(console.output))
 
-    def test_a_child_that_exits_without_a_result_shows_the_end_of_its_stderr(self):
-        script = "import sys; sys.stderr.write('early lines\\n' * 50 + 'Traceback: the last words\\n'); sys.exit(1)"
+    def test_an_interpreter_that_cannot_be_started_is_named_without_its_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            not_a_program = Path(folder, "pypy3")
+            not_a_program.write_text("not a program")  # no execute bit, and not a program on Windows
 
-        result, messages, _ = self.run_solver_with(script=script)
+            with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+                result, messages, _ = self.run_solver_with(python=str(not_a_program))
 
-        self.assert_error(result, messages, "ended without a result", "the last words")
+        self.assert_error(result, messages, "pypy3", "could not be started", "WIZSAT_SOLVER_PYTHON")
+        self.assertNotIn(folder, result.error)
+        self.assertIn(Path(folder).name, "\n".join(console.output))
+
+    def test_a_child_that_exits_without_a_result_sends_its_stderr_to_the_console_only(self):
+        # #515: a traceback names the source files by their full path, and the data folder is under the repository.
+        stderr = "early lines\n" * 50 + 'File "/home/someone/SATsolver/x.py"\nthe last words\n'
+        script = f"import sys; sys.stderr.write({stderr!r}); sys.exit(1)"
+
+        with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+            result, messages, _ = self.run_solver_with(script=script)
+
+        self.assert_error(result, messages, "ended without a result", "server's console")
+        self.assertNotIn("/home/someone", result.error)
+        self.assertNotIn("the last words", result.error)
+        self.assertIn("/home/someone/SATsolver/x.py", "\n".join(console.output))
+        self.assertIn("the last words", "\n".join(console.output))
 
     def test_a_child_that_prints_a_broken_line(self):
         # Which lines are broken is tested against the parser alone
@@ -636,9 +662,12 @@ class ChildFailuresBecomeErrorTests(unittest.TestCase):
                     "time.sleep(60)\n"
                 )
                 started = time.perf_counter()
-                result, messages, children = self.run_solver_with(script=script)
+                with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+                    result, messages, children = self.run_solver_with(script=script)
 
-                self.assert_error(result, messages, "not part of the protocol", line[:20], "stderr of the broken child")
+                self.assert_error(result, messages, "not part of the protocol", line[:20], "server's console")
+                self.assertNotIn("stderr of the broken child", result.error)
+                self.assertIn("stderr of the broken child", "\n".join(console.output))
                 self.assertLess(len(result.error), 3000)
                 if name == "a line nested too deeply":
                     self.assertIn("...'", result.error)
@@ -656,11 +685,13 @@ class ChildFailuresBecomeErrorTests(unittest.TestCase):
     def test_a_huge_stderr_does_not_flood_the_message(self):
         script = "import sys; sys.stderr.write('x' * 5_000_000 + ' the last words'); sys.exit(1)"
 
-        result, _, _ = self.run_solver_with(script=script)
+        with self.assertLogs("sat_core.solver_process", "ERROR") as console:
+            result, _, _ = self.run_solver_with(script=script)
 
         self.assertEqual(result.status, "ERROR")
         self.assertLess(len(result.error), 3000)
-        self.assertTrue(result.error.endswith("the last words"))
+        self.assertLess(len(console.output[0]), 3000)
+        self.assertTrue(console.output[0].endswith("the last words"))
 
     def test_a_stop_wins_over_a_broken_line_read_after_it(self):
         # The stop comes while the broken line waits in the queue: the child is

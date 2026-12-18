@@ -283,8 +283,12 @@ newer WizSAT show one message above the list, and the page lists nothing. For
 a newer file the message says to update WizSAT.
 
 A benchmark that is not blocked has an "Open in builder" button. It opens the
-builder filled with the cleaned settings of that benchmark. The label becomes
-the name. Above the form, a note says "Imported from <label>" and names each
+builder filled with the cleaned settings of that benchmark. The benchmark's
+own title becomes the name; a benchmark without a title gets its label. When
+you have changed the form, the builder first asks "Replace the benchmark you
+are building with <name>?". "Keep my benchmark" keeps your form, and
+"Replace" opens the import. A form that you have not changed is replaced
+without a question. Above the form, a note says "Imported from <label>" and names each
 dropped setting, so you can check them before you start. You can change every
 setting. A setting the file leaves out gets the server's default: a file without
 `timeout` opens with the default time limit, and `"timeout": null` opens with

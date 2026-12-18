@@ -1,32 +1,34 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JobSummary, ManifestImport } from "../api/types";
+import type { JobSummary, ManifestBenchmark, ManifestImport } from "../api/types";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
-import BenchmarkBuilder from "./BenchmarkBuilder";
+import { emptyDraft } from "../lib/benchmark";
+import BenchmarkBuilder, { DRAFT_KEY } from "./BenchmarkBuilder";
 import BenchmarksPage from "./BenchmarksPage";
 
 const origin = { label: "J8", id: 8, exported_at: "2026-11-19T10:03:00+00:00", fingerprint: "ab".repeat(32), dropped: ["solvers.0.options.noise"] };
+const openEntry: ManifestBenchmark & { blocked: null } = {
+  label: "J8",
+  request: {
+    problems: ["n_queens"],
+    segments: [{ size: 6 }],
+    solvers: [{ solver: "probsat", options: {} }],
+    repeats: 3,
+    timeout: 7,
+    rules: [],
+    seed: 5,
+    imported_from: origin,
+  },
+  dropped: origin.dropped,
+  blocked: null,
+};
 const manifest: ManifestImport = {
   format_version: 1,
   benchmarks: [
-    {
-      label: "J8",
-      request: {
-        problems: ["n_queens"],
-        segments: [{ size: 6 }],
-        solvers: [{ solver: "probsat", options: {} }],
-        repeats: 3,
-        timeout: 7,
-        rules: [],
-        seed: 5,
-        imported_from: origin,
-      },
-      dropped: origin.dropped,
-      blocked: null,
-    },
+    openEntry,
     { label: "Old solver", request: { problems: ["n_queens"] }, dropped: [], blocked: "Unknown solver: minisat" },
   ],
 };
@@ -116,8 +118,51 @@ describe("Opening an imported benchmark in the builder", () => {
     expect(note.textContent).toContain("solvers.0.options.noise");
   });
 
+  it("opens an import over an untouched form without asking (#481)", async () => {
+    stubServer();
+    renderApp();
+    await importAndOpen();
+    expect((await screen.findByLabelText("Name") as HTMLInputElement).value).toBe("J8");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("titles the builder with the request's title, not the job label (#480)", async () => {
+    const entry = openEntry;
+    stubServer({ ...manifest, benchmarks: [{ ...entry, request: { ...entry.request, title: "Sudoku sweep" } }] });
+    renderApp();
+    await importAndOpen();
+    expect((await screen.findByLabelText("Name") as HTMLInputElement).value).toBe("Sudoku sweep");
+  });
+
+  it("asks before it replaces a changed form, and keeps the form on no (#481)", async () => {
+    stubServer();
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(testCatalog), title: "Half built", repeats: 5 }));
+    renderApp();
+    await importAndOpen();
+
+    const prompt = await screen.findByRole("alertdialog");
+    expect(prompt.textContent).toContain("Replace the benchmark you are building with J8?");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Half built");
+    fireEvent.click(within(prompt).getByRole("button", { name: "Keep my benchmark" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Half built");
+    expect((screen.getByLabelText("Repeats") as HTMLInputElement).value).toBe("5");
+  });
+
+  it("replaces a changed form with the import on yes (#481)", async () => {
+    stubServer();
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(testCatalog), title: "Half built" }));
+    renderApp();
+    await importAndOpen();
+
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("J8");
+    expect(screen.getByRole("note").textContent).toContain("Imported from J8");
+  });
+
   it("says in the list and in the builder that PyPy was not found (#477)", async () => {
-    const entry = manifest.benchmarks[0];
+    const entry = openEntry;
     const dropped = [...origin.dropped, "interpreter=pypy"];
     const withPypy: ManifestImport = {
       ...manifest,

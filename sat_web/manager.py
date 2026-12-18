@@ -590,6 +590,7 @@ class JobManager:
                 if version is None:
                     raise ParamError({"jobs": f"{source.label} has no CNF features: it ran before they were computed"})
                 header = {"label": source.label, "id": source.id, "cnf_features_version": version, "environment": source.environment}
+                title = source.title
             try:
                 # With the formula texts: the zip rebuilds the cases from it, and the manifest keeps it.
                 full = self.full_request(source)
@@ -597,6 +598,10 @@ class JobManager:
                 raise ParamError({"jobs": f"{source.label}: the formula file {exc} is missing from its folder"}) from None
             if full is None:
                 raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+            # The builder sends the name beside the request, so most stored requests have a blank title.
+            # The manifest carries the job's title, or an import would only know the job label "J4" (#480).
+            if not str(full.get("title") or "").strip():
+                full = {**full, "title": title}
             sources.append({**header, "request": full})
         return sources
 

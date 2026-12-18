@@ -23,7 +23,7 @@ import {
 import { useDebouncedValue } from "@mantine/hooks";
 import { IconArrowLeft, IconCopy, IconDownload, IconPlayerPlay, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useCatalog, useCreateJob } from "../api/queries";
@@ -31,6 +31,8 @@ import type { BenchmarkRequest, Catalog, Interpreter, Rule } from "../api/types"
 import {
   draftFromRequest,
   emptyDraft,
+  importedTitle,
+  isEmptyDraft,
   isVisibleSweep,
   manifestFromDraft,
   newId,
@@ -49,6 +51,8 @@ import { InterpreterSwitch } from "../components/InterpreterSwitch";
 
 export const DRAFT_KEY = "wizsat.benchmark.draft";
 
+type ImportedBenchmark = { label: string; request: BenchmarkRequest };
+
 export default function BenchmarkBuilder() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
@@ -60,14 +64,26 @@ export default function BenchmarkBuilder() {
   const [interpreter, setInterpreter] = useState<Interpreter>(() =>
     interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
   );
-  // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479); its label is the title.
+  // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479). A form the user
+  // changed is not replaced before they agree (#481): the import waits in `pendingImport` until they answer.
   // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy
   // and fill the form again.
+  // The import list opens the builder anew each time, so the form it meets is the one read at mount.
+  const [pendingImport, setPendingImport] = useState<ImportedBenchmark | null>(() => {
+    const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
+    return imported && !isEmptyDraft(catalog, draft) ? imported : null;
+  });
+  const openImport = useCallback(
+    (imported: ImportedBenchmark) => setDraft({ ...draftFromRequest(catalog, imported.request), title: importedTitle(imported) }),
+    [catalog, setDraft],
+  );
   useEffect(() => {
-    const imported = (location.state as { imported?: { label: string; request: BenchmarkRequest } } | null)?.imported;
-    if (imported) setDraft({ ...draftFromRequest(catalog, imported.request), title: imported.label });
+    const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
+    if (imported && isEmptyDraft(catalog, draft)) openImport(imported);
     if (location.state) navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, location.pathname, navigate, catalog, setDraft]);
+    // Only a new navigation state opens an import: an edit of the draft must not run this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- draft is read once, when the import arrives
+  }, [location.state, location.pathname, navigate, catalog, openImport]);
 
   // ?preset=key loads a preset into the draft once.
   useEffect(() => {
@@ -162,6 +178,27 @@ export default function BenchmarkBuilder() {
           </Tooltip>
         </Group>
       </Group>
+
+      {pendingImport ? (
+        <Alert role="alertdialog" color="yellow" variant="light" title={`Replace the benchmark you are building with ${importedTitle(pendingImport)}?`}>
+          <Stack gap="xs">
+            <Text size="sm">The form below has changes. They are lost when the imported benchmark replaces them.</Text>
+            <Group gap="xs">
+              <Button size="xs" onClick={() => {
+                  setSubmitErrors({});
+                  openImport(pendingImport);
+                  setPendingImport(null);
+                }}
+              >
+                Replace
+              </Button>
+              <Button size="xs" variant="default" onClick={() => setPendingImport(null)}>
+                Keep my benchmark
+              </Button>
+            </Group>
+          </Stack>
+        </Alert>
+      ) : null}
 
       {draft.importedFrom ? (
         <Alert role="note" color="blue" variant="light" title={`Imported from ${draft.importedFrom.label}`}>

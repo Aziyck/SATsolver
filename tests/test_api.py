@@ -668,6 +668,24 @@ class ExportJobTests(ApiTestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/rows").json()["rows"], rows_before)
         self.assertEqual([self.client.get(f"/api/cnf-features/{sha}").json() for sha in hashes], features_before)
 
+    def test_the_manifest_carries_the_title_the_user_gave_and_an_import_opens_with_it(self):
+        # #480: the builder sends the name beside the request, so the stored request has none of its own.
+        response = self.client.post("/api/jobs", json={"kind": "benchmark", "request": self.BENCHMARK, "title": "Queens sweep"})
+        self.assertEqual(response.status_code, 201, response.text)
+        source = response.json()
+        self.assertEqual(self.wait(source["id"])["status"], "done")
+        titled = self.submit("benchmark", {**self.BENCHMARK, "title": "Own title"})
+        self.assertEqual(self.wait(titled["id"])["status"], "done")
+
+        job = self.submit("export", {"jobs": [source["id"], titled["id"]]})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        with zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual([item["label"] for item in manifest["benchmarks"]], [source["label"], titled["label"]])
+        self.assertEqual([item["request"]["title"] for item in manifest["benchmarks"]], ["Queens sweep", "Own title"])
+        opened = self.client.post("/api/benchmarks/manifest", json=manifest).json()["benchmarks"]
+        self.assertEqual([item["request"]["title"] for item in opened], ["Queens sweep", "Own title"])
+
     def test_only_an_export_job_s_finished_zip_can_be_downloaded(self):
         source = self.benchmark()
         self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/files/export.zip").status_code, 404)

@@ -152,5 +152,11 @@ correction adds a line to the same comment
 (`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@comment.md`);
 when the edit fails, post a new comment with the same first line.
 
-**Done when** each correction of the session has a line in the comment, or
-the session had none and no comment exists.
+**Second pass.** Before the session's last report to the owner, run this step again:
+corrections often come after the pull request opens (CI fixes, review
+answers, the owner's comments). Add a line for each correction since the
+comment was posted, or post the comment now when the session had none
+before.
+
+**Done when** each correction of the session, up to its last report, has
+a line in the comment, or the session had none and no comment exists.

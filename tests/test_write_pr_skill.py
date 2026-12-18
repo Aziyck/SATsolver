@@ -34,6 +34,18 @@ class WritePrSkillTests(unittest.TestCase):
             self.assertIn("**Cost of a choice.**", body[body.index("## 4. Hand over"):], path)
             self.assertIn("**Cost of a choice**", body[body.index("`## Rulings`"):body.index("`## Merge danger`")], path)
 
+    def test_the_corrections_comment_gets_a_second_pass_before_the_last_report(self):
+        # #559: corrections made after the pull request opened were lost (#511, #522).
+        needle = "**Second pass.** Before the session's last report to the owner, run this step again"
+        for path in WRITE_PR:
+            self.assertIn(needle, words(path), path)
+        for path, step in (
+            (".claude/skills/do-item/SKILL.md", "## 6. Close"),
+            (".agents/skills/do-item/references/workflow.md", "## Close"),
+        ):
+            body = words(path)
+            self.assertIn("the second pass of `write-pr` step 5", body[body.index(step):], path)
+
 
 if __name__ == "__main__":
     unittest.main()

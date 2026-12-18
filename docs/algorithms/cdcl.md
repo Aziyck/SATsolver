@@ -183,6 +183,10 @@ away. A two-literal conflict is returned as the pair of its literals.
 Learned clauses of two literals stay `Clause` objects in `watches`, so the
 clean-up and the learned-clause statistics treat them as before.
 
+The cleaned literal list of each input pair is freed as soon as the setup
+loop has read it, so during the search a pair exists only as these two list
+entries ([performance](../guide/performance.md#memory)).
+
 This can change the search (OPT-3, #151). Implications are found in a
 different order than when the pairs sat in `watches` with the other
 clauses, so a conflict can be reached along a different path. On the

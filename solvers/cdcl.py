@@ -570,6 +570,9 @@ def cdcl(
             first, second = lits
             binary_watches[offset + first].append(second)
             binary_watches[offset + second].append(first)
+            # Let go of the pair's list now, not after the loop: the peak is
+            # inside this loop, where the lists and the partner entries meet.
+            normalised[index] = None
             continue
 
         # Input unit clauses are facts at decision level 0. If two such facts
@@ -579,6 +582,10 @@ def cdcl(
             log_debug(f"unit clause forces {name(lits[0])}")
             if not enqueue(lits[0], clause):
                 return finish(None, "UNSAT")
+
+    # The setup loop was the last reader. A two-literal clause lives on only as
+    # partner entries in binary_watches, so its list can go now (#545).
+    del normalised
 
     def propagate():
         """

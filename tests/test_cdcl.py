@@ -138,6 +138,68 @@ class CDCLTests(unittest.TestCase):
         self.assertFalse(any(id(clause.lits) in cleaned_ids for clause in learned))
         self.assertGreater(stats["conflicts"], 0)
 
+    def test_search_does_not_keep_the_cleaned_two_literal_lists(self):
+        # A two-literal input clause lives only as partner entries in
+        # binary_watches (OPT-3), so its cleaned list must be freed after the
+        # setup loop (#545): at 110-Queens the lists were about 150 MB.
+        import gc
+        import weakref
+        from unittest import mock
+
+        import solvers.cdcl as cdcl_module
+
+        class Tracked(list):
+            """A list that a weak reference can follow."""
+
+        pairs = []
+        real_normalise = cdcl_module.normalise_formula
+
+        def spy_normalise(clauses):
+            cleaned, variables, has_empty = real_normalise(clauses)
+            tracked = [Tracked(lits) for lits in cleaned]
+            pairs.extend(weakref.ref(lits) for lits in tracked if len(lits) == 2)
+            return tracked, variables, has_empty
+
+        class CountingToken:
+            """Never stops the solve; counts the live pair lists at each check."""
+
+            def __init__(self):
+                self.alive = []
+
+            def is_cancelled(self):
+                return False
+
+            timed_out = is_cancelled
+
+            def skip_requested(self):
+                # stop_requested() asks this once per check.
+                gc.collect()
+                self.alive.append(sum(1 for ref in pairs if ref() is not None))
+                return False
+
+        # Padding pairs on their own variables come first, more than one
+        # CHECK_EVERY of them, so the setup loop checks the token after it has
+        # read 2048 pairs. Pigeonhole 7 into 6 follows: UNSAT with many
+        # propagations, so the search checks the token too.
+        padding = [[-(100 + i), -(101 + i)] for i in range(2100)]
+        clauses = padding + [[p * 6 + h + 1 for h in range(6)] for p in range(7)]
+        clauses += [[-(p * 6 + h + 1), -(q * 6 + h + 1)] for h in range(6) for p in range(7) for q in range(p + 1, 7)]
+        # Last, and longer than two: the loop variables of the setup still name the last clause.
+        clauses.append([1, 2, 3])
+        total = 2100 + 126
+        token = CountingToken()
+        with mock.patch.object(cdcl_module, "normalise_formula", spy_normalise):
+            _, stats = cdcl(clauses, return_stats=True, cancel_token=token)
+
+        self.assertEqual(len(pairs), total)
+        self.assertEqual(stats["status"], "UNSAT")
+        # Checks: before the formula is read (no list yet), at setup index 0
+        # (all alive), at setup index 2048 (the pairs read so far are freed
+        # already, #545), then in the search (none alive).
+        self.assertEqual(token.alive[:3], [0, total, total - 2048])
+        self.assertGreater(len(token.alive), 3)
+        self.assertEqual(token.alive[-1], 0)
+
     def test_solving_never_changes_the_callers_clauses(self):
         # Sharing the cleaned list is safe only because it is never the caller's
         # list: propagation swaps literals inside a clause's list. The sparse

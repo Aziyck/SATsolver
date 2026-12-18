@@ -34,6 +34,37 @@ if ! sha256sum --check --status "$hashes" 2>/dev/null; then
   fi
 fi
 
+# PyPy, for the checks that CI runs under PyPy (the "Solvers under PyPy" job
+# in .github/workflows/ci.yml, PyPy 3.10). The newest stable PyPy 3.10 comes
+# from downloads.python.org, which the environment's network must allow. A
+# failed install warns and does not stop the session, as above.
+pypy_dir="$HOME/.cache/wizsat-pypy"
+if [ ! -x "$pypy_dir/bin/pypy3" ]; then
+  if url=$(curl -fsSL https://downloads.python.org/pypy/versions.json | python3 -c '
+import json, sys
+for release in json.load(sys.stdin):
+    if release["stable"] and release["python_version"].startswith("3.10."):
+        for f in release["files"]:
+            if f["platform"] == "linux" and f["arch"] == "x64":
+                print(f["download_url"])
+                sys.exit()
+sys.exit(1)
+') && [ -n "$url" ] && rm -rf "$pypy_dir" && mkdir -p "$pypy_dir" \
+     && curl -fsSL "$url" | tar -xz -C "$pypy_dir" --strip-components=1; then
+    :
+  else
+    rm -rf "$pypy_dir"
+    echo "WARNING: the PyPy install failed; the PyPy checks run only in CI." >&2
+    echo "Allow the host downloads.python.org in this environment's network settings." >&2
+  fi
+fi
+if [ -x "$pypy_dir/bin/pypy3" ]; then
+  # Claude Code sources CLAUDE_ENV_FILE before each Bash command: `pypy3` is on PATH there.
+  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+    echo "export PATH=\"$pypy_dir/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+  fi
+fi
+
 # Make a missing FastAPI fail the API tests instead of skipping them.
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   echo 'export WIZSAT_REQUIRE_API_TESTS=1' >> "$CLAUDE_ENV_FILE"

@@ -930,6 +930,111 @@ search on other formulas ([Two-literal clauses](#two-literal-clauses-opt-3-151))
   child, OPT-10 lowers the peak further. CDCL still keeps the literal lists
   of the two-literal clauses during the search (#545).
 
+### A wider comparison
+
+The same two commits ran 29 cases: the 12 above, more sizes, the other
+problems (graph colouring, Hamiltonian path, clique, independent set) and
+WalkSAT and ProbSAT as a control, which the plan did not change. Each run
+had a fresh process, 120 s limit (300 s for 3-SAT n=250), nothing else
+running, `WIZSAT_MAX_CLAUSES=3000000` for 110-Queens. Before and after took
+turns, case by case. Measured on 2026-12-18, the same machine as above.
+
+Memory is the peak (`VmHWM`) of that process, which also builds the
+formula, so the formula itself is part of every peak; "after building"
+is the peak just before the solve. Two "after" columns:
+
+- **Solve job:** `run_solver()` with the caller keeping its formula, as a
+  solve job on CPython does.
+- **Solver child:** `run_solver(..., hand_over=True)`, as the solver child
+  does since OPT-10 (a PyPy job, or a benchmark with **Measure memory** on).
+  Before the plan, the child held the formula twice, so its "before" is the
+  same as the solve job's.
+
+"Change" is after against before: a negative number is faster or smaller.
+
+#### Time and search
+
+| Instance | Solver | Clauses | Status | Before | After | Change | Conflicts before / after | Propagations or flips, same? |
+|---|---|---:|---|---:|---:|---:|---:|---|
+| 3-SAT n=150 r=4.26 | CDCL | 639 | SAT | 0.02 s | 0.02 s | -20% | 169 | yes |
+| 3-SAT n=200 r=4.26 | CDCL | 852 | SAT | 4.50 s | 3.83 s | -15% | 13,417 | yes |
+| 3-SAT n=250 r=4.26 (UNSAT) | CDCL | 1,065 | UNSAT | 55.81 s | 51.06 s | -9% | 101,834 | yes |
+| 3-SAT n=120 r=5.5 | CDCL | 660 | UNSAT | 0.02 s | 0.02 s | +10% | 172 | yes |
+| Sudoku 16x16 40% | CDCL | 123,238 | SAT | 0.43 s | 0.27 s | -37% | 16 | yes |
+| Sudoku 25x25 40% | CDCL | 750,875 | SAT | 28.40 s | 19.07 s | -33% | 40,804 | yes |
+| 40-Queens | CDCL | 103,520 | SAT | 0.28 s | 0.17 s | -39% | 220 | yes |
+| 60-Queens | CDCL | 352,880 | SAT | 1.26 s | 0.63 s | -50% | 409 | yes |
+| 3-coloring G(60,d=4.5) | CDCL | 645 | UNSAT | 0.01 s | 0.00 s | -19% | 33 | yes |
+| 3-SAT n=100, DLIS | CDCL | 426 | SAT | 0.01 s | 0.01 s | +12% | 25 | yes |
+| 3-SAT n=100 | DPLL | 426 | SAT | 0.12 s | 0.10 s | -23% | 2,549 | yes |
+| 25-Queens | DPLL | 24,825 | SAT | 1.87 s | 1.30 s | -31% | 7,255 | yes |
+| Sudoku 9x9 (example) | CDCL | 11,775 | SAT | 0.02 s | 0.02 s | -33% | 0 | yes |
+| Sudoku 25x25 30% seed 2 | CDCL | 750,813 | SAT | 7.74 s | 4.52 s | -42% | 7,719 | yes |
+| 80-Queens | CDCL | 840,640 | SAT | 3.11 s | 1.32 s | -58% | 400 | yes |
+| 110-Queens | CDCL | 2,194,280 | SAT | 7.61 s | 3.45 s | -55% | 409 | yes |
+| 3-SAT n=300 planted | CDCL | 1,278 | SAT | 0.26 s | 0.26 s | -2% | 1,340 | yes |
+| 3-SAT n=200 r=4.0 | CDCL | 800 | SAT | 0.25 s | 0.28 s | +12% | 1,490 | yes |
+| 4-coloring G(150,d=6) | CDCL | 2,850 | SAT | 0.01 s | 0.01 s | -43% | 0 | yes |
+| 3-coloring G(100,d=4.6) | CDCL | 1,090 | UNSAT | 0.03 s | 0.02 s | -38% | 129 | yes |
+| Hamiltonian path G(14,d=4) | CDCL | 4,214 | SAT | 0.01 s | 0.01 s | -30% | 42 | yes |
+| Clique k=6 G(40,d=12) | CDCL | 21,486 | UNSAT | 7.25 s | 5.95 s | -18% | 6,518 | yes |
+| Independent set k=22 G(60,d=3) | CDCL | 96,382 | SAT | 0.17 s | 0.09 s | -50% | 0 | yes |
+| 30-Queens | DPLL | 43,240 | TIMEOUT | 120.00 s | 120.00 s | 0% | 336,436 / 541,607 | no (12,431,280 / 19,665,742) |
+| Sudoku 9x9 (example) | DPLL | 11,775 | SAT | 0.01 s | 0.01 s | -3% | 0 | yes |
+| 3-SAT n=400 r=4.2 | WalkSAT | 1,680 | UNKNOWN | 3.34 s | 3.29 s | -2% | - | yes |
+| 3-SAT n=400 r=4.2 | ProbSAT | 1,680 | UNKNOWN | 3.10 s | 3.26 s | +5% | - | yes |
+| 100-Queens | WalkSAT | 1,646,800 | SAT | 4.30 s | 4.94 s | +15% | - | no (5,467 / 11,622) |
+
+#### Memory, MiB
+
+| Instance | Solver | Literals | After building the formula | Peak before | Peak after (solve job) | Change | Peak after (solver child, hand-over) | Change |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 3-SAT n=150 r=4.26 | CDCL | 1,917 | 19.8 | 19.6 | 19.8 | +1% | 17.9 | -8% |
+| 3-SAT n=200 r=4.26 | CDCL | 2,556 | 17.7 | 21.7 | 21.3 | -2% | 21.2 | -2% |
+| 3-SAT n=250 r=4.26 (UNSAT) | CDCL | 3,195 | 17.9 | 27.9 | 27.1 | -3% | 26.9 | -4% |
+| 3-SAT n=120 r=5.5 | CDCL | 1,980 | 17.7 | 18.0 | 17.9 | 0% | 17.8 | -1% |
+| Sudoku 16x16 40% | CDCL | 249,958 | 35.9 | 111.0 | 108.2 | -3% | 97.7 | -12% |
+| Sudoku 25x25 40% | CDCL | 1,515,875 | 127.6 | 439.4 | 317.4 | -28% | 254.0 | -42% |
+| 40-Queens | CDCL | 208,560 | 33.2 | 68.5 | 47.6 | -30% | 38.8 | -43% |
+| 60-Queens | CDCL | 709,240 | 69.9 | 187.8 | 116.8 | -38% | 87.4 | -53% |
+| 3-coloring G(60,d=4.5) | CDCL | 1,350 | 17.7 | 18.1 | 18.0 | -1% | 17.9 | -1% |
+| 3-SAT n=100, DLIS | CDCL | 1,278 | 17.7 | 17.9 | 17.8 | 0% | 17.8 | -1% |
+| 3-SAT n=100 | DPLL | 1,278 | 17.7 | 17.9 | 17.8 | 0% | - | - |
+| 25-Queens | DPLL | 50,225 | 21.3 | 25.9 | 26.1 | 0% | - | - |
+| Sudoku 9x9 (example) | CDCL | 24,087 | 19.3 | 24.1 | 22.7 | -6% | 21.8 | -9% |
+| Sudoku 25x25 30% seed 2 | CDCL | 1,515,813 | 127.8 | 433.7 | 312.4 | -28% | 249.0 | -43% |
+| 80-Queens | CDCL | 1,687,520 | 141.2 | 419.9 | 246.5 | -41% | 175.7 | -58% |
+| 110-Queens | CDCL | 4,400,440 | 339.0 | 1,079.9 | 640.2 | -41% | 455.2 | -58% |
+| 3-SAT n=300 planted | CDCL | 3,834 | 18.0 | 19.2 | 19.0 | -1% | 18.7 | -2% |
+| 3-SAT n=200 r=4.0 | CDCL | 2,400 | 17.8 | 18.8 | 18.7 | -1% | 18.6 | -1% |
+| 4-coloring G(150,d=6) | CDCL | 6,000 | 18.1 | 19.4 | 19.0 | -2% | 18.8 | -4% |
+| 3-coloring G(100,d=4.6) | CDCL | 2,280 | 17.8 | 18.5 | 18.2 | -1% | 18.1 | -2% |
+| Hamiltonian path G(14,d=4) | CDCL | 8,764 | 18.2 | 20.0 | 19.3 | -3% | 19.0 | -5% |
+| Clique k=6 G(40,d=12) | CDCL | 43,200 | 20.9 | 33.4 | 28.8 | -14% | 26.9 | -19% |
+| Independent set k=22 G(60,d=3) | CDCL | 194,040 | 31.9 | 63.7 | 44.7 | -30% | 36.7 | -42% |
+| 30-Queens | DPLL | 87,320 | 24.4 | 32.1 | 32.1 | 0% | - | - |
+| Sudoku 9x9 (example) | DPLL | 24,087 | 19.3 | 22.8 | 22.7 | 0% | - | - |
+| 3-SAT n=400 r=4.2 | WalkSAT | 5,040 | 17.9 | 18.5 | 18.5 | 0% | - | - |
+| 3-SAT n=400 r=4.2 | ProbSAT | 5,040 | 18.0 | 18.6 | 18.6 | 0% | - | - |
+| 100-Queens | WalkSAT | 3,303,400 | 259.0 | 722.3 | 722.1 | 0% | - | - |
+
+- The conflicts and the propagations are the same before and after on
+  every case that finished, so no search changed.
+- The formulas with many two-literal clauses gained the most, in time and
+  memory: N-Queens, Sudoku, independent set and clique. 110-Queens took
+  7.61 s and 1,080 MiB before, 3.45 s and 640 MiB after, and 455 MiB in the
+  solver child.
+- Random 3-SAT and the small graph formulas have no or few two-literal
+  clauses: their time moved within the run-to-run spread (-15% to +12%), and
+  their memory is mostly the interpreter (about 18 MiB).
+- 30-Queens with DPLL timed out both times, but did 61% more conflicts in
+  the same 120 s (OPT-9).
+- WalkSAT and ProbSAT have no seed by default, so their flips differ from
+  run to run on the same code (60-Queens, WalkSAT, two runs on `main`:
+  2,043 and 2,784 flips). Their times and memory did not change.
+- In the solver child, CDCL still keeps the literal lists of the two-literal
+  clauses (#545), so these peaks can go lower.
+
 ## Ideas for later
 
 - A benchmark of the clause encodings on large instances (`amo_encoding`,

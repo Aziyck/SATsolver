@@ -268,7 +268,12 @@ nothing.
 
 The page then lists the benchmarks of the file, each with its label. Under a
 label, "Dropped settings" names each setting that this copy of WizSAT no
-longer knows, for example `solvers.1.options.noise`. A benchmark that cannot
+longer knows, for example `solvers.1.options.noise`. It also names each choice
+that a setting no longer offers, with the old value, for example
+`solvers.0.options.branching=old_name`: that setting gets its default. A
+benchmark saved with PyPy opens with Python on a computer without PyPy. Its
+entry says "PyPy was not found on this server", and the note in the builder
+says it too. A benchmark that cannot
 run here shows its reason in red. The reason is an unknown solver or problem,
 or a value that is out of range. The other
 benchmarks of the file stay usable.

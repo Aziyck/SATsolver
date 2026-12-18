@@ -1436,6 +1436,51 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
         self.assertEqual(refused.status_code, 422)
         self.assertEqual(cleaned.blocked, refused.json()["message"])
 
+    def test_a_removed_choice_value_is_reset_to_its_default_and_named_with_its_old_value(self):
+        # #483: a value one choice field no longer offers must not make the whole benchmark unusable.
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][0]["options"] = {"branching": "old_name", "phase": "negative"}
+        cleaned = self.clean(request)
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.request["solvers"][0]["options"]["branching"], "vsids")
+        self.assertEqual(cleaned.request["solvers"][0]["options"]["phase"], "negative")
+        self.assertEqual(cleaned.dropped, ["solvers.0.options.branching=old_name"])
+        self.assertEqual(request["solvers"][0]["options"]["branching"], "old_name")
+
+    def test_a_removed_choice_value_of_a_problem_field_is_reset_and_the_rest_of_a_sweep_kept(self):
+        for value, expected, dropped in (
+            ("ladder", "pairwise", "segments.0.amo_encoding=ladder"),
+            ("binary,ladder", "binary", "segments.0.amo_encoding=ladder"),
+            (["ladder", "product", "split"], ["product"], "segments.0.amo_encoding=ladder,split"),
+        ):
+            with self.subTest(value=value):
+                cleaned = self.clean({**self.VALID, "segments": [{"size": "4", "amo_encoding": value}]})
+                self.assertIsNone(cleaned.blocked)
+                self.assertEqual(cleaned.dropped, [dropped])
+                self.assertEqual(cleaned.request["segments"][0]["amo_encoding"], expected)
+
+    def test_a_wrong_value_of_another_kind_still_blocks(self):
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][1]["options"]["max_flips"] = -5
+        cleaned = self.clean(request)
+        self.assertIsNotNone(cleaned.blocked)
+        self.assertIn("solvers.1.options.max_flips", cleaned.blocked)
+        self.assertEqual(cleaned.dropped, [])
+
+    def test_pypy_on_a_server_without_pypy_opens_with_python_and_says_so(self):
+        # #477: a colleague without PyPy still gets the benchmark; only the speed differs.
+        from sat_web.api import clean_benchmark_request
+
+        request = {**self.VALID, "interpreter": "pypy"}
+        cleaned = self.clean(request)
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.request["interpreter"], "python")
+        self.assertEqual(cleaned.dropped, ["interpreter=pypy"])
+        with_pypy = clean_benchmark_request(request, pypy_available=True)
+        self.assertIsNone(with_pypy.blocked)
+        self.assertEqual(with_pypy.request["interpreter"], "pypy")
+        self.assertEqual(with_pypy.dropped, [])
+
     def test_a_new_job_request_is_not_cleaned(self):
         # Only the import and Rerun drop unknown settings (plan MUST NOT 2).
         with_option = json.loads(json.dumps(self.VALID))

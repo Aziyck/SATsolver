@@ -9,7 +9,7 @@ import { useCatalog } from "../api/queries";
 import type { ManifestBenchmark, ManifestImport } from "../api/types";
 import { JobCard } from "../components/JobsDrawer";
 import { formatCount } from "../lib/format";
-import { interpreterOf } from "../lib/interpreter";
+import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 
 // FileReader, not File.text(): jsdom (the component tests) has no File.text().
 function readText(file: File) {
@@ -107,6 +107,11 @@ export default function BenchmarksPage() {
                   {entry.dropped.length > 0 && (
                     <Text size="sm" c="dimmed">
                       Dropped settings: {entry.dropped.join(", ")}
+                    </Text>
+                  )}
+                  {entry.dropped.includes(PYPY_NOT_FOUND) && (
+                    <Text size="sm" c="dimmed">
+                      {PYPY_NOT_FOUND_NOTE}
                     </Text>
                   )}
                   {entry.blocked === null && (

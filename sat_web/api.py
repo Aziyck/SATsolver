@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import Any, Collection, Literal
+from typing import Any, Collection, Iterable, Literal
 from urllib.parse import urlsplit
 
 from anyio import create_task_group
@@ -39,7 +39,7 @@ from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
-from sat_core.params import ParamError
+from sat_core.params import ParamError, ParamField
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
@@ -112,6 +112,38 @@ def _known_keys(part: dict[str, Any], known: Collection[str], prefix: str, dropp
     return {key: value for key, value in part.items() if key in known}
 
 
+def _known_choices(fields: Iterable[ParamField], values: dict[str, Any], prefix: str, dropped: list[str]) -> dict[str, Any]:
+    """`values` with each choice value its field no longer offers removed; an empty choice falls back to the default.
+
+    A removed choice value would block a whole old benchmark, though the user can pick another in a second (#483).
+    Each one goes into `dropped` as "<path>=<old values>". Other wrong values are left for validation to report.
+    """
+
+    cleaned = dict(values)
+    for spec_field in fields:
+        value = values.get(spec_field.name)
+        if spec_field.kind != "choice" or spec_field.name not in values or value is None:
+            continue
+        # The shapes the parser reads: one value, a list, or "a,b" text for a sweepable field (sweep_candidates).
+        if isinstance(value, list):
+            items = value
+        elif isinstance(value, str) and spec_field.sweepable and "," in value:
+            items = [item.strip() for item in value.split(",") if item.strip()]
+        else:
+            items = [value]
+        allowed = spec_field.choice_values()
+        unknown = [item for item in items if str(item) not in allowed]
+        if not unknown:
+            continue
+        kept = [item for item in items if str(item) in allowed]
+        dropped.append(f"{prefix}.{spec_field.name}={','.join(str(item) for item in unknown)}")
+        if not kept:
+            cleaned[spec_field.name] = spec_field.default
+        else:
+            cleaned[spec_field.name] = kept if isinstance(value, list) else ",".join(str(item) for item in kept)
+    return cleaned
+
+
 def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
     """Drop unknown keys from every part of the request; block on an unknown solver or problem name.
 
@@ -125,9 +157,11 @@ def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
     problem_keys = cleaned.get("problems") or ([cleaned["problem"]] if cleaned.get("problem") else [])
     # None: the known fields cannot be told, so the segments are left for validation to judge.
     field_names: set[str] | None = set() if isinstance(problem_keys, list) and problem_keys else None
+    problem_fields: dict[str, ParamField] = {}
     for key in problem_keys if isinstance(problem_keys, list) else []:
         try:
-            field_names.update(spec_field.name for spec_field in get_problem(key).fields)
+            problem_fields.update((spec_field.name, spec_field) for spec_field in get_problem(key).fields)
+            field_names.update(problem_fields)
         except (ValueError, TypeError):
             blocked.append(f"Unknown problem: {key}")
             field_names = None
@@ -139,7 +173,8 @@ def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
             if not isinstance(segment, dict):
                 return segment
             dropped.extend(f"{prefix}.{name}" for name in segment if name not in field_names)
-            return {name: value for name, value in segment.items() if name in field_names}
+            known = {name: value for name, value in segment.items() if name in field_names}
+            return _known_choices(problem_fields.values(), known, prefix, dropped)
 
         raw = cleaned[segment_key]
         cleaned[segment_key] = (
@@ -161,7 +196,8 @@ def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
             if spec is not None and isinstance(entry, dict) and isinstance(entry.get("options"), dict):
                 names = {spec_field.name for spec_field in spec.fields}
                 dropped.extend(f"solvers.{index}.options.{option}" for option in entry["options"] if option not in names)
-                entry = {**entry, "options": {option: value for option, value in entry["options"].items() if option in names}}
+                options = {option: value for option, value in entry["options"].items() if option in names}
+                entry = {**entry, "options": _known_choices(spec.fields, options, f"solvers.{index}.options", dropped)}
             solvers.append(entry)
         cleaned["solvers"] = solvers
     if isinstance(cleaned.get("rules"), list):
@@ -192,6 +228,10 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     if not isinstance(request, dict):
         return CleanedRequest(request, [], "the benchmark request must be an object")
     result = _without_unknown_settings(request)
+    if result.request.get("interpreter") == "pypy" and not pypy_available:
+        # A colleague without PyPy still gets the benchmark; only the speed differs (#477).
+        result.request = {**result.request, "interpreter": "python"}
+        result.dropped.append("interpreter=pypy")
     if result.blocked is None:
         try:
             normalized, _ = validate_job("benchmark", result.request, None, pypy_available)

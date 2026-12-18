@@ -533,6 +533,11 @@ The answer has one entry per benchmark: its `label`, the normalized `request` (e
   `segments.0.sizee` for a misspelled field. The benchmark still opens, and the
   field takes its default. A clean file gives `[]` for every benchmark: read
   this list as the spell check of the file.
+  A choice value that the field no longer offers (a removed CDCL `branching`,
+  for example) is listed with its old value, `solvers.0.options.branching=old_name`.
+  The field then takes its default, or keeps the other values of its sweep.
+  `"interpreter": "pypy"` on a server without PyPy is listed as
+  `interpreter=pypy`, and the benchmark opens with Python.
 - `blocked` is `null` when the benchmark can open. Otherwise it is the
   reason: an unknown solver or problem, or a value out of range.
 - A file that is not a manifest gets 422 with one message and no list.

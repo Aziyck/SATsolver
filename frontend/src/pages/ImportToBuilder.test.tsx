@@ -59,12 +59,12 @@ const testCatalog = catalog({
 });
 
 /** Stub the server: the manifest and the plan answer fine, the plan refuses a negative time limit as the server does, and every call is logged. */
-function stubServer() {
+function stubServer(reply: ManifestImport = manifest) {
   const calls: Array<{ method: string; url: string; body: { request: Record<string, unknown> } }> = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ method: init?.method ?? "GET", url, body });
-    if (url === "/api/benchmarks/manifest") return new Response(JSON.stringify(manifest));
+    if (url === "/api/benchmarks/manifest") return new Response(JSON.stringify(reply));
     if (url === "/api/benchmarks/plan") {
       if (Number(body.request.timeout) < 0) {
         return new Response(JSON.stringify({ detail: "Fix the highlighted fields.", errors: { timeout: "must not be negative" } }), { status: 422 });
@@ -114,6 +114,24 @@ describe("Opening an imported benchmark in the builder", () => {
     const note = screen.getByRole("note");
     expect(note.textContent).toContain("Imported from J8");
     expect(note.textContent).toContain("solvers.0.options.noise");
+  });
+
+  it("says in the list and in the builder that PyPy was not found (#477)", async () => {
+    const entry = manifest.benchmarks[0];
+    const dropped = [...origin.dropped, "interpreter=pypy"];
+    const withPypy: ManifestImport = {
+      ...manifest,
+      benchmarks: [{ ...entry, request: { ...entry.request, interpreter: "python", imported_from: { ...origin, dropped } }, dropped }],
+    };
+    stubServer(withPypy);
+    renderApp();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [new File(["{}"], "manifest.json", { type: "application/json" })] } });
+    const card = (await screen.findByText("J8")).closest<HTMLElement>("[data-manifest-entry]")!;
+    expect(within(card).getByText(/PyPy was not found on this server/)).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Open in builder" }));
+    expect((await screen.findByRole("note")).textContent).toContain("PyPy was not found on this server");
   });
 
   it("starts the edited benchmark with imported_from in its request", async () => {

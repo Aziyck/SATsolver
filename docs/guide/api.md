@@ -166,7 +166,11 @@ of the manifest and `id` of each benchmark, and ignores every other key.
 The entries come in the order of the manifest. Each request is cleaned with
 the rule Rerun uses: a key this server does not know (a top-level key, a
 segment field, a solver entry key, a solver option or a limit rule key) is
-removed and named in `dropped`. An open entry's request is the normalized
+removed and named in `dropped`. A choice value that its field no longer
+offers is removed too, and `dropped` names it as `<path>=<old value>`, such as
+`solvers.0.options.branching=old_name`; the field takes its default when no
+value is left. On a server without PyPy, `"interpreter": "pypy"` becomes
+`"python"` and `dropped` gets `interpreter=pypy`. An open entry's request is the normalized
 request: the one `POST /api/jobs` stores for the same benchmark. So the client
 reads one shape, and no shorthand of the file:
 
@@ -511,7 +515,7 @@ number: a live line with a number above the last line of the full log is new.
 |---|---|
 | `POST /api/jobs/{id}/cancel` | stop a queued or running job (cooperative first, forced after 3 s) |
 | `POST /api/jobs/{id}/skip` | benchmarks: mark the current run SKIPPED and continue |
-| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first; for a benchmark, every unknown key is dropped too: top-level keys, segment fields, solver entry keys and limit rule keys (`clean_benchmark_request`, the rule the manifest import uses). A new request to `POST /api/jobs` is not cleaned: an unknown setting there is a 422 |
+| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first; for a benchmark, every unknown key is dropped too: top-level keys, segment fields, solver entry keys and limit rule keys, and a choice value the field no longer offers is reset to its default (`clean_benchmark_request`, the rule the manifest import uses). A new request to `POST /api/jobs` is not cleaned: an unknown setting there is a 422 |
 | `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs; 404 when it is unknown or another request deleted it first) |
 | `POST /api/jobs/clear` | body `{"kinds": ["solve", ...], "ids": [1, 2, ...]}`, both optional: delete the finished jobs of those kinds, only those in `ids` when it is given; returns `{"deleted": [ids]}`. An id of an active, unknown or already deleted job is skipped. **Delete finished** on the Jobs page sends the ids of the finished jobs that the list shows |
 | `POST /api/jobs/reset-numbering` -> 204 | make the next job J1 again and compact the database file; 409 while any job exists (ids are otherwise never reused) |

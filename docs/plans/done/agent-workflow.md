@@ -5,7 +5,7 @@
   [README.md](../README.md), `AGENTS.md` and `CLAUDE.md`.
 - **Written:** 2026-10-23, against commit `189c2bf`
 - **Related:** [2026-10-16 audit](../../reviews/2026-10-16-audit.md),
-  [solver optimisations](../solver-optimisations.md),
+  [solver optimisations](solver-optimisations.md),
   [PyPy solver runner](pypy-solver-runner.md), [run metadata](run-metadata.md),
   [memory measurement](memory-measurement.md)
 

@@ -884,6 +884,52 @@ The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
 literals), but the run was only about 3% faster. On the satisfiable
 instances the search took a different, longer path.
 
+## The plan's total gain (solver-optimisations, OPT-8)
+
+The plan [solver-optimisations](../plans/done/solver-optimisations.md)
+closed on 2026-12-18. Its kept tasks were OPT-2 (slots), OPT-3
+(two-literal clauses), OPT-7 and OPT-10 (fewer copies of the formula) and
+OPT-9 (the DPLL scan). OPT-1, OPT-5 and OPT-12 were dropped, and OPT-6
+profiled DPLL and WalkSAT.
+
+Measured on 2026-12-18: Linux cloud container with 4 cores, CPython
+3.13.18, `scripts/solver_timings.py` with a 300 s limit, nothing else
+running. It ran once at commit `b1a21ab` (before the plan's first commit)
+and once at `main` (`e77c7b9`). Both runs used the script of `main`, which
+prints the propagations:
+
+| Instance | Solver | Before | After | Propagations per second, before -> after |
+|---|---|---:|---:|---:|
+| 3-SAT n=150 ratio 4.26 | CDCL | 0.02 s | 0.02 s | 304,236 -> 333,017 |
+| 3-SAT n=200 ratio 4.26 | CDCL | 3.89 s | 4.44 s | 168,774 -> 147,722 |
+| 3-SAT n=250 ratio 4.26 (UNSAT) | CDCL | 53.11 s | 57.29 s | 107,889 -> 100,016 |
+| 3-SAT n=120 ratio 5.5 (UNSAT) | CDCL | 0.02 s | 0.02 s | 320,527 -> 321,413 |
+| Sudoku 16x16, 40% givens | CDCL | 0.35 s | 0.27 s | 15,252 -> 20,082 |
+| Sudoku 25x25, 40% givens | CDCL | 29.54 s | 18.39 s | 107,828 -> 173,179 |
+| 40-Queens | CDCL | 0.35 s | 0.27 s | 42,924 -> 55,818 |
+| 60-Queens | CDCL | 1.92 s | 0.67 s | 21,804 -> 63,063 |
+| 3-coloring G(60, d=4.5) (UNSAT) | CDCL | 0.01 s | 0.01 s | 314,224 -> 461,651 |
+| 3-SAT n=100, CDCL DLIS | CDCL | 0.02 s | 0.01 s | 49,075 -> 64,270 |
+| 3-SAT n=100 | DPLL | 0.16 s | 0.12 s | 410,963 -> 580,420 |
+| 25-Queens | DPLL | 2.60 s | 1.40 s | 92,186 -> 170,450 |
+
+The conflicts and the propagations are the same before and after on every
+case, so the plan did not change these searches. OPT-3 can change the
+search on other formulas ([Two-literal clauses](#two-literal-clauses-opt-3-151)).
+
+- The structured formulas gained the most: Sudoku 25x25 is 38% faster,
+  60-Queens 65% and 25-Queens with DPLL 46%. Their two-literal clauses no
+  longer have watches (OPT-3), and DPLL skips satisfied clauses (OPT-9).
+- Random 3-SAT has no two-literal clauses, so it gains nothing. The table
+  shows it 8-14% slower, but run-to-run spread explains that. The two cases
+  ran again, before and after taking turns, on the same day: n=200 took
+  4.40-4.65 s before and 3.68-4.52 s after (three runs each), n=250 took
+  55.38 s and 60.69 s before, 51.67 s and 54.17 s after.
+- Memory: OPT-2, OPT-7 and OPT-3 took the peak of a CDCL solve of 110-Queens
+  from 1,080 MB to 640 MB, 41% lower ([Memory](#memory) has each step). In the solver
+  child, OPT-10 lowers the peak further. CDCL still keeps the literal lists
+  of the two-literal clauses during the search (#545).
+
 ## Ideas for later
 
 - A benchmark of the clause encodings on large instances (`amo_encoding`,

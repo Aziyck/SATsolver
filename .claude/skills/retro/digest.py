@@ -89,8 +89,12 @@ def digest(lines, width):
         attachment = entry.get("attachment")
         if entry.get("type") == "attachment" and isinstance(attachment, dict):
             # A relay that arrives during a turn is stored as a queued command (#569).
-            if attachment.get("type") == "queued_command":
-                text = typed_text(attachment.get("prompt"))
+            # The same filters as a user message: a subagent's or flagged prompt is not the owner's.
+            subagent = any(entry.get(key) for key in SUBAGENT_KEYS)
+            if attachment.get("type") == "queued_command" and not subagent and not entry.get("isMeta"):
+                prompt = attachment.get("prompt")
+                parts = (typed_text(b) for b in (prompt if isinstance(prompt, list) else [prompt]))
+                text = " ".join(p for p in parts if p)
                 if text:
                     yield f"{number:>5} OWNER: {text[:width]}"
             continue

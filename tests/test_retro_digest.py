@@ -183,6 +183,15 @@ class DigestTests(unittest.TestCase):
         other = json.dumps({"type": "attachment", "attachment": {"type": "file", "prompt": self.RELAY}})
         self.assertEqual(self.rows([queued, other]), ["    1 OWNER: I updated the environment"])
 
+    def test_a_queued_command_gets_the_filters_of_a_user_message(self):
+        def queued(prompt, **flags):
+            return json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt}, **flags})
+
+        blocks = [{"type": "text", "text": "please stop"}, {"type": "image"}]
+        self.assertEqual(self.rows([queued(blocks)]), ["    1 OWNER: please stop"])
+        for flags in ({"isSidechain": True}, {"agent_id": "a1"}, {"isMeta": True}):
+            self.assertEqual(self.rows([queued("subagent text", **flags)]), [], flags)
+
 
 class SkillPromptTests(unittest.TestCase):
     """The subagent prompt in SKILL.md step 1 reads cloud sessions by the same rules."""

@@ -202,6 +202,20 @@ describe("merging the rows of compared benchmarks", () => {
     expect(isGraphSuite(own.rows)).toBe(false);
   });
 
+  it("adds the problem to every row when a compared benchmark is the graph suite (#134)", () => {
+    const single = { jobId: 7, label: "J7", rows: [row({ problem: "graph_coloring", params: { n: 5 } })] };
+    const suite = { jobId: 3, label: "J3", rows: [row({ problem: "clique", params: { n: 5 } }), row({ problem: "graph_coloring", params: { n: 5 } })] };
+
+    expect(mergeBenchmarks(single, [suite]).map((item) => item.params.problem)).toEqual(["graph_coloring", "clique", "graph_coloring"]);
+  });
+
+  it("adds no problem when every compared benchmark has the same single problem", () => {
+    const first = { jobId: 7, label: "J7", rows: [row({ problem: "clique" })] };
+    const second = { jobId: 8, label: "J8", rows: [row({ problem: "clique" })] };
+
+    expect(mergeBenchmarks(first, [second]).every((item) => !("problem" in item.params))).toBe(true);
+  });
+
   it("does not change the rows it is given", () => {
     mergeBenchmarks(own, [other]);
 

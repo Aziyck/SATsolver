@@ -367,7 +367,10 @@ benchmark and keeps the rows so far.
   contradicts the known expected answer. The Runs tab can filter to them.
 - **Compare with other benchmarks**: pick earlier benchmarks to show their
   rows next to these ones, in the charts and the table (each benchmark is
-  labelled by its job, such as J4).
+  labelled by its job, such as J4). When the rows hold more than one
+  problem, for example when one of the benchmarks is a graph suite, the
+  problem becomes a chart parameter and the Runs table shows a Problem
+  column. A compared benchmark that is deleted leaves the comparison.
 - **Charts** tab:
   - **X axis**: any parameter that varies (or the case number);
   - **Split into panels by**: a second parameter, one small chart per value;

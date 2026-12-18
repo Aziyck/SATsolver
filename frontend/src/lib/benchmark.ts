@@ -195,11 +195,12 @@ export function isGraphSuite(rows: readonly BenchmarkRow[]): boolean {
  * The rows of a benchmark and of the benchmarks compared with it, as one list
  * for the charts and the Runs table: the own rows first, each row labelled with
  * its benchmark (`benchmark_label`) and carrying the id of its job (`job_id`).
- * The problem (for a graph suite) and the benchmark (when comparing) are added
- * to `params`, so they can be a chart axis like any parameter.
+ * The problem (when the merged rows hold more than one, as a graph suite does) and
+ * the benchmark (when comparing) are added to `params`, so they can be a chart axis
+ * like any parameter. A compared suite counts too, not only the own rows (#134).
  */
 export function mergeBenchmarks(own: BenchmarkRows, compared: readonly BenchmarkRows[]): BenchmarkRow[] {
-  const suite = isGraphSuite(own.rows);
+  const suite = isGraphSuite([own, ...compared].flatMap((benchmark) => benchmark.rows));
   const comparing = compared.length > 0;
   return [own, ...compared].flatMap((benchmark) =>
     benchmark.rows.map((row) => ({

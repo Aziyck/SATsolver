@@ -106,6 +106,7 @@ export default function BenchmarkBuilder() {
     placeholderData: keepPreviousData,
     retry: false,
   });
+  const planIsCurrent = debounced === request && plan.isSuccess && !plan.isFetching && !plan.isPlaceholderData;
   const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
   const errors = { ...(plan.error instanceof ApiError ? plan.error.errors : {}), ...submitErrors };
   const createJob = useCreateJob();
@@ -151,14 +152,23 @@ export default function BenchmarkBuilder() {
               ))}
             </Menu.Dropdown>
           </Menu>
-          <Tooltip label={plan.error ? "Fix the highlighted fields first: a manifest with errors would not open again" : "Download the form as a manifest file, without starting it"}>
+          <Tooltip
+            label={
+              planIsCurrent
+                ? "Download the form as a manifest file, without starting it"
+                : plan.error && !plan.isFetching && debounced === request
+                  ? "Fix the highlighted fields first: a manifest with errors would not open again"
+                  : "Checking the form..."
+            }
+          >
             {/* Some browsers send no mouse events to a disabled button, so the span carries the hover (#476). */}
             <span>
               <Button
                 variant="default"
                 leftSection={<IconDownload size={16} />}
                 // The import blocks an entry that fails validation, so a form with errors would not open again.
-                disabled={Boolean(plan.error)}
+                // Only a plan of the form as it is now counts: the plan waits 400 ms and keeps the previous answer (#467).
+                disabled={!planIsCurrent}
                 onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
               >
                 Save as manifest

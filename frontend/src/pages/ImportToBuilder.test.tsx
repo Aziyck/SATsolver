@@ -248,6 +248,8 @@ describe("Saving the builder form as a manifest", () => {
     renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My sweep" } });
     fireEvent.change(screen.getByLabelText("Repeats"), { target: { value: "4" } });
+    // The button waits for the plan of the edited form (#467).
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save as manifest" }) as HTMLButtonElement).disabled).toBe(false));
 
     fireEvent.click(screen.getByRole("button", { name: "Save as manifest" }));
 
@@ -278,6 +280,23 @@ describe("Saving the builder form as a manifest", () => {
     fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
     expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
     expect(save().disabled).toBe(true);
+  });
+
+  it("is off from the edit until the plan of that edit returns, then on again (#467)", async () => {
+    stubServer();
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    const save = () => screen.getByRole("button", { name: "Save as manifest" }) as HTMLButtonElement;
+    await waitFor(() => expect(save().disabled).toBe(false));
+
+    // Before the debounced plan has even been asked for, the old valid plan no longer counts.
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "-1" } });
+    expect(save().disabled).toBe(true);
+    expect(await screen.findByText("Fix the highlighted fields")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(/Time limit/), { target: { value: "9" } });
+    expect(save().disabled).toBe(true);
+    await waitFor(() => expect(save().disabled).toBe(false));
+    expect(screen.queryByText("Fix the highlighted fields")).toBeNull();
   });
 
   it("explains on hover why it cannot save (#476)", async () => {

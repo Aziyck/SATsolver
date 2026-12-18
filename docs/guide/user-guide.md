@@ -358,7 +358,9 @@ you leave the page." A reload then opens an empty form, never an older one.
 
 **Save as manifest**, at the top of the builder, downloads the form as a
 `manifest.json` file with one benchmark, and starts nothing. The button is
-greyed out while a field has an error, and its tooltip then says why. The
+greyed out while a field has an error, and its tooltip then says why. It
+is also greyed out for a moment after each change, until the server has
+checked the changed form ("Checking the form..."). The
 name of the form becomes the label of the benchmark. A form without a name, or
 with a name of only spaces, gets the label "Benchmark". Send the
 file to a colleague, or keep it. "Import manifest" on the Benchmarks page lists

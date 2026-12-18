@@ -202,6 +202,13 @@ class SkillPromptTests(unittest.TestCase):
         self.assertNotIn("one at a time", self.prompt)
         self.assertIn("Put the session ID in the name of every file you write", self.prompt)
 
+    def test_readers_start_no_background_command(self):
+        # Comment on #563: a reader's background `cat > /tmp/x` ran on for 18 minutes after its report.
+        self.assertIn(
+            "Do not start background commands; work in the foreground and finish with your report.",
+            self.prompt,
+        )
+
     def test_the_prompt_reads_relayed_owner_messages(self):
         # #569
         self.assertIn('`<cited ... author="user">`', self.prompt)

@@ -17,6 +17,10 @@ runs the same steps on Opus.
 
 ## 1. Pick the item
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 - **An issue (`#12` or `12`):** `gh api repos/{owner}/{repo}/issues/12` and
   its comments `gh api --paginate repos/{owner}/{repo}/issues/12/comments`, then what
   blocks it:

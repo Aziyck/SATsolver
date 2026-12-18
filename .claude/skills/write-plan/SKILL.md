@@ -100,6 +100,10 @@ with line comments, then /write-plan review with this pull request's
 number. After the merge: /write-plan issues <name>.` Stop: the merge is the
 owner's.
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 Report the plan's path, the pull request, the closing task that will end
 its tasks, and what is still open.
 

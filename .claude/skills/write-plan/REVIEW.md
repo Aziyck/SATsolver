@@ -6,6 +6,10 @@ The doc stays a draft; the merge is the owner's.
 
 ## 1. Find the threads
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 1. `gh api repos/{owner}/{repo}/pulls/<PR#> --jq '"\(.state) \(.head.ref)"'`
    and its files `gh api repos/{owner}/{repo}/pulls/<PR#>/files --jq '.[].filename'`.
    The pull request is open and its branch starts with `plan/`; otherwise

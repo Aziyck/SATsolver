@@ -13,6 +13,10 @@ say what it risks.
 
 ## 1. Gather
 
+When the permission check refuses a `gh api` call for the braces in
+`{owner}/{repo}`, write the repository from `git remote get-url origin`
+in their place (`repos/<owner>/<repo>/...`).
+
 - The item. An issue: `gh api repos/{owner}/{repo}/issues/N`, and for a
   plan task the plan section its body links (the plan's problem statement
   or Goal).

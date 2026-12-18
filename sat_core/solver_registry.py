@@ -43,7 +43,9 @@ SOLVER_PYTHON_ENV = "WIZSAT_SOLVER_PYTHON"
 # says where PyPy is; a job runs on PyPy when its request says "pypy".
 INTERPRETERS = ("python", "pypy")
 
-Runner = Callable[[list[list[int]], dict[str, Any], dict[str, Any], Any, Any], tuple[Any, dict[str, Any]]]
+# A runner is called as runner(clauses, options, log_options, event_callback, token, hand_over=False).
+# log_options holds log settings only; hand_over is a run setting that only CDCL uses (OPT-10).
+Runner = Callable[..., tuple[Any, dict[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -266,10 +268,11 @@ for _fields in (CDCL_FIELDS, WALKSAT_FIELDS, PROBSAT_FIELDS):
 # Runners: translate typed options into the solvers' option dicts
 # ---------------------------------------------------------------------------
 
-def _run_cdcl(clauses, options, log_options, event_callback, token):
+def _run_cdcl(clauses, options, log_options, event_callback, token, hand_over=False):
     solver_options = dict(log_options)
     solver_options.update(
         {
+            "hand_over": hand_over,
             "branching": CDCL_BRANCHING[options["branching"]],
             "initial_phase": CDCL_PHASES[options["phase"]],
             "restarts": options["restarts"],
@@ -289,7 +292,7 @@ def _run_cdcl(clauses, options, log_options, event_callback, token):
     )
 
 
-def _run_dpll(clauses, options, log_options, event_callback, token):
+def _run_dpll(clauses, options, log_options, event_callback, token, hand_over=False):
     return dpll(
         clauses,
         cancel_token=token,
@@ -300,7 +303,7 @@ def _run_dpll(clauses, options, log_options, event_callback, token):
 
 
 def _local_search_runner(selection_mode: str) -> Runner:
-    def run(clauses, options, log_options, event_callback, token):
+    def run(clauses, options, log_options, event_callback, token, hand_over=False):
         solver_options = dict(log_options)
         solver_options.update(options)
         solver_options["selection_mode"] = selection_mode
@@ -783,8 +786,6 @@ def run_solver(
 
     # An unknown log level raises here, before a child process starts.
     log_options = log_options_for(log_level, progress_interval or spec.progress_interval)
-    if hand_over:
-        log_options["hand_over"] = True
     python = os.environ.get(SOLVER_PYTHON_ENV, "").strip()
     if python:
         # Imported here: solver_process imports this module, and without the
@@ -822,7 +823,7 @@ def run_solver(
     started = time.perf_counter()
     try:
         with collector_skips_formula():
-            solution, raw_stats = spec.runner(clauses, parsed, log_options, event_callback, token)
+            solution, raw_stats = spec.runner(clauses, parsed, log_options, event_callback, token, hand_over=hand_over)
     except Exception as exc:  # noqa: BLE001 - reported as an ERROR status
         elapsed = time.perf_counter() - started
         message = _error_message(spec, exc)

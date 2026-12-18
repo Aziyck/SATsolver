@@ -23,7 +23,7 @@ from solvers.dpll import dpll
 def failing_solver(key):
     """Temporarily replace a solver by one that raises, to test the ERROR path."""
 
-    def boom(*_args):
+    def boom(*_args, **_kwargs):
         raise RecursionError("maximum recursion depth exceeded")
 
     broken = dataclasses.replace(get_solver(key), runner=boom)
@@ -272,7 +272,7 @@ class FrozenFormulaTests(unittest.TestCase):
 
         seen = {}
 
-        def look(clauses, *_args):
+        def look(clauses, *_args, **_kwargs):
             scanned = tracked_ids()
             seen["scanned"] = [clause for clause in clauses if id(clause) in scanned]
             seen["clauses"] = len(clauses)
@@ -326,7 +326,7 @@ class FrozenFormulaTests(unittest.TestCase):
 FREEZE_REPORTING_CHILD = (
     "import dataclasses, gc, sys\n"
     "from sat_core import solver_process, solver_registry\n"
-    "def report(clauses, *args):\n"
+    "def report(clauses, *args, **kwargs):\n"
     "    scanned = {id(obj) for obj in gc.get_objects()}\n"
     "    count = sum(id(clause) in scanned for clause in clauses)\n"
     "    raise RuntimeError(f'scanned clauses: {count} of {len(clauses)}')\n"
@@ -341,7 +341,7 @@ FREEZE_REPORTING_CHILD = (
 FAILING_DPLL_CHILD = (
     "import dataclasses, sys\n"
     "from sat_core import solver_process, solver_registry\n"
-    "def boom(*args):\n"
+    "def boom(*args, **kwargs):\n"
     "    raise RecursionError('maximum recursion depth exceeded')\n"
     "spec = solver_registry.get_solver('dpll')\n"
     "solver_registry._SOLVERS['dpll'] = dataclasses.replace(spec, runner=boom)\n"

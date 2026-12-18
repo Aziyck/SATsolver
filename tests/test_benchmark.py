@@ -280,10 +280,10 @@ class RunTests(unittest.TestCase):
         # DPLL fails on the first case only.
         real = get_solver("dpll")
 
-        def flaky(clauses, *args):
+        def flaky(clauses, *args, **kwargs):
             if len(clauses) > 1:
                 raise RecursionError("maximum recursion depth exceeded")
-            return real.runner(clauses, *args)
+            return real.runner(clauses, *args, **kwargs)
 
         with mock.patch.dict(solver_registry._SOLVERS, {"dpll": dataclasses.replace(real, runner=flaky)}):
             rows = run_benchmark(plan)

@@ -9,9 +9,15 @@
 - Python API tests start real worker processes; they need
   `pip install -r requirements-dev.txt` and take a few seconds.
 - Cloud sessions get their dependencies from `.claude/hooks/session-start.sh`
-  (pip packages, `frontend/node_modules`, `WIZSAT_REQUIRE_API_TESTS=1`). If a
-  check fails because a package is missing, run that script instead of
-  working around the missing package.
+  (pip packages, `frontend/node_modules`, `WIZSAT_REQUIRE_API_TESTS=1`, and
+  PyPy 3.10 as `pypy3`). If a check fails because a package is missing, run
+  that script instead of working around the missing package.
+- The hook downloads PyPy from `downloads.python.org`, which the cloud
+  environment must allow; when it cannot, it warns and the PyPy checks run
+  only in CI. To run CI's PyPy checks in the session:
+  `pypy3 -m unittest discover -s tests -p test_solver_agreement.py`, and the
+  API test of the "Solvers under PyPy" job in `.github/workflows/ci.yml`
+  with `WIZSAT_TEST_SOLVER_PYTHON=$(command -v pypy3)`.
 - When you start the server in the background, pass `--no-browser`, and
   `--strict-port` if something else will connect to a fixed port. Stop it by
   PID. Do not `pkill -f` a pattern that also appears in your own command line.

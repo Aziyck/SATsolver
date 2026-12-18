@@ -676,15 +676,18 @@ class ExportJobTests(ApiTestCase):
         self.assertEqual(self.wait(source["id"])["status"], "done")
         titled = self.submit("benchmark", {**self.BENCHMARK, "title": "Own title"})
         self.assertEqual(self.wait(titled["id"])["status"], "done")
+        # No name given: the server's "N-Queens: 3 cases x 2 solvers" would name an edited copy wrongly.
+        untitled = self.benchmark()
+        self.assertRegex(untitled["title"], r"cases x \d+ solvers$")
 
-        job = self.submit("export", {"jobs": [source["id"], titled["id"]]})
+        job = self.submit("export", {"jobs": [source["id"], titled["id"], untitled["id"]]})
         self.assertEqual(self.wait(job["id"])["status"], "done")
         with zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").content)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-        self.assertEqual([item["label"] for item in manifest["benchmarks"]], [source["label"], titled["label"]])
-        self.assertEqual([item["request"]["title"] for item in manifest["benchmarks"]], ["Queens sweep", "Own title"])
+        self.assertEqual([item["label"] for item in manifest["benchmarks"]], [source["label"], titled["label"], untitled["label"]])
+        self.assertEqual([item["request"]["title"] for item in manifest["benchmarks"]], ["Queens sweep", "Own title", ""])
         opened = self.client.post("/api/benchmarks/manifest", json=manifest).json()["benchmarks"]
-        self.assertEqual([item["request"]["title"] for item in opened], ["Queens sweep", "Own title"])
+        self.assertEqual([item["request"]["title"] for item in opened], ["Queens sweep", "Own title", ""])
 
     def test_only_an_export_job_s_finished_zip_can_be_downloaded(self):
         source = self.benchmark()
@@ -1476,6 +1479,24 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
                 self.assertIsNone(cleaned.blocked)
                 self.assertEqual(cleaned.dropped, [dropped])
                 self.assertEqual(cleaned.request["segments"][0]["amo_encoding"], expected)
+
+    def test_a_blank_or_non_text_choice_value_still_blocks(self):
+        # Only a word can be a choice that was removed; anything else is a mistake to report.
+        for value in ("", 3, {"name": "vsids"}):
+            with self.subTest(value=value):
+                request = json.loads(json.dumps(self.VALID))
+                request["solvers"][0]["options"] = {"branching": value}
+                cleaned = self.clean(request)
+                self.assertIsNotNone(cleaned.blocked)
+                self.assertIn("solvers.0.options.branching", cleaned.blocked)
+                self.assertEqual(cleaned.dropped, [])
+
+    def test_rerun_keeps_a_removed_choice_value_so_it_is_refused_not_changed_unseen(self):
+        from sat_web.api import without_removed_options
+
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][0]["options"] = {"branching": "old_name"}
+        self.assertEqual(without_removed_options("benchmark", request)["solvers"][0]["options"], {"branching": "old_name"})
 
     def test_a_wrong_value_of_another_kind_still_blocks(self):
         request = json.loads(json.dumps(self.VALID))

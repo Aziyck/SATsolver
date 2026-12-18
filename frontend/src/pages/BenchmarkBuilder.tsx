@@ -10,6 +10,7 @@ import {
   Group,
   Loader,
   Menu,
+  Modal,
   NumberInput,
   SegmentedControl,
   Select,
@@ -61,9 +62,6 @@ export default function BenchmarkBuilder() {
   // Not stored with the draft: a new visit starts on Python, the interpreter of reported results. A copy of a
   // past benchmark brings the interpreter it ran on (INTERP-3).
   const location = useLocation();
-  const [interpreter, setInterpreter] = useState<Interpreter>(() =>
-    interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
-  );
   // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479). A form the user
   // changed is not replaced before they agree (#481): the import waits in `pendingImport` until they answer.
   // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy
@@ -73,6 +71,10 @@ export default function BenchmarkBuilder() {
     const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
     return imported && !isEmptyDraft(catalog, draft) ? imported : null;
   });
+  // A waiting import's interpreter is not the form's yet: "Keep my benchmark" must leave the form on Python.
+  const [interpreter, setInterpreter] = useState<Interpreter>(() =>
+    pendingImport ? "python" : interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
+  );
   const openImport = useCallback(
     (imported: ImportedBenchmark) => setDraft({ ...draftFromRequest(catalog, imported.request), title: importedTitle(imported) }),
     [catalog, setDraft],
@@ -156,9 +158,11 @@ export default function BenchmarkBuilder() {
             label={
               planIsCurrent
                 ? "Download the form as a manifest file, without starting it"
-                : plan.error && !plan.isFetching && debounced === request
-                  ? "Fix the highlighted fields first: a manifest with errors would not open again"
-                  : "Checking the form..."
+                : !plan.error || plan.isFetching || debounced !== request
+                  ? "Checking the form..."
+                  : plan.error instanceof ApiError && Object.keys(plan.error.errors).length
+                    ? "Fix the highlighted fields first: a manifest with errors would not open again"
+                    : `The server could not check the form: ${plan.error.message}`
             }
           >
             {/* Some browsers send no mouse events to a disabled button, so the span carries the hover (#476). */}
@@ -195,26 +199,32 @@ export default function BenchmarkBuilder() {
         </Alert>
       ) : null}
 
-      {pendingImport ? (
-        <Alert role="alertdialog" color="yellow" variant="light" title={`Replace the benchmark you are building with ${importedTitle(pendingImport)}?`}>
-          <Stack gap="xs">
-            <Text size="sm">The form below has changes. They are lost when the imported benchmark replaces them.</Text>
-            <Group gap="xs">
-              <Button size="xs" onClick={() => {
-                  setSubmitErrors({});
+      <Modal
+        opened={pendingImport !== null}
+        onClose={() => setPendingImport(null)}
+        title={pendingImport ? `Replace the benchmark you are building with ${importedTitle(pendingImport)}?` : ""}
+        closeButtonProps={{ "aria-label": "Close" }}
+      >
+        <Stack gap="md">
+          <Text size="sm">The form has changes. They are lost when the imported benchmark replaces them.</Text>
+          <Group gap="xs" justify="flex-end">
+            <Button variant="default" onClick={() => setPendingImport(null)}>
+              Keep my benchmark
+            </Button>
+            <Button onClick={() => {
+                setSubmitErrors({});
+                if (pendingImport) {
                   openImport(pendingImport);
-                  setPendingImport(null);
-                }}
-              >
-                Replace
-              </Button>
-              <Button size="xs" variant="default" onClick={() => setPendingImport(null)}>
-                Keep my benchmark
-              </Button>
-            </Group>
-          </Stack>
-        </Alert>
-      ) : null}
+                  setInterpreter(interpreterOf({ interpreter: pendingImport.request.interpreter }));
+                }
+                setPendingImport(null);
+              }}
+            >
+              Replace
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       {draft.importedFrom ? (
         <Alert role="note" color="blue" variant="light" title={`Imported from ${draft.importedFrom.label}`}>

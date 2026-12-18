@@ -33,7 +33,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from problems import all_problems, get_problem, release_parse_cache
 from problems.base import MAX_CLAUSES
-from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
+from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, default_title, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
@@ -132,22 +132,28 @@ def _known_choices(fields: Iterable[ParamField], values: dict[str, Any], prefix:
         else:
             items = [value]
         allowed = spec_field.choice_values()
-        unknown = [item for item in items if str(item) not in allowed]
+        # Only a value that was a choice once, a word, can be a removed one: a blank, a number or an object stays
+        # a mistake that validation reports.
+        if not all(isinstance(item, str) and item.strip() for item in items):
+            continue
+        unknown = [item for item in items if item not in allowed]
         if not unknown:
             continue
-        kept = [item for item in items if str(item) in allowed]
-        dropped.append(f"{prefix}.{spec_field.name}={','.join(str(item) for item in unknown)}")
+        kept = [item for item in items if item in allowed]
+        dropped.append(f"{prefix}.{spec_field.name}={','.join(unknown)}")
         if not kept:
             cleaned[spec_field.name] = spec_field.default
         else:
-            cleaned[spec_field.name] = kept if isinstance(value, list) else ",".join(str(item) for item in kept)
+            cleaned[spec_field.name] = kept if isinstance(value, list) else ",".join(kept)
     return cleaned
 
 
-def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
+def _without_unknown_settings(request: dict[str, Any], *, reset_choices: bool = False) -> CleanedRequest:
     """Drop unknown keys from every part of the request; block on an unknown solver or problem name.
 
     A part that is not the expected shape is kept as it is: validation then reports it.
+    `reset_choices` also resets removed choice values (_known_choices). Only the import asks for it: its list
+    and the builder show what was reset, and a Rerun that changed the search unseen would not be a rerun.
     """
 
     dropped: list[str] = []
@@ -174,7 +180,7 @@ def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
                 return segment
             dropped.extend(f"{prefix}.{name}" for name in segment if name not in field_names)
             known = {name: value for name, value in segment.items() if name in field_names}
-            return _known_choices(problem_fields.values(), known, prefix, dropped)
+            return _known_choices(problem_fields.values(), known, prefix, dropped) if reset_choices else known
 
         raw = cleaned[segment_key]
         cleaned[segment_key] = (
@@ -197,7 +203,9 @@ def _without_unknown_settings(request: dict[str, Any]) -> CleanedRequest:
                 names = {spec_field.name for spec_field in spec.fields}
                 dropped.extend(f"solvers.{index}.options.{option}" for option in entry["options"] if option not in names)
                 options = {option: value for option, value in entry["options"].items() if option in names}
-                entry = {**entry, "options": _known_choices(spec.fields, options, f"solvers.{index}.options", dropped)}
+                if reset_choices:
+                    options = _known_choices(spec.fields, options, f"solvers.{index}.options", dropped)
+                entry = {**entry, "options": options}
             solvers.append(entry)
         cleaned["solvers"] = solvers
     if isinstance(cleaned.get("rules"), list):
@@ -227,7 +235,7 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
 
     if not isinstance(request, dict):
         return CleanedRequest(request, [], "the benchmark request must be an object")
-    result = _without_unknown_settings(request)
+    result = _without_unknown_settings(request, reset_choices=True)
     if result.request.get("interpreter") == "pypy" and not pypy_available:
         # A colleague without PyPy still gets the benchmark; only the speed differs (#477).
         result.request = {**result.request, "interpreter": "python"}
@@ -375,9 +383,8 @@ def _validate_job(kind: str, request: dict[str, Any], title: str | None) -> tupl
         return normalized, title or "Export " + " + ".join(f"J{job_id}" for job_id in normalized["jobs"])
 
     plan = parse_request(request)
-    titles = " + ".join(get_problem(key).title for key in plan.problems)
-    default_title = f"{titles}: {len(plan.cases)} cases x {len(plan.solvers)} solvers"
-    return plan.normalized, title or plan.title or default_title
+    titles = [get_problem(key).title for key in plan.problems]
+    return plan.normalized, title or plan.title or default_title(titles, len(plan.cases), len(plan.solvers))
 
 
 class CnfLineIndex:

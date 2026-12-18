@@ -123,7 +123,7 @@ describe("Opening an imported benchmark in the builder", () => {
     renderApp();
     await importAndOpen();
     expect((await screen.findByLabelText("Name") as HTMLInputElement).value).toBe("J8");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("titles the builder with the request's title, not the job label (#480)", async () => {
@@ -140,13 +140,34 @@ describe("Opening an imported benchmark in the builder", () => {
     renderApp();
     await importAndOpen();
 
-    const prompt = await screen.findByRole("alertdialog");
+    const prompt = await screen.findByRole("dialog");
     expect(prompt.textContent).toContain("Replace the benchmark you are building with J8?");
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Half built");
     fireEvent.click(within(prompt).getByRole("button", { name: "Keep my benchmark" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Half built");
     expect((screen.getByLabelText("Repeats") as HTMLInputElement).value).toBe("5");
+  });
+
+  it("leaves a kept form on Python, and moves a replaced one to the import's PyPy", async () => {
+    const withPypy = { ...testCatalog, interpreters: { pypy: { available: true, version: "7.3" } } };
+    const pypyEntry = { ...openEntry, request: { ...openEntry.request, interpreter: "pypy" as const } };
+    for (const [answer, expected] of [["Keep my benchmark", "python"], ["Replace", "pypy"]] as const) {
+      stubServer({ ...manifest, benchmarks: [pypyEntry] });
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(withPypy), title: "Half built" }));
+      const view = renderWithApp(
+        <Routes>
+          <Route path="/benchmarks" element={<BenchmarksPage />} />
+          <Route path="/benchmarks/new" element={<BenchmarkBuilder />} />
+        </Routes>,
+        { queryData: [[["catalog"], withPypy]], initialEntries: ["/benchmarks"] },
+      );
+      await importAndOpen();
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: answer }));
+      await waitFor(() => expect((screen.getByRole("radio", { name: /PyPy/ }) as HTMLInputElement).checked).toBe(expected === "pypy"));
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("replaces a changed form with the import on yes (#481)", async () => {
@@ -155,8 +176,8 @@ describe("Opening an imported benchmark in the builder", () => {
     renderApp();
     await importAndOpen();
 
-    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Replace" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("J8");
     expect(screen.getByRole("note").textContent).toContain("Imported from J8");
   });

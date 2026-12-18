@@ -57,7 +57,7 @@ export default function SolvePage() {
 
   // Not stored with the other settings: a new visit starts on Python, the interpreter of reported results (INTERP-3).
   const [interpreter, setInterpreter] = useState<Interpreter>("python");
-  const [allValues, setAllValues] = usePersistentState<Record<string, Values>>("wizsat.solve.values", () => ({}));
+  const [allValues, setAllValues, valuesNotKept] = usePersistentState<Record<string, Values>>("wizsat.solve.values", () => ({}));
   const [settings, setSettings] = usePersistentState<SolverSettings>("wizsat.solve.solver", () =>
     initialSolverSettings(catalog.solvers, catalog.defaults.solve_timeout),
   );
@@ -244,6 +244,11 @@ export default function SolvePage() {
         {problem.summary}
       </Text>
       {errors._ ? <Alert color="red">{errors._}</Alert> : null}
+      {valuesNotKept ? (
+        <Alert role="status" color="yellow" variant="light" title="This formula is not kept in the browser">
+          This formula is too large to keep in the browser; it is lost when you leave the page.
+        </Alert>
+      ) : null}
 
       <Grid gutter="lg">
         <Grid.Col span={{ base: 12, md: 5 }}>

@@ -77,6 +77,10 @@ text under each field. A few special inputs:
   that saves memory, and the answer and the debug lines use the file's
   numbers.
 
+The browser keeps the form between visits. A large pasted or loaded formula
+can be too large for the browser to keep. The page then shows "This formula
+is too large to keep in the browser; it is lost when you leave the page."
+
 The badge in the card header estimates the size of the CNF formula (variables
 and clauses). Very large instances are refused before any work starts; the
 limit is 2,000,000 clauses (`WIZSAT_MAX_CLAUSES`).

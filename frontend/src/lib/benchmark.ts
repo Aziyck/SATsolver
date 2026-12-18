@@ -133,6 +133,21 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
   };
 }
 
+/** The title of a benchmark opened from a manifest: its request's title, or its label when the title is blank (#480). */
+export function importedTitle(imported: { label: string; request: BenchmarkRequest }): string {
+  return imported.request.title?.trim() || imported.label;
+}
+
+/**
+ * True when the draft is still the form of a fresh visit: opening an import over it loses nothing (#481).
+ * Solver ids are new on every emptyDraft, and drafts saved before measureMemory existed have none.
+ */
+export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
+  const comparable = (item: BenchmarkDraft) =>
+    JSON.stringify({ ...item, measureMemory: item.measureMemory ?? false, solvers: item.solvers.map((solver) => ({ ...solver, id: 0 })) });
+  return comparable(draft) === comparable(emptyDraft(catalog));
+}
+
 /** The draft of "Edit as new": a copy is a new benchmark, so it does not carry the origin of an imported one. */
 export function draftForCopy(catalog: Catalog, request: BenchmarkRequest, title: string): BenchmarkDraft {
   return { ...draftFromRequest(catalog, request), title, importedFrom: undefined };

@@ -10,6 +10,7 @@ import {
   Group,
   Loader,
   Menu,
+  Modal,
   NumberInput,
   SegmentedControl,
   Select,
@@ -23,7 +24,7 @@ import {
 import { useDebouncedValue } from "@mantine/hooks";
 import { IconArrowLeft, IconCopy, IconDownload, IconPlayerPlay, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useCatalog, useCreateJob } from "../api/queries";
@@ -31,6 +32,8 @@ import type { BenchmarkRequest, Catalog, Interpreter, Rule } from "../api/types"
 import {
   draftFromRequest,
   emptyDraft,
+  importedTitle,
+  isEmptyDraft,
   isVisibleSweep,
   manifestFromDraft,
   newId,
@@ -41,7 +44,7 @@ import {
 } from "../lib/benchmark";
 import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
-import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
+import { effectiveInterpreter, interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { defaultValues, errorsUnder } from "../lib/params";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
@@ -49,25 +52,40 @@ import { InterpreterSwitch } from "../components/InterpreterSwitch";
 
 export const DRAFT_KEY = "wizsat.benchmark.draft";
 
+type ImportedBenchmark = { label: string; request: BenchmarkRequest };
+
 export default function BenchmarkBuilder() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const [draft, setDraft] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
+  const [draft, setDraft, draftNotKept] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
   // Not stored with the draft: a new visit starts on Python, the interpreter of reported results. A copy of a
   // past benchmark brings the interpreter it ran on (INTERP-3).
   const location = useLocation();
-  const [interpreter, setInterpreter] = useState<Interpreter>(() =>
-    interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
-  );
-  // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479); its label is the title.
+  // A benchmark opened from an imported manifest (BIM-4) brings its normalized request (#479). A form the user
+  // changed is not replaced before they agree (#481): the import waits in `pendingImport` until they answer.
   // History keeps the state across reloads and back/forward: clear it, or a later visit would start on PyPy
   // and fill the form again.
+  // The import list opens the builder anew each time, so the form it meets is the one read at mount.
+  const [pendingImport, setPendingImport] = useState<ImportedBenchmark | null>(() => {
+    const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
+    return imported && !isEmptyDraft(catalog, draft) ? imported : null;
+  });
+  // A waiting import's interpreter is not the form's yet: "Keep my benchmark" must leave the form on Python.
+  const [interpreter, setInterpreter] = useState<Interpreter>(() =>
+    pendingImport ? "python" : interpreterOf({ interpreter: (location.state as { interpreter?: Interpreter } | null)?.interpreter }),
+  );
+  const openImport = useCallback(
+    (imported: ImportedBenchmark) => setDraft({ ...draftFromRequest(catalog, imported.request), title: importedTitle(imported) }),
+    [catalog, setDraft],
+  );
   useEffect(() => {
-    const imported = (location.state as { imported?: { label: string; request: BenchmarkRequest } } | null)?.imported;
-    if (imported) setDraft({ ...draftFromRequest(catalog, imported.request), title: imported.label });
+    const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
+    if (imported && isEmptyDraft(catalog, draft)) openImport(imported);
     if (location.state) navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, location.pathname, navigate, catalog, setDraft]);
+    // Only a new navigation state opens an import: an edit of the draft must not run this again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- draft is read once, when the import arrives
+  }, [location.state, location.pathname, navigate, catalog, openImport]);
 
   // ?preset=key loads a preset into the draft once.
   useEffect(() => {
@@ -90,6 +108,7 @@ export default function BenchmarkBuilder() {
     placeholderData: keepPreviousData,
     retry: false,
   });
+  const planIsCurrent = debounced === request && plan.isSuccess && !plan.isFetching && !plan.isPlaceholderData;
   const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
   const errors = { ...(plan.error instanceof ApiError ? plan.error.errors : {}), ...submitErrors };
   const createJob = useCreateJob();
@@ -135,14 +154,25 @@ export default function BenchmarkBuilder() {
               ))}
             </Menu.Dropdown>
           </Menu>
-          <Tooltip label={plan.error ? "Fix the highlighted fields first: a manifest with errors would not open again" : "Download the form as a manifest file, without starting it"}>
+          <Tooltip
+            label={
+              planIsCurrent
+                ? "Download the form as a manifest file, without starting it"
+                : !plan.error || plan.isFetching || debounced !== request
+                  ? "Checking the form..."
+                  : plan.error instanceof ApiError && Object.keys(plan.error.errors).length
+                    ? "Fix the highlighted fields first: a manifest with errors would not open again"
+                    : `The server could not check the form: ${plan.error.message}`
+            }
+          >
             {/* Some browsers send no mouse events to a disabled button, so the span carries the hover (#476). */}
             <span>
               <Button
                 variant="default"
                 leftSection={<IconDownload size={16} />}
                 // The import blocks an entry that fails validation, so a form with errors would not open again.
-                disabled={Boolean(plan.error)}
+                // Only a plan of the form as it is now counts: the plan waits 400 ms and keeps the previous answer (#467).
+                disabled={!planIsCurrent}
                 onClick={() => downloadJson(manifestFromDraft(catalog, draft, effectiveInterpreter(interpreter, pypy.available)), "manifest.json")}
               >
                 Save as manifest
@@ -163,11 +193,45 @@ export default function BenchmarkBuilder() {
         </Group>
       </Group>
 
+      {draftNotKept ? (
+        <Alert role="status" color="yellow" variant="light" title="This benchmark is not kept in the browser">
+          This benchmark is too large to keep in the browser; it is lost when you leave the page.
+        </Alert>
+      ) : null}
+
+      <Modal
+        opened={pendingImport !== null}
+        onClose={() => setPendingImport(null)}
+        title={pendingImport ? `Replace the benchmark you are building with ${importedTitle(pendingImport)}?` : ""}
+        closeButtonProps={{ "aria-label": "Close" }}
+      >
+        <Stack gap="md">
+          <Text size="sm">The form has changes. They are lost when the imported benchmark replaces them.</Text>
+          <Group gap="xs" justify="flex-end">
+            <Button variant="default" onClick={() => setPendingImport(null)}>
+              Keep my benchmark
+            </Button>
+            <Button onClick={() => {
+                setSubmitErrors({});
+                if (pendingImport) {
+                  openImport(pendingImport);
+                  setInterpreter(interpreterOf({ interpreter: pendingImport.request.interpreter }));
+                }
+                setPendingImport(null);
+              }}
+            >
+              Replace
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
       {draft.importedFrom ? (
         <Alert role="note" color="blue" variant="light" title={`Imported from ${draft.importedFrom.label}`}>
           {draft.importedFrom.dropped.length
             ? `This copy of WizSAT no longer knows these settings, so they are dropped: ${draft.importedFrom.dropped.join(", ")}. Check the form before you start.`
             : "No setting was dropped. You can change every setting before you start."}
+          {draft.importedFrom.dropped.includes(PYPY_NOT_FOUND) ? ` ${PYPY_NOT_FOUND_NOTE}` : null}
         </Alert>
       ) : null}
 

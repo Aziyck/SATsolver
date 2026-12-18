@@ -426,7 +426,9 @@ for the hover texts of the export dialog.
 `write_export_zip()` in `sat_core/export.py` writes the zip to disk, one entry
 at a time: it never holds the whole zip, and holds the formula of one case at
 a time. Its inputs are one `ExportSource` per benchmark (label, id, the full
-stored request with the text of each pasted formula, the features version, the
+stored request with the text of each pasted formula and the job's title as
+`title` when the request has none and a person gave the title, not the server
+(`JobManager.export_sources`), the features version, the
 rows and the job's environment), the features table entries, the files the
 owner chose (`instances`, `dictionary`, `cnf`; `runs.csv` and `manifest.json`
 are always in) and the fingerprint of the snapshot.
@@ -506,7 +508,7 @@ what each key means:
 | `_comment` | free text for the reader; the import ignores it |
 | `format_version` | `1`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
 | `benchmarks` | the list of benchmarks; each one is a line of the import list |
-| `label` | the name in the list, and the title of the builder |
+| `label` | the name in the list, and the title of the builder when `request.title` is blank |
 | `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |
 | `request.problems` | problem keys, such as `n_queens` |
 | `request.segments` | the grids; each has the fields of its problem, written as in the form (`"size": "4..8"` is a sweep, see [Writing parameter values](#writing-parameter-values)) |
@@ -533,6 +535,11 @@ The answer has one entry per benchmark: its `label`, the normalized `request` (e
   `segments.0.sizee` for a misspelled field. The benchmark still opens, and the
   field takes its default. A clean file gives `[]` for every benchmark: read
   this list as the spell check of the file.
+  A choice value that the field no longer offers (a removed CDCL `branching`,
+  for example) is listed with its old value, `solvers.0.options.branching=old_name`.
+  The field then takes its default, or keeps the other values of its sweep.
+  `"interpreter": "pypy"` on a server without PyPy is listed as
+  `interpreter=pypy`, and the benchmark opens with Python.
 - `blocked` is `null` when the benchmark can open. Otherwise it is the
   reason: an unknown solver or problem, or a value out of range.
 - A file that is not a manifest gets 422 with one message and no list.

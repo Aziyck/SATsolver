@@ -7,7 +7,10 @@ import { row } from "../test/rows";
 import {
   draftForCopy,
   draftFromRequest,
+  emptyDraft,
   entryForRow,
+  importedTitle,
+  isEmptyDraft,
   isGraphSuite,
   isVisibleSweep,
   manifestFromDraft,
@@ -164,6 +167,23 @@ describe("benchmark drafts", () => {
 
     expect(requestFromDraft(catalog, draft).interpreter).toBe("python");
     expect(requestFromDraft(catalog, draft, "pypy").interpreter).toBe("pypy");
+  });
+
+  it("tells an untouched form from a changed one (#481)", () => {
+    expect(isEmptyDraft(catalog, emptyDraft(catalog))).toBe(true);
+    // A draft saved before measureMemory existed is still empty.
+    expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), measureMemory: undefined })).toBe(true);
+    expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), title: "My sweep" })).toBe(false);
+    expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), repeats: 2 })).toBe(false);
+    const draft = emptyDraft(catalog);
+    expect(isEmptyDraft(catalog, { ...draft, solvers: [{ ...draft.solvers[0], options: { restarts: true } }] })).toBe(false);
+  });
+
+  it("titles an import with its request's title, and with its label when the title is blank (#480)", () => {
+    const request: BenchmarkRequest = { problems: ["g"], segments: [{}], solvers: [{ solver: "cdcl" }], repeats: 1, timeout: 5, rules: [] };
+    expect(importedTitle({ label: "J4", request: { ...request, title: "Sudoku sweep" } })).toBe("Sudoku sweep");
+    expect(importedTitle({ label: "J4", request: { ...request, title: "  " } })).toBe("J4");
+    expect(importedTitle({ label: "Queens", request })).toBe("Queens");
   });
 });
 

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from problems import get_problem
+from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
 from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, write_snapshot
 from sat_core.jobs import error_text, recorded_interpreter, run_job
@@ -590,6 +591,7 @@ class JobManager:
                 if version is None:
                     raise ParamError({"jobs": f"{source.label} has no CNF features: it ran before they were computed"})
                 header = {"label": source.label, "id": source.id, "cnf_features_version": version, "environment": source.environment}
+                title = source.title
             try:
                 # With the formula texts: the zip rebuilds the cases from it, and the manifest keeps it.
                 full = self.full_request(source)
@@ -597,6 +599,11 @@ class JobManager:
                 raise ParamError({"jobs": f"{source.label}: the formula file {exc} is missing from its folder"}) from None
             if full is None:
                 raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
+            # The builder sends the name beside the request, so most stored requests have a blank title.
+            # The manifest carries the job's title, or an import would only know the job label "J4" (#480).
+            # A title the server made (DEFAULT_TITLE_PATTERN) would name an edited copy by the old case count.
+            if not str(full.get("title") or "").strip() and not DEFAULT_TITLE_PATTERN.fullmatch(title):
+                full = {**full, "title": title}
             sources.append({**header, "request": full})
         return sources
 

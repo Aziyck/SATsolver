@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
 import os
+import re
 import sys
 import time
 from typing import Any, Iterator
@@ -418,6 +419,16 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
 
 # Every top-level key parse_request and _expand_cases read: the import and Rerun drop the others
 # (sat_web.api.clean_benchmark_request). "problem" and "params" are the one-problem, one-grid shorthand.
+def default_title(problem_titles: list[str], cases: int, solvers: int) -> str:
+    """The title of a benchmark job started without one ("N-Queens: 3 cases x 2 solvers")."""
+
+    return f"{' + '.join(problem_titles)}: {cases} cases x {solvers} solvers"
+
+
+# A title of default_title's shape: the server made it, so it says nothing about an edited copy (#480).
+DEFAULT_TITLE_PATTERN = re.compile(r".+: \d+ cases x \d+ solvers")
+
+
 BENCHMARK_REQUEST_KEYS = frozenset({
     "problems", "problem", "segments", "params", "solvers", "repeats", "timeout", "rules",
     "log_level", "seed", "title", "workers", "interpreter", "measure_memory", "imported_from",

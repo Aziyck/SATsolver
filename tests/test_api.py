@@ -668,6 +668,27 @@ class ExportJobTests(ApiTestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/rows").json()["rows"], rows_before)
         self.assertEqual([self.client.get(f"/api/cnf-features/{sha}").json() for sha in hashes], features_before)
 
+    def test_the_manifest_carries_the_title_the_user_gave_and_an_import_opens_with_it(self):
+        # #480: the builder sends the name beside the request, so the stored request has none of its own.
+        response = self.client.post("/api/jobs", json={"kind": "benchmark", "request": self.BENCHMARK, "title": "Queens sweep"})
+        self.assertEqual(response.status_code, 201, response.text)
+        source = response.json()
+        self.assertEqual(self.wait(source["id"])["status"], "done")
+        titled = self.submit("benchmark", {**self.BENCHMARK, "title": "Own title"})
+        self.assertEqual(self.wait(titled["id"])["status"], "done")
+        # No name given: the server's "N-Queens: 3 cases x 2 solvers" would name an edited copy wrongly.
+        untitled = self.benchmark()
+        self.assertRegex(untitled["title"], r"cases x \d+ solvers$")
+
+        job = self.submit("export", {"jobs": [source["id"], titled["id"], untitled["id"]]})
+        self.assertEqual(self.wait(job["id"])["status"], "done")
+        with zipfile.ZipFile(io.BytesIO(self.client.get(f"/api/jobs/{job['id']}/files/export.zip").content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual([item["label"] for item in manifest["benchmarks"]], [source["label"], titled["label"], untitled["label"]])
+        self.assertEqual([item["request"]["title"] for item in manifest["benchmarks"]], ["Queens sweep", "Own title", ""])
+        opened = self.client.post("/api/benchmarks/manifest", json=manifest).json()["benchmarks"]
+        self.assertEqual([item["request"]["title"] for item in opened], ["Queens sweep", "Own title", ""])
+
     def test_only_an_export_job_s_finished_zip_can_be_downloaded(self):
         source = self.benchmark()
         self.assertEqual(self.client.get(f"/api/jobs/{source['id']}/files/export.zip").status_code, 404)
@@ -1435,6 +1456,69 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
             refused = client.post("/api/jobs", json={"kind": "benchmark", "request": request})
         self.assertEqual(refused.status_code, 422)
         self.assertEqual(cleaned.blocked, refused.json()["message"])
+
+    def test_a_removed_choice_value_is_reset_to_its_default_and_named_with_its_old_value(self):
+        # #483: a value one choice field no longer offers must not make the whole benchmark unusable.
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][0]["options"] = {"branching": "old_name", "phase": "negative"}
+        cleaned = self.clean(request)
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.request["solvers"][0]["options"]["branching"], "vsids")
+        self.assertEqual(cleaned.request["solvers"][0]["options"]["phase"], "negative")
+        self.assertEqual(cleaned.dropped, ["solvers.0.options.branching=old_name"])
+        self.assertEqual(request["solvers"][0]["options"]["branching"], "old_name")
+
+    def test_a_removed_choice_value_of_a_problem_field_is_reset_and_the_rest_of_a_sweep_kept(self):
+        for value, expected, dropped in (
+            ("ladder", "pairwise", "segments.0.amo_encoding=ladder"),
+            ("binary,ladder", "binary", "segments.0.amo_encoding=ladder"),
+            (["ladder", "product", "split"], ["product"], "segments.0.amo_encoding=ladder,split"),
+        ):
+            with self.subTest(value=value):
+                cleaned = self.clean({**self.VALID, "segments": [{"size": "4", "amo_encoding": value}]})
+                self.assertIsNone(cleaned.blocked)
+                self.assertEqual(cleaned.dropped, [dropped])
+                self.assertEqual(cleaned.request["segments"][0]["amo_encoding"], expected)
+
+    def test_a_blank_or_non_text_choice_value_still_blocks(self):
+        # Only a word can be a choice that was removed; anything else is a mistake to report.
+        for value in ("", 3, {"name": "vsids"}):
+            with self.subTest(value=value):
+                request = json.loads(json.dumps(self.VALID))
+                request["solvers"][0]["options"] = {"branching": value}
+                cleaned = self.clean(request)
+                self.assertIsNotNone(cleaned.blocked)
+                self.assertIn("solvers.0.options.branching", cleaned.blocked)
+                self.assertEqual(cleaned.dropped, [])
+
+    def test_rerun_keeps_a_removed_choice_value_so_it_is_refused_not_changed_unseen(self):
+        from sat_web.api import without_removed_options
+
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][0]["options"] = {"branching": "old_name"}
+        self.assertEqual(without_removed_options("benchmark", request)["solvers"][0]["options"], {"branching": "old_name"})
+
+    def test_a_wrong_value_of_another_kind_still_blocks(self):
+        request = json.loads(json.dumps(self.VALID))
+        request["solvers"][1]["options"]["max_flips"] = -5
+        cleaned = self.clean(request)
+        self.assertIsNotNone(cleaned.blocked)
+        self.assertIn("solvers.1.options.max_flips", cleaned.blocked)
+        self.assertEqual(cleaned.dropped, [])
+
+    def test_pypy_on_a_server_without_pypy_opens_with_python_and_says_so(self):
+        # #477: a colleague without PyPy still gets the benchmark; only the speed differs.
+        from sat_web.api import clean_benchmark_request
+
+        request = {**self.VALID, "interpreter": "pypy"}
+        cleaned = self.clean(request)
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.request["interpreter"], "python")
+        self.assertEqual(cleaned.dropped, ["interpreter=pypy"])
+        with_pypy = clean_benchmark_request(request, pypy_available=True)
+        self.assertIsNone(with_pypy.blocked)
+        self.assertEqual(with_pypy.request["interpreter"], "pypy")
+        self.assertEqual(with_pypy.dropped, [])
 
     def test_a_new_job_request_is_not_cleaned(self):
         # Only the import and Rerun drop unknown settings (plan MUST NOT 2).

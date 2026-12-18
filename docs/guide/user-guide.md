@@ -268,7 +268,12 @@ nothing.
 
 The page then lists the benchmarks of the file, each with its label. Under a
 label, "Dropped settings" names each setting that this copy of WizSAT no
-longer knows, for example `solvers.1.options.noise`. A benchmark that cannot
+longer knows, for example `solvers.1.options.noise`. It also names each choice
+that a setting no longer offers, with the old value, for example
+`solvers.0.options.branching=old_name`: that setting gets its default. A
+benchmark saved with PyPy opens with Python on a computer without PyPy. Its
+entry says "PyPy was not found on this server", and the note in the builder
+says it too. A benchmark that cannot
 run here shows its reason in red. The reason is an unknown solver or problem,
 or a value that is out of range. The other
 benchmarks of the file stay usable.
@@ -278,8 +283,12 @@ newer WizSAT show one message above the list, and the page lists nothing. For
 a newer file the message says to update WizSAT.
 
 A benchmark that is not blocked has an "Open in builder" button. It opens the
-builder filled with the cleaned settings of that benchmark. The label becomes
-the name. Above the form, a note says "Imported from <label>" and names each
+builder filled with the cleaned settings of that benchmark. The benchmark's
+own title becomes the name; a benchmark without a title gets its label. When
+you have changed the form, the builder first asks "Replace the benchmark you
+are building with <name>?". "Keep my benchmark" keeps your form, and
+"Replace" opens the import. A form that you have not changed is replaced
+without a question. Above the form, a note says "Imported from <label>" and names each
 dropped setting, so you can check them before you start. You can change every
 setting. A setting the file leaves out gets the server's default: a file without
 `timeout` opens with the default time limit, and `"timeout": null` opens with
@@ -342,9 +351,16 @@ runs, cases x solvers, the largest formula, the limits that apply and the
 first cases. Fields with errors turn red. Press **Start benchmark**. Big plans
 are fine: results stream in, and you can leave the page.
 
+The browser keeps the form between visits. A form with a large pasted or
+loaded formula can be too large for the browser to keep. The builder then
+shows "This benchmark is too large to keep in the browser; it is lost when
+you leave the page." A reload then opens an empty form, never an older one.
+
 **Save as manifest**, at the top of the builder, downloads the form as a
 `manifest.json` file with one benchmark, and starts nothing. The button is
-greyed out while a field has an error, and its tooltip then says why. The
+greyed out while a field has an error, and its tooltip then says why. It
+is also greyed out for a moment after each change, until the server has
+checked the changed form ("Checking the form..."). The
 name of the form becomes the label of the benchmark. A form without a name, or
 with a name of only spaces, gets the label "Benchmark". Send the
 file to a colleague, or keep it. "Import manifest" on the Benchmarks page lists

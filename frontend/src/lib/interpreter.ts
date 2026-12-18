@@ -12,3 +12,7 @@ export function effectiveInterpreter(choice: Interpreter, pypyAvailable: boolean
 export function interpreterOf(job: { interpreter: Interpreter | null | undefined }): Interpreter {
   return job.interpreter === "pypy" ? "pypy" : "python";
 }
+
+/** The dropped entry the manifest import writes when this server has no PyPy: the benchmark opens with Python (#477). */
+export const PYPY_NOT_FOUND = "interpreter=pypy";
+export const PYPY_NOT_FOUND_NOTE = "PyPy was not found on this server, so this benchmark runs with Python.";

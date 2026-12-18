@@ -31,9 +31,17 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    or `high`). Pass the path of the patch file as its target. Pass no commit
    ID, branch name or range (#487). The skill reads a commit ID as "review
    that one commit", which is already on `main`. A range leaves out the
-   uncommitted changes. When the skill's reply shows that it reviewed other
-   files than the changed files, review the missing ones from
-   `git diff <base>` yourself.
+   uncommitted changes. When the skill's reply shows that it read another
+   target than the patch file (a commit, another diff), the files it
+   reviewed differ from `git diff --name-only <base>`: the skill is at
+   fault and the review is not whole. The files its findings name do not
+   show this: a changed file with no finding was still read, and a finding
+   under `Outside this change` is normal. At a fault, put a
+   `Review tool fault` heading right after the `Model:` line (#553). Under
+   it, name the files the skill reviewed, the changed files and the target
+   that was passed. Then review the missing files from `git diff <base>`
+   yourself, and put what you find under the same heading. Never hide the
+   fault: a hand review that reports nothing looks like a whole review.
 4. When the diff touches CI (`.github/`), test fixtures or an environment
    variable a test reads (`WIZSAT_*`), answer two questions from the diff,
    with Read and Bash, before you reply. A check passes for the wrong reason
@@ -65,7 +73,8 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    whose file is not in the list of changed files goes under the heading
    `Outside this change`, after the others. Keep it whole: some are real
    bugs. The heading is absent when every finding is in the list.
-   Add only step 4's findings, under the heading `CI and test-setup checks`,
+   Add only step 3's hand findings, under `Review tool fault`, step 4's
+   findings, under the heading `CI and test-setup checks`,
    step 5's, under `Frontend checks`, and step 6's, under `Ruling checks`.
    The first two headings are absent when the diff touches none of their
    files, and the third when the session sent no rulings and the diff shows

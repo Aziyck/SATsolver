@@ -218,7 +218,11 @@ baseline, the tests pass and the conflicts column matches it.
    the diff does not change under `Outside this change`. Fix one there that
    this item's change caused, such as a caller it broke. File the others
    that hold through the `to-issues` skill, each as a standalone issue that
-   says `Found while #N`.
+   says `Found while #N`. A reply with a `Review tool fault` heading is not a
+   full review: the `code-review` skill reviewed other files than the
+   changed ones (#553). File a `type: fix` issue about the reviewer through
+   the `to-issues` skill, with `Found while #N`, and say in the pull request
+   that the review was by hand.
 3. **Checks.** Run every check of "Before you finish" in `AGENTS.md` that
    applies, once, after the last edit, plus the plan's own rules (for a
    "same search" task: the conflicts column matches the baseline). An item

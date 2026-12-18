@@ -55,6 +55,23 @@ class ReviewerScopeTests(unittest.TestCase):
         self.assertIn("`Outside this change`", body)
         self.assertIn("Found while #N", body)
 
+    def test_reviewer_reports_a_review_tool_fault(self):
+        # The skill once reviewed the base commit, and the hand review hid it (#553).
+        body = text(".claude/agents/reviewer.md")
+        self.assertIn("`Review tool fault`", body)
+        self.assertIn("differ from `git diff --name-only <base>`", body)
+        self.assertIn("the target that was passed", body)
+        # Files without findings were still read: no fault from findings alone.
+        self.assertIn("The files its findings name do not show this", body)
+        self.assertIn("Add only step 3's hand findings, under `Review tool fault`", body)
+
+    def test_do_item_files_an_issue_for_a_review_tool_fault(self):
+        body = text(".claude/skills/do-item/SKILL.md")
+        self.assertIn("`Review tool fault`", body)
+        self.assertIn("is not a full review", body)
+        self.assertIn("about the reviewer", body)
+        self.assertIn("review was by hand", body)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -221,7 +221,10 @@ baseline, the tests pass and the conflicts column matches it.
    says `Found while #N`.
 3. **Checks.** Run every check of "Before you finish" in `AGENTS.md` that
    applies, once, after the last edit, plus the plan's own rules (for a
-   "same search" task: the conflicts column matches the baseline).
+   "same search" task: the conflicts column matches the baseline). An item
+   that changes an agent in `.claude/agents/` or the steps of a skill also
+   needs one run of that agent or skill on a test branch or fixture; keep
+   its output for `write-pr`. A wording test does not replace the run.
 
 If the loop will not go green after three different attempts, stop: leave
 the item open, and report what was tried and where it failed.

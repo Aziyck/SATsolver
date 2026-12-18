@@ -127,6 +127,13 @@ These hold for every issue, whoever writes it:
   a test first and watches it fail. For a pure refactor it is "the existing
   tests pass, and the conflict counts of `scripts/solver_timings.py` are
   unchanged".
+- **An agent or a skill is run.** An item that changes an agent in
+  `.claude/agents/`, or the steps of a skill so that the agent does
+  something else, has a "Done when" that includes one run of that agent or
+  skill on a test branch or fixture. The pull request shows the run's output
+  (#487 did). A test of the wording may stay as a guard. It does not replace
+  the run: #370 passed its wording test, and the reviewer still read the
+  wrong target (#487, #543).
 - **Names, not line numbers.** Refer to files, functions, settings and
   behaviour. Line numbers are stale after the first edit.
 - **Snippets only for interfaces:** a setting name, a JSON shape, a function

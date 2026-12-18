@@ -57,10 +57,13 @@ the change, and `## Evidence`, nothing else.
    `frontend/AGENTS.md` gives the options). It shoots `main` and this
    branch, commits `docs/images/<N>-<what>-before.png` and
    `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
-   the commit, then paste the section unchanged: one address line and one
+   the commit, then paste the section as printed: one address line and one
    `| Before | After |` table per pair, each image linked by the last
    commit that changed it (a branch link breaks when the branch is
-   deleted after the merge). A pair it flags as identical shows no change:
+   deleted after the merge). Under each table, replace the placeholder
+   line with `Changed: <what the owner should look at>`: the place on the
+   page and what is different there, because a small change is easy to
+   miss between two images. A pair it flags as identical shows no change:
    fix the address, or write `No visible change: <reason>` instead. A pair is always before and after;
    a new page has a before shot too.
    A change of wording (text before and after) puts its table right after

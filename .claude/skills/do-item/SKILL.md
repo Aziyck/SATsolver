@@ -117,7 +117,9 @@ step consumes it.
 - **A refactor, or a plan with measuring rules:** the loop is a
   **baseline**. Run what the plan or item names (usually the solver tests
   and `python scripts/solver_timings.py`) and keep the output before
-  touching code.
+  touching code. For a speed or memory item, "Worth it when" in
+  `docs/plans/README.md` says what to do with the numbers, also below the
+  bar.
 
 Before trusting a test, name one wrong implementation it would catch: a
 flipped comparison, a skipped case, an answer that is off by one. If none

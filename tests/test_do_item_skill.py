@@ -18,6 +18,18 @@ class DoItemSkillTests(unittest.TestCase):
         self.assertIn("select(.title | ascii_upcase | startswith(env.T | ascii_upcase))", body)
         self.assertNotIn("select(.title | startswith(env.T))", body)
 
+    def test_below_the_worth_it_bar_the_owner_decides(self):
+        # #561: OPT-2 saved 9.4% against a 10% bar with a one-line change, and was dropped.
+        rules = words("docs/plans/README.md")
+        self.assertIn(
+            "below the bar, stop and report both numbers and the size of the change "
+            "(files and lines changed) to the owner, who keeps or drops the item",
+            rules,
+        )
+        self.assertNotIn("below the bar, drop the item", rules)
+        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+            self.assertIn('"Worth it when" in `docs/plans/README.md`', words(path), path)
+
 
 if __name__ == "__main__":
     unittest.main()

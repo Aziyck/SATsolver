@@ -143,10 +143,13 @@ These hold for every issue, whoever writes it:
   written before anything is measured, for example "at least 10% faster on
   100-Queens in `scripts/solver_timings.py`, same conflict counts". The work
   goes in this order: measure the current code; build a rough version and
-  measure it; below the bar, drop the item with both numbers; above it,
-  build it properly with tests and docs, measure again and report the
-  numbers before and after. The bar is set before the numbers are seen, so
-  the decision to keep a change does not bend to them.
+  measure it; below the bar, stop and report both numbers and the size of
+  the change (files and lines changed) to the owner, who keeps or drops the
+  item; above it, build it properly with tests and docs, measure again and
+  report the numbers before and after. The bar is set before the numbers
+  are seen, so the decision does not bend to them: above the bar it alone
+  decides. Below it, a small change can still be worth a small gain (OPT-2,
+  #519), and only the owner can weigh that.
 
 ## Difficulty
 

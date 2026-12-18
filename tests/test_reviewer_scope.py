@@ -72,6 +72,25 @@ class ReviewerScopeTests(unittest.TestCase):
         self.assertIn("about the reviewer", body)
         self.assertIn("review was by hand", body)
 
+    def test_a_review_tool_fault_closes_only_after_a_second_review(self):
+        # The fix of #487 left 30 pull requests with no second review (#554).
+        heading = "## Statuses and closing an item"
+        body = text("docs/plans/README.md")
+        self.assertIn(heading, body)
+        # The rule belongs to the closing rules, not to another section.
+        rule = body.split(heading, 1)[1]
+        for phrase in (
+            "fault of the review tool",
+            "the `reviewer` agent",
+            "a check in \"Before you finish\"",
+            "names the date the fault started",
+            "lists the pull requests merged with a review since that date",
+            "closes only when",
+            "second review",
+            "an audit issue that lists them exists",
+        ):
+            self.assertIn(phrase, rule, f"the closing rules lack: {phrase}")
+
 
 if __name__ == "__main__":
     unittest.main()

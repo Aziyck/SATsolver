@@ -37,6 +37,7 @@ from solvers.formula import (
     normalise_formula,
     occurrence_lists,
     positive_int,
+    solver_options,
     solver_result,
 )
 
@@ -189,12 +190,14 @@ def walksat(
     return_stats=False,
     event_callback=None,
     cancel_token=None,
+    options=None,
     logging_options=None,
 ):
     """
     WalkSAT / ProbSAT local search.
 
-    Options (keyword arguments or logging_options keys):
+    Options (keyword arguments or `options` keys; the old name
+    `logging_options` still works):
     - selection_mode: "walksat" (default) or "probsat"
     - max_tries: random restarts (default 10)
     - max_flips: flips per try (default 100,000)
@@ -210,7 +213,7 @@ def walksat(
     - (solution, stats) when return_stats=True
     """
     started = time.perf_counter()
-    logging_options = logging_options or {}
+    settings = solver_options(options, logging_options)
 
     def probability(value, default):
         try:
@@ -226,16 +229,16 @@ def walksat(
             return None
         return parsed if parsed > 0 else None
 
-    max_tries = positive_int(logging_options.get("max_tries", max_tries), 10)
-    max_flips = positive_int(logging_options.get("max_flips", max_flips), 100_000)
-    noise = probability(logging_options.get("noise", noise), DEFAULT_NOISE)
-    selection_mode = "probsat" if logging_options.get("selection_mode") == "probsat" else "walksat"
+    max_tries = positive_int(settings.get("max_tries", max_tries), 10)
+    max_flips = positive_int(settings.get("max_flips", max_flips), 100_000)
+    noise = probability(settings.get("noise", noise), DEFAULT_NOISE)
+    selection_mode = "probsat" if settings.get("selection_mode") == "probsat" else "walksat"
     probsat = selection_mode == "probsat"
-    adaptive_noise = flag(logging_options.get("adaptive_noise"), False) and not probsat
-    cb_option = positive_float_or_none(logging_options.get("cb"))
-    random_seed = logging_options.get("random_seed")
+    adaptive_noise = flag(settings.get("adaptive_noise"), False) and not probsat
+    cb_option = positive_float_or_none(settings.get("cb"))
+    random_seed = settings.get("random_seed")
     rng = make_rng(random_seed)
-    log_mode, progress_interval, verbose_limit = log_settings(logging_options, 10_000)
+    log_mode, progress_interval, verbose_limit = log_settings(settings, 10_000)
     log_debug = DebugLog("WalkSAT", log_mode, verbose_limit, event_callback)
     current_noise = noise
     stagnation_limit = max(100, max_flips // 20)

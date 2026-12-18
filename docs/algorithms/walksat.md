@@ -270,12 +270,12 @@ clauses = [[1, 2], [-1, 3], [-2, -4], [-2, -3], [3, 4, -1]]
 model, stats = walksat(
     clauses,
     return_stats=True,
-    logging_options={"selection_mode": "probsat", "random_seed": 7},
+    options={"selection_mode": "probsat", "random_seed": 7},
 )
 print(stats["status"], stats["flips"], model)
 ```
 
-`logging_options` takes `selection_mode` (`walksat` or `probsat`),
+`options` takes `selection_mode` (`walksat` or `probsat`),
 `max_tries`, `max_flips`, `noise`, `adaptive_noise`, `cb`, `random_seed`,
 `mode` (`normal`, `periodic`, `debug`) and `progress_interval`. Through the app,
 `sat_core.solver_registry.run_solver(clauses, "walksat", {...})` validates the

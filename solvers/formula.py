@@ -108,6 +108,16 @@ def make_rng(seed):
     return random.Random(seed) if seed not in (None, "") else random.Random()
 
 
+def solver_options(options, logging_options):
+    """
+    The options dict of one run. `options` is the name; `logging_options` is
+    its old name, kept so callers written for it still work (audit item A25).
+    """
+    if options is not None and logging_options is not None:
+        raise TypeError("pass options or logging_options, not both")
+    return (options if options is not None else logging_options) or {}
+
+
 def log_settings(options, default_interval):
     """(mode, progress interval, debug line limit) from a solver's options."""
     mode = options.get("mode", "normal")

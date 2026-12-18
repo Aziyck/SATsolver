@@ -285,8 +285,8 @@ solvers:
 from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
 
 
-def my_solver(clauses, *, return_stats=False, event_callback=None, cancel_token=None, logging_options=None):
-    options = logging_options or {}
+def my_solver(clauses, *, return_stats=False, event_callback=None, cancel_token=None, options=None):
+    options = options or {}
     stats = {"status": None, "decisions": 0}
     ...
     for step in ...:
@@ -338,7 +338,7 @@ def _run_my_solver(clauses, options, log_options, event_callback, token):
     solver_options = dict(log_options)
     solver_options.update(options)
     return my_solver(clauses, return_stats=True, event_callback=event_callback,
-                     cancel_token=token, logging_options=solver_options)
+                     cancel_token=token, options=solver_options)
 
 
 register_solver(

@@ -247,7 +247,10 @@ the item open, and report what was tried and where it failed.
 3. Commit and open the pull request with its files unchanged, as "Working
    on items" in `AGENTS.md` says. When the owner corrected the session,
    post the comment of `write-pr` step 5 now.
-4. Report to the owner: the short report from `write-pr`.
+4. Report to the owner: the short report from `write-pr`. Before the
+   session's last report (after CI and review answers too), run the second
+   pass of `write-pr` step 5: the owner's corrections since the pull
+   request opened.
 5. A comment on the pull request that says it conflicts with `main` is the
    "Pull request conflicts" workflow (GitHub sends no event for a conflict).
    Merge `origin/main` into the branch (no rebase, no force-push), resolve

@@ -132,7 +132,9 @@ def screenshots_section(repo: Path, issue: int, addresses: dict[str, str]) -> st
         where = f"Address: `{addresses[what]}`" if what in addresses else f"Screenshot: `{what}`"
         blocks.append(
             f"{where}\n\n| Before | After |\n|---|---|\n"
-            f"| {link(f'{prefix}{what}-before.png', 'before')} | {link(f'{prefix}{what}-after.png', 'after')} |"
+            f"| {link(f'{prefix}{what}-before.png', 'before')} | {link(f'{prefix}{what}-after.png', 'after')} |\n\n"
+            # A subtle change is easy to miss between two images (#562): the session fills this in.
+            "Changed: <what the owner should look at>"
         )
     return "\n\n".join(blocks) + "\n"
 

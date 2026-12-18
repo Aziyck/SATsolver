@@ -45,6 +45,12 @@ class ScreenshotSkillTests(unittest.TestCase):
             easy = body[body.index("An **easy** item"):body.index("1. **Opening line**")]
             self.assertIn("## Screenshots", easy, f"{path}: an easy item that a user sees also needs the section")
 
+    def test_write_pr_asks_for_a_changed_line_under_each_pair(self):
+        # #562: a subtle change is easy to miss between two images.
+        for path in WRITE_PR:
+            body = " ".join(text(path).split())
+            self.assertIn("`Changed: <what the owner should look at>`", body, path)
+
     def test_do_item_takes_the_before_shots_with_the_script(self):
         for path in DO_ITEM:
             for needle in ("scripts/screenshots.py shoot main", "--setup", "--script"):

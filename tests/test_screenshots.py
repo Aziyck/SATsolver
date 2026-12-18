@@ -62,6 +62,10 @@ class TempRepo(unittest.TestCase):
         return git(self.repo, "rev-parse", "HEAD")
 
 
+# #562: the session fills in what the owner should look at under each pair.
+CHANGED = "Changed: <what the owner should look at>"
+
+
 class SectionTests(TempRepo):
     def test_one_table_per_pair_with_the_full_sha_of_each_file(self):
         # #319 added a "before" in an earlier commit than its "after".
@@ -83,8 +87,8 @@ class SectionTests(TempRepo):
         self.assertEqual(
             text,
             "## Screenshots\n\n"
-            f"Address: `/jobs`\n\n{table(before_sha, after_sha, 'jobs')}\n\n"
-            f"Address: `/`\n\n{table(before_sha, after_sha, 'solve')}\n",
+            f"Address: `/jobs`\n\n{table(before_sha, after_sha, 'jobs')}\n\n{CHANGED}\n\n"
+            f"Address: `/`\n\n{table(before_sha, after_sha, 'solve')}\n\n{CHANGED}\n",
         )
 
     def test_an_address_that_was_not_given_shows_the_label(self):

@@ -57,10 +57,13 @@ the change, and `## Evidence`, nothing else.
    `frontend/AGENTS.md` gives the options). It shoots `main` and this
    branch, commits `docs/images/<N>-<what>-before.png` and
    `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
-   the commit, then paste the section unchanged: one address line and one
+   the commit, then paste the section as printed: one address line and one
    `| Before | After |` table per pair, each image linked by the last
    commit that changed it (a branch link breaks when the branch is
-   deleted after the merge). A pair it flags as identical shows no change:
+   deleted after the merge). Under each table, replace the placeholder
+   line with `Changed: <what the owner should look at>`: the place on the
+   page and what is different there, because a small change is easy to
+   miss between two images. A pair it flags as identical shows no change:
    fix the address, or write `No visible change: <reason>` instead. A pair is always before and after;
    a new page has a before shot too.
    A change of wording (text before and after) puts its table right after
@@ -78,8 +81,8 @@ the change, and `## Evidence`, nothing else.
    a skill, the output of one run of that agent or skill on a test branch
    or fixture (`docs/plans/README.md`, "Rules for writing one").
 5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
-   line), what it costs if wrong, and where to change it (a file, function
-   or constant).
+   line), what it costs if wrong (**Cost of a choice** in step 4), and
+   where to change it (a file, function or constant).
 6. `## Merge danger` (medium and hard):
    - **Door:** `two-way` (a revert restores everything) or `one-way` (a
      revert leaves something changed). One-way when the change writes the
@@ -114,6 +117,13 @@ The other option: <A>, which would <what the owner would see instead>.
 If this is wrong: <cost>. To change: <file, function or constant>.
 ```
 
+**Cost of a choice.** In a choice and in `## Rulings`, the cost is a
+number with its unit (measured, or an estimate marked as one), or what the
+owner would see on a page or in a job's status. "Stop is slower" gives the
+owner nothing to judge; "Stop takes about 0.5 s instead of 0.1 s
+(estimate)" does. A code name in a choice comes with a few plain words, or
+is left out.
+
 A choice the owner overturns becomes a new item.
 
 **Done when** the report reads to a cold reader (`AGENTS.md`,
@@ -142,5 +152,11 @@ correction adds a line to the same comment
 (`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@comment.md`);
 when the edit fails, post a new comment with the same first line.
 
-**Done when** each correction of the session has a line in the comment, or
-the session had none and no comment exists.
+**Second pass.** Before the session's last report to the owner, run this step again:
+corrections often come after the pull request opens (CI fixes, review
+answers, the owner's comments). Add a line for each correction since the
+comment was posted, or post the comment now when the session had none
+before.
+
+**Done when** each correction of the session, up to its last report, has
+a line in the comment, or the session had none and no comment exists.

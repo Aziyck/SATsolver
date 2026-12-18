@@ -672,6 +672,31 @@ it dropped `slots=True` and compiled every module with
 `from __future__ import annotations`. Repeat it under PyPy 3.10 when one is
 at hand.
 
+**The cleaned pair lists are freed (#545).** `cdcl()` keeps an input clause
+of two literals only as entries in `binary_watches`, but the list that
+`normalise_formula` built for it stayed in `normalised` for the whole solve.
+Now the setup loop sets the pair's slot in `normalised` to `None` as soon as
+it has read the pair, and `del normalised` follows the loop. A test follows
+the pair lists with weak references and checks that none is alive when the
+search runs (`test_search_does_not_keep_the_cleaned_two_literal_lists`).
+Measured 2026-12-18 on CPython 3.13.18, Linux, a CDCL solve of 110-Queens
+(2,194,280 clauses, `WIZSAT_MAX_CLAUSES=3000000`), peak read with
+`peak_memory_mb()` in a fresh process, two runs each:
+
+| Call | Peak before | Peak after | Change |
+|---|---:|---:|---:|
+| `cdcl(clauses)` | 639.7 MiB | 608.1-608.4 MiB | 4.9% lower |
+| `cdcl(clauses, options={"hand_over": True})`, as the solver child calls it | 454.7-454.9 MiB | 429.8-430.3 MiB | 5.5% lower |
+
+Without the freeing in the setup loop, `del normalised` alone gave 635.3 MiB
+(0.7% lower): the peak is reached inside the setup loop, where the pair
+lists and the partner entries exist together. The plain call peaks higher
+because the caller's own clause lists stay alive; `_handed_over` frees them
+only with `hand_over`. The
+search did not change: conflicts (409), decisions (10,607) and propagations
+(91,737) are the same before and after, and so is the conflicts column of
+`scripts/solver_timings.py` on every case.
+
 ## Two-literal clauses (OPT-3, #151)
 
 CDCL keeps each input clause of two literals only as "the other literal" in
@@ -927,8 +952,9 @@ search on other formulas ([Two-literal clauses](#two-literal-clauses-opt-3-151))
   55.38 s and 60.69 s before, 51.67 s and 54.17 s after.
 - Memory: OPT-2, OPT-7 and OPT-3 took the peak of a CDCL solve of 110-Queens
   from 1,080 MB to 640 MB, 41% lower ([Memory](#memory) has each step). In the solver
-  child, OPT-10 lowers the peak further. CDCL still keeps the literal lists
-  of the two-literal clauses during the search (#545).
+  child, OPT-10 lowers the peak further. CDCL kept the literal lists of the
+  two-literal clauses during the search until #545 freed them
+  ([Memory](#memory)).
 
 ### A wider comparison
 
@@ -1032,8 +1058,8 @@ is the peak just before the solve. Two "after" columns:
 - WalkSAT and ProbSAT have no seed by default, so their flips differ from
   run to run on the same code (60-Queens, WalkSAT, two runs on `main`:
   2,043 and 2,784 flips). Their times and memory did not change.
-- In the solver child, CDCL still keeps the literal lists of the two-literal
-  clauses (#545), so these peaks can go lower.
+- These runs are from before #545: CDCL still kept the literal lists of the
+  two-literal clauses, so its peaks were higher than they are now.
 
 ## Ideas for later
 

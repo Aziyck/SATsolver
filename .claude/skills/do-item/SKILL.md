@@ -30,8 +30,8 @@ in their place (`repos/<owner>/<repo>/...`).
   installed, not logged in, no network, no such issue), stop and tell the
   owner that; do not fall back to the files.
 - **An old ID (`A4`, `MEM-4`):** the open issue whose title starts with
-  `<ID>. `
-  (`T='<ID>. ' gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | startswith(env.T)) | "#\(.number) \(.title)"'`):
+  `<ID>. `, in any case (`opt-7` finds `OPT-7. ...`)
+  (`T='<ID>. ' gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | ascii_upcase | startswith(env.T | ascii_upcase)) | "#\(.number) \(.title)"'`):
   work that issue. With no open issue the item is closed; tell the owner,
   and stop.
 - **A plan name:** read the `Issues:` line of its header.
@@ -117,7 +117,9 @@ step consumes it.
 - **A refactor, or a plan with measuring rules:** the loop is a
   **baseline**. Run what the plan or item names (usually the solver tests
   and `python scripts/solver_timings.py`) and keep the output before
-  touching code.
+  touching code. For a speed or memory item, "Worth it when" in
+  `docs/plans/README.md` says what to do with the numbers, also below the
+  bar.
 
 Before trusting a test, name one wrong implementation it would catch: a
 flipped comparison, a skipped case, an answer that is off by one. If none

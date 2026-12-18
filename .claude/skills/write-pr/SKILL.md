@@ -81,8 +81,8 @@ the change, and `## Evidence`, nothing else.
    a skill, the output of one run of that agent or skill on a test branch
    or fixture (`docs/plans/README.md`, "Rules for writing one").
 5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
-   line), what it costs if wrong, and where to change it (a file, function
-   or constant).
+   line), what it costs if wrong (**Cost of a choice** in step 4), and
+   where to change it (a file, function or constant).
 6. `## Merge danger` (medium and hard):
    - **Door:** `two-way` (a revert restores everything) or `one-way` (a
      revert leaves something changed). One-way when the change writes the
@@ -116,6 +116,13 @@ paragraph each, in this order:
 The other option: <A>, which would <what the owner would see instead>.
 If this is wrong: <cost>. To change: <file, function or constant>.
 ```
+
+**Cost of a choice.** In a choice and in `## Rulings`, the cost is a
+number with its unit (measured, or an estimate marked as one), or what the
+owner would see on a page or in a job's status. "Stop is slower" gives the
+owner nothing to judge; "Stop takes about 0.5 s instead of 0.1 s
+(estimate)" does. A code name in a choice comes with a few plain words, or
+is left out.
 
 A choice the owner overturns becomes a new item.
 

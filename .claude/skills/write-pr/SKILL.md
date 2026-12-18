@@ -74,7 +74,9 @@ the change, and `## Evidence`, nothing else.
    the test run, quote each skip line with its reason, not only the count
    (`AGENTS.md`, "Before you finish", step 2). Name each check not run, with
    the reason. For a medium or hard item, the
-   review's level and what it found.
+   review's level and what it found. For an item that changes an agent or
+   a skill, the output of one run of that agent or skill on a test branch
+   or fixture (`docs/plans/README.md`, "Rules for writing one").
 5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
    line), what it costs if wrong, and where to change it (a file, function
    or constant).

@@ -36,7 +36,7 @@ Compare the full scoped diff with the hard triggers again before review. If ordi
 
 For medium and hard items, spawn `wizsat_reviewer` in a fresh context at review level `medium` or `high`, respectively. Give it the issue, exact worktree and base commit, acceptance criteria, rulings and test evidence. Let it choose its configured model. Keep the working tree unchanged during review. Verify findings against the code, fix those within scope, and document the disposition of the rest. If the Astra reviewer is unavailable, report that and ask the owner to approve a substitute or supply an Astra review. A prior approval covering this work is enough.
 
-Run every applicable check in `AGENTS.md` after the last edit and update the area's docs. Compare measured work such as conflict counts to the saved baseline where required.
+Run every applicable check in `AGENTS.md` after the last edit and update the area's docs. Compare measured work such as conflict counts to the saved baseline where required. An item that changes an agent or the steps of a skill also needs one run of that agent or skill on a test branch or fixture; keep its output for the PR. A wording test does not replace the run.
 
 ## Close
 

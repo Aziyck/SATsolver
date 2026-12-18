@@ -6,8 +6,8 @@ A transcript is one JSON object per line. This keeps a retro from reading
 megabytes of tool output: it prints only what the owner typed and every tool
 result marked as an error, each cut to --width characters (default 300).
 Text that the harness sends as a user message is left out: the entry is
-flagged isMeta or isCompactSummary, or a text block starts with one of the
-AUTOMATED markers. A block that starts with a marker, <wake or <relay and
+flagged isMeta or isCompactSummary, it is a prompt to a subagent
+(SUBAGENT_KEYS), or a text block starts with one of the AUTOMATED markers. A block that starts with a marker, <wake or <relay and
 holds a <wake or <relay keeps only its from="human" text.
 """
 
@@ -17,8 +17,9 @@ import json
 import re
 
 # Hook feedback, skill text, a subagent's hand-back, a task notification, an
-# interrupt notice and the platform notes of a project thread are user
-# messages in the transcript, but no person typed them.
+# interrupt notice, the platform notes of a project thread, the follow-up
+# prompts of the code-review skill and the note that a turn did not end are
+# user messages in the transcript, but no person typed them (#371, #563).
 # The subagent prompt in SKILL.md step 1 lists the same markers: change both.
 AUTOMATED = (
     "Stop hook feedback",
@@ -29,7 +30,15 @@ AUTOMATED = (
     "<session-context",
     "<system-note>",
     "<agent-message",
+    "The first list is in",
+    "That was the final list",
+    "The turn did not end",
 )
+
+# A session's prompt to its subagent (a reviewer brief) is a user event of
+# that subagent, and reads like an owner instruction (#563). list_events marks
+# it with agent_id; a local transcript with agentId and isSidechain.
+SUBAGENT_KEYS = ("agent_id", "agentId", "isSidechain")
 
 # A <wake> or <relay> note can carry the owner's words: in a
 # <message ... from="human"> element, or a relay can itself be from="human".
@@ -95,7 +104,9 @@ def digest(lines, width):
             name = tool_names.get(block.get("tool_use_id"), "?")
             text = " ".join(text_of(block.get("content")).split())
             yield f"{number:>5} FAIL {name}: {text[:width]}"
-        if not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
+        # A subagent's failed calls stay above; only its prompt is not the owner's.
+        subagent = any(entry.get(key) for key in SUBAGENT_KEYS)
+        if not subagent and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in blocks):
             # Check each text block alone: a typed block can follow an automated one.
             parts = (typed_text(b) for b in (blocks or [content]))
             text = " ".join(p for p in parts if p)

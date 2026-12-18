@@ -41,11 +41,13 @@ AUTOMATED = (
 SUBAGENT_KEYS = ("agent_id", "agentId", "isSidechain")
 
 # A <wake> or <relay> note can carry the owner's words: in a
-# <message ... from="human"> element, or a relay can itself be from="human".
+# <message ... from="human"> element, a relay can itself be from="human", and
+# the coordinator relays them as <cited ... author="user"> (#569).
 # Another note can come first in the same block.
 CARRIERS = ("<wake", "<relay")
 HUMAN_TEXT = re.compile(
-    r"<(message|relay)\b[^>]*\sfrom\s*=\s*[\"']human[\"'][^>]*>(.*?)</\1>", re.S
+    r"<(message|relay|cited)\b[^>]*\s(?:from\s*=\s*[\"']human|author\s*=\s*[\"']user)[\"'][^>]*>(.*?)</\1>",
+    re.S,
 )
 
 # The harness can put context in front of a typed message; it would fill the width cut.
@@ -83,6 +85,14 @@ def digest(lines, width):
         try:
             entry = json.loads(line)
         except ValueError:
+            continue
+        attachment = entry.get("attachment")
+        if entry.get("type") == "attachment" and isinstance(attachment, dict):
+            # A relay that arrives during a turn is stored as a queued command (#569).
+            if attachment.get("type") == "queued_command":
+                text = typed_text(attachment.get("prompt"))
+                if text:
+                    yield f"{number:>5} OWNER: {text[:width]}"
             continue
         message = entry.get("message")
         if not isinstance(message, dict):

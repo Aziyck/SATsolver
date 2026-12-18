@@ -166,6 +166,23 @@ class DigestTests(unittest.TestCase):
         text = "The turn did not end: a tool call in it failed. Continue."
         self.assertEqual(self.rows([user(text)]), [])
 
+    # #569: the coordinator relays the owner's words into a project thread as <cited author="user">.
+    RELAY = (
+        '<relay from="coordinator" session="s1">The messages below are picked by the coordinator.'
+        '<cited id="c1" author="user" name="Alexander" at="t">I updated the environment</cited>'
+        '<cited id="c2" author="coordinator">my own summary</cited>'
+        "<note>Alexander added a host. Use it.</note></relay>"
+    )
+
+    def test_a_relayed_owner_message_is_kept_and_the_coordinator_note_is_not(self):
+        self.assertEqual(self.rows([user(self.RELAY)]), ["    1 OWNER: I updated the environment"])
+
+    def test_a_relay_queued_as_a_command_is_read_too(self):
+        # A local transcript stores a relay that arrives mid-turn as an attachment, not a user message.
+        queued = json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": self.RELAY}})
+        other = json.dumps({"type": "attachment", "attachment": {"type": "file", "prompt": self.RELAY}})
+        self.assertEqual(self.rows([queued, other]), ["    1 OWNER: I updated the environment"])
+
 
 class SkillPromptTests(unittest.TestCase):
     """The subagent prompt in SKILL.md step 1 reads cloud sessions by the same rules."""
@@ -184,6 +201,10 @@ class SkillPromptTests(unittest.TestCase):
         self.assertIn("up to seven at once", self.prompt)
         self.assertNotIn("one at a time", self.prompt)
         self.assertIn("Put the session ID in the name of every file you write", self.prompt)
+
+    def test_the_prompt_reads_relayed_owner_messages(self):
+        # #569
+        self.assertIn('`<cited ... author="user">`', self.prompt)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@ from sat_core.params import (
     check_field_order,
     expand_params,
     parse_edge_list,
-    parse_number_list,
     parse_params,
     parse_sudoku_grid,
 )
@@ -57,15 +56,7 @@ class ParseParamsTests(unittest.TestCase):
 
 
 class SweepTests(unittest.TestCase):
-    def test_number_lists_and_ranges(self):
-        self.assertEqual(parse_number_list("10, 20; 30", True), [10, 20, 30])
-        self.assertEqual(parse_number_list("1..4", True), [1, 2, 3, 4])
-        self.assertEqual(parse_number_list("1 .. 3, 10", True), [1, 2, 3, 10])
-        self.assertEqual(parse_number_list("0.1..0.3:0.1", False), [0.1, 0.2, 0.3])
-        with self.assertRaises(ValueError):
-            parse_number_list("5..1", True)
-        with self.assertRaises(ValueError):
-            parse_number_list("1..3:0", True)
+    # parse_number_list's own cases are shared with the form: tests/test_number_list_agreement.py.
 
     def test_cartesian_product_in_field_order(self):
         cases = expand_params(FIELDS, {"n": "1,2", "p": [0.1, 0.9], "seed": "1..2"}, allow_sweep=True)

@@ -1,0 +1,31 @@
+{
+  "note": "Shared by tests/test_number_list_agreement.py and frontend/src/lib/params.test.ts: parse_number_list (sat_core/params.py) and parseNumberList (frontend/src/lib/params.ts) must give the same numbers, or the same kind of error, for every case. An 'error' is one of: empty, ends before it starts, positive step, not a whole number, not a number, too many values. The server returns no numbers for an empty text, and its caller refuses that; this counts as 'empty'. The limit is MAX_SWEEP_VALUES = 10000.",
+  "cases": [
+    {"text": "10, 20; 30", "integer": true, "values": [10, 20, 30]},
+    {"text": "1..4", "integer": true, "values": [1, 2, 3, 4]},
+    {"text": "1 .. 3, 10", "integer": true, "values": [1, 2, 3, 10]},
+    {"text": "-2..2", "integer": true, "values": [-2, -1, 0, 1, 2]},
+    {"text": "0..10:5", "integer": true, "values": [0, 5, 10]},
+    {"text": "3..3", "integer": true, "values": [3]},
+    {"text": "0.1..0.5:0.1", "integer": false, "values": [0.1, 0.2, 0.3, 0.4, 0.5]},
+    {"text": "0.1 .. 0.3 : 0.1, 1", "integer": false, "values": [0.1, 0.2, 0.3, 1]},
+    {"text": "1..2", "integer": false, "values": [1, 2]},
+    {"text": "2.5", "integer": false, "values": [2.5]},
+    {"text": "1e1", "integer": false, "values": [10]},
+    {"text": "", "integer": true, "error": "empty"},
+    {"text": "  ", "integer": false, "error": "empty"},
+    {"text": "5..1", "integer": true, "error": "ends before it starts"},
+    {"text": "0.5..0.1", "integer": false, "error": "ends before it starts"},
+    {"text": "1..3:0", "integer": true, "error": "positive step"},
+    {"text": "1..3:-1", "integer": false, "error": "positive step"},
+    {"text": "2.5", "integer": true, "error": "not a whole number"},
+    {"text": "1..2.5", "integer": true, "error": "not a whole number"},
+    {"text": "abc", "integer": false, "error": "not a number"},
+    {"text": "1, x", "integer": false, "error": "not a number"},
+    {"text": "1..10000", "integer": true, "count": 10000},
+    {"text": "1..10001", "integer": true, "error": "too many values"},
+    {"text": "1..5000, 1..5001", "integer": true, "error": "too many values"},
+    {"text": "0..0.9999:0.0001", "integer": false, "count": 10000},
+    {"text": "0..1:0.0001", "integer": false, "error": "too many values"}
+  ]
+}

@@ -8,7 +8,7 @@
   part moved to its own plan
 - **Related:** [run metadata](run-metadata.md) (how a result says which
   interpreter ran it), [memory measurement](memory-measurement.md) (reuses the
-  child process), [solver optimisations](../solver-optimisations.md),
+  child process), [solver optimisations](solver-optimisations.md),
   [Solver performance](../../guide/performance.md),
   [Architecture](../../guide/architecture.md)
 - Item format, difficulty and closing rule: [README.md](../README.md)
@@ -407,7 +407,7 @@ job; the rules for reporting are in
   and the machine on every run costs 70-95 ms. The interpreter cannot change
   within a job, so one probe at job start gives the same answer.
 - **mypyc, Cython, Numba:** see the
-  [solver optimisations plan](../solver-optimisations.md#considered-and-rejected).
+  [solver optimisations plan](solver-optimisations.md#considered-and-rejected).
 - **A watchdog thread in the child that watches its parent's pid
   (RUNNER-5's first fix):** needs a different mechanism per platform, an
   extra variable to name the parent past a launcher, and still misses a

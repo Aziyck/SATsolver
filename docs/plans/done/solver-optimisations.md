@@ -1,13 +1,13 @@
 # Plan: further solver optimisations (pure Python)
 
-- **Status:** in progress
+- **Status:** done (2026-12-18; OPT-2, OPT-3, OPT-7, OPT-9, OPT-10 done; OPT-1, OPT-5, OPT-12 dropped; OPT-6 profiled; OPT-4 done as audit A2)
 - **Written:** 2026-10-19, against commit `9e11958`; tasks rewritten 2026-11-13
 - **Issues:** #101
-- **Related:** [PyPy solver runner](done/pypy-solver-runner.md),
-  [memory measurement](done/memory-measurement.md),
-  [2026-10-16 audit](../reviews/2026-10-16-audit.md) (A2, B6-B9),
-  [Solver performance](../guide/performance.md)
-- Difficulty and the rules for an item: [README.md](README.md)
+- **Related:** [PyPy solver runner](pypy-solver-runner.md),
+  [memory measurement](memory-measurement.md),
+  [2026-10-16 audit](../../reviews/2026-10-16-audit.md) (A2, B6-B9),
+  [Solver performance](../../guide/performance.md)
+- Difficulty and the rules for an item: [README.md](../README.md)
 
 ## Goal
 
@@ -71,7 +71,7 @@ between machines, ratios are what matter.
    in `docs/guide/performance.md`.
 5. A task whose rough version stays below its `Worth it when:` bar is closed
    as dropped, with the numbers, and its code is not merged (the order is in
-   [`README.md`](README.md), "Rules for writing one").
+   [`README.md`](../README.md), "Rules for writing one").
 
 ## Tasks
 
@@ -80,11 +80,11 @@ The tasks, OPT-1 to OPT-9, are the sub-issues of
 variable numbers) was audit item A2 and was done there. OPT-8 closes the plan.
 OPT-9 (DPLL: skip the satisfied clauses when choosing a variable) was added on
 2026-12-17 by OPT-6, which profiled DPLL and WalkSAT: see
-[Where DPLL and WalkSAT spend their time](../guide/performance.md#where-dpll-and-walksat-spend-their-time).
+[Where DPLL and WalkSAT spend their time](../../guide/performance.md#where-dpll-and-walksat-spend-their-time).
 OPT-12 (out-of-date blocker literals, as in MiniSat, a solver option off by
 default) was added on 2026-12-17 after OPT-1 was dropped, and was dropped
 the same day: see
-[Blocker literals](../guide/performance.md#blocker-literals-opt-1-tried-dropped).
+[Blocker literals](../../guide/performance.md#blocker-literals-opt-1-tried-dropped).
 
 ## How to profile one instance
 

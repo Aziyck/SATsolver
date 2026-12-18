@@ -64,11 +64,8 @@ until its closing task closes.
 No plan is in progress at the moment.
 
 Free to do at any point, when there is time or when the code is being
-touched anyway:
-
-- the open `type: fix` issues, whole-repo and solver clean-up alike;
-- [solver-optimisations.md](solver-optimisations.md), parent
-  [#101](https://github.com/Aziyck/SATsolver/issues/101).
+touched anyway: the open `type: fix` issues, whole-repo and solver clean-up
+alike.
 
 An accepted plan whose header says `Issues: none yet` gets its issues when
 it reaches `main`: the "Plan issues" workflow runs `to-issues` on it and

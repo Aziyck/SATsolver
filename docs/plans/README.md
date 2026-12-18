@@ -217,3 +217,10 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   skill: a standalone `type: fix` issue whose body says `Found while #N`. It
   goes into the pull request body and the report to the owner; the fix waits
   for its own session.
+- An issue about a **fault of the review tool** (the `reviewer` agent, the
+  `code-review` levels it runs, or a check in "Before you finish") names the
+  date the fault started. It also lists the pull requests merged with a review
+  since that date. The issue closes only when each of those pull requests has
+  a second review, or when an audit issue that lists them exists. A fixed
+  fault does not make the earlier reviews good: after #487 was fixed, 30 pull
+  requests stayed without a second review (#554).

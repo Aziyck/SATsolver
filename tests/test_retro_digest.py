@@ -142,6 +142,86 @@ class DigestTests(unittest.TestCase):
         ]
         self.assertEqual(self.rows(lines), ["    1 OWNER: go", "    4 FAIL Bash: boom"])
 
+    # #563: three kinds of text that no person typed still showed as OWNER lines.
+    def test_a_prompt_to_a_subagent_is_left_out(self):
+        brief = "Level: high. Item #508. Review the branch."
+        # list_events (a cloud session) gives agent_id; a local transcript gives agentId and isSidechain.
+        for flags in ({"agent_id": "a1"}, {"agentId": "a1"}, {"isSidechain": True}):
+            self.assertEqual(self.rows([user(brief, **flags)]), [], flags)
+        self.assertEqual(self.rows([user(brief, isSidechain=False)]), ["    1 OWNER: " + brief])
+        # The subagent's own failed calls still count.
+        failed = json.loads(tool_result("t1", "exit 1", True))
+        failed["agent_id"] = "a1"
+        self.assertEqual(self.rows([tool_call("t1", "Bash"), json.dumps(failed)]), ["    2 FAIL Bash: exit 1"])
+
+    def test_the_follow_up_prompts_of_code_review_are_left_out(self):
+        for text in (
+            "The first list is in /tmp/review-1.md. Now verify each finding.",
+            "That was the final list. Report the findings that held.",
+        ):
+            self.assertEqual(self.rows([user(text)]), [], text)
+            self.assertEqual(self.rows([user([{"type": "text", "text": text}])]), [], text)
+
+    def test_the_note_that_a_turn_did_not_end_is_left_out(self):
+        text = "The turn did not end: a tool call in it failed. Continue."
+        self.assertEqual(self.rows([user(text)]), [])
+
+    # #569: the coordinator relays the owner's words into a project thread as <cited author="user">.
+    RELAY = (
+        '<relay from="coordinator" session="s1">The messages below are picked by the coordinator.'
+        '<cited id="c1" author="user" name="Alexander" at="t">I updated the environment</cited>'
+        '<cited id="c2" author="coordinator">my own summary</cited>'
+        "<note>Alexander added a host. Use it.</note></relay>"
+    )
+
+    def test_a_relayed_owner_message_is_kept_and_the_coordinator_note_is_not(self):
+        self.assertEqual(self.rows([user(self.RELAY)]), ["    1 OWNER: I updated the environment"])
+
+    def test_a_relay_queued_as_a_command_is_read_too(self):
+        # A local transcript stores a relay that arrives mid-turn as an attachment, not a user message.
+        queued = json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": self.RELAY}})
+        other = json.dumps({"type": "attachment", "attachment": {"type": "file", "prompt": self.RELAY}})
+        self.assertEqual(self.rows([queued, other]), ["    1 OWNER: I updated the environment"])
+
+    def test_a_queued_command_gets_the_filters_of_a_user_message(self):
+        def queued(prompt, **flags):
+            return json.dumps({"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt}, **flags})
+
+        blocks = [{"type": "text", "text": "please stop"}, {"type": "image"}]
+        self.assertEqual(self.rows([queued(blocks)]), ["    1 OWNER: please stop"])
+        for flags in ({"isSidechain": True}, {"agent_id": "a1"}, {"isMeta": True}):
+            self.assertEqual(self.rows([queued("subagent text", **flags)]), [], flags)
+
+
+class SkillPromptTests(unittest.TestCase):
+    """The subagent prompt in SKILL.md step 1 reads cloud sessions by the same rules."""
+
+    def setUp(self):
+        path = ROOT / ".claude" / "skills" / "retro" / "SKILL.md"
+        self.prompt = " ".join(path.read_text(encoding="utf-8").replace("  > ", " ").split())
+
+    def test_the_prompt_leaves_out_every_marker_of_the_digest(self):
+        for marker in retro_digest.AUTOMATED:
+            self.assertIn(f"`{marker}", self.prompt, marker)
+        self.assertIn("has no `agent_id`", self.prompt)
+
+    def test_readers_run_in_parallel_with_their_own_file_names(self):
+        # #563: seven readers at once worked, but shared file names overwrote each other's scripts.
+        self.assertIn("up to seven at once", self.prompt)
+        self.assertNotIn("one at a time", self.prompt)
+        self.assertIn("Put the session ID in the name of every file you write", self.prompt)
+
+    def test_readers_start_no_background_command(self):
+        # Comment on #563: a reader's background `cat > /tmp/x` ran on for 18 minutes after its report.
+        self.assertIn(
+            "Do not start background commands; work in the foreground and finish with your report.",
+            self.prompt,
+        )
+
+    def test_the_prompt_reads_relayed_owner_messages(self):
+        # #569
+        self.assertIn('`<cited ... author="user">`', self.prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

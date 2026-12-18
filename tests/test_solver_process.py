@@ -181,6 +181,29 @@ class HandOverTests(unittest.TestCase):
         self.assertEqual(clauses, [])
         self.assertEqual((result.status, result.clauses, result.variables), ("SAT", 4, 4))
 
+    def test_hand_over_is_a_runner_argument_not_a_log_option(self):
+        real = get_solver("cdcl")
+        seen = []
+
+        def spy(clauses, options, log_options, event_callback, token, hand_over=False):
+            seen.append((dict(log_options), hand_over))
+            return real.runner(clauses, options, log_options, event_callback, token, hand_over=hand_over)
+
+        with mock.patch.dict(solver_registry._SOLVERS, {"cdcl": dataclasses.replace(real, runner=spy)}):
+            run_solver([list(clause) for clause in self.CLAUSES], "cdcl", hand_over=True)
+            run_solver([list(clause) for clause in self.CLAUSES], "cdcl")
+
+        self.assertEqual([hand_over for _, hand_over in seen], [True, False])
+        for log_options, _ in seen:
+            self.assertEqual(set(log_options), {"mode"})
+
+    def test_the_other_solvers_ignore_the_opt_in_and_keep_the_list(self):
+        for solver in ("dpll", "walksat", "probsat"):
+            clauses = [list(clause) for clause in self.CLAUSES]
+            result = run_solver(clauses, solver, options_for(solver), hand_over=True)
+            self.assertEqual(clauses, self.CLAUSES, solver)
+            self.assertEqual(result.status, "SAT", solver)
+
     def test_run_solver_keeps_the_list_without_the_opt_in(self):
         for solver in ("cdcl", "dpll"):
             clauses = [list(clause) for clause in self.CLAUSES]
@@ -266,7 +289,7 @@ class ChildProtocolTests(unittest.TestCase):
         # given to main(); whatever else writes to sys.stdout must not mix into it.
         from sat_core import solver_process
 
-        def chatty(clauses, options, log_options, event_callback, token):
+        def chatty(clauses, options, log_options, event_callback, token, hand_over=False):
             print("not part of the protocol")
             return {1: True}, {"status": "SAT"}
 
@@ -342,7 +365,7 @@ SLEEPING_CHILD = (
     "import dataclasses, sys, time\n"
     "from sat_core import solver_process, solver_registry\n"
     "spec = solver_registry.get_solver('walksat')\n"
-    "solver_registry._SOLVERS['walksat'] = dataclasses.replace(spec, runner=lambda *args: time.sleep(60))\n"
+    "solver_registry._SOLVERS['walksat'] = dataclasses.replace(spec, runner=lambda *args, **kwargs: time.sleep(60))\n"
     "sys.stdin.reconfigure(encoding='utf-8')\n"
     "sys.exit(solver_process.main(lifeline=True))\n"
 )

@@ -334,7 +334,7 @@ MY_FIELDS = (
 )
 
 
-def _run_my_solver(clauses, options, log_options, event_callback, token):
+def _run_my_solver(clauses, options, log_options, event_callback, token, hand_over=False):
     solver_options = dict(log_options)
     solver_options.update(options)
     return my_solver(clauses, return_stats=True, event_callback=event_callback,
@@ -353,6 +353,10 @@ register_solver(
     )
 )
 ```
+
+`log_options` holds the log settings only. `hand_over` is `True` when the caller
+no longer reads `clauses`; only CDCL uses it, and a runner that does not may
+ignore it, as `_run_my_solver` does.
 
 `run_solver()` wraps the runner: it applies the time limit, turns exceptions
 into `ERROR` results, fills in SAT/UNSAT/UNKNOWN from `complete` when the

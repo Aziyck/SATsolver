@@ -351,6 +351,11 @@ runs, cases x solvers, the largest formula, the limits that apply and the
 first cases. Fields with errors turn red. Press **Start benchmark**. Big plans
 are fine: results stream in, and you can leave the page.
 
+The browser keeps the form between visits. A form with a large pasted or
+loaded formula can be too large for the browser to keep. The builder then
+shows "This benchmark is too large to keep in the browser; it is lost when
+you leave the page." A reload then opens an empty form, never an older one.
+
 **Save as manifest**, at the top of the builder, downloads the form as a
 `manifest.json` file with one benchmark, and starts nothing. The button is
 greyed out while a field has an error, and its tooltip then says why. The

@@ -1,7 +1,11 @@
 import { useCallback, useState } from "react";
 
-/** useState that remembers its value in localStorage (a per-browser convenience; failures are ignored). */
-export function usePersistentState<T>(key: string, initial: () => T): [T, (update: T | ((previous: T) => T)) => void] {
+/**
+ * useState that remembers its value in localStorage (a per-browser convenience).
+ * The third value is true while the last save failed (quota exceeded, storage disabled). The failed key is then
+ * removed: an older save would otherwise come back after a reload as if it were the current value (#482).
+ */
+export function usePersistentState<T>(key: string, initial: () => T): [T, (update: T | ((previous: T) => T)) => void, boolean] {
   const [value, setValue] = useState<T>(() => {
     try {
       const stored = window.localStorage.getItem(key);
@@ -11,6 +15,7 @@ export function usePersistentState<T>(key: string, initial: () => T): [T, (updat
     }
     return initial();
   });
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const update = useCallback(
     (next: T | ((previous: T) => T)) => {
@@ -18,13 +23,19 @@ export function usePersistentState<T>(key: string, initial: () => T): [T, (updat
         const resolved = typeof next === "function" ? (next as (previous: T) => T)(previous) : next;
         try {
           window.localStorage.setItem(key, JSON.stringify(resolved));
+          setSaveFailed(false);
         } catch {
-          // quota exceeded (large CNF text) or storage disabled: keep the in-memory value
+          try {
+            window.localStorage.removeItem(key);
+          } catch {
+            // storage disabled: there is no older save to come back
+          }
+          setSaveFailed(true);
         }
         return resolved;
       });
     },
     [key],
   );
-  return [value, update];
+  return [value, update, saveFailed];
 }

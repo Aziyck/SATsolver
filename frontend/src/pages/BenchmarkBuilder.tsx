@@ -57,7 +57,7 @@ export default function BenchmarkBuilder() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const [draft, setDraft] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
+  const [draft, setDraft, draftNotKept] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
   // Not stored with the draft: a new visit starts on Python, the interpreter of reported results. A copy of a
   // past benchmark brings the interpreter it ran on (INTERP-3).
   const location = useLocation();
@@ -178,6 +178,12 @@ export default function BenchmarkBuilder() {
           </Tooltip>
         </Group>
       </Group>
+
+      {draftNotKept ? (
+        <Alert role="status" color="yellow" variant="light" title="This benchmark is not kept in the browser">
+          This benchmark is too large to keep in the browser; it is lost when you leave the page.
+        </Alert>
+      ) : null}
 
       {pendingImport ? (
         <Alert role="alertdialog" color="yellow" variant="light" title={`Replace the benchmark you are building with ${importedTitle(pendingImport)}?`}>

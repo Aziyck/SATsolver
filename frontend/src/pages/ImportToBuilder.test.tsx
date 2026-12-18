@@ -289,3 +289,18 @@ describe("Saving the builder form as a manifest", () => {
     expect((await screen.findByRole("tooltip")).textContent).toMatch(/Fix the highlighted fields first/);
   });
 });
+
+describe("A form too large for the browser (#482)", () => {
+  it("shows a note and leaves no older save for a reload", async () => {
+    stubServer();
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(testCatalog), title: "Older" }));
+    renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]], initialEntries: ["/benchmarks/new"] });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Newer" } });
+
+    expect((await screen.findByRole("status")).textContent).toContain("too large to keep in the browser");
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+});

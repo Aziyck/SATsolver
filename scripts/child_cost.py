@@ -47,6 +47,7 @@ if str(ROOT) not in sys.path:
 from problems.base import MAX_CLAUSES  # noqa: E402
 from sat_core import solver_process  # noqa: E402
 from sat_core.dimacs import parse_dimacs_text  # noqa: E402
+from sat_core.environment import interpreter_facts  # noqa: E402
 from sat_core.runtime import EVENT_LOG, RunToken  # noqa: E402
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver  # noqa: E402
 
@@ -93,17 +94,6 @@ def timed_run(clauses, python, stop_at_first_line=False):
     return ended - started, first_line - started, window, result.status
 
 
-def interpreter_name(python):
-    if not python:
-        return f"in-process ({platform.python_implementation()} {platform.python_version()})"
-    code = "import platform; print(platform.python_implementation(), platform.python_version())"
-    try:
-        answer = subprocess.run([python, "-c", code], capture_output=True, text=True, timeout=30).stdout.strip()
-    except OSError as exc:
-        answer = f"cannot start: {exc}"
-    return f"child: {answer or python}"
-
-
 def report(samples):
     """One line: median and max of each measure, and the statuses."""
 
@@ -127,6 +117,10 @@ def main() -> None:
     if min(args.runs, args.big_runs, args.width) < 1:
         parser.error("--runs, --big-runs and --width must be at least 1")
     pythons = [None] + (args.interpreters or [sys.executable])
+    names = {}
+    for python in pythons:
+        facts = interpreter_facts(python)
+        names[python] = f"{'child' if python else 'in-process'}: {facts['python_implementation']} {facts['python_version']}".rstrip()
     solver_process.subprocess.Popen = _TimedPopen
 
     print(
@@ -137,7 +131,7 @@ def main() -> None:
     small = parse_dimacs_text(SMALL.read_text(encoding="utf-8"))
     print(f"\nStart-up per run: {SMALL.name}, {len(small)} clauses, CDCL")
     for python in pythons:
-        print(f" {interpreter_name(python)}")
+        print(f" {names[python]}")
         timed_run(small, python)  # warms the file cache; not counted
         report([timed_run(small, python) for _ in range(args.runs)])
 
@@ -167,7 +161,7 @@ def main() -> None:
     )
     del text
     for python in pythons:
-        print(f" {interpreter_name(python)}")
+        print(f" {names[python]}")
         report([timed_run(big, python, stop_at_first_line=True) for _ in range(args.big_runs)])
     os.environ.pop(SOLVER_PYTHON_ENV, None)
 

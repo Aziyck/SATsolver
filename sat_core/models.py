@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields
+from functools import cached_property
 from typing import Any, Callable
 
 
@@ -47,14 +48,16 @@ class ProblemInstance:
     decoder: Decoder | None = None
     params: dict[str, Any] = field(default_factory=dict)
 
-    @property
+    # The two counts walk every clause, and a benchmark case reads them once per solver entry (A24).
+    # They are counted on the first read and kept. That is safe because nothing changes `clauses`
+    # after `build` returns: the solvers only read it, and `hand_over` runs on the solver child's copy.
+    @cached_property
     def variable_count(self) -> int:
         return len({abs(lit) for clause in self.clauses for lit in clause})
 
-    @property
+    @cached_property
     def max_variable(self) -> int:
-        variables = [abs(lit) for clause in self.clauses for lit in clause]
-        return max(variables) if variables else 0
+        return max((abs(lit) for clause in self.clauses for lit in clause), default=0)
 
     @property
     def clause_count(self) -> int:

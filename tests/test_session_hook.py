@@ -33,6 +33,7 @@ STUBS = {
         "exit 0\n"
     ),
     "curl": (
+        'echo "$*" >> "$FAKE_CURL_LOG"\n'
         'if [ "${FAKE_PYPY_FAIL:-}" = 1 ]; then\n'
         '  echo "403 request blocked" >&2\n'
         "  exit 22\n"
@@ -45,7 +46,8 @@ STUBS = {
     ),
 }
 
-# The newest stable PyPy 3.10 is picked; a newer 3.11 and an unstable 3.10 are not.
+# The newest stable PyPy 3.10 is picked (versions.json lists the newest first);
+# a newer 3.11, an unstable 3.10 and an older 3.10 are not.
 VERSIONS = [
     {"pypy_version": "7.3.20", "python_version": "3.11.13", "stable": True, "files": [
         {"platform": "linux", "arch": "x64", "download_url": "https://example/pypy3.11.tar.gz"}]},
@@ -54,6 +56,8 @@ VERSIONS = [
     {"pypy_version": "7.3.19", "python_version": "3.10.16", "stable": True, "files": [
         {"platform": "linux", "arch": "aarch64", "download_url": "https://example/arm.tar.gz"},
         {"platform": "linux", "arch": "x64", "download_url": "https://example/pypy3.10.tar.gz"}]},
+    {"pypy_version": "7.3.18", "python_version": "3.10.16", "stable": True, "files": [
+        {"platform": "linux", "arch": "x64", "download_url": "https://example/old.tar.gz"}]},
 ]
 
 
@@ -61,7 +65,7 @@ def fake_tarball(path):
     """A PyPy archive with one top folder, as downloads.python.org has it."""
     script = b"#!/bin/sh\necho PyPy 3.10\n"
     with tarfile.open(path, "w:gz") as archive:
-        # The real bin folder also holds `python` and `python3` (#575).
+        # The real bin folder also holds `python` and `python3` (#574).
         for name in ("pypy3", "python", "python3"):
             info = tarfile.TarInfo(f"pypy3.10-v7.3.19-linux64/bin/{name}")
             info.size, info.mode = len(script), 0o755
@@ -73,7 +77,7 @@ def fake_tarball(path):
 @unittest.skipIf(os.name == "nt", "Windows: Git Bash finds its own curl, not the stub")
 @unittest.skipUnless(BASH and shutil.which("sha256sum"), "needs bash and sha256sum")
 class SessionStartHookTest(unittest.TestCase):
-    def run_hook(self, playwright_fails, pypy_fails=False):
+    def run_hook(self, playwright_fails, pypy_fails=False, cut_download=False, home=None):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         project = tmp / "project"
@@ -90,14 +94,19 @@ class SessionStartHookTest(unittest.TestCase):
             (stubs / name).chmod(0o755)
         (tmp / "versions.json").write_text(json.dumps(VERSIONS))
         fake_tarball(tmp / "pypy.tar.gz")
-        home = tmp / "home"
-        home.mkdir()
+        if cut_download:
+            # The connection drops halfway: tar sees the first part of the archive only.
+            whole = (tmp / "pypy.tar.gz").read_bytes()
+            (tmp / "pypy.tar.gz").write_bytes(whole[: len(whole) // 2])
+        home = home or tmp / "home"
+        home.mkdir(exist_ok=True)
         env = dict(
             os.environ,
             HOME=str(home),
             FAKE_PYPY_FAIL="1" if pypy_fails else "0",
             FAKE_PYPY_VERSIONS=str(tmp / "versions.json"),
             FAKE_PYPY_TARBALL=str(tmp / "pypy.tar.gz"),
+            FAKE_CURL_LOG=str(tmp / "curl.log"),
             CLAUDE_CODE_REMOTE="true",
             CLAUDE_PROJECT_DIR=str(project),
             CLAUDE_ENV_FILE=str(tmp / "env"),
@@ -113,6 +122,7 @@ class SessionStartHookTest(unittest.TestCase):
         )
         marker = project / "frontend" / "node_modules" / ".session-start.sha256"
         self.home = home
+        self.curl_log = tmp / "curl.log"
         return done, marker, tmp / "env"
 
     def test_blocked_download_warns_and_leaves_no_marker(self):
@@ -148,6 +158,42 @@ class SessionStartHookTest(unittest.TestCase):
         text = env_file.read_text()
         self.assertNotIn("wizsat-pypy", text)
         self.assertIn("WIZSAT_REQUIRE_API_TESTS", text)
+
+    # Review of #564 (#574 pull request): a cut download, a stalled network.
+    def test_a_cut_download_leaves_no_install(self):
+        done, _, env_file = self.run_hook(playwright_fails=False, cut_download=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("downloads.python.org", done.stderr)
+        # A half-unpacked PyPy would pass the next session's check and stay broken.
+        self.assertEqual(list((self.home / ".cache").iterdir()), [])
+        self.assertNotIn("wizsat-pypy", env_file.read_text())
+
+    def test_a_half_unpacked_pypy_from_a_stopped_session_is_installed_again(self):
+        # The session stopped during tar: bin/pypy3 is there, the rest is not.
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        partial = home / ".cache" / "wizsat-pypy" / "bin" / "pypy3"
+        partial.parent.mkdir(parents=True)
+        partial.write_text("#!/bin/sh\nexit 1\n")
+        partial.chmod(0o755)
+        done, _, env_file = self.run_hook(playwright_fails=False, home=home)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(self.curl_log.read_text().splitlines()), 2, "the hook must download again")
+        self.assertIn("echo PyPy 3.10", partial.read_text())
+        self.assertIn("wizsat-pypy-bin", env_file.read_text())
+
+    def test_every_download_has_a_time_limit(self):
+        self.run_hook(playwright_fails=False)
+        calls = self.curl_log.read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertIn("--connect-timeout", call)
+            self.assertIn("--max-time", call)
+
+    def test_the_api_tests_are_strict_before_the_pypy_step_starts(self):
+        # A hook that is stopped during the download must still have written this line.
+        _, _, env_file = self.run_hook(playwright_fails=False)
+        self.assertEqual(env_file.read_text().splitlines()[0], "export WIZSAT_REQUIRE_API_TESTS=1")
 
 
 if __name__ == "__main__":

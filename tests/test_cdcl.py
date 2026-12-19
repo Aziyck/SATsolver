@@ -3,7 +3,7 @@ import unittest
 from solvers.cdcl import Clause, cdcl, clause_lbd, learned_clause_delete_key, learned_clauses_to_delete
 from solvers.dpll import dpll
 from problems import build_problem
-from problems.encoding import color_var, sudoku_var
+from problems.encoding import color_var, readable_pair_var, sudoku_var
 from problems.hamiltonian_path import hamiltonian_var
 from problems.independent_set import slot_var
 from problems.n_queens import n_queens_var
@@ -359,6 +359,8 @@ class CDCLTests(unittest.TestCase):
         self.assertEqual(n_queens_var(1, 1, 4), 101)
         self.assertEqual(color_var(2, 3, 10), 203)
         self.assertEqual(color_var(2, 101, 101), 2101)
+        # A largest second value of exactly 100 needs three digits, or (2, 100) would be (3, 0).
+        self.assertEqual(readable_pair_var(2, 100, 100), 2100)
         self.assertEqual(hamiltonian_var(1, 3, 10), 103)
         self.assertEqual(slot_var(2, 3, 10), 203)
 

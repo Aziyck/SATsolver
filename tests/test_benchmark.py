@@ -437,13 +437,20 @@ class ParallelTests(unittest.TestCase):
 
         def on_event(event):
             events.append(event)
-            if event.type == EVENT_ROW:
+            if event.type == EVENT_ROW and not token.is_cancelled():
+                # Wait before Stop, so the workers run every case that was
+                # submitted. A longer queue then shows as more rows.
+                time.sleep(0.5)
                 token.cancel()
 
         raw = request(segments=[{"size": "4..30"}], solvers=["cdcl"], workers=2)
         rows = run_benchmark(parse_request(raw), event_callback=on_event, cancel_token=token)
 
-        self.assertLess(len(rows), 27)
+        # The first row stops the job in the loop pass that receives it,
+        # before more cases are submitted. So only the cases submitted at
+        # the start give a row: 2 workers * 2 cases queued per worker
+        # (QUEUE_PER_WORKER in sat_core/parallel.py), one solver each.
+        self.assertLessEqual(len(rows), 4)
         self.assertEqual(events[-1].type, EVENT_CANCELLED)
 
     def test_skip_only_affects_cases_already_running(self):

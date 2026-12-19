@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, Modal, Popover, Progress, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, Modal, Popover, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { IconAlertTriangle, IconDownload, IconFileZip, IconPlayerStop } from "@tabler/icons-react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { defaultChoices, exportGroups, exportRequest, exportTotal, extendedExpor
 import { download } from "../lib/download";
 import { formatBytes, formatCount } from "../lib/format";
 import { isActive } from "../lib/status";
+import { ExportProgressLine, MismatchedCases } from "./ExportJobPanel";
 
 /**
  * "Export" on the Results page: a click shows "Benchmark CSV" and "Extended export" (plan benchmark-export, MUST 1).
@@ -263,19 +264,16 @@ function ExportProgress({
     </Anchor>
   );
   if (job.status === "queued" || job.status === "running" || job.status === "cancelling") {
-    const { current, total } = job.progress;
     return (
-      <Stack gap={6}>
-        <Group justify="space-between">
-          <Text size="sm">
-            {link}: {job.status === "queued" ? "waiting for a free worker..." : total ? `${formatCount(current ?? 0)} of ${formatCount(total)} cases` : "starting..."}
-          </Text>
+      <ExportProgressLine
+        job={job}
+        before={link}
+        action={
           <Button size="xs" color="red" variant="light" leftSection={<IconPlayerStop size={14} />} onClick={onStop} disabled={job.status === "cancelling"}>
             Stop
           </Button>
-        </Group>
-        <Progress value={total ? ((current ?? 0) / total) * 100 : 0} animated striped />
-      </Stack>
+        }
+      />
     );
   }
   if (job.status === "done") {
@@ -288,11 +286,7 @@ function ExportProgress({
             <>{link} is done: its zip is downloading.</>
           )}
         </Text>
-        {mismatched ? (
-          <Text size="sm" mt={4}>
-            {formatCount(mismatched)} {mismatched === 1 ? "case does" : "cases did"} not match the stored formula; the manifest lists them, and their CNF files are left out.
-          </Text>
-        ) : null}
+        {mismatched ? <MismatchedCases count={mismatched} mt={4} /> : null}
       </Alert>
     );
   }

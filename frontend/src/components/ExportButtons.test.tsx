@@ -175,6 +175,16 @@ describe("the extended export dialog", () => {
     expect(dialog.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
+  it("words one mismatched case as the export job's page does", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(exportSummary(6, { status: "done" })), { status: 201 }));
+    spyDownloads();
+    const detail = { ...exportJobDetail, id: 6, label: "J6", result: { ...exportJobDetail.result, mismatched_cases: 1 } } as JobDetail;
+    renderButtons([1], [benchmark(1), detail]);
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole("button", { name: "Start export" }));
+    expect(await dialog.findByText(/1 case did not match the stored formula/)).toBeTruthy();
+  });
+
   it("links the done export that the same data matches, and downloads its zip", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(exportSummary(6, { status: "done" })), { status: 201 }));
     const clicks = spyDownloads();

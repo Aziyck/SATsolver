@@ -37,8 +37,6 @@ export function ExportJobPanel({ jobId, onDeleted }: { jobId: number; onDeleted:
   const result = job.result && "mismatched_cases" in job.result ? job.result : null;
   // Only a loaded job list tells a deleted source from one not listed yet.
   const deleted = listLoaded ? job.request.jobs.filter((id) => !(id in listed)) : [];
-  const { current, total } = job.progress;
-
   return (
     <Card>
       <Stack gap="md">
@@ -102,14 +100,7 @@ export function ExportJobPanel({ jobId, onDeleted }: { jobId: number; onDeleted:
           </Group>
         </Group>
 
-        {active ? (
-          <Stack gap={4}>
-            <Progress value={total ? ((current ?? 0) / total) * 100 : 0} animated striped size="sm" />
-            <Text size="sm" c="dimmed">
-              {job.status === "queued" ? "Waiting for a free worker..." : total ? `${formatCount(current ?? 0)} of ${formatCount(total)} cases` : "Starting..."}
-            </Text>
-          </Stack>
-        ) : null}
+        {active ? <ExportProgressLine job={job} /> : null}
 
         {job.status === "failed" ? (
           <Alert color="red" icon={<IconAlertTriangle />} title="The export failed">
@@ -148,16 +139,51 @@ export function ExportJobPanel({ jobId, onDeleted }: { jobId: number; onDeleted:
 
         {result?.mismatched_cases ? (
           <Alert color="yellow" icon={<IconAlertTriangle />}>
-            <Text size="sm">
-              {formatCount(result.mismatched_cases)} {result.mismatched_cases === 1 ? "case" : "cases"} did not match the stored formula; the manifest lists them, and their CNF files
-              are left out.
-            </Text>
+            <MismatchedCases count={result.mismatched_cases} />
           </Alert>
         ) : null}
 
         <LogViewer jobId={job.id} initial={job.logs} height={360} />
       </Stack>
     </Card>
+  );
+}
+
+/**
+ * How far an export job is: what it does now, then a bar. The export dialog on the Results page
+ * puts the job's link before the text (`before`) and Stop beside it (`action`).
+ */
+export function ExportProgressLine({
+  job,
+  before,
+  action,
+}: {
+  job: { status: string; progress: { current: number | null; total: number | null } };
+  before?: ReactNode;
+  action?: ReactNode;
+}) {
+  const { current, total } = job.progress;
+  const now = job.status === "queued" ? "Waiting for a free worker..." : total ? `${formatCount(current ?? 0)} of ${formatCount(total)} cases` : "Starting...";
+  return (
+    <Stack gap={6}>
+      <Group justify="space-between">
+        <Text size="sm">
+          {before ? <>{before}: </> : null}
+          {now}
+        </Text>
+        {action}
+      </Group>
+      <Progress value={total ? ((current ?? 0) / total) * 100 : 0} animated striped />
+    </Stack>
+  );
+}
+
+/** The warning of an export that left out the CNF files of cases whose stored formula did not match. */
+export function MismatchedCases({ count, mt }: { count: number; mt?: number }) {
+  return (
+    <Text size="sm" mt={mt}>
+      {formatCount(count)} {count === 1 ? "case" : "cases"} did not match the stored formula; the manifest lists them, and their CNF files are left out.
+    </Text>
   );
 }
 

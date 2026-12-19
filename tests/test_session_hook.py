@@ -66,6 +66,9 @@ def fake_tarball(path):
         archive.addfile(info, io.BytesIO(script))
 
 
+# Git Bash on Windows puts its own curl before the stubs on PATH, so the hook
+# downloaded the real PyPy there (#564). The hook runs only in Linux cloud sessions.
+@unittest.skipIf(os.name == "nt", "Windows: Git Bash finds its own curl, not the stub")
 @unittest.skipUnless(BASH and shutil.which("sha256sum"), "needs bash and sha256sum")
 class SessionStartHookTest(unittest.TestCase):
     def run_hook(self, playwright_fails, pypy_fails=False):

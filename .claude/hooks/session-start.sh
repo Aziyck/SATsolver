@@ -34,13 +34,22 @@ if ! sha256sum --check --status "$hashes" 2>/dev/null; then
   fi
 fi
 
+# Make a missing FastAPI fail the API tests instead of skipping them.
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  echo 'export WIZSAT_REQUIRE_API_TESTS=1' >> "$CLAUDE_ENV_FILE"
+fi
+
 # PyPy, for the checks that CI runs under PyPy (the "Solvers under PyPy" job
 # in .github/workflows/ci.yml, PyPy 3.10). The newest stable PyPy 3.10 comes
 # from downloads.python.org, which the environment's network must allow. A
-# failed install warns and does not stop the session, as above.
+# failed install warns and does not stop the session, as above. The marker
+# file is written last: a session stopped during tar leaves no marker, so
+# the next one installs again. The time limits keep a stalled network from
+# holding the session start.
 pypy_dir="$HOME/.cache/wizsat-pypy"
-if [ ! -x "$pypy_dir/bin/pypy3" ]; then
-  if url=$(curl -fsSL https://downloads.python.org/pypy/versions.json | python3 -c '
+pypy_done="$pypy_dir/.wizsat-installed"
+if [ ! -f "$pypy_done" ]; then
+  if url=$(curl -fsSL --connect-timeout 10 --max-time 30 https://downloads.python.org/pypy/versions.json | python3 -c '
 import json, sys
 for release in json.load(sys.stdin):
     if release["stable"] and release["python_version"].startswith("3.10."):
@@ -50,7 +59,8 @@ for release in json.load(sys.stdin):
                 sys.exit()
 sys.exit(1)
 ') && [ -n "$url" ] && rm -rf "$pypy_dir" && mkdir -p "$pypy_dir" \
-     && curl -fsSL "$url" | tar -xz -C "$pypy_dir" --strip-components=1; then
+     && curl -fsSL --connect-timeout 10 --max-time 300 "$url" | tar -xz -C "$pypy_dir" --strip-components=1 \
+     && [ -x "$pypy_dir/bin/pypy3" ] && touch "$pypy_done"; then
     :
   else
     rm -rf "$pypy_dir"
@@ -58,14 +68,15 @@ sys.exit(1)
     echo "Allow the host downloads.python.org in this environment's network settings." >&2
   fi
 fi
-if [ -x "$pypy_dir/bin/pypy3" ]; then
-  # Claude Code sources CLAUDE_ENV_FILE before each Bash command: `pypy3` is on PATH there.
+if [ -f "$pypy_done" ]; then
+  # PyPy's bin folder also holds `python` and `python3`, which would shadow
+  # CPython (#574). So only a link to `pypy3` joins PATH, and at its end.
+  # Claude Code sources CLAUDE_ENV_FILE before each Bash command.
+  pypy_link="$HOME/.cache/wizsat-pypy-bin"
+  mkdir -p "$pypy_link"
+  ln -sf "$pypy_dir/bin/pypy3" "$pypy_link/pypy3"
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    echo "export PATH=\"$pypy_dir/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+    echo "export PATH=\"\$PATH:$pypy_link\"" >> "$CLAUDE_ENV_FILE"
   fi
 fi
 
-# Make a missing FastAPI fail the API tests instead of skipping them.
-if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  echo 'export WIZSAT_REQUIRE_API_TESTS=1' >> "$CLAUDE_ENV_FILE"
-fi

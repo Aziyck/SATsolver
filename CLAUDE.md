@@ -17,7 +17,9 @@
   only in CI. To run CI's PyPy checks in the session:
   `pypy3 -m unittest discover -s tests -p test_solver_agreement.py`, and the
   API test of the "Solvers under PyPy" job in `.github/workflows/ci.yml`
-  with `WIZSAT_TEST_SOLVER_PYTHON=$(command -v pypy3)`.
+  with `WIZSAT_TEST_SOLVER_PYTHON=$(command -v pypy3)`. Run that job's
+  PyPy check first: with no `pypy3`, the variable is empty and the API test
+  passes on CPython without PyPy.
 - When you start the server in the background, pass `--no-browser`, and
   `--strict-port` if something else will connect to a fixed port. Stop it by
   PID. Do not `pkill -f` a pattern that also appears in your own command line.

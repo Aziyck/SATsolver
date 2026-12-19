@@ -61,9 +61,11 @@ def fake_tarball(path):
     """A PyPy archive with one top folder, as downloads.python.org has it."""
     script = b"#!/bin/sh\necho PyPy 3.10\n"
     with tarfile.open(path, "w:gz") as archive:
-        info = tarfile.TarInfo("pypy3.10-v7.3.19-linux64/bin/pypy3")
-        info.size, info.mode = len(script), 0o755
-        archive.addfile(info, io.BytesIO(script))
+        # The real bin folder also holds `python` and `python3` (#575).
+        for name in ("pypy3", "python", "python3"):
+            info = tarfile.TarInfo(f"pypy3.10-v7.3.19-linux64/bin/{name}")
+            info.size, info.mode = len(script), 0o755
+            archive.addfile(info, io.BytesIO(script))
 
 
 # Git Bash on Windows puts its own curl before the stubs on PATH, so the hook
@@ -131,9 +133,11 @@ class SessionStartHookTest(unittest.TestCase):
     def test_pypy_is_installed_and_put_on_the_session_path(self):
         done, _, env_file = self.run_hook(playwright_fails=False)
         self.assertEqual(done.returncode, 0, done.stderr)
-        pypy = self.home / ".cache" / "wizsat-pypy" / "bin" / "pypy3"
-        self.assertTrue(os.access(pypy, os.X_OK), done.stderr)
-        self.assertIn(f'export PATH="{pypy.parent}:$PATH"', env_file.read_text())
+        self.assertTrue(os.access(self.home / ".cache" / "wizsat-pypy" / "bin" / "pypy3", os.X_OK), done.stderr)
+        # #574: only `pypy3` joins PATH, after CPython; `python` stays CPython.
+        link = self.home / ".cache" / "wizsat-pypy-bin"
+        self.assertIn(f'export PATH="$PATH:{link}"', env_file.read_text())
+        self.assertEqual(sorted(p.name for p in link.iterdir()), ["pypy3"])
         self.assertNotIn("downloads.python.org", done.stdout + done.stderr)
 
     def test_a_blocked_pypy_download_warns_and_the_hook_goes_on(self):

@@ -59,9 +59,14 @@ sys.exit(1)
   fi
 fi
 if [ -x "$pypy_dir/bin/pypy3" ]; then
-  # Claude Code sources CLAUDE_ENV_FILE before each Bash command: `pypy3` is on PATH there.
+  # PyPy's bin folder also holds `python` and `python3`, which would shadow
+  # CPython (#575). So only a link to `pypy3` joins PATH, and at its end.
+  # Claude Code sources CLAUDE_ENV_FILE before each Bash command.
+  pypy_link="$HOME/.cache/wizsat-pypy-bin"
+  mkdir -p "$pypy_link"
+  ln -sf "$pypy_dir/bin/pypy3" "$pypy_link/pypy3"
   if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    echo "export PATH=\"$pypy_dir/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
+    echo "export PATH=\"\$PATH:$pypy_link\"" >> "$CLAUDE_ENV_FILE"
   fi
 fi
 

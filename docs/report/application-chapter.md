@@ -1,46 +1,58 @@
-# Chapter 2. Design and implementation of the SAT solver application
+# Chapter 3. Design and implementation of the SAT solver application
 
 > English, updated version of `legacy/docs_ro/partea_aplicativa_baza.md`.
-> The original described the Tkinter desktop app; this version describes the
-> current web application (WizSAT 2.0). Figure placeholders are in square
-> brackets; the matching screenshot list is in
-> [screenshot-checklist.md](screenshot-checklist.md).
+> The original described the Tkinter desktop app. This version describes the
+> current web application (WizSAT 2.0), revised on 2026-12-19 as a first
+> version for the thesis structure in [thesis-plan.md](thesis-plan.md).
+> Figure placeholders are in square brackets; the matching screenshot list is
+> in [screenshot-checklist.md](screenshot-checklist.md). `TODO` marks text
+> the owner must still write or check.
 
 This chapter describes the practical part of the project: an application for
 generating, solving and comparing SAT instances. It follows the current
 structure of the repository: the web server in `sat_web/`, the shared core in
-`sat_core/`, the problem encoders in `problems/`, the solvers in `solvers/`,
-the browser interface in `frontend/` and the visualisations in
-`docs/visualisations/`.
+`sat_core/`, the problem encoders in `problems/`, the solvers in `solvers/`
+and the browser interface in `frontend/`.
 
-The theoretical part of the thesis presents P vs NP, SAT, 3-SAT, polynomial
-reductions and the families of SAT algorithms. Here the focus is on how those
-concepts become a concrete program: problems are encoded in CNF, the formulas
-are passed to solvers, and the results are decoded and shown to the user.
+Chapter 2 presents P vs NP, SAT, 3-SAT, polynomial reductions and the
+families of SAT algorithms. This chapter shows how those concepts become a
+concrete program: problems are encoded in CNF, the formulas are passed to
+solvers, and the results are decoded, checked and shown to the user. The
+experiments of chapters 4 to 6 all run in this application, so the chapter
+also describes what makes a measurement repeatable.
 
-## 2.1 Purpose and functional requirements
+## 3.1 Purpose and functional requirements
 
 The application is an experimental environment for working with SAT formulas
 and with classic problems reduced to SAT. The user can build problem
-instances, inspect the generated CNF formula, choose a solver, and compare
-the behaviour of the algorithms on the same family of instances.
+instances, inspect the generated CNF formula, choose an encoding and a
+solver, and compare the behaviour of the algorithms on the same family of
+instances.
 
 Main features:
 
 1. building SAT instances for Sudoku, N-Queens, graph coloring, Hamiltonian
    path, clique, independent set and random 3-SAT;
-2. entering or opening formulas in DIMACS/CNF format;
-3. solving formulas with DPLL, CDCL, WalkSAT or ProbSAT;
-4. showing the raw SAT result and the decoded solution of the original
+2. choosing the encoding of a problem: five at-most-one encodings and two
+   set encodings;
+3. entering or opening formulas in DIMACS/CNF format;
+4. solving formulas with DPLL, CDCL, WalkSAT or ProbSAT, on CPython or on
+   PyPy;
+5. showing the raw SAT result and the decoded solution of the original
    problem, drawn on the problem itself;
-5. verifying every answer twice: against the clauses and against the rules
+6. verifying every answer twice: against the clauses and against the rules
    of the original problem;
-6. generating and downloading CNF files and models;
-7. running benchmarks over parameter sweeps, with repeats, time limits,
-   seeds, solver options and per-solver limit rules;
-8. charting benchmark results and exporting them as CSV;
-9. previewing graphs, boards and formulas before solving;
-10. interactive visualisations of DPLL, CDCL and WalkSAT.
+7. computing a hash and 33 structural features of every encoded formula;
+8. running benchmarks over parameter sweeps, with repeats, time limits,
+   seeds, solver options, per-solver limit rules and, as an option, memory
+   measurement and parallel workers;
+9. charting benchmark results and exporting them: a CSV of runs, or an
+   extended export with the formulas, their features, a data dictionary and
+   a manifest that repeats the benchmark;
+10. importing a manifest, so a colleague can repeat an experiment;
+11. previewing graphs, boards and formulas before solving;
+12. interactive visualisations of DPLL, CDCL and WalkSAT, and a map of the
+    processes of the application itself.
 
 [Figure 1: The main page of the application]
 
@@ -49,30 +61,37 @@ The application has four areas:
 - **Solve**, for a single instance;
 - **Benchmarks**, for systematic runs of many instances and solvers;
 - **Jobs**, the history of everything that ran;
-- **Learn**, the interactive visualisations (`docs/visualisations/dpll/`,
-  `cdcl/`, `walksat/`) and notes on the algorithms.
+- **Learn**, the interactive visualisations, the notes on the algorithms,
+  and the "How WizSAT runs" page.
 
-## 2.2 General architecture
+## 3.2 General architecture
 
 The application runs locally: a Python server does the computation and a
 browser page provides the interface. The layers are separated so that the
-interface contains no reduction or solver logic.
+interface contains no reduction or solver logic. Code imports only from the
+layers below it, and the test `tests/test_layers.py` checks this rule.
 
 | Area | Role |
 |---|---|
 | `frontend/` | React interface: forms, previews, result views, charts, job list |
 | `sat_web/api.py` | HTTP API and WebSocket used by the interface |
 | `sat_web/manager.py` | runs each job in its own process, relays live events, stores results |
-| `sat_web/store.py` | SQLite persistence of jobs and benchmark rows |
+| `sat_web/lifecycle.py` | the one rule that decides a job's status |
+| `sat_web/store.py` | SQLite persistence of jobs, benchmark rows and CNF features |
+| `sat_web/data_lock.py` | one server per data folder, so two servers never write the same database |
 | `problems/` | one encoder per problem, registered as a `ProblemSpec` |
 | `sat_core/params.py` | the declarative parameter schema shared by forms, validation and benchmarks |
 | `sat_core/models.py` | the shared models `ProblemInstance`, `SolveResult`, `BenchmarkRow` |
 | `sat_core/solver_registry.py` | the solver registry and the common entry point `run_solver` |
-| `sat_core/jobs.py` | the solve, encode and benchmark jobs executed in worker processes |
+| `sat_core/solver_process.py` | one solver run in a child process, on CPython or PyPy |
+| `sat_core/jobs.py` | the solve, encode, benchmark and export jobs executed in worker processes |
 | `sat_core/runtime.py` | run events, progress, cancellation, timeout and skip |
-| `sat_core/benchmark.py` | benchmark plans, limit rules, execution and CSV export |
+| `sat_core/benchmark.py` | benchmark plans, limit rules and execution |
+| `sat_core/parallel.py` | the optional pool of worker processes for a benchmark |
+| `sat_core/cnf_features.py` | the CNF hash and the structural features of a formula |
+| `sat_core/export.py` | the CSV of runs |
 | `sat_core/dimacs.py` | DIMACS parsing and writing |
-| `sat_core/verify.py` | checking an assignment against the clauses |
+| `sat_core/verify.py`, `answers.py` | checking a model against the clauses, and the one rule for "verified" |
 | `solvers/` | the DPLL, CDCL and WalkSAT/ProbSAT implementations |
 
 The overall flow:
@@ -80,9 +99,10 @@ The overall flow:
 ```text
 browser form
 -> HTTP request to the local server
--> problem encoder (problems/*)
--> ProblemInstance (CNF clauses + decoder)
--> run_solver (sat_core/solver_registry.py)
+-> job in its own process
+-> problem encoder (problems/*), with the chosen encoding
+-> ProblemInstance (CNF clauses + decoder) and its CNF features
+-> run_solver (sat_core/solver_registry.py), in-process or in a child process
 -> solver (solvers/*)
 -> SolveResult
 -> decoder and checks of the problem
@@ -101,16 +121,24 @@ parameters, the repeat, the solver label, the expected answer, whether the
 answer was verified, the solver statistics and the limit rule that applied.
 
 Longer computations never run inside the web server's request handling.
-Every solve, encoding and benchmark is a *job* executed in a separate
+Every solve, encoding, benchmark and export is a *job* executed in a separate
 process: the solvers are CPU-bound pure Python, so processes use several
 cores and can be stopped safely. The worker reports progress through events
 that the server stores and forwards to the browser over a WebSocket, so the
 page updates live and stays responsive. Cancellation is cooperative (the
 solver stops at its next checkpoint), with a forced stop as a fallback.
 
+A run has one of seven statuses, defined in `GLOSSARY.md`. `UNKNOWN` means
+that no answer was found within the budget, and it is never shown or counted
+as `UNSAT`.
+
+A fuller description, with the threads, queues and locks of each process, is
+in the [architecture guide](../guide/architecture.md) and in
+[How it works](../guide/how-it-works.md).
+
 [Figure 2: Architecture of the application]
 
-## 2.3 Representing CNF formulas
+## 3.3 Representing CNF formulas
 
 A CNF formula is a list of clauses and each clause is a list of integer
 literals:
@@ -145,7 +173,7 @@ p cnf 3 2
 The generated CNF of every job can be viewed in the **CNF** tab of the
 result and downloaded as a `.cnf` file.
 
-## 2.4 Encoding the problems in SAT
+## 3.4 Encoding the problems in SAT
 
 Each problem is a `ProblemSpec` subclass registered in `problems/`. It
 declares its parameters, encodes validated parameters into a
@@ -154,7 +182,12 @@ against the original problem. Encoders do not know about the interface or
 the solvers. A detailed description of each encoding, with clause counts, is
 in [docs/algorithms/encodings.md](../algorithms/encodings.md).
 
-### 2.4.1 Sudoku
+Variable numbers are readable: the number of a variable shows what it means
+(for example `101` is "queen on row 1, column 1"). Helper variables that some
+encodings add get numbers after the problem's own variables, so the decoder
+of a problem never depends on the encoding (section 3.4.7).
+
+### 3.4.1 Sudoku
 
 `problems/sudoku.py`. The variable `sudoku_var(r, c, v) = r*10000 + c*100 + v`
 means "row r, column c holds value v".
@@ -168,14 +201,15 @@ Clauses:
 5. no value appears twice in the same box;
 6. the givens are unit clauses.
 
-The decoder turns the model into a grid of numbers. Sizes 4, 9, 16 and 25 are
-supported. Puzzles are typed into an editable grid (conflicting cells are
-highlighted) or generated from a random valid grid with a chosen percentage
-of givens.
+Rules 2 to 5 are at-most-one groups, written in the chosen at-most-one
+encoding. The decoder turns the model into a grid of numbers. Sizes 4, 9, 16
+and 25 are supported. Puzzles are typed into an editable grid (conflicting
+cells are highlighted) or generated from a random valid grid with a chosen
+percentage of givens. A generated puzzle can have many solutions.
 
 [Figure 3: Sudoku input and the generated CNF]
 
-### 2.4.2 N-Queens
+### 3.4.2 N-Queens
 
 `problems/n_queens.py`. The variable `readable_pair_var(row, col, n)` means
 "a queen stands on (row, col)", for example `101` for (1, 1) on a 4x4 board.
@@ -185,11 +219,12 @@ Clauses:
 1. at least one queen in every row;
 2. at most one queen in every row;
 3. at most one queen in every column;
-4. no two queens on a common diagonal.
+4. at most one queen on every diagonal.
 
-The decoder returns the queen positions, drawn on a chessboard.
+Rules 2 to 4 use the chosen at-most-one encoding. The decoder returns the
+queen positions, drawn on a chessboard.
 
-### 2.4.3 Graph coloring
+### 3.4.3 Graph coloring
 
 `problems/graph_coloring.py`, with the graph inputs shared by all graph
 problems in `problems/graph.py`. Graphs can be:
@@ -209,11 +244,12 @@ Clauses:
 2. each node has at most one color;
 3. adjacent nodes do not share a color.
 
-The decoder produces a mapping node -> color, drawn as a colored graph.
+Graph coloring has no encoding choice yet: rule 2 is always pairwise. The
+decoder produces a mapping node -> color, drawn as a colored graph.
 
 [Figure 4: Graph preview for graph coloring]
 
-### 2.4.4 Hamiltonian path
+### 3.4.4 Hamiltonian path
 
 `problems/hamiltonian_path.py`. The variable `readable_pair_var(position,
 node, n)` means "node is at this position of the path".
@@ -226,15 +262,17 @@ Clauses:
 4. no node appears at two positions;
 5. consecutive positions cannot hold nodes without an edge between them.
 
-The decoder returns the nodes in path order, highlighted on the graph.
+Rules 2 and 4 use the chosen at-most-one encoding. The decoder returns the
+nodes in path order, highlighted on the graph.
 
-### 2.4.5 Clique and independent set
+### 3.4.5 Clique and independent set
 
 `problems/clique.py` and `problems/independent_set.py` look for a selection
-of k nodes represented by k slots. The variable `readable_pair_var(slot,
-node, n)` means "node fills this slot".
+of k nodes. The field `set_encoding` chooses how the selection is written.
 
-In both cases the clauses require:
+With `slots` (the default), k slots each hold one node. The variable
+`readable_pair_var(slot, node, n)` means "node fills this slot", and the
+clauses require:
 
 1. each slot holds a node;
 2. no slot holds two nodes;
@@ -243,10 +281,16 @@ In both cases the clauses require:
    - for clique, every two selected nodes are adjacent;
    - for independent set, no two selected nodes are adjacent.
 
-Both run on typed or random graphs. In a benchmark they can be run together
-on exactly the same graphs (a graph suite).
+With `counter`, one variable per node says "this node is chosen", and a
+sequential counter allows exactly k chosen nodes. The problem's condition is
+then one clause per pair of nodes, instead of one per pair of slots. The
+`counter` encoding also removes the k! symmetric orders in which the slots
+can hold the same set.
 
-### 2.4.6 Random 3-SAT
+Both problems run on typed or random graphs. In a benchmark they can be run
+together on exactly the same graphs (a graph suite).
+
+### 3.4.6 Random 3-SAT
 
 `problems/random_3sat.py` generates formulas with n variables and
 `m = round(n * ratio)` clauses of three distinct variables:
@@ -263,7 +307,69 @@ seed and the mode. The generator is useful for experiments because it gives
 unstructured formulas and, through the ratio, direct control over
 difficulty.
 
-## 2.5 The solvers
+### 3.4.7 Choosable encodings
+
+The same constraint can be written as CNF in several ways. The ways differ in
+the number of clauses, the number of helper variables and how much unit
+propagation can derive. An encoding is an option of its problem
+([ADR 0014](../adr/0014-an-encoding-is-an-option-of-its-problem.md)): a
+field of the form, which a benchmark can sweep like any other parameter. The
+rows then compare the encodings on the same instances, for every solver.
+
+Sudoku, N-Queens and Hamiltonian Path have the field `amo_encoding`
+("At-most-one encoding"). It applies to every at-most-one group of the
+problem. For a group of k literals:
+
+| Encoding | Helper variables | Clauses | Source |
+|---|---|---|---|
+| `pairwise` (default) | 0 | k(k-1)/2 | the direct encoding |
+| `sequential` | k-1 | 3k-4 | Sinz 2005 |
+| `commander` | about k/2 | under 3k | Klieber and Kwon 2007, groups of 3 |
+| `product` | 2 sqrt(k) to 4 sqrt(k) | under 3k | Chen 2010 |
+| `binary` | ceil(log2 k) | k ceil(log2 k) | Frisch et al. 2005 |
+
+Clique and Independent Set have the field `set_encoding`, with `slots` and
+`counter` (section 3.4.5).
+
+The `HelperVars` class in `problems/encoding.py` numbers the helper
+variables after the problem's own variables. So the problem's variables keep
+the same numbers whatever the encoding, and the decoder reads only them. The
+CNF hash (section 3.5) tells the encodings of one instance apart.
+
+TODO (after #388 part B): the extended clauses, which add rules that follow
+from the problem (Sudoku, N-Queens) or break its symmetries (graph coloring).
+
+## 3.5 CNF features
+
+Every encoded formula gets a **CNF hash** and a fixed set of 33 **CNF
+features**, in solve jobs, encode jobs and benchmarks. The hash is the
+SHA-256 of a canonical DIMACS text
+([ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md)), so two
+runs on the same formula can be found even across benchmarks. The features
+are stored once per distinct formula
+([ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)).
+
+The catalogue `CNF_FEATURE_SPECS` in `sat_core/cnf_features.py` defines each
+feature once: its name, unit, group and meaning. The interface, the export
+and the data dictionary read it from there. The groups are:
+
+| Group | Examples |
+|---|---|
+| Size | variables, clauses, literal occurrences, clauses per variable |
+| Clause lengths | shortest, mean and longest clause; shares of unit, binary, ternary and Horn clauses |
+| Polarity | share of positive literals, pure variables, polarity balance |
+| Variable degree | mean, deviation, maximum and Gini coefficient of the occurrences |
+| Structure | connected components, variables fixed by unit propagation, conflict by unit propagation, implication classes, equivalent variables |
+| Random 3-SAT | distance to the 3-SAT threshold |
+| Regularity | compression ratio of the formula text |
+
+The features are cheap: their cost grows about linearly with the size of the
+formula, and their time is recorded. They serve two purposes in the thesis:
+they explain why one instance is harder than another of the same size, and
+they are the input of the selector in chapter 6. The full catalogue is in
+[docs/algorithms/cnf-features.md](../algorithms/cnf-features.md).
+
+## 3.6 The solvers
 
 Solvers are registered in `sat_core/solver_registry.py` with typed options:
 
@@ -279,7 +385,12 @@ All of them take a list of clauses and return a solution `dict[int, bool]` or
 failures into an `ERROR` status with a readable message, and normalises the
 result.
 
-### 2.5.1 DPLL
+The solvers stay plain Python, with no compiled extension
+([ADR 0018](../adr/0018-the-solvers-stay-plain-python.md)). They can be read
+and changed like the rest of the code, and PyPy runs them unchanged
+(section 3.6.5).
+
+### 3.6.1 DPLL
 
 `solvers/dpll.py`. A complete solver: if the formula is satisfiable it finds
 a model, otherwise it proves unsatisfiability by exhausting the search tree.
@@ -304,7 +415,7 @@ decisions, is kept in `legacy/dpll_recursive.py`.
 Statistics: decisions, propagations, conflicts, maximum depth and time. DPLL
 has no options in the interface.
 
-### 2.5.2 CDCL
+### 3.6.2 CDCL
 
 `solvers/cdcl.py`. Extends DPLL with clause learning and non-chronological
 backjumping:
@@ -313,7 +424,8 @@ backjumping:
 - watched literals for fast propagation;
 - a trail with decision levels;
 - First-UIP conflict analysis;
-- learned clauses scored by LBD;
+- learned clauses scored by LBD; clauses with an LBD of 2 or less ("glue
+  clauses") are never deleted;
 - periodic deletion of weak learned clauses;
 - a binary heap for VSIDS decisions;
 - phase saving and Luby restarts.
@@ -329,7 +441,7 @@ Options exposed in the interface:
 The options are declared as typed fields in the solver registry and passed to
 `cdcl()` by its runner.
 
-### 2.5.3 WalkSAT
+### 3.6.3 WalkSAT
 
 `solvers/walksat.py`. Incomplete: it can quickly find a solution of a
 satisfiable formula, but it cannot prove unsatisfiability. When the search
@@ -359,7 +471,7 @@ when the search stagnates) and a seed.
 Statistics: tries, flips, best number of unsatisfied clauses, the number of
 free, random and greedy flips, final noise and the reason for stopping.
 
-### 2.5.4 ProbSAT
+### 3.6.4 ProbSAT
 
 ProbSAT (Balint and Schoening, 2012) is registered as its own solver; it
 shares the implementation and the incremental break counts with WalkSAT
@@ -375,6 +487,28 @@ f(break) = cb ^ -break                longer clauses, cb = 3.0 .. 5.4
 The search stays stochastic: bad moves remain possible, which is how ProbSAT
 escapes local minima. An advanced option overrides `cb`.
 
+### 3.6.5 Where a solver runs: CPython or PyPy
+
+A job can run its solvers on CPython, in the job's own process, or on PyPy,
+in a child process. The Solve form and the benchmark builder have the switch
+**Run with: Python | PyPy**. The choice belongs to the whole job, so every
+solver of a benchmark runs on the same interpreter and the comparison stays
+about the algorithms
+([ADR 0007](../adr/0007-each-job-chooses-its-interpreter.md)).
+
+PyPy runs the solvers unchanged and is about three times faster on runs
+that take seconds. It is slower on very short runs, because its JIT compiler
+needs time to warm up. The server itself stays on CPython.
+
+The parent and the child exchange JSON lines over pipes
+(`sat_core/solver_protocol.py`). The child ends when its standard input
+closes, so a child never outlives the process that started it, even when
+that process is killed
+([ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md)).
+
+TODO (after #139 and #140): one sentence on how the time of a run in the
+child is measured.
+
 ### Technical notes
 
 - All four solvers are available in the Solve page, in benchmarks and in the
@@ -383,20 +517,24 @@ escapes local minima. An advanced option overrides `cb`.
   model was found within the budget.
 - Every SAT answer is checked: the model against all clauses
   (`sat_core/verify.py`) and the decoded answer against the problem's own
-  rules.
+  rules (`sat_core/answers.py`).
+- The search was made faster without changing its answers. Each speed change
+  kept the same decisions and conflicts, or was measured on its own
+  ([performance guide](../guide/performance.md)).
 
-## 2.6 The interface and how it is used
+## 3.7 The interface and how it is used
 
 The interface is a web page served by the local Python server. The **Solve**
 page handles one instance:
 
 1. the user chooses a problem from a gallery;
-2. fills in the parameters (the preview shows the graph, board or clauses and
-   the estimated size of the CNF);
-3. chooses a solver and its options, a time limit and the log detail;
+2. fills in the parameters and the encoding (the preview shows the graph,
+   board or clauses and the estimated size of the CNF);
+3. chooses a solver and its options, the interpreter, a time limit and the
+   log detail;
 4. presses **Solve** (or **Encode only** to just build the CNF);
 5. inspects the answer drawn on the problem, the verification badge, the
-   CNF, the statistics and the log.
+   CNF, its features, the statistics and the log.
 
 [Figure 5: The Solve flow]
 
@@ -404,28 +542,39 @@ For graph problems the graph is drawn before and after solving; nodes can be
 dragged, and in manual mode edges can be added or removed by clicking.
 DIMACS formulas can be pasted or opened from a file.
 
-The **Benchmarks** page runs series of experiments. The user selects a
-problem (or several graph problems), gives lists or ranges for the parameters
+The **Benchmarks** page runs series of experiments. The user starts from a
+preset, imports a manifest, or builds a benchmark: selects a problem (or
+several graph problems), gives lists or ranges for the parameters
 (`50, 100`, `1..30`, `3..6:0.25`), adds solvers (the same solver can be added
 several times with different options), and sets repeats, the time limit, the
 seed and limit rules. A live plan shows the number of runs before starting.
 Results stream in; they are shown as line charts with a chosen x axis and
 optional panels per parameter, a chart of SAT/UNSAT/UNKNOWN shares, table
-views, and a sortable table of runs. The CSV export has the same format for
-every problem.
+views, and a sortable table of runs.
 
 [Figure 6: Benchmark results with charts and the run table]
 
-Every solve, encoding and benchmark is a job with its own entry on the
-**Jobs** page. Jobs can be cancelled, rerun, edited as new, or deleted, and
-they survive restarts of the application.
+Every solve, encoding, benchmark and export is a job with its own entry on
+the **Jobs** page. Jobs can be cancelled, rerun, edited as new, or deleted,
+and they survive restarts of the application.
 
-## 2.7 Benchmarks and test methodology
+The **Learn** page has the interactive visualisations of DPLL, CDCL and
+WalkSAT, the notes on the algorithms, and the "How WizSAT runs" page. That
+page draws the processes, threads, stores and channels of the application,
+and plays scenarios step by step, such as a solve on PyPy or the server
+dying during a job. Each step says what happens and, for a design decision,
+why ([ADR 0012](../adr/0012-the-process-visualiser-is-a-react-flow-page.md)).
+
+[Figure 7: The "How WizSAT runs" page during a scenario]
+
+## 3.8 Benchmarks, data and repeatability
 
 Benchmarks are implemented in `sat_core/benchmark.py` and are generic: any
-registered problem can be swept over any of its sweepable parameters, and
-several graph problems can share the same graphs. Presets
-(`sat_core/presets.py`) reproduce the experiments of the report:
+registered problem can be swept over any of its sweepable parameters, the
+encoding fields included, and several graph problems can share the same
+graphs. Each case is encoded once, and every solver runs on that same CNF.
+
+Presets (`sat_core/presets.py`) reproduce the experiments of the report:
 
 - Random 3-SAT A: planted SAT;
 - Random 3-SAT B: forced UNSAT;
@@ -436,16 +585,47 @@ several graph problems can share the same graphs. Presets
 - the 3-coloring threshold;
 - Sudoku sizes.
 
+TODO: the encoding presets of chapter 4 (thesis plan, step 2).
+
+What a benchmark records, beyond the time and the status:
+
+- **Solver statistics:** decisions, conflicts, propagations, flips and the
+  other counters of each solver. They do not depend on the machine.
+- **Memory**, as an option: the peak memory of each run, measured in a
+  child process that ran only that run. A process's peak only grows, so a
+  shared process would give every later run the peak of an earlier big one.
+- **The run environment:** the operating system, the CPU, the memory and the
+  interpreter, read in the process that runs the solver
+  ([ADR 0004](../adr/0004-where-the-run-environment-is-read.md)). Two
+  benchmarks from different machines are never compared by accident.
+- **The CNF hash and features** of each formula (section 3.5).
+
+Parallel workers (`"workers"` above 1) run several cases at once. They give
+the same rows as a sequential run, but the times are noisier, because the
+runs compete for the CPU and its caches. The thesis timings use one worker.
+
+**Export and import.** Next to the CSV of runs, an extended export is a zip
+built by an export job
+([ADR 0010](../adr/0010-an-export-is-a-job.md)). It holds the runs, one row
+per distinct formula with its features, the formulas, a data dictionary, and
+a `manifest.json` with the full request of each benchmark. The export says
+when its source rows have changed since. The **Import manifest** button opens
+each benchmark of a manifest in the builder, filled in and editable.
+Settings that this copy of WizSAT no longer knows are dropped with a visible
+note ([ADR 0015](../adr/0015-the-server-cleans-an-imported-manifest.md)).
+So an experiment of the thesis can be repeated on another machine from one
+file.
+
 Recommended method:
 
-1. fix the set of problems and parameters;
-2. run the same instances with several solvers (the application guarantees
-   this: each case is encoded once);
+1. fix the set of problems, encodings and parameters;
+2. run the same instances with several solvers;
 3. use seeds so that generation is reproducible;
 4. use the same time limit for all solvers, and state the limit rules;
-5. repeat each configuration several times;
-6. export the results as CSV;
-7. report the status as well as the time and the internal statistics.
+5. repeat each configuration of a local-search solver several times;
+6. run timings alone, with one worker, on PyPy;
+7. keep the extended export of every benchmark behind a figure;
+8. report the status and the solver statistics as well as the time.
 
 WalkSAT and ProbSAT must be interpreted differently from DPLL and CDCL:
 DPLL and CDCL are complete, WalkSAT and ProbSAT are not, so `UNKNOWN` is not
@@ -455,78 +635,108 @@ longer than the other solvers; the cap can be changed or removed in the
 interface.
 
 Details: [benchmark-plan.md](benchmark-plan.md),
-[random-3sat-benchmark-plan.md](random-3sat-benchmark-plan.md) and the
-[benchmarking guide](../guide/benchmarking.md).
+[random-3sat-benchmark-plan.md](random-3sat-benchmark-plan.md), the
+[benchmarking guide](../guide/benchmarking.md) and the rules for every
+experiment in [thesis-plan.md](thesis-plan.md#rules-for-every-experiment).
+The results themselves are in chapters 4 to 6.
 
-| Family | Parameters | Solvers | Repeats | Time limit | Seed |
-|---|---|---|---:|---:|---:|
-| Sudoku | TODO | CDCL, DPLL | TODO | TODO | TODO |
-| Random 3-SAT | TODO | CDCL, DPLL, WalkSAT, ProbSAT | TODO | TODO | TODO |
-| Graph coloring | TODO | CDCL, DPLL, WalkSAT, ProbSAT | TODO | TODO | TODO |
+## 3.9 Engineering process and quality
 
-## 2.8 Experimental results
+TODO: check the numbers on the day the chapter is finished.
 
-The experimental results must be filled in after running the benchmarks in
-the application. No numbers are entered without real runs.
+The application is built so that a change cannot silently break a result.
+The main measures:
 
-| Instance | Solver | Status | Mean time (s) | Conflicts | Decisions | Propagations | Notes |
-|---|---|---|---:|---:|---:|---:|---|
-| TODO | CDCL | TODO | TODO | TODO | TODO | TODO | TODO |
-| TODO | DPLL | TODO | TODO | TODO | TODO | TODO | TODO |
-| TODO | WalkSAT | TODO | TODO | TODO | TODO | TODO | TODO |
-| TODO | ProbSAT | TODO | TODO | TODO | TODO | TODO | TODO |
+- **Tests.** About 950 Python tests (`tests/`, standard `unittest`), among
+  them tests that start real worker processes through the API. The frontend
+  has component and unit tests (vitest) and end-to-end tests that drive a
+  real browser against the real server (Playwright).
+- **Solver agreement.** The four solvers must agree on SAT and UNSAT for the
+  same formulas, and every SAT model is checked against the clauses and the
+  problem.
+- **Continuous integration.** Every pull request runs the linter and the
+  Python tests on Ubuntu (Python 3.10 and 3.13) and Windows (3.12), the
+  solver tests under PyPy, the frontend checks and the end-to-end tests
+  (`.github/workflows/ci.yml`).
+- **Architecture rules in code.** The layer rule is a test
+  (`tests/test_layers.py`). Each parameter has one description, a
+  `ParamField`, from which the forms, the validation, the sweeps and the CSV
+  columns are made.
+- **Decisions on record.** 18 architecture decision records (`docs/adr/`)
+  say what was chosen, over which alternative, and why.
+- **Plans and items.** Larger features start as a design document
+  (`docs/plans/`) that is reviewed before work starts. The work is then
+  split into items, each a GitHub issue with a "done when" that is turned
+  into a failing test first. By 2026-12-19, 246 issues were closed and 311
+  pull requests merged.
+- **Audits.** The code was audited twice (October and December 2026), and
+  each finding became an item (`docs/reviews/`).
+- **Performance work without changing answers.** Every speed change kept the
+  same decisions and conflicts on a fixed set of instances
+  (`scripts/solver_timings.py`), or was measured on its own.
 
-[Figure 7: Comparison chart of solver times]
+## 3.10 Development with AI coding agents
 
-Points to discuss when interpreting the results:
+TODO: the owner writes this section in the form the university asks for.
+Points to state:
 
-- the difference between complete and incomplete solvers;
-- the effect of learned clauses in CDCL;
-- cases where DPLL slows down because of plain backtracking;
-- the influence of the seed on WalkSAT and ProbSAT;
-- satisfiable versus unsatisfiable instances;
-- the influence of graph density or of the clause/variable ratio.
+- which parts the owner designed and decided, and which parts agents
+  implemented;
+- the workflow: the agents work one item at a time from a reviewed plan.
+  Each item states its difficulty, which sets the model, and a review in a
+  fresh context checks every medium or hard item before it closes
+  ([ADR 0001](../adr/0001-agent-workflow.md),
+  [ADR 0005](../adr/0005-one-item-skill-model-by-difficulty.md));
+- how the results were checked: the tests, CI, the audits and the solver
+  agreement tests above;
+- that the experiments, their interpretation and the thesis text are the
+  owner's work.
 
-## 2.9 Limitations and future work
+## 3.11 Limitations and future work
 
 Current limitations:
 
-1. the application is meant for education and experiments, not for the
-   performance of an industrial solver (the solvers are pure Python);
+1. the solvers are pure Python, so they are much slower than solvers written
+   in C. The thesis reports solver counters next to times, uses PyPy, and
+   checks one trend with a C solver;
 2. DPLL uses a fixed heuristic and has no options in the interface;
 3. WalkSAT and ProbSAT cannot prove `UNSAT`;
-4. benchmarks measure time and solver statistics, not memory;
-5. results on random formulas depend on the seed and must be read
-   statistically;
-6. the at-most-one constraints use the pairwise encoding, which grows
-   quadratically.
+4. graph coloring has no encoding choice yet;
+5. the Sudoku generator gives puzzles with many solutions, which hides the
+   effect of extended encodings;
+6. results on random formulas depend on the seed and must be read
+   statistically.
 
 Since the first version, several earlier directions have been implemented:
 formal checks of decoded answers, dedicated phase-transition experiments,
-integration of the visualisations in the application, more detailed solver
-statistics in the export, and a web interface that stays responsive on large
-benchmarks.
+the visualisations inside the application, memory measurement, choosable
+encodings, CNF features, PyPy as a choice per job, the extended export and
+the manifest import.
 
-Future work:
+Future work, beyond chapters 4 to 6:
 
-1. measuring memory in benchmarks;
-2. SAT preprocessing such as pure literal elimination or subsumption;
-3. more compact cardinality encodings (sequential counters) for large
-   instances;
-4. an explicit `3-SAT -> Clique` reduction to connect the code with
-   NP-completeness proofs;
-5. DPLL heuristics exposed as options.
+1. a general SAT preprocessor: unit propagation, subsumption, equivalent
+   literals, failed literals and bounded variable elimination (#388, part A);
+2. a pattern library that finds constraint shapes in any CNF and adds the
+   clauses they imply (#388, part C);
+3. totalizer and sorting-network counters for the set encodings (#413);
+4. more expensive features, such as community structure (#408);
+5. more of Karp's 21 problems (#427);
+6. an explicit `3-SAT -> Clique` reduction, to connect the code with the
+   NP-completeness proofs.
 
-## 2.10 Conclusions
+## 3.12 Conclusions
 
 The application turns the theory of SAT and polynomial reductions into a
 practical tool. Different problems are expressed in the common CNF
-representation and solved by solvers from different paradigms: DPLL as the
-classic complete algorithm, CDCL as the modern variant with conflict-driven
-learning, and WalkSAT/ProbSAT as incomplete local search.
+representation, in a choice of encodings, and solved by solvers from
+different paradigms: DPLL as the classic complete algorithm, CDCL as the
+modern variant with conflict-driven learning, and WalkSAT/ProbSAT as
+incomplete local search.
 
 Because the interface, encoders, shared models, solvers and benchmarks are
-separated, and problems and solvers are declared in registries, the project
-both demonstrates reductions to SAT and supports experimental comparison of
-the algorithms, and new problems or solvers can be added without touching the
-rest. The benchmark numbers must be filled in after real runs.
+separated, and problems and solvers are declared in registries, new problems
+or solvers can be added without touching the rest. Because every run records
+its formula, its environment and its settings, and a manifest repeats a
+benchmark, the experiments of the following chapters can be checked and
+repeated.

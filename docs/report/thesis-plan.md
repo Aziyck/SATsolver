@@ -76,7 +76,7 @@ The thesis runs use PyPy, and #139 and #140 change the times measured
 through the PyPy child. So they come before any run whose numbers go into
 the thesis.
 
-### 2. The encoding presets (a new issue)
+### 2. The encoding presets (#588)
 
 Add presets that sweep every encoding of a problem, on the same instances:
 
@@ -145,7 +145,7 @@ one solution.
 
 | Month | Work |
 |---|---|
-| 1 (January) | #139, #140, #578; the encoding presets; pilot runs; start the bibliography |
+| 1 (January) | #139, #140, #578; the encoding presets (#588); pilot runs; start the bibliography |
 | 2 | Chapter 4 runs; #388 part B; first draft of chapters 2 and 3 |
 | 3 | Chapter 4 written; #411 and the probing features |
 | 4 | Chapter 5: the hybrid, its runs and its text |

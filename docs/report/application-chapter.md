@@ -585,7 +585,7 @@ Presets (`sat_core/presets.py`) reproduce the experiments of the report:
 - the 3-coloring threshold;
 - Sudoku sizes.
 
-TODO: the encoding presets of chapter 4 (thesis plan, step 2).
+TODO: the encoding presets of chapter 4 (#588).
 
 What a benchmark records, beyond the time and the status:
 

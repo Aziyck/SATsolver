@@ -8,7 +8,8 @@ can be used the same way.
 
 | Document | Original | Contents |
 |---|---|---|
-| [application-chapter.md](application-chapter.md) | `partea_aplicativa_baza.md` | Chapter 2: design and implementation of the application |
+| [thesis-plan.md](thesis-plan.md) | (new) | goals, research questions, chapters, order of work, rules for every experiment |
+| [application-chapter.md](application-chapter.md) | `partea_aplicativa_baza.md` | Chapter 3: design and implementation of the application |
 | [algorithm-analysis.md](algorithm-analysis.md) | `analiza_algoritmica_aplicatie.md` | analysis of every algorithm, reduction and heuristic in the code |
 | [benchmark-plan.md](benchmark-plan.md) | `benchmark_plan.md` | experimental method for all problem families |
 | [random-3sat-benchmark-plan.md](random-3sat-benchmark-plan.md) | `random_3sat_benchmark_plan.md` | the Random 3-SAT presets A, B, C |

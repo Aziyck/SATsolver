@@ -95,7 +95,9 @@ def tests_importing(module_path):
 
 
 def tests_fail(test_modules, timeout):
-    command = [sys.executable, "-m", "unittest"]
+    # -B: Python reuses compiled code for a file with the same size and modification second, so
+    # a mutant written within a second of an earlier one of the same size would run that one.
+    command = [sys.executable, "-B", "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
     try:
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout)

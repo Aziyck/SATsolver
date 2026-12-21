@@ -128,7 +128,7 @@ def dpll(
         formula, variables, original = array_numbering(formula, variables, cancel_token)
         max_var = len(original)
         # occurs[max_var + lit] = indices of clauses containing lit.
-        occurs = occurrence_lists(until_stopped(formula, cancel_token), max_var)
+        occurs = occurrence_lists(formula, max_var, cancel_token)
     except CancellationError:
         return finish(None, cancellation_status(cancel_token))
 

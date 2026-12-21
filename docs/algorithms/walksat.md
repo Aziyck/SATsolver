@@ -161,7 +161,7 @@ Two more details matter in Python:
   copy a list sized by the highest number (over 90,000 entries for Sudoku)
   each time.
 - **Cancel checks** every 1024 flips, not on every flip (see
-  `docs/guide/performance.md`), and every 2048 clauses while the solver
+  `docs/guide/performance.md`), and every 2048 clauses or variables while the solver
   prepares the formula or starts a try.
 
 The result is about 120,000 to 300,000 flips per second, depending on clause

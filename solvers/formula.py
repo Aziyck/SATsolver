@@ -7,21 +7,21 @@ import random
 from sat_core.runtime import EVENT_LOG, CancellationError, emit, stop_requested
 
 LOG_MODES = ("normal", "periodic", "debug")
-# A pass over the formula asks the cancel token once per this many clauses.
-CHECK_EVERY_CLAUSES = 2048
+# A pass over the formula asks the cancel token once per this many clauses or variables.
+CHECK_EVERY_ITEMS = 2048
 
 
-def until_stopped(clauses, cancel_token):
+def until_stopped(items, cancel_token):
     """
-    Yield the clauses; raise CancellationError once cancel_token asks to stop.
+    Yield the items; raise CancellationError once cancel_token asks to stop.
 
-    For the passes over the whole formula, which take seconds on a big one
-    (#619). Asked between blocks, not on every clause, and never before the
+    For the passes over all clauses or variables, which take seconds on a big formula
+    (#619). Asked between blocks, not on every item, and never before the
     first block: the solver has just asked, and a small formula pays nothing.
     """
-    remaining = iter(clauses)
-    yield from islice(remaining, CHECK_EVERY_CLAUSES)
-    while block := list(islice(remaining, CHECK_EVERY_CLAUSES)):
+    remaining = iter(items)
+    yield from islice(remaining, CHECK_EVERY_ITEMS)
+    while block := list(islice(remaining, CHECK_EVERY_ITEMS)):
         if stop_requested(cancel_token):
             raise CancellationError()
         yield from block
@@ -92,14 +92,19 @@ def array_numbering(formula, variables, cancel_token=None):
     return formula, variables, range(1, largest + 1)
 
 
-def occurrence_lists(formula, max_var):
+def lists_per_literal(max_var, cancel_token=None):
+    """One empty list per literal, for indices max_var + lit. Seconds for a million variables, so a stop ends it."""
+    return [[] for _ in until_stopped(range(2 * max_var + 1), cancel_token)]
+
+
+def occurrence_lists(formula, max_var, cancel_token=None):
     """occurs[max_var + lit] = indices of the clauses that contain lit.
 
     The offset keeps negative literals at non-negative positions. Built once
     per solve, so the plain loops are fine.
     """
-    occurs = [[] for _ in range(2 * max_var + 1)]
-    for index, clause in enumerate(formula):
+    occurs = lists_per_literal(max_var, cancel_token)
+    for index, clause in enumerate(until_stopped(formula, cancel_token)):
         for lit in clause:
             occurs[max_var + lit].append(index)
     return occurs

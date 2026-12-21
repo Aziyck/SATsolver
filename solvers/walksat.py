@@ -98,7 +98,7 @@ class LocalSearchState:
         max_var = max(variables) if variables else 0
         self.offset = max_var
         self.values = values  # list indexed by variable: True / False
-        self.occurs = occurrence_lists(until_stopped(clauses, cancel_token), max_var)
+        self.occurs = occurrence_lists(clauses, max_var, cancel_token)
         count = len(clauses)
         self.true_count = [0] * count
         self.true_sum = [0] * count

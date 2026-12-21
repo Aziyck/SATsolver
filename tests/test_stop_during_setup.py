@@ -20,11 +20,11 @@ def options_for(spec):
     return {} if spec.complete else dict(ONE_FLIP)
 
 
-def big_formula(clauses, scale=1):
+def big_formula(clauses, scale=1, variables=None):
     """Random 3-SAT that ends in a contradiction: no search, so a run is nearly all set-up."""
 
     rng = random.Random(1)
-    variables = clauses // 4
+    variables = variables or clauses // 4
     formula = [[rng.choice((-scale, scale)) * rng.randint(2, variables) for _ in range(3)] for _ in range(clauses)]
     return formula + [[scale], [-scale]]
 
@@ -48,11 +48,13 @@ class ProbeToken(RunToken):
 class StopDuringSetupTests(unittest.TestCase):
     def test_no_solver_goes_long_without_asking(self):
         # Compared with the run itself, so the speed of the machine does not
-        # matter. Sparse numbers add the pass that renumbers the formula.
+        # matter. Sparse numbers add the pass that renumbers the formula; many
+        # variables make the lists per literal the longest step.
+        shapes = {"dense": (100_000, 1), "sparse": (100_000, 1000), "many variables": (100_000, 1, 300_000)}
         for spec in all_solvers():
-            for scale in (1, 1000):
-                with self.subTest(solver=spec.key, scale=scale):
-                    formula = big_formula(100_000, scale)
+            for shape, arguments in shapes.items():
+                with self.subTest(solver=spec.key, shape=shape):
+                    formula = big_formula(*arguments)
                     token = ProbeToken()
                     run_solver(formula, spec.key, options_for(spec), cancel_token=token)
                     ended = time.perf_counter()
@@ -61,8 +63,9 @@ class StopDuringSetupTests(unittest.TestCase):
                     self.assertLess(longest, (ended - asked[0]) / 4)
 
     def test_a_skip_at_any_question_ends_the_run_at_once(self):
-        # Three blocks of clauses: every pass asks at least twice.
-        formula = big_formula(5_000, scale=1000)
+        # Three blocks of clauses: every pass asks at least twice. Few variables,
+        # so the lists per literal add no question that could hide a missing one.
+        formula = big_formula(5_000, scale=1000, variables=1_000)
         for spec in all_solvers():
             counting = ProbeToken()
             run_solver(formula, spec.key, options_for(spec), cancel_token=counting)

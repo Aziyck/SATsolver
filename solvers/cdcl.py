@@ -23,6 +23,7 @@ from solvers.formula import (
     DebugLog,
     array_numbering,
     flag,
+    lists_per_literal,
     log_settings,
     make_rng,
     normalise_formula,
@@ -389,14 +390,17 @@ def cdcl(
     # val[offset + var] is UNASSIGNED.
     offset = max_var
     val = [UNASSIGNED] * (2 * max_var + 1)
-    watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
     # Input clauses of two literals, the "at most one" pairs of the encodings,
     # live only here: binary_watches[offset + a] holds b for each clause
     # (a or b). When a becomes false, b is forced, with no watch to move.
     # That also saves a Clause object and a literal list per pair, nearly all
     # of the clauses of a large N-Queens. Learned two-literal clauses stay
     # Clause objects, so cleanup and the learned-clause statistics count them.
-    binary_watches = [[] for _ in range(2 * max_var + 1)]
+    try:
+        watches = lists_per_literal(max_var, cancel_token)  # clauses watching each literal
+        binary_watches = lists_per_literal(max_var, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     original_clauses = []
     cancelled = object()
@@ -513,8 +517,11 @@ def cdcl(
         return top
 
     if use_heap:
-        for var in variables:
-            heap_insert(var)
+        try:
+            for var in until_stopped(variables, cancel_token):
+                heap_insert(var)
+        except CancellationError:
+            return finish(None, cancellation_status(cancel_token))
 
     def current_level():
         return len(trail_lim)

@@ -239,7 +239,7 @@ def _parse_rules(raw_rules: Any) -> list[LimitRule]:
             raise ParamError({f"{prefix}.action": "must be cap or skip"})
         try:
             min_variables = int(raw.get("min_variables") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ParamError({f"{prefix}.min_variables": "must be a whole number"}) from None
         if min_variables < 0:
             raise ParamError({f"{prefix}.min_variables": "must not be negative"})
@@ -247,7 +247,7 @@ def _parse_rules(raw_rules: Any) -> list[LimitRule]:
         if action == "cap":
             try:
                 seconds = float(seconds)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise ParamError({f"{prefix}.seconds": "a cap needs a time in seconds"}) from None
             if not math.isfinite(seconds):
                 raise ParamError({f"{prefix}.seconds": "must be a finite number"})
@@ -266,7 +266,7 @@ def parse_timeout(raw: Any) -> float | None:
         return None
     try:
         timeout = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ParamError({"timeout": "must be a number of seconds"}) from None
     if not math.isfinite(timeout):
         raise ParamError({"timeout": "must be a finite number"})
@@ -286,7 +286,7 @@ def _parse_workers(raw: Any) -> int:
         return 1
     try:
         workers = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ParamError({"workers": "must be a whole number"}) from None
     limit = max_workers()
     if workers < 1 or workers > limit:
@@ -355,7 +355,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
 
     try:
         repeats = int(raw.get("repeats", 1))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ParamError({"repeats": "must be a whole number"}) from None
     if repeats < 1 or repeats > 1000:
         raise ParamError({"repeats": "must be between 1 and 1000"})
@@ -365,7 +365,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
         base_seed = fresh_seed()
     try:
         base_seed = int(base_seed)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ParamError({"seed": "must be a whole number"}) from None
 
     cases: list[BenchmarkCase] = []

@@ -5,7 +5,7 @@
   (the decision of this plan),
   [Benchmarking](../guide/benchmarking.md) (the request format, the
   CSV, the extended export), issue #588 and its pull request #594 (the
-  encoding presets, held open for this plan), #595 (the next plan: run
+  encoding presets, merged with seeded solver entries), #595 (the next plan: run
   tagged benchmarks one after another)
 - **Issues:** none yet
 
@@ -19,7 +19,7 @@ such as `1..5` gives five instances. It also leaves the thing a repeat is for
 undone: running the same instance again. Local search starts without a
 fixed seed, so its runs cannot be reproduced, and a benchmark that wants
 several local-search runs on the same instances must list each solver five
-times with five seeds (#594). The result needed: every repeat of a case runs
+times with five seeds (#594 does this today: ten series in the charts). The result needed: every repeat of a case runs
 on the same formula, every run of a seeded solver gets its own seed, derived
 so that the same request gives the same seeds, and each row records the seed
 it ran with.
@@ -62,10 +62,12 @@ it ran with.
     term "solver seed") and `docs/guide/benchmarking.md` say: a repeat runs
     the same instance with a new solver seed; more instances come from a
     wider seed range.
-11. The encoding presets of #588 run local search with `"repeats": 5` and
-    one entry each for WalkSAT and ProbSAT, so the charts show two
-    local-search series. This change is made on the branch of pull request
-    #594, which merges after the rule is on `main`.
+11. The local-search encoding presets (`encodings_*_local` in
+    `sat_core/presets.py`, from #588) run with `"repeats": 5` and one entry
+    each for WalkSAT and ProbSAT, so the charts show two local-search
+    series. Their cases and seeds in `tests/fixtures/preset_cases.jsonl`
+    change; no other preset's do. This change comes after the rule is on
+    `main`.
 
 **SHOULD**
 
@@ -76,7 +78,8 @@ it ran with.
 
 1. Change the cases, labels or instance seeds of repeat 1: the recorded
    preset cases (`tests/fixtures/preset_cases.jsonl`) stay unchanged for
-   every preset with `"repeats": 1`.
+   every preset with `"repeats": 1`, until requirement 11 changes the
+   local-search encoding presets.
 2. Pass `random_seed` to a solver whose catalogue entry has no such option
    (DPLL).
 3. Change the database schema: `solver_seed` is a key in a row's JSON.

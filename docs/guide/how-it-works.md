@@ -879,15 +879,18 @@ stored. Compacting runs in two places:
   the lock until it is done, so a server that starts meanwhile cannot open
   the file.
 
-**The server keeps little in memory after a job ends.** While a benchmark
-runs, its `Job` keeps the rows that arrive. When the job ends, the manager
-drops that list. Each later request for the rows (the Results page, the CSV,
-the export dialog) reads them from the store and does not keep them. So a
-finished 10,000-run benchmark costs no memory until a page asks for it. The
-CNF viewer pages a big `instance.cnf` through an index of line starts
-(`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were
-paged most recently, at most `CNF_INDEX_FILES` (4). Another file is indexed
-again on its next page.
+**The server keeps no benchmark rows in memory.** The reader thread saves
+each row in the store when it arrives, and the `Job` keeps only the number
+of rows. Each request for the rows (the Results page, the CSV, the export
+dialog) reads them from the store and does not keep them. This is the same
+for a running and for a finished benchmark. So a 10,000-run benchmark costs
+no memory for its rows until a page asks for them. The read holds the
+store's lock for the whole query. A new row of a running benchmark waits for
+it while it holds `JobManager.lock`, so other requests wait too (about 0.4 s
+for 200,000 rows). The CNF viewer pages a big `instance.cnf` through an
+index of line starts (`CnfLineIndex` in `sat_web/api.py`). The index keeps
+the files that were paged most recently, at most `CNF_INDEX_FILES` (4).
+Another file is indexed again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as

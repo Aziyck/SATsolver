@@ -452,6 +452,33 @@ class JobTests(ApiTestCase):
         self.assertEqual([row["benchmark"] for row in combined_table], [job["label"]] * 4 + [rerun["label"]] * 4)
         self.assertEqual(self.client.get("/api/export.csv", params={"jobs": "1,x"}).status_code, 400)
 
+    def test_a_running_benchmark_serves_its_rows_from_the_store_and_keeps_no_list(self):
+        # A42 (#578): the job kept every row in the server's memory until it ended.
+        job = self.submit(
+            "benchmark",
+            # The first case ends at once; the second runs until it is cancelled.
+            {"problems": ["random_3sat"], "segments": [{"variables": "20, 250", "ratio": 4.26, "mode": "random", "seed": 3}], "solvers": ["dpll"], "timeout": None},
+        )
+        manager = self.client.app.state.manager
+        deadline = time.monotonic() + 60
+        while self.client.get(f"/api/jobs/{job['id']}").json()["row_count"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+        rows = self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
+        case = self.client.get(f"/api/jobs/{job['id']}/rows/0/case")
+        missing = self.client.get(f"/api/jobs/{job['id']}/rows/1/case")
+        lists = [name for name, value in vars(manager.get(job["id"])).items() if isinstance(value, list)]
+        detail = self.client.get(f"/api/jobs/{job['id']}").json()
+
+        self.assertEqual((detail["status"], detail["row_count"]), ("running", 1))  # still running after the reads
+        self.assertEqual([(row["index"], row["variables"]) for row in rows], [(0, 20)])
+        self.assertEqual(case.status_code, 200, case.text)
+        self.assertEqual((case.json()["row"], case.json()["params"]["variables"]), (rows[0], 20))
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(lists, [])
+        self.client.post(f"/api/jobs/{job['id']}/cancel")
+        self.wait(job["id"], timeout=15)
+
     def test_cancel_a_running_job(self):
         job = self.submit(
             "solve",

@@ -472,37 +472,37 @@ class LogLimitTests(ManagerCase):
 
 
 class RowMemoryTests(ManagerCase):
-    def test_a_finished_benchmark_keeps_no_row_list(self):
+    def test_a_benchmark_keeps_no_row_list(self):
         # A6 (#104): every opened benchmark kept its rows in memory until it was deleted.
-        job = self.job_in("running", rows=[])
+        # A42 (#578): a running one kept them until it ended.
+        job = self.job_in("running")
         for index in range(3):
             self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
-        self.assertEqual(len(self.manager.rows(job)), 3)  # running: rows still arrive
+        self.assertEqual([row["index"] for row in self.manager.rows(job)], [0, 1, 2])  # running: rows still arrive
+        self.assertEqual(job.row_count, 3)
+        self.assertFalse(hasattr(job, "rows"))
         self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
         self.manager._finalize(job, 0)
 
         first = self.manager.rows(job)
 
-        self.assertIsNone(job.rows)
         self.assertEqual(job.row_count, 3)
         self.assertEqual([row["index"] for row in first], [0, 1, 2])
         self.assertEqual(self.manager.rows(job), first)
-        self.assertIsNone(job.rows)
+        self.assertFalse(hasattr(job, "rows"))
 
-
-    def test_one_row_of_a_finished_benchmark_is_read_alone(self):
+    def test_one_row_of_a_benchmark_is_read_alone(self):
         # The case and CNF views of one row must not decode every row of a big benchmark.
         job = self.job_in("running")
         for index in range(3):
             self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
-        self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # running: from the list
-        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
-        self.manager._finalize(job, 0)
 
         with mock.patch.object(self.manager.store, "load_rows", side_effect=AssertionError("read every row")):
+            self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # still running
+            self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+            self.manager._finalize(job, 0)
             self.assertEqual(self.manager.row(job, 2), {"index": 2, "status": "SAT"})
             self.assertIsNone(self.manager.row(job, 7))
-        self.assertIsNone(job.rows)
 
 
 class DeleteTests(ManagerCase):

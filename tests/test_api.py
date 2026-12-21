@@ -42,8 +42,9 @@ from fake_python import write_fake_python
 from test_data_lock import hold_in_another_process
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.environment import VERSION
+from sat_core import export
 from sat_core.export import EXPORT_FILES
-from sat_core.models import ProblemInstance
+from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
@@ -536,21 +537,68 @@ class JobTests(ApiTestCase):
         rows = json.loads(self.client.get(f"/api/jobs/{job['id']}/rows").text, parse_constant=refuse)["rows"]
         self.assertEqual([row["timeout"] for row in rows], [None, None, None, "Infinity", 1.5])
 
-    def test_a_csv_of_a_benchmark_deleted_during_the_read_is_a_404_not_an_empty_file(self):
-        job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
-        self.wait(job["id"])
+    def benchmark_with_rows(self, all_params):
+        """A queued benchmark whose rows the test stores itself, one for each entry of `all_params`."""
         manager = self.client.app.state.manager
-        load_rows = manager.store.load_rows
+        with mock.patch.object(manager, "_schedule"):
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        rows = [
+            BenchmarkRow(index, index, "n_queens", f'n = 4, "{index}"', params, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80).to_dict()
+            for index, params in enumerate(all_params)
+        ]
+        for row in rows:
+            manager.store.add_row(job["id"], row["index"], row)
+        return job, rows
+
+    def test_a_csv_is_built_in_batches_off_the_event_loop_and_its_text_does_not_change(self):
+        # #624: a CSV of a very large benchmark held up every other request, Stop included.
+        first, first_rows = self.benchmark_with_rows([{"size": 4}] * 4 + [{"size": 4, "late": 1}])
+        second, second_rows = self.benchmark_with_rows([{"other": 2, "size": 4}] * 2)
+        empty, _ = self.benchmark_with_rows([])
+        for job, rows in ((first, first_rows), (second, second_rows)):
+            for row in rows:
+                row["benchmark_label"] = job["label"]
+        on_the_loop = []
+        run_values = export._run_values
+
+        def recorded(*args):
+            try:
+                asyncio.get_running_loop()
+                on_the_loop.append(True)
+            except RuntimeError:  # a pool thread has no loop
+                on_the_loop.append(False)
+            return run_values(*args)
+
+        cases = (
+            (f"/api/jobs/{first['id']}/export.csv", first_rows, f"{first['label']}_benchmark.csv"),
+            (f"/api/export.csv?jobs={first['id']},{second['id']}", first_rows + second_rows, f"benchmark_{first['label']}_{second['label']}.csv"),
+            (f"/api/jobs/{empty['id']}/export.csv", [], f"{empty['label']}_benchmark.csv"),
+            ("/api/export.csv?jobs=", [], "benchmark_empty.csv"),
+        )
+        for url, rows, filename in cases:
+            with self.subTest(url=url):
+                expected = export.rows_to_csv(rows)
+                on_the_loop.clear()
+                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch("sat_core.export._run_values", side_effect=recorded):
+                    reply = self.client.get(url)
+                self.assertEqual(on_the_loop, [False] * len(rows))
+                self.assertEqual(reply.text, expected)
+                self.assertEqual(reply.headers["content-type"], "text/csv; charset=utf-8")
+                self.assertEqual(reply.headers["content-disposition"], f'attachment; filename="{filename}"')
+
+    def test_a_csv_of_a_benchmark_deleted_before_the_download_starts_is_a_404_not_an_empty_file(self):
+        job, _ = self.benchmark_with_rows([{"size": 4}])
+        manager = self.client.app.state.manager
+        row_texts = manager.store.row_texts
         for path in (f"/api/jobs/{job['id']}/export.csv", f"/api/export.csv?jobs={job['id']}"):
             with self.subTest(path=path):
                 kept = dict(manager.jobs)
 
-                def load_then_delete(job_id):
-                    rows = load_rows(job_id)
+                def read_then_delete(job_id):
+                    yield from row_texts(job_id)
                     manager.jobs.pop(job_id)
-                    return rows
 
-                with mock.patch.object(manager.store, "load_rows", side_effect=load_then_delete):
+                with mock.patch.object(manager.store, "row_texts", side_effect=read_then_delete):
                     self.assertEqual(self.client.get(path).status_code, 404)
                 manager.jobs.update(kept)
 

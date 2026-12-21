@@ -8,7 +8,7 @@
   [benchmark-import-manifest](done/benchmark-import-manifest.md) (the export
   and the import this plan reuses),
   [Benchmarking](../guide/benchmarking.md)
-- **Issues:** none yet
+- **Issues:** #607
 
 ## Problem statement
 

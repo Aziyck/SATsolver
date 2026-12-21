@@ -462,7 +462,7 @@ class JobManager:
         Raises MissingFormula when a formula file is gone.
         """
 
-        # Outside self.lock, unlike the other Store calls: a job saved before #255 can hold a text
+        # Outside self.lock, like the other long reads: a job saved before #255 can hold a text
         # of tens of MB, and parsing it would hold up every detail and event. The Store has its own lock.
         stored = self.stored_request(job)
         return None if stored is None else with_cnf_text(stored, job.workdir)
@@ -548,7 +548,7 @@ class JobManager:
     def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
         """The entry of the hash at `version`, or the newest one when it is None."""
 
-        # Under the lock like every Store call of the manager (the process map draws it so).
+        # Under the lock because the read is short: one entry. A long read, as in rows_reply, skips it.
         with self.lock:
             return self.store.load_cnf_features(sha256, version)
 

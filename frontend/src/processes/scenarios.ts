@@ -227,7 +227,7 @@ export const SCENARIOS: Scenario[] = [
     title: "A sequential benchmark",
     parts: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog"],
     layout: { browser: [0, 0], server: [420, 0], db: [420, 330], job: [920, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "threadpool"],
+    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "db-pool", "threadpool"],
     steps: [
       {
         what: "The user has set up a benchmark of 3 cases with 2 solvers each, so 6 runs on one worker, and clicks Run. The page asks the server to create a job. The request says the job is a benchmark and carries the whole plan.",
@@ -253,7 +253,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads them from the Database. There are none yet. From now on rows reach the page only through the WebSocket.",
         where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows_reply"],
-        light: ["http", "page", "cache", "cache-read", "endpoint-pool", "db-save", "db"],
+        light: ["http", "page", "cache", "cache-read", "endpoint-pool", "db-pool", "db"],
         move: [{ on: "http", item: "201 + job", back: true }],
       },
       {

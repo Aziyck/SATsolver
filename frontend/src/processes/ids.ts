@@ -19,7 +19,7 @@ export const CHANNEL_IDS = [
   "watch-worker-2", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2",
   "lines-2", "stderr-tail-2", "http", "websocket", "cache-patch", "cache-read", "spawn-job", "cancel-flag",
   "skip-flag", "terminate", "event-queue", "watch-job", "lock-loop", "lock-pool", "lock-reader",
-  "lock-timer", "lock-retry", "db-save", "put", "token", "write-files", "download", "folder-pool",
+  "lock-timer", "lock-retry", "db-save", "db-pool", "put", "token", "write-files", "download", "folder-pool",
 ] as const;
 
 export type PartId = (typeof PART_IDS)[number];

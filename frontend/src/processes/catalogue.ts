@@ -318,7 +318,9 @@ channel("lock-retry", "lock", ["start-retry-timer", "l"], ["lock", "l"], { offse
 // rows, rows_reply, csv_reply and row load a benchmark's rows, also while it runs (#104, #578, #624);
 // an export's submit loads its sources' rows for the snapshot;
 // compact, after Restart numbering, rewrites the file under the Store's own lock only.
+// db-save is a call under the lock; db-pool is one of the four calls above, on the endpoint pool.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
+channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "load", offset: 50, labelAt: 0.6 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });

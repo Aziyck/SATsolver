@@ -82,6 +82,17 @@ describe("scenarios 2 and 3", () => {
     expect(s.steps.some((step) => step.where.includes("sat_core/benchmark.py:run_case"))).toBe(true);
   });
 
+  // #632: JobManager.rows_reply takes no lock, so the step that reads the rows draws the pool's own line.
+  it("reads the rows from the endpoint thread pool to the Database, not through the Job list", () => {
+    const s = byId("benchmark-sequential");
+    const read = s.steps.findIndex((step) => step.where.includes("sat_web/manager.py:JobManager.rows_reply"));
+    const { lit, alive } = computeState(s, read);
+    expect(lit).toContain("db-pool");
+    expect(alive).toContain("db-pool");
+    expect(lit).not.toContain("db-save");
+    expect(scenarioGraph(s).channels.find((c) => c.id === "db-pool")).toMatchObject({ from: ["endpoint-pool", "l"], to: ["db", "l"] });
+  });
+
   it("Stop shows the normal Stop and the force stop after CANCEL_GRACE_SECONDS", () => {
     const s = byId("stop");
     const { channels } = scenarioGraph(s);

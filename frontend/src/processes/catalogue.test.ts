@@ -37,9 +37,9 @@ describe("the catalogue of the process map", () => {
     for (const card of PROCESSES) expect(!!card.lifetime, card.id).toBe(card.zone === "job");
   });
 
-  it("lets only the server reach the database, and only through JobManager", () => {
+  it("lets only the server reach the database: JobManager under its lock, and the endpoint pool past it", () => {
     const touching = CHANNELS.filter((c) => c.from[0] === "db" || c.to[0] === "db");
-    expect(touching.map((c) => [c.from[0], c.to[0]])).toEqual([["lock", "db"]]);
+    expect(touching.map((c) => [c.from[0], c.to[0]])).toEqual([["lock", "db"], ["endpoint-pool", "db"]]);
     expect(processOf(PARTS, "lock")).toBe("server");
   });
 

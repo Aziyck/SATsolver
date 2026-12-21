@@ -1,8 +1,11 @@
-"""scripts/mutation_sample.py: each mutant gets its own test result (#579)."""
+"""scripts/mutation_sample.py: each mutant gets its own test result (#579, #631)."""
 
 import ast
+import contextlib
 import importlib.util
+import io
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -89,6 +92,72 @@ class MutantResultTest(unittest.TestCase):
 
         self.assertFalse(killed, "the child must run and import the mutant")
         self.assertEqual(compiled, [], "the next mutant could run this compiled code")
+
+# Imports a helper of its own folder, as tests/test_api.py imports process_table.
+HELPER_TEST = """\
+import unittest
+
+import a_helper
+
+
+class HelperTest(unittest.TestCase):
+    def test_helper(self):
+        self.assertEqual(a_helper.ONE, 1)
+"""
+
+FAILING_TEST = """\
+import unittest
+
+
+class FailingTest(unittest.TestCase):
+    def test_fails(self):
+        self.fail("fails without any mutant")
+"""
+
+
+def make_root(folder, **tests):
+    """A repository with `mutant_target.py` and the given files in `tests/`."""
+
+    root = Path(folder)
+    (root / "mutant_target.py").write_text(TARGET, encoding="utf-8")
+    (root / "tests").mkdir()
+    for name, source in tests.items():
+        (root / "tests" / f"{name}.py").write_text(source, encoding="utf-8")
+    return root
+
+
+class UnchangedSourceTest(unittest.TestCase):
+    def test_a_test_that_imports_a_helper_of_the_tests_folder_passes_by_name(self):
+        script = load_script()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, a_helper="ONE = 1\n", test_helper=HELPER_TEST)
+            with mock.patch.object(script, "ROOT", root):
+                failed = script.tests_fail(["tests.test_helper"], 60)
+
+        self.assertFalse(failed, "nothing changed, so the test must pass")
+
+    def assert_stops_and_counts_nothing_killed(self, **tests):
+        script = load_script()
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, **tests)
+            argv = ["mutation_sample.py", "mutant_target.py", "--per-module", "2"]
+            with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as stop:
+                script.main()
+
+        self.assertIn("fail on the unchanged source", str(stop.exception.code))
+        self.assertNotIn("killed", output.getvalue())
+
+    def test_stops_when_the_tests_of_the_module_already_fail(self):
+        self.assert_stops_and_counts_nothing_killed(
+            test_target="import mutant_target\n" + FAILING_TEST)
+
+    def test_stops_before_a_survivor_meets_a_suite_that_already_fails(self):
+        # No test of the module fails a mutant, so the first one goes on to the whole suite.
+        self.assert_stops_and_counts_nothing_killed(
+            test_target="import mutant_target\n" + TEST.replace("mutant_target.same(1, 1)", "True"),
+            test_other=FAILING_TEST)
 
 
 if __name__ == "__main__":

@@ -14,8 +14,10 @@ each one before acting on it.
 
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
-reported. Coverage cannot replace this: a function every test calls is fully
-covered even when no test checks its answer.
+reported. Tests that already fail on the unchanged source would count every
+mutant as killed, so the script runs them once first and stops if they do.
+Coverage cannot replace this: a function every test calls is fully covered
+even when no test checks its answer.
 
 The source file is restored after each mutant, also on Ctrl+C. Run it on a
 clean working tree, alone (it starts many test processes), and check
@@ -100,6 +102,8 @@ def tests_fail(test_modules, timeout):
     # mutant written within a second of an earlier one of the same size would run that one.
     # The variable, unlike -B, also reaches the interpreters that the tests start.
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    # A test run by name does not get tests/ on the path, as `discover -s tests` does.
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "tests"), env.get("PYTHONPATH")]))
     command = [sys.executable, "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
     try:
@@ -107,6 +111,14 @@ def tests_fail(test_modules, timeout):
     except subprocess.TimeoutExpired:
         return True
     return result.returncode != 0
+
+
+def require_passing(test_modules, timeout):
+    """Stop the script when the tests fail before any mutant is made."""
+
+    if tests_fail(test_modules, timeout):
+        named = " ".join(test_modules) or "the whole suite"
+        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first.")
 
 
 def run_mutant(path, source, site, test_modules, timeout):
@@ -126,6 +138,7 @@ def main():
     args = parser.parse_args()
 
     killed = survived = 0
+    suite_checked = False
     for name in args.modules:
         relative = Path(name)
         path = ROOT / relative
@@ -133,10 +146,15 @@ def main():
         sites = mutation_sites(ast.parse(source))
         random.Random(args.seed).shuffle(sites)
         test_modules = tests_importing(relative)
+        require_passing(test_modules, args.timeout)  # no test modules: the whole suite
+        suite_checked = suite_checked or not test_modules
         lines = source.splitlines()
         for site in sites[:args.per_module]:
             caught = run_mutant(path, source, site, test_modules, args.timeout)
             if not caught and test_modules:
+                if not suite_checked:
+                    require_passing([], args.timeout)
+                    suite_checked = True
                 caught = run_mutant(path, source, site, [], args.timeout)
             killed += caught
             survived += not caught

@@ -16,8 +16,8 @@ so the child holds the formula once (OPT-10). It comes as one line (json.dumps w
 line breaks), and stdin then stays open for the whole run: it is the child's
 lifeline (below). "timeout" is
 enforced here, by run_solver; its clock starts after the interpreter has
-started, the request has been parsed and the variables have been counted,
-which can take seconds for a formula near the clause limit. A parent that kills a hung child counts that
+started and the request has been parsed, which can take seconds for a
+formula near the clause limit. A parent that kills a hung child counts that
 in its margin.
 
 Nothing else may reach stdout, so the parent can read it line by line: while a
@@ -92,12 +92,13 @@ POLL_SECONDS = 0.05
 # stopped frees the solver's memory before it reports, which takes 1 to 2 s at
 # the clause limit. CDCL and DPLL lost theirs there with 1 s (#140, #619).
 KILL_MARGIN_SECONDS = 4.0
-# The child's clock starts after its interpreter has started, it has parsed
-# the request and run_solver has counted the variables; its first log line
-# comes right after that. For a run with a timeout, the parent measures the
-# limit from that line; until it arrives, it adds this much for the start-up
-# before it counts a child as hung. A run without a timeout is never killed for time.
-# Measured (docs/guide/performance.md, "The solver child process"): 0.3 s for
+# The child's clock starts after its interpreter has started and it has parsed
+# the request; its first log line comes right after that. For a run with a
+# timeout, the parent measures the limit from that line; until it arrives, it
+# adds this much for the start-up before it counts a child as hung. A run
+# without a timeout is never killed for time.
+# Measured (docs/guide/performance.md, "The solver child process") when the
+# child also counted the variables, so on the safe side (#139): 0.3 s for
 # a small formula, 4.5 s at worst for 2,000,000 clauses of three literals,
 # and up to 0.83 s per million literals. The clause limit does not bound the
 # literals (a DIMACS file with long clauses), so 60 s, over ten times the

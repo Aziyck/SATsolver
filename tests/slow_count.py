@@ -1,4 +1,4 @@
-"""A formula whose variables take a measurable time to count, without millions of clauses."""
+"""A formula that takes a measurable time to walk, without millions of clauses."""
 
 import time
 
@@ -6,7 +6,7 @@ COUNT_SECONDS = 0.4
 
 
 class SlowToCount(list):
-    """Clauses whose first pass takes COUNT_SECONDS: in run_solver that pass counts the variables."""
+    """Clauses whose first pass takes COUNT_SECONDS."""
 
     counted = False
 

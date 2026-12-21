@@ -180,7 +180,7 @@ class HandOverTests(unittest.TestCase):
         clauses = [list(clause) for clause in self.CLAUSES]
         result = run_solver(clauses, "cdcl", hand_over=True)
         self.assertEqual(clauses, [])
-        self.assertEqual((result.status, result.clauses, result.variables), ("SAT", 4, 4))
+        self.assertEqual((result.status, result.clauses), ("SAT", 4))
 
     def test_hand_over_is_a_runner_argument_not_a_log_option(self):
         real = get_solver("cdcl")
@@ -210,6 +210,34 @@ class HandOverTests(unittest.TestCase):
             clauses = [list(clause) for clause in self.CLAUSES]
             run_solver(clauses, solver, options_for(solver))
             self.assertEqual(clauses, self.CLAUSES)
+
+
+class RunSolverDoesNotWalkTheFormulaTests(unittest.TestCase):
+    """F6 (#139): one walk takes seconds at the clause limit, so only the solver and the request's encoder do it."""
+
+    class Unwalkable(list):
+        def __iter__(self):
+            raise AssertionError("run_solver walked the formula")
+
+    def test_in_process(self):
+        spec = dataclasses.replace(get_solver("cdcl"), runner=lambda *args, **kwargs: ({1: True}, {}))
+        with mock.patch.dict(solver_registry._SOLVERS, {"cdcl": spec}):
+            result = run_solver(self.Unwalkable(SAT_CLAUSES), "cdcl")
+
+        self.assertEqual((result.status, result.error, result.clauses), ("SAT", None, 3))
+
+    def test_with_a_child_finished_or_killed(self):
+        finished = {"status": "SAT", "solution": {1: True}, "stats": {}, "error": None, "elapsed": 0.1}
+        killed = {"status": "CANCELLED", "solution": None, "stats": {}, "error": None, "elapsed": 0.1, "killed": "token"}
+        for line in (finished, killed):
+            with (
+                self.subTest(line["status"]),
+                mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}),
+                mock.patch.object(solver_process, "run_in_child", return_value=line),
+            ):
+                result = run_solver(self.Unwalkable(SAT_CLAUSES), "cdcl")
+
+                self.assertEqual((result.status, result.clauses), (line["status"], 3))
 
 
 class ChildMemoryTests(unittest.TestCase):
@@ -513,7 +541,7 @@ class StopReachesTheChildTests(unittest.TestCase):
         self.assertNotIn("killed", result)
 
 
-# The real child, but it takes COUNT_SECONDS to count the variables.
+# The real child, but the first pass over its clauses takes COUNT_SECONDS.
 SLOW_COUNTING_CHILD = (
     "import sys\n"
     "from sat_core import solver_process\n"
@@ -524,25 +552,26 @@ SLOW_COUNTING_CHILD = (
 SERVE = "sys.stdin.reconfigure(encoding='utf-8')\nsys.exit(solver_process.main(lifeline=True))\n"
 
 
-class TimeLimitStartsAfterTheCountTests(unittest.TestCase):
-    """A timed-out run reports an elapsed no shorter than its limit, however long the count takes (#140)."""
+class TimeLimitStartsWithTheSolverTests(unittest.TestCase):
+    """
+    A timed-out run reports an elapsed no shorter than its limit (#140).
+
+    The first pass over the clauses is slow. It is the solver's own since #139; a pass in
+    run_solver after the limit has started, such as the old count of the variables, fails here.
+    """
 
     def timed_out_run(self, clauses, timeout, python=""):
         with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": python}):
             result = run_solver(clauses, "walksat", ENDLESS, timeout=timeout)
         self.assertEqual(result.status, "TIMEOUT")
-        # The solver's own clock starts a moment after the limit's: allow for that, not for the count.
+        # The solver's own clock starts a moment after the limit's: allow for that, not for a slow pass.
         self.assertGreater(result.elapsed, timeout - COUNT_SECONDS / 4)
         return result
 
     def test_in_process(self):
         self.timed_out_run(SlowToCount(UNSAT_CLAUSES), COUNT_SECONDS + 0.2)
 
-    def test_a_limit_shorter_than_the_count_still_runs_the_solver(self):
-        result = self.timed_out_run(SlowToCount(UNSAT_CLAUSES), COUNT_SECONDS / 2)
-        self.assertGreater(result.stats["flips"], 0)
-
-    def test_the_parents_count_does_not_use_up_the_childs_limit(self):
+    def test_the_parent_does_not_use_up_the_childs_limit(self):
         children = replace_child_program(self)
         self.timed_out_run(SlowToCount(UNSAT_CLAUSES), COUNT_SECONDS / 2, python=sys.executable)
         self.assertEqual(len(children), 1)

@@ -487,11 +487,10 @@ the token of the job.
 Code never reads a flag alone. It calls `stop_requested(token)`, which
 checks everything at once: the cancel flag, the deadline, the skip flag, and
 the same for the parent token. The deadline check compares the time since
-the token was made with its timeout. `run_solver` makes the token after it
-counts the variables of the formula, just before the solver starts. So the
-time limit covers the solver, and a run that ends as `TIMEOUT` reports an
-`elapsed` that is not shorter than its limit, apart from the moment between
-the two clocks. When the answer is yes,
+the token was made with its timeout. `run_solver` makes the token just
+before the solver starts. So the time limit covers the solver, and a run
+that ends as `TIMEOUT` reports an `elapsed` that is not shorter than its
+limit, apart from the moment between the two clocks. When the answer is yes,
 `cancellation_status(token)` names the reason, in this order: `TIMEOUT`,
 `CANCELLED`, `SKIPPED`.
 

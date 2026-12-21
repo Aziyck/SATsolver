@@ -10,13 +10,13 @@ child of each interpreter named on the command line):
   itself takes about a millisecond, so the difference is the child's cost.
 - a formula at the clause limit: MAX_CLAUSES random clauses (three literals
   each, or --width), cancelled at its first log line, so the solver does no
-  work. What is left is counting the variables, encoding the request,
-  sending it and parsing it in the child.
+  work. What is left is encoding the request, sending it and parsing it in
+  the child.
 
 Per run, "wall" is the whole run_solver call and "first line" the time from
 the call to the first log line. For a child, "window" runs from starting the
-child to its first log line (written once the child has parsed the request
-and counted the variables): the start-up that START_UP_SECONDS in
+child to its first log line (written once the child has parsed the
+request): the start-up that START_UP_SECONDS in
 sat_core/solver_process.py has to cover.
 
     python scripts/child_cost.py                     # this interpreter as the child
@@ -144,9 +144,6 @@ def main() -> None:
     ]
     # Parts of the run, each timed alone once.
     started = time.perf_counter()
-    len({abs(lit) for clause in big for lit in clause})
-    counted = time.perf_counter() - started
-    started = time.perf_counter()
     text = json.dumps({"clauses": big})
     encoded = time.perf_counter() - started
     started = time.perf_counter()
@@ -155,8 +152,7 @@ def main() -> None:
     print(
         f"\nAt the clause limit: {len(big):,} clauses of {args.width} literals, {variables:,} variables, "
         f"request {len(text) / 1e6:.1f} MB; cancelled at the first log line.\n"
-        f" Alone in this process: counting the variables {counted:.2f}s, json.dumps {encoded:.2f}s, "
-        f"json.loads {decoded:.2f}s"
+        f" Alone in this process: json.dumps {encoded:.2f}s, json.loads {decoded:.2f}s"
     )
     del text
     for python in pythons:

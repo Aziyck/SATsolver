@@ -256,6 +256,15 @@ class CatalogTests(ApiTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("problem", response.json()["errors"])
 
+    def test_a_time_limit_that_is_not_finite_is_refused(self):
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        benchmark = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        for kind, request in (("solve", solve), ("benchmark", benchmark)):
+            for value in ("inf", "nan"):
+                with self.subTest(kind=kind, value=value):
+                    errors = self.submit(kind, {**request, "timeout": value}, status=422)["errors"]
+                    self.assertIn("timeout", errors)
+
     def test_benchmark_plan(self):
         response = self.client.post(
             "/api/benchmarks/plan",

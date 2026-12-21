@@ -33,6 +33,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import json
+import math
 import os
 import re
 import sys
@@ -248,6 +249,8 @@ def _parse_rules(raw_rules: Any) -> list[LimitRule]:
                 seconds = float(seconds)
             except (TypeError, ValueError):
                 raise ParamError({f"{prefix}.seconds": "a cap needs a time in seconds"}) from None
+            if not math.isfinite(seconds):
+                raise ParamError({f"{prefix}.seconds": "must be a finite number"})
             if seconds < 0:
                 raise ParamError({f"{prefix}.seconds": "must not be negative"})
         else:
@@ -265,6 +268,8 @@ def parse_timeout(raw: Any) -> float | None:
         timeout = float(raw)
     except (TypeError, ValueError):
         raise ParamError({"timeout": "must be a number of seconds"}) from None
+    if not math.isfinite(timeout):
+        raise ParamError({"timeout": "must be a finite number"})
     if timeout < 0:
         raise ParamError({"timeout": "must not be negative"})
     return timeout

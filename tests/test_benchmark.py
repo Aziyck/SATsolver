@@ -118,9 +118,14 @@ class PlanTests(unittest.TestCase):
             (request(repeats=0), "repeats"),
             (request(rules=[{"solver": "dpll", "action": "cap"}]), "rules.0.seconds"),
             (request(timeout="soon"), "timeout"),
+            *((request(timeout=value), "timeout") for value in ("inf", "nan", float("inf"), float("nan"))),
+            *(
+                (request(rules=[{"solver": "dpll", "action": "cap", "seconds": value}]), "rules.0.seconds")
+                for value in ("inf", "nan", float("inf"), float("nan"))
+            ),
         ]
         for raw, key in checks:
-            with self.subTest(key=key):
+            with self.subTest(key=key, raw=raw):
                 with self.assertRaises(ParamError) as context:
                     parse_request(raw)
                 self.assertIn(key, context.exception.errors)

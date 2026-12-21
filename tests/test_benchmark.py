@@ -248,6 +248,34 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(limits_for(plan, "dpll", 200)[:2], (False, 10))
         self.assertEqual(limits_for(plan, "walksat", 100)[:2], (False, 1))
 
+    def test_encoding_presets_compare_every_encoding_with_every_solver(self):
+        keys = [
+            f"encodings_{name}_{kind}"
+            for name in ("queens", "sudoku", "hamiltonian", "graphs")
+            for kind in ("complete", "local")
+        ]
+        amo = ["pairwise", "sequential", "commander", "product", "binary"]
+        # Cases of each preset: the sizes of docs/guide/benchmarking.md.
+        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600]))
+        for key in keys:
+            with self.subTest(preset=key):
+                preset = get_preset(key)
+                request = preset.request
+                self.assertIn("encodings", preset.tags)
+                local = key.endswith("_local")
+                self.assertEqual([s["solver"] for s in request["solvers"]], ["walksat", "probsat"] if local else ["cdcl", "dpll"])
+                self.assertEqual(request["repeats"], 5 if local else 1)
+                self.assertIn(DPLL_FALLBACK_RULE, request["rules"])
+                plan = parse_request(request)
+                field = "set_encoding" if "graphs" in key else "amo_encoding"
+                want = ["slots", "counter"] if field == "set_encoding" else amo
+                for segment in range(len(request["segments"])):
+                    cases = [c for c in plan.cases if c.segment == segment and c.repeat == 1]
+                    self.assertEqual({c.params[field] for c in cases}, set(want))
+                    if "seed" in cases[0].params:
+                        self.assertEqual({c.params["seed"] for c in cases}, set(range(1, 6)))
+                self.assertEqual(preset.to_dict()["cases"], COUNTS[key])
+
     def test_every_preset_parses(self):
         for preset in all_presets():
             with self.subTest(preset=preset.key):

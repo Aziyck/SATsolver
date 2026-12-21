@@ -426,7 +426,7 @@ _OWN_COLUMNS: tuple[Column, ...] = (
     Column("verified", "boolean", "", _RUN, "True when a SAT answer passed the checks of the model and of the problem; empty for other statuses."),
     Column("elapsed", "number", "s", _RUN, "Time the solver ran, in seconds."),
     Column("size_variables", "integer", "variables", _SIZE, "The size the limit rules compare with their threshold."),
-    Column("timeout", "number", "s", _LIMITS, "The time limit that applied to this run; empty when there was none."),
+    Column("timeout", "number", "s", _LIMITS, "The time limit that applied to this run, counted from the start of the solver; empty when there was none."),
     Column("rule", "text", "", _LIMITS, "The limit rule that applied to this run, if any."),
     Column("error", "text", "", _ERROR, "Error message of an ERROR run, or of a case whose encoding failed; empty otherwise."),
     Column("python", "text", "", _MACHINE, "The interpreter that ran the solvers, such as CPython 3.11.15."),

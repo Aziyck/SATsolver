@@ -1,3 +1,4 @@
+import itertools
 import unittest
 
 from solvers.cdcl import Clause, cdcl, clause_lbd, learned_clause_delete_key, learned_clauses_to_delete
@@ -193,11 +194,10 @@ class CDCLTests(unittest.TestCase):
 
         self.assertEqual(len(pairs), total)
         self.assertEqual(stats["status"], "UNSAT")
-        # Checks: before the formula is read (no list yet), at setup index 0
+        # Checks: while the formula is read (no list yet), up to setup index 0
         # (all alive), at setup index 2048 (the pairs read so far are freed
         # already, #545), then in the search (none alive).
-        self.assertEqual(token.alive[:3], [0, total, total - 2048])
-        self.assertGreater(len(token.alive), 3)
+        self.assertEqual([count for count, _ in itertools.groupby(token.alive)][:3], [0, total, total - 2048])
         self.assertEqual(token.alive[-1], 0)
 
     def test_solving_never_changes_the_callers_clauses(self):

@@ -128,7 +128,8 @@ the app.
 
 Every 2048 counter updates the solver asks the cancel token whether to stop
 (Stop button, Skip in a benchmark, or the time limit). That keeps the cost of
-checking negligible while still reacting within a fraction of a second.
+checking negligible while still reacting within a fraction of a second. While
+the solver prepares the formula, it asks every 2048 clauses or variables.
 
 ## Statistics
 

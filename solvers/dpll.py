@@ -26,8 +26,17 @@ from __future__ import annotations
 
 import time
 
-from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
-from solvers.formula import DebugLog, array_numbering, log_settings, normalise_formula, occurrence_lists, solver_options, solver_result
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
+from solvers.formula import (
+    DebugLog,
+    array_numbering,
+    log_settings,
+    normalise_formula,
+    occurrence_lists,
+    solver_options,
+    solver_result,
+    until_stopped,
+)
 
 
 # Cancel/timeout checks happen every CHECK_EVERY clause updates (see cdcl.py).
@@ -102,7 +111,10 @@ def dpll(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    formula, variables, has_empty_clause = normalise_formula(clauses)
+    try:
+        formula, variables, has_empty_clause = normalise_formula(until_stopped(clauses, cancel_token))
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
     # DPLL learns nothing, so its stored literals are the formula's, the same
     # count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)
@@ -112,8 +124,13 @@ def dpll(
     # Sparse numbers are renumbered 1..n, so the arrays below are not sized
     # by one huge number. original[v - 1] maps v back for the model and the
     # debug lines.
-    formula, variables, original = array_numbering(formula, variables)
-    max_var = len(original)
+    try:
+        formula, variables, original = array_numbering(formula, variables, cancel_token)
+        max_var = len(original)
+        # occurs[max_var + lit] = indices of clauses containing lit.
+        occurs = occurrence_lists(formula, max_var, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     def name(lit):
         """The caller's number of a compact literal, for debug lines."""
@@ -121,9 +138,7 @@ def dpll(
 
     # values[var]: None (free), True or False.
     values = [None] * (max_var + 1)
-    # Occurrence lists: occurs[offset + lit] = indices of clauses containing lit.
     offset = max_var
-    occurs = occurrence_lists(formula, max_var)
     lengths = [len(clause) for clause in formula]
     true_count = [0] * len(formula)
     false_count = [0] * len(formula)

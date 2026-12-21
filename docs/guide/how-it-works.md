@@ -487,7 +487,11 @@ the token of the job.
 Code never reads a flag alone. It calls `stop_requested(token)`, which
 checks everything at once: the cancel flag, the deadline, the skip flag, and
 the same for the parent token. The deadline check compares the time since
-the run started with its timeout. When the answer is yes,
+the token was made with its timeout. `run_solver` makes the token after it
+counts the variables of the formula, just before the solver starts. So the
+time limit covers the solver, and a run that ends as `TIMEOUT` reports an
+`elapsed` that is not shorter than its limit, apart from the moment between
+the two clocks. When the answer is yes,
 `cancellation_status(token)` names the reason, in this order: `TIMEOUT`,
 `CANCELLED`, `SKIPPED`.
 
@@ -496,15 +500,16 @@ The table shows where and when code asks the token:
 | Where | When |
 |---|---|
 | every solver | once before it starts |
-| CDCL (`solvers/cdcl.py`) | every 2,048 clauses while loading the formula, and every 2,048 steps of propagation and of the main search loop |
-| DPLL (`solvers/dpll.py`) | every 2,048 steps of propagation |
-| WalkSAT, ProbSAT (`solvers/walksat.py`) | at the start of every try, and every 1,024 steps while flipping |
+| CDCL (`solvers/cdcl.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation and of the main search loop |
+| DPLL (`solvers/dpll.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation |
+| WalkSAT, ProbSAT (`solvers/walksat.py`) | every 2,048 clauses or variables while it prepares the formula and while it starts a try, at the start of every try, and every 1,024 steps while flipping |
 | CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |
 
 The solvers ask every few thousand steps, not on every step (`CHECK_EVERY`
-in each solver). Each question reads a shared flag and the clock. When CDCL
+in each solver, and `until_stopped` in `solvers/formula.py` for the passes
+over the whole formula). Each question reads a shared flag and the clock. When CDCL
 asked on every step of its propagation, the checks took about a third of the
 run time. The comment at `CHECK_EVERY` in `solvers/cdcl.py` gives this
 number. With a
@@ -530,7 +535,7 @@ What each of the three does:
   Skip through a counter instead of a flag
   ([Parallel benchmark runs](#parallel-benchmark-runs)).
 - **A timeout** is not a flag. It is a deadline that the token calculates
-  from the start of the run, so nobody has to set anything. A benchmark
+  from the start of the solver, so nobody has to set anything. A benchmark
   gives each run its own deadline, and a limit rule can make it shorter.
 
 The time of a run comes from the solver. Each solver reads the clock
@@ -610,7 +615,7 @@ the wrong tool:
   pipes, so the parent is the only holder. The lifeline depends on that.
 - **A solver that never asks the token.** The watchdogs still work, but Stop
   and the deadline do not. There are two fallbacks. The parent kills a
-  solver child on Stop, or `KILL_MARGIN_SECONDS` (1 s) after its deadline. A
+  solver child on Stop, or `KILL_MARGIN_SECONDS` (4 s) after its deadline. A
   solver in the job process ends with its process, `CANCEL_GRACE_SECONDS`
   (3 s) after a Stop.
 

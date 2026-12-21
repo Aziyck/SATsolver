@@ -332,6 +332,9 @@ times measured through the PyPy child. The presets themselves do not change.
   CDCL and DPLL can prove `UNSAT`. Keep the two apart in tables.
 - **TIMEOUT and capped runs** are censored measurements: the true time is at
   least the cap. Medians are more robust than means when some runs time out.
+  Before #140 (December 2026), the limit also covered the count of the
+  formula's variables (about 2.5 s at the clause limit). Near the limit, an
+  older run on a very large formula can be `TIMEOUT` where a new run finishes.
 - **Use facets, not a second axis.** To compare two parameters (for example
   n and ratio), put one on the x axis and split into panels by the other.
 - **Watch the suspicious filter.** A verified-false or unexpected answer
@@ -368,7 +371,7 @@ Every benchmark exports the same format, whatever the problem:
 | `elapsed` | solver time in seconds |
 | `cnf_variables`, `cnf_clauses` | size of the CNF |
 | `size_variables` | the size used by limit rules |
-| `timeout` | the time limit that applied to this run |
+| `timeout` | the time limit that applied to this run, counted from the start of the solver |
 | `rule` | the limit rule that applied, if any |
 | `decisions`, `conflicts`, `propagations`, `learned_clauses`, `restarts` | CDCL/DPLL statistics (`learned_clauses` and `restarts` are CDCL only) |
 | `tries`, `flips`, `best_unsatisfied` | WalkSAT/ProbSAT statistics |

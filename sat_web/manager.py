@@ -33,7 +33,7 @@ from typing import Any, Callable, Iterator
 from problems import get_problem
 from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
-from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces, write_snapshot
+from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces, estimate_export, write_snapshot
 from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -488,12 +488,14 @@ class JobManager:
             yield batch
         self._require_listed(job)
 
-    def rows(self, job: Job) -> list[dict[str, Any]]:
+    def rows(self, job: Job) -> Iterator[dict[str, Any]]:
+        """The rows as stored, parsed one by one; KeyError once the job is deleted."""
+
         # _apply stores each row as it arrives. Read on each request and not kept: a 10,000-run
         # benchmark holds about 55 MB of rows (#104, #578). Outside the lock, like export's load_rows.
-        rows = self.store.load_rows(job.id)
-        self._require_listed(job)
-        return rows
+        for batch in self._listed_texts(job):
+            for text in batch:
+                yield json.loads(text)
 
     def rows_reply(self, job: Job) -> Iterator[str]:
         """The JSON reply of GET /rows, in pieces. The stored text goes out as it is: parsing the rows
@@ -663,6 +665,36 @@ class JobManager:
                 full = {**full, "title": title}
             sources.append({**header, "request": full})
         return sources
+
+    def export_estimate(self, request: dict[str, Any]) -> dict[str, Any]:
+        """The size of each file of an export of these benchmarks (sat_core.export.estimate_export).
+
+        Call it off the event loop: it reads every row, in batches, so other requests go on (#629).
+        """
+
+        sources = self.export_sources(request)
+        jobs: dict[int, Job] = {}
+
+        def deleted(job_id: int) -> ParamError:
+            return ParamError({"jobs": f"J{job_id} was deleted while the estimate was being made"})
+
+        def load_rows(job_id: int) -> Iterator[dict[str, Any]]:
+            try:
+                jobs[job_id] = self.get(job_id)
+                yield from self.rows(jobs[job_id])
+            except KeyError:
+                raise deleted(job_id) from None
+
+        def load_row(job_id: int, index: int) -> dict[str, Any]:
+            row = self.row(jobs[job_id], index)
+            try:
+                self._require_listed(jobs[job_id])  # after the read: a delete takes the job off the list first
+            except KeyError:
+                raise deleted(job_id) from None
+            return row
+
+        # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
+        return estimate_export(sources, load_rows, load_row, self.cnf_features, request["files"])
 
     def _same_export(self, request: dict[str, Any], fingerprint: str) -> Job | None:
         """The done export of the same sources, files and data, if its zip is there (MUST 14). Call it under the lock.

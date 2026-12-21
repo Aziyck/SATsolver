@@ -848,20 +848,23 @@ def _sample(items: Sequence[Any]) -> Sequence[Any]:
     return [items[index] for index in sorted(random.Random(0).sample(range(len(items)), _SAMPLE_ROWS))]
 
 
-def _csv_size(write: Callable[[TextIO, Sequence[dict[str, Any]]], None], rows: Sequence[dict[str, Any]]) -> int:
-    """Size of a CSV file of `rows` in bytes, from the header and the mean line of a sample of them."""
+def _csv_size(
+    write: Callable[[TextIO, Sequence[dict[str, Any]]], None], sample: Sequence[dict[str, Any]], names: Iterable[str], count: int
+) -> int:
+    """Size in bytes of a CSV file of `count` rows, from the header and the mean line of a sample of them.
 
-    if not rows:
+    `names` are the parameters of all the rows, not only of the sample.
+    """
+
+    if not count:
         return 0
     # Every parameter of every row, on each sampled line: the real file has a column for a parameter
     # that only a few rows have, and an empty cell for it on all the other lines.
-    names = dict.fromkeys(name for row in rows for name in row.get("params", {}))
-    sample = [{**row, "params": {name: row.get("params", {}).get(name, "") for name in names}} for row in _sample(rows)]
     out = io.StringIO(newline="")
-    write(out, sample)
+    write(out, [{**row, "params": {name: row.get("params", {}).get(name, "") for name in names}} for row in sample])
     text = out.getvalue()
     header = len(text.split("\n", 1)[0].encode("utf-8")) + 1
-    return header + round((len(text.encode("utf-8")) - header) / len(sample) * len(rows))
+    return header + round((len(text.encode("utf-8")) - header) / len(sample) * count)
 
 
 def _snapshot_size(kind: str, **fields: Any) -> int:
@@ -895,10 +898,19 @@ def _cnf_size(entry: dict[str, Any]) -> int | None:
 
 
 def estimate_export(
-    sources: Sequence[ExportSource], load_entry: Callable[[str, int | None], dict[str, Any] | None], files: Iterable[str]
+    sources: Sequence[dict[str, Any]],
+    load_rows: Callable[[int], Iterable[dict[str, Any]]],
+    load_row: Callable[[int, int], dict[str, Any]],
+    load_entry: Callable[[str, int | None], dict[str, Any] | None],
+    files: Iterable[str],
 ) -> dict[str, Any]:
     """
     The size of each file of an extended export and of its snapshot, without rebuilding a case.
+
+    Each source is {label, id, request, cnf_features_version, environment}, as write_snapshot takes it.
+    `load_rows(id)` gives a benchmark's stored rows and `load_row(id, index)` one of them. The rows are
+    gone through one by one and not kept, so `load_rows` should be an iterator that reads them in batches:
+    all the rows of a very large benchmark in memory hold up the server (#629).
 
     `load_entry(sha256, version)` gives the features table entry of a formula at a benchmark's
     `cnf_features_version`, or None, as write_snapshot reads it; with version None, the newest entry. Each file's `bytes` is its
@@ -912,90 +924,104 @@ def estimate_export(
     """
 
     choices = set(files)
-    rows: list[dict[str, Any]] = []
-    features: dict[tuple[str, int], dict[str, Any]] = {}
-    entries: dict[tuple[str, Any], dict[str, Any] | None] = {}  # distinct (hash, features version): one snapshot line each
-    first_of_pair: dict[tuple[Any, ...], dict[str, Any]] = {}  # the rows write_instances_csv keeps
-    for source in sources:
-        for row in source.rows:
-            sha256 = row.get("cnf_sha256")
-            data = {**row, "benchmark_label": source.label, "environment": source.environment, "cnf_features_version": source.cnf_features_version}
-            rows.append(data)
-            if sha256:
-                pair = (sha256, source.cnf_features_version)
-                if pair not in entries:
-                    entries[pair] = load_entry(*pair)
-                if entries[pair] is not None and source.cnf_features_version is not None:
-                    features[pair] = entries[pair]
-            key = (sha256, source.cnf_features_version) if sha256 else (None, source.cnf_features_version, source.label, row["case_index"])
-            first_of_pair.setdefault(key, data)
-
-    sizes = {
-        "runs.csv": _csv_size(lambda out, part: write_runs_csv(out, part, features), rows),
-        "instances.csv": _csv_size(lambda out, part: write_instances_csv(out, part, features), list(first_of_pair.values())),
-    }
+    source_of = {source["id"]: source for source in sources}
+    # (source id, row index) of each row, and of the rows write_instances_csv keeps. The sample is chosen
+    # after the read, because the number of instances is not known before it, and only then read again.
+    places: list[tuple[int, int]] = []
+    first_of_pair: dict[tuple[Any, ...], tuple[int, int]] = {}
+    names: dict[str, None] = {}  # the parameters of all the rows, in first-seen order
+    instance_names: dict[str, None] = {}  # those of the rows in first_of_pair
     # One CNF file per hash, whatever its versions: the zip rebuilds every case, so any version with
     # usable counts sizes it. Without one at the benchmarks' versions, the newest entry (version None) does.
     cnf_sizes: dict[str, int | None] = {}
-    for (sha256, _), entry in entries.items():
-        if cnf_sizes.get(sha256) is None:
-            cnf_sizes[sha256] = None if entry is None else _cnf_size(entry)
+    snapshot = 0
+    for source in sources:
+        snapshot += _snapshot_size("benchmark", **source)
+        version = source["cnf_features_version"]
+        for row in load_rows(source["id"]):
+            sha256 = row.get("cnf_sha256")
+            params = dict.fromkeys(row.get("params", {}))
+            place = (source["id"], row["index"])
+            places.append(place)
+            names.update(params)
+            key = (sha256, version) if sha256 else (None, version, source["label"], row["case_index"])
+            if key in first_of_pair:
+                continue
+            first_of_pair[key] = place
+            instance_names.update(params)
+            if sha256:
+                entry = load_entry(sha256, version)
+                snapshot += _snapshot_size("features", cnf_sha256=sha256, cnf_features_version=version, entry=entry)
+                if cnf_sizes.get(sha256) is None:
+                    cnf_sizes[sha256] = None if entry is None else _cnf_size(entry)
     for sha256, size in cnf_sizes.items():
         if size is None:
             newest = load_entry(sha256, None)
             cnf_sizes[sha256] = None if newest is None else _cnf_size(newest)
-    sizes["cnf/<cnf_sha256>.cnf"] = sum(size for size in cnf_sizes.values() if size is not None)
-    unknown = sum(size is None for size in cnf_sizes.values())
-    # The dictionary is exact: it costs one pass over the rows' parameter names, as in the export itself.
-    sizes["dictionary.json"] = len(dictionary_json(rows=rows).encode("utf-8"))
-    sizes["README.md"] = len(readme_text(rows=rows).encode("utf-8"))
+
+    def csv_size(write: Callable[..., None], sample: list[tuple[int, dict[str, Any]]], param_names: Iterable[str], count: int) -> int:
+        rows = []
+        features = {}
+        for source_id, row in sample:
+            source = source_of[source_id]
+            version = source["cnf_features_version"]
+            rows.append({**row, "benchmark_label": source["label"], "environment": source["environment"], "cnf_features_version": version})
+            pair = (row.get("cnf_sha256"), version)
+            if pair[0] and version is not None and pair not in features:
+                entry = load_entry(*pair)
+                if entry is not None:
+                    features[pair] = entry
+        return _csv_size(lambda out, part: write(out, part, features), rows, param_names, count)
+
+    def read(sampled: Sequence[tuple[int, int]]) -> list[tuple[int, dict[str, Any]]]:
+        return [(source_id, load_row(source_id, index)) for source_id, index in sampled]
+
+    sample = read(_sample(places))
+    dictionary_rows = [{"params": names}]  # the dictionary reads only the parameter names of the rows
+    sizes = {
+        "runs.csv": csv_size(write_runs_csv, sample, names, len(places)),
+        "instances.csv": csv_size(
+            write_instances_csv, read(_sample(list(first_of_pair.values()))), instance_names, len(first_of_pair)
+        ),
+        "cnf/<cnf_sha256>.cnf": sum(size for size in cnf_sizes.values() if size is not None),
+        "dictionary.json": len(dictionary_json(rows=dictionary_rows).encode("utf-8")),
+        "README.md": len(readme_text(rows=dictionary_rows).encode("utf-8")),
+    }
 
     def pretty(value: Any) -> int:
         return len((json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
-    runs = [
-        {"benchmark": source.label, "benchmark_id": source.id, "row": row.get("index"), "cnf_sha256": row.get("cnf_sha256")}
-        for source in sources
-        for row in source.rows
-    ]
     shell = {
         "format_version": EXPORT_FORMAT_VERSION,
         "exported_at": "0000-00-00T00:00:00+00:00",
         "wizsat_commit": "0" * 40,
         "fingerprint": "0" * 64,
         "files": [file.name for file in EXPORT_FILES],
-        "benchmarks": [
-            {"label": s.label, "id": s.id, "cnf_features_version": s.cnf_features_version, "request": s.request} for s in sources
-        ],
+        "benchmarks": [{key: source[key] for key in ("label", "id", "cnf_features_version", "request")} for source in sources],
         "runs": [],
         "mismatched_cases": [],
     }
     # One run entry costs what adding it to the list costs; the mean over a sample covers hash and label lengths.
-    sample = _sample(runs) if runs else []
-    per_run = (sum(pretty({**shell, "runs": [run]}) - pretty(shell) for run in sample) / len(sample)) if sample else 0
-    sizes["manifest.json"] = pretty(shell) + round(per_run * len(runs))
+    runs = [
+        {"benchmark": source_of[source_id]["label"], "benchmark_id": source_id, "row": row["index"], "cnf_sha256": row.get("cnf_sha256")}
+        for source_id, row in sample
+    ]
+    per_run = (sum(pretty({**shell, "runs": [run]}) - pretty(shell) for run in runs) / len(runs)) if runs else 0
+    sizes["manifest.json"] = pretty(shell) + round(per_run * len(places))
 
     listed = []
     for file in EXPORT_FILES:
         name = file.name
         listed.append({**file.to_dict(), "bytes": sizes[name], "included": file.choice is None or file.choice in choices})
-    stored = [row for source in sources for row in source.rows]  # as the snapshot holds them, without the added keys
-    snapshot_rows = _sample(stored)
-    snapshot = round(sum(_snapshot_size("row", benchmark=0, row=row) for row in snapshot_rows) / len(snapshot_rows) * len(stored)) if stored else 0
-    for source in sources:
-        snapshot += _snapshot_size(
-            "benchmark", label=source.label, id=source.id, request=source.request,
-            cnf_features_version=source.cnf_features_version, environment=source.environment,
-        )
-    for (sha256, version), entry in entries.items():
-        snapshot += _snapshot_size("features", cnf_sha256=sha256, cnf_features_version=version, entry=entry)
+    if sample:
+        snapshot += round(sum(_snapshot_size("row", benchmark=0, row=row) for _, row in sample) / len(sample) * len(places))
     return {
         "files": listed,
         "total_bytes": sum(file["bytes"] for file in listed if file["included"]),
         "snapshot_bytes": snapshot,
-        "runs": len(rows),
+        "runs": len(places),
         "formulas": len(cnf_sizes),
-        "unknown_formulas": unknown,
+        "unknown_formulas": sum(size is None for size in cnf_sizes.values()),
     }
 
 

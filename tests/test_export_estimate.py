@@ -9,6 +9,7 @@ cnf_features.
 import copy
 import io
 import json
+import random
 import tempfile
 import unittest
 import zipfile
@@ -19,7 +20,7 @@ from problems import get_problem
 from sat_core import export
 from sat_core.benchmark import parse_cases, parse_request, run_benchmark
 from sat_core.cnf_features import cnf_features
-from sat_core.export import EXPORT_FILES, ExportSource, estimate_export, write_export_zip, write_runs_csv, write_snapshot
+from sat_core.export import EXPORT_FILES, ExportSource, estimate_export, write_export_zip, write_instances_csv, write_runs_csv, write_snapshot
 
 REQUEST = {
     "problems": ["random_3sat"],
@@ -48,9 +49,20 @@ def source(job_id=1):
     )
 
 
+def estimate_with(sources, load_entry, files):
+    """estimate_export on sources whose rows are in memory; each row is found by its place in its source."""
+
+    rows = {item.id: [dict(row, index=n) for n, row in enumerate(item.rows)] for item in sources}
+    lines = [
+        {"label": s.label, "id": s.id, "request": s.request, "cnf_features_version": s.cnf_features_version, "environment": s.environment}
+        for s in sources
+    ]
+    return estimate_export(lines, lambda job_id: iter(rows[job_id]), lambda job_id, index: rows[job_id][index], load_entry, files)
+
+
 def estimate(sources, files, entries=None):
     table = ENTRIES if entries is None else entries
-    return estimate_export(sources, lambda sha, version: table.get(sha), files)
+    return estimate_with(sources, lambda sha, version: table.get(sha), files)
 
 
 def by_name(result):
@@ -139,19 +151,19 @@ class SizeEstimateCase(unittest.TestCase):
             asked.append(version)
             return ENTRIES.get(sha) if version == VERSION else failed.get(sha)
 
-        result = estimate_export([source()], load_entry, ["cnf"])
+        result = estimate_with([source()], load_entry, ["cnf"])
         self.assertEqual(set(asked), {VERSION})  # a usable entry at the version: no fallback read
         self.assertEqual(result["unknown_formulas"], 0)
         self.assertEqual(by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"], by_name(estimate([source()], ["cnf"]))["cnf/<cnf_sha256>.cnf"]["bytes"])
         later = source(2)
         later.cnf_features_version = VERSION + 1
-        both = estimate_export([source(1), later], load_entry, ["cnf"])
+        both = estimate_with([source(1), later], load_entry, ["cnf"])
         self.assertEqual((both["formulas"], both["unknown_formulas"]), (len(ENTRIES), 0))
         # The zip writes the CNF files of an error version too: the newest usable entry sizes them.
-        alone = estimate_export([later], lambda sha, version: failed.get(sha) if version == VERSION + 1 else ENTRIES.get(sha), ["cnf"])
+        alone = estimate_with([later], lambda sha, version: failed.get(sha) if version == VERSION + 1 else ENTRIES.get(sha), ["cnf"])
         self.assertEqual(alone["unknown_formulas"], 0)
         self.assertEqual(by_name(alone)["cnf/<cnf_sha256>.cnf"]["bytes"], by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"])
-        nowhere = estimate_export([later], lambda sha, version: failed.get(sha), ["cnf"])
+        nowhere = estimate_with([later], lambda sha, version: failed.get(sha), ["cnf"])
         self.assertEqual(nowhere["unknown_formulas"], len(ENTRIES))
 
     def test_the_estimate_does_not_rebuild_a_case(self):
@@ -172,10 +184,14 @@ class SizeEstimateCase(unittest.TestCase):
         self.assertGreater(by_name(estimate([big], []))["runs.csv"]["bytes"], 4 * by_name(estimate([source()], []))["runs.csv"]["bytes"])
 
 
+def source_of(rows, job_id=1, entries_version=None):
+    return ExportSource(f"J{job_id}", job_id, {}, entries_version, rows, None)
+
+
 class SampleCase(unittest.TestCase):
     def real_csv(self, rows):
         out = io.StringIO(newline="")
-        write_runs_csv(out, rows, {})
+        write_runs_csv(out, rows, {}, "J1")
         return len(out.getvalue().encode("utf-8"))
 
     def test_the_sample_holds_at_most_two_hundred_rows(self):
@@ -186,14 +202,48 @@ class SampleCase(unittest.TestCase):
     def test_rows_that_alternate_in_size_are_all_sampled(self):
         # Two solvers per case: a stride that is a multiple of two would see only one of them.
         rows = [dict(ROWS[0], index=n, error="" if n % 2 else "x" * 300) for n in range(1200)]
-        estimated = export._csv_size(lambda out, part: write_runs_csv(out, part, {}), rows)
+        estimated = by_name(estimate([source_of(rows)], []))["runs.csv"]["bytes"]
         self.assertAlmostEqual(estimated / self.real_csv(rows), 1, delta=0.1)
 
     def test_a_parameter_that_only_a_few_rows_have_still_gets_its_column_on_every_line(self):
         rare = {f"rare_{n}": "" for n in range(60)}
         rows = [dict(ROWS[0], index=n, params=dict(ROWS[0]["params"], **(rare if n == 7 else {}))) for n in range(1000)]
-        estimated = export._csv_size(lambda out, part: write_runs_csv(out, part, {}), rows)
+        estimated = by_name(estimate([source_of(rows)], []))["runs.csv"]["bytes"]
         self.assertAlmostEqual(estimated / self.real_csv(rows), 1, delta=0.1)
+
+    def test_the_sizes_are_those_of_the_same_sampled_lines_as_ever(self):
+        # #629: the rows are read one by one, and the sample is chosen after them. It must stay the same
+        # random places: among all the rows of all the benchmarks, and among the first rows of the formulas.
+        def rows_of(count, name, start):
+            return [
+                dict(
+                    ROWS[0], index=n, case_index=n // 2, case_label="x" * (n % 37), error="e" * (n % 11),
+                    # Some cases have no hash (their encoding failed): each is a line of its own in instances.csv.
+                    cnf_sha256=None if n // 2 % 50 == 0 else f"{start + n // 6:064x}",
+                    # Only the second row of a formula has "late": a column of runs.csv and not of instances.csv.
+                    params={"size": n} | ({name: "y" * (n % 5)} if n % 6 else {}) | ({"late": 1} if n == 601 else {}),
+                )
+                for n in range(count)
+            ]
+
+        sources = [source_of(rows_of(1500, "a", 0), 1, VERSION), source_of(rows_of(1101, "b", 200), 2, VERSION)]
+        rows = [{**row, "benchmark_label": s.label, "environment": None, "cnf_features_version": VERSION} for s in sources for row in s.rows]
+        firsts = {}
+        for row in rows:
+            firsts.setdefault(row["cnf_sha256"] or (row["benchmark_label"], row["case_index"]), row)
+
+        def size(write, items):
+            names = dict.fromkeys(name for row in items for name in row["params"])
+            places = sorted(random.Random(0).sample(range(len(items)), 200))
+            out = io.StringIO(newline="")
+            write(out, [{**items[n], "params": {name: items[n]["params"].get(name, "") for name in names}} for n in places], {})
+            header, lines = out.getvalue().split("\n", 1)
+            return len(header) + 1 + round(len(lines) / 200 * len(items))
+
+        files = by_name(estimate(sources, []))
+        self.assertGreater(len(firsts), 400)
+        self.assertEqual(files["runs.csv"]["bytes"], size(write_runs_csv, rows))
+        self.assertEqual(files["instances.csv"]["bytes"], size(write_instances_csv, list(firsts.values())))
 
     def test_a_formula_of_two_features_versions_has_two_lines_in_the_snapshot(self):
         later = source(2)

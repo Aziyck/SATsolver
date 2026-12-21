@@ -252,7 +252,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads them from the Database. There are none yet. From now on rows reach the page only through the WebSocket.",
-        where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows"],
+        where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows_reply"],
         light: ["http", "page", "cache", "cache-read", "endpoint-pool", "db-save", "db"],
         move: [{ on: "http", item: "201 + job", back: true }],
       },

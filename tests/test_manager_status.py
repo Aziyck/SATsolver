@@ -7,6 +7,7 @@ status they need and call the same methods the reader thread calls.
 """
 
 import dataclasses
+import json
 import multiprocessing as mp
 import os
 import re
@@ -503,6 +504,65 @@ class RowMemoryTests(ManagerCase):
             self.manager._finalize(job, 0)
             self.assertEqual(self.manager.row(job, 2), {"index": 2, "status": "SAT"})
             self.assertIsNone(self.manager.row(job, 7))
+
+
+class RowBatchTests(ManagerCase):
+    """#620: a read of many rows gives the store's lock back between batches."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("sat_web.store.ROW_BATCH", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.job = self.job_in("running")
+        for index in (4, 0, 3, 1, 2):  # a parallel benchmark stores them out of order
+            self.manager.store.add_row(self.job.id, index, {"index": index})
+
+    def during_the_read(self, action):
+        """Patch the parser of the stored rows: `action` runs once, after the first row is parsed."""
+        parse, calls = json.loads, []
+
+        def loads(text):
+            calls.append(text)
+            if len(calls) == 1:
+                action()
+            return parse(text)
+
+        return mock.patch("sat_web.store.json.loads", side_effect=loads)
+
+    def test_a_row_is_stored_while_the_rows_are_read_and_each_row_comes_once_in_order(self):
+        with self.during_the_read(lambda: self.manager.store.add_row(self.job.id, 5, {"index": 5})):
+            rows = self.manager.rows(self.job)
+
+        # Row 5 can be in the answer only when the read was still going on when it was stored.
+        self.assertEqual([row["index"] for row in rows], [0, 1, 2, 3, 4, 5])
+
+    def test_a_benchmark_deleted_during_the_read_is_an_error_not_a_part_of_its_rows(self):
+        self.job.status = "done"
+        with self.during_the_read(lambda: self.manager.delete(self.job.id)):
+            with self.assertRaises(KeyError):
+                self.manager.rows(self.job)
+
+    def test_a_reply_never_closes_or_goes_on_with_another_job_after_a_delete(self):
+        # A closed list would look complete; a new J1 could add its own rows to the old one's.
+        for renumbered in (False, True):
+            with self.subTest(renumbered=renumbered):
+                job = self.job if not renumbered else self.job_in("running")
+                for index in range(5):
+                    self.manager.store.add_row(job.id, index, {"index": index})
+                job.status = "done"
+                pieces = self.manager.rows_reply(job)
+                sent = next(pieces) + next(pieces)
+                for other in list(self.manager.jobs):
+                    self.manager.delete(other)
+                if renumbered:
+                    self.manager.reset_numbering()
+                    new = self.job_in("running")
+                    self.manager.store.add_row(new.id, 7, {"index": 7})
+                with self.assertRaises(KeyError):
+                    for piece in pieces:
+                        sent += piece
+                self.assertTrue(sent.endswith('{"index": 0}, {"index": 1}'), sent)
 
 
 class DeleteTests(ManagerCase):

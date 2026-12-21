@@ -25,7 +25,7 @@ from anyio import create_task_group
 from anyio.abc import TaskGroup
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
@@ -606,6 +606,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError:
             raise HTTPException(404, f"Job {job_id} not found") from None
 
+    async def rows_or_404(request: Request, job: Job) -> list[dict[str, Any]]:
+        try:
+            return await run_in_threadpool(manager_of(request).rows, job)
+        except KeyError:
+            raise HTTPException(404, f"Job {job.id} was deleted while its rows were read") from None
+
     @app.exception_handler(ParamError)
     async def param_error_handler(_request: Request, exc: ParamError):
         return JSONResponse(status_code=422, content={"message": str(exc), "errors": exc.errors})
@@ -640,11 +646,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The export job's own check (JobManager.submit calls it too): the same refusals and the same lines.
             for line in manager.export_sources(normalized):
                 try:
-                    job = manager.get(line["id"])
+                    # From the store, like the Results page's /rows: the server keeps no rows in memory (#104, #578).
+                    rows = manager.rows(manager.get(line["id"]))
                 except KeyError:
                     raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
-                # From the store, like the Results page's /rows: the server keeps no rows in memory (#104, #578).
-                rows = manager.rows(job)
                 sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
             # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
             return estimate_export(sources, manager.cnf_features, normalized["files"])
@@ -746,10 +751,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await saved_request(request, job_or_404(request, job_id))
 
     @app.get("/api/jobs/{job_id}/rows")
-    async def get_rows(request: Request, job_id: int) -> dict[str, Any]:
+    async def get_rows(request: Request, job_id: int) -> StreamingResponse:
         job = job_or_404(request, job_id)
-        rows = await run_in_threadpool(manager_of(request).rows, job)
-        return {"job_id": job_id, "label": job.label, "rows": rows}
+        # Starlette runs the generator in the endpoint thread pool, one batch at a time.
+        return StreamingResponse(manager_of(request).rows_reply(job), media_type="application/json")
 
     @app.get("/api/jobs/{job_id}/logs")
     async def get_logs(request: Request, job_id: int) -> dict[str, Any]:
@@ -827,7 +832,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/jobs/{job_id}/export.csv")
     async def export_job(request: Request, job_id: int) -> PlainTextResponse:
         job = job_or_404(request, job_id)
-        rows = await run_in_threadpool(manager_of(request).rows, job)
+        rows = await rows_or_404(request, job)
         return _csv_response(
             rows_to_csv(rows, benchmark_label=job.label, environment=job.environment), f"{job.label}_benchmark.csv"
         )
@@ -845,7 +850,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(400, f"Not a job id: {raw_id.strip()}") from None
             job = job_or_404(request, job_id)
             labels.append(job.label)
-            for row in await run_in_threadpool(manager_of(request).rows, job):
+            for row in await rows_or_404(request, job):
                 combined.append({**row, "benchmark_label": job.label, "environment": job.environment})
         return _csv_response(rows_to_csv(combined), f"benchmark_{'_'.join(labels) or 'empty'}.csv")
 

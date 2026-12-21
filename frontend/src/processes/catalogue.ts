@@ -315,7 +315,7 @@ channel("lock-retry", "lock", ["start-retry-timer", "l"], ["lock", "l"], { offse
 // The manager calls the Store while it holds its lock; the Store never calls back. Four calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
 // folder (stored_request loads it without them: the row view then reads only its row's file);
-// rows and row load a benchmark's rows, also while it runs (#104, #578);
+// rows, rows_reply and row load a benchmark's rows, also while it runs (#104, #578);
 // an export's submit loads its sources' rows for the snapshot;
 // compact, after Restart numbering, rewrites the file under the Store's own lock only.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });

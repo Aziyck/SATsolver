@@ -67,6 +67,22 @@ def vacuum(db: sqlite3.Connection) -> bool:
     return not busy
 
 
+_PARAMS_KEY = '"params": '
+_decode_at = json.JSONDecoder().raw_decode
+
+
+def stored_params(text: str) -> dict[str, Any]:
+    """
+    The "params" of a stored row, without parsing the rest of it: about ten times faster (#624).
+
+    add_row writes the text with json.dumps, which escapes a quote inside a string. So the
+    first unescaped key is the row's own, as the fields before it hold no objects.
+    """
+
+    at = text.find(_PARAMS_KEY)
+    return _decode_at(text, at + len(_PARAMS_KEY))[0] if at >= 0 else json.loads(text).get("params", {})
+
+
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

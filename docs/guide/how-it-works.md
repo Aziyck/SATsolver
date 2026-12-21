@@ -892,17 +892,28 @@ row of a running benchmark is saved during the read. `GET
 /api/jobs/{id}/rows` sends the stored JSON text to the browser batch by
 batch and does not parse it (`JobManager.rows_reply`, [ADR
 0021](../adr/0021-the-rows-reply-is-the-stored-text.md)). So a very large
-benchmark does not hold up other requests. The CSV export and the export
-dialog need the values, so they parse the rows (`JobManager.rows`), and a
-very large benchmark still holds up the server for a moment there. When a
-benchmark is deleted during a read, the request fails. It never gives a part
-of the rows.
+benchmark does not hold up other requests.
+
+The CSV download needs the values, so it parses the rows, but only one batch
+at a time (`JobManager.csv_reply`). It reads the rows twice. The header has
+one column for each parameter of any row, so the first read collects the
+parameters (`stored_params` in `sat_web/store.py`). The second read makes the
+lines and sends them batch by batch. Both reads run in the endpoint thread
+pool, not on the event loop. The export dialog parses all the rows at once
+(`JobManager.rows`), and a very large benchmark still holds up the server for
+a moment there.
+
+When a benchmark is deleted during a read, the request fails. It never gives
+a part of the rows as if they were all. A CSV request answers 404 during the
+first read. During the second read the connection ends early, and the browser
+shows a failed download.
 
 A parallel benchmark stores its rows out of order. So a read during such a
 run can miss a row that arrives after the read has passed its index. The
 Results page gets that row from the WebSocket when it is connected during
-the read. A CSV of a running benchmark holds only the rows that the read
-met.
+the read. A CSV of a running benchmark ends at the last row that its first
+read met. A row that a parallel run stores before that point between the two
+reads is left out when it has a parameter without a column.
 
 The CNF viewer pages a big `instance.cnf` through an index of line starts
 (`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were

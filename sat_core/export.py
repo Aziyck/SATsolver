@@ -106,7 +106,22 @@ def csv_columns(
 def rows_to_csv(
     rows: list[BenchmarkRow | dict[str, Any]], benchmark_label: str = "", environment: dict[str, Any] | None = None
 ) -> str:
+    """The plain CSV of rows that are all in memory, as one text (csv_pieces)."""
+
+    return "".join(csv_pieces([rows], *csv_columns(rows), benchmark_label, environment))
+
+
+def csv_pieces(
+    batches: Iterable[Iterable[BenchmarkRow | dict[str, Any]]],
+    param_names: list[str],
+    columns: list[str],
+    benchmark_label: str = "",
+    environment: dict[str, Any] | None = None,
+) -> Iterator[str]:
     """One CSV format for every problem: base columns, one column per parameter, stats, machine.
+
+    The header, then one text per batch, so the rows of a big benchmark are never all in
+    memory (#624). `param_names` and `columns` are csv_columns() of the same rows.
 
     `benchmark_label` (the job label, J12) and `environment` (a job's
     run_environment()) apply to every row that does not carry its own
@@ -114,12 +129,14 @@ def rows_to_csv(
     sets them per row.
     """
 
-    param_names, columns = csv_columns(rows)
+    yield _csv_text([columns])
+    for batch in batches:
+        yield _csv_text(_run_values(row, param_names, benchmark_label, environment) for row in batch)
+
+
+def _csv_text(lines: Iterable[list[Any]]) -> str:
     buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(columns)
-    for row in rows:
-        writer.writerow(_run_values(row, param_names, benchmark_label, environment))
+    csv.writer(buffer, lineterminator="\n").writerows(lines)
     return buffer.getvalue()
 
 

@@ -6,7 +6,9 @@ max_parallel_jobs=0 a submitted job stays queued, and the tests put it into the
 status they need and call the same methods the reader thread calls.
 """
 
+import csv
 import dataclasses
+import io
 import json
 import multiprocessing as mp
 import os
@@ -18,10 +20,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from sat_core.models import BenchmarkRow
 from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import START_RETRY_SECONDS, JobManager
-from sat_web.store import Store
+from sat_web.store import Store, stored_params
 
 WEB_SOURCES = sorted((Path(__file__).resolve().parents[1] / "sat_web").glob("*.py"))
 
@@ -563,6 +566,79 @@ class RowBatchTests(ManagerCase):
                     for piece in pieces:
                         sent += piece
                 self.assertTrue(sent.endswith('{"index": 0}, {"index": 1}'), sent)
+
+
+class CsvReplyTests(ManagerCase):
+    """#624: the CSV reads the rows twice, first for the columns, then for the cells."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("sat_web.store.ROW_BATCH", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.job = self.job_in("running")
+        for index in range(5):
+            self.store_row(index, {"size": 4})
+
+    def store_row(self, index, params, job=None):
+        row = BenchmarkRow(index, index, "n_queens", "n = 4", params, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80)
+        self.manager.store.add_row((job or self.job).id, index, row.to_dict())
+
+    def test_the_text_comes_in_one_piece_per_batch(self):
+        pieces = list(self.manager.csv_reply([self.job]))
+        self.assertEqual([piece.count("\n") for piece in pieces], [1, 2, 2, 1])
+
+    def cases_of(self, pieces):
+        return [row["case"] for row in csv.DictReader(io.StringIO("".join(pieces)))]
+
+    def test_the_file_of_a_running_benchmark_ends_where_the_first_read_ended(self):
+        # Row 5 has no column for its parameter. With row 6 and without row 5, the file would have a gap.
+        pieces = self.manager.csv_reply([self.job])
+        self.store_row(5, {"size": 4, "seed": 1})
+        self.store_row(6, {"size": 5})
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5"])
+
+    def test_a_late_row_of_a_parallel_run_is_whole_or_not_there(self):
+        # A line without the value of "seed" would look like a run without it.
+        self.store_row(8, {"size": 4})
+        pieces = self.manager.csv_reply([self.job])
+        self.store_row(5, {"size": 4, "seed": 1})
+        self.store_row(6, {"size": 5})
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5", "7", "9"])
+
+    def test_a_benchmark_without_rows_at_the_first_read_gives_only_the_header(self):
+        empty = self.job_in("running")
+        pieces = self.manager.csv_reply([empty, self.job])
+        self.store_row(0, {"size": 4}, empty)
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5"])
+
+    def test_a_benchmark_deleted_during_the_download_breaks_it_off(self):
+        self.job.status = "done"
+        pieces = self.manager.csv_reply([self.job])
+        next(pieces), next(pieces)
+        self.manager.delete(self.job.id)
+        with self.assertRaises(KeyError):
+            list(pieces)
+
+
+class StoredParamsTests(unittest.TestCase):
+    def test_no_field_before_the_params_of_a_row_can_hold_an_object(self):
+        # stored_params takes the first "params" key: an object before it could have one of its own.
+        fields = [(field.name, field.type) for field in dataclasses.fields(BenchmarkRow)]
+        before = fields[: [name for name, _ in fields].index("params")]
+        self.assertEqual(before, [("index", "int"), ("case_index", "int"), ("problem", "str"), ("case_label", "str")])
+
+    def test_they_are_the_params_of_the_parsed_row(self):
+        rows = (
+            {"index": 0, "case_label": "n = 4", "params": {"size": 4, "edges": [[1, 2]], "note": None}, "stats": {"params": {"x": 1}}},
+            {"index": 0, "case_label": 'a "params": {"fake": 1} label', "params": {"cnf": '}, "params": {'}},
+            {"index": 0, "case_label": "\\", "params": {}},
+            {"index": 0, "case_label": "a row without them"},
+        )
+        for row in rows:
+            for text in (json.dumps(row), json.dumps(row, separators=(",", ":"))):
+                with self.subTest(text=text):
+                    self.assertEqual(stored_params(text), row.get("params", {}))
 
 
 class DeleteTests(ManagerCase):

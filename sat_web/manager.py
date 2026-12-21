@@ -33,7 +33,7 @@ from typing import Any, Callable, Iterator
 from problems import get_problem
 from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
-from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, write_snapshot
+from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces, write_snapshot
 from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -52,7 +52,7 @@ from sat_core.runtime import (
 )
 from sat_web.config import Settings
 from sat_web.lifecycle import ACTIVE, FINISHED, Happening, next_status
-from sat_web.store import Store
+from sat_web.store import Store, stored_params
 
 log = logging.getLogger(__name__)
 
@@ -479,6 +479,15 @@ class JobManager:
         if self.get(job.id) is not job:
             raise KeyError(job.id)
 
+    def _listed_texts(self, job: Job) -> Iterator[list[str]]:
+        """Store.row_texts, or KeyError once the job is deleted. In the middle of a streamed reply the
+        error breaks the connection, so the client sees a failed request."""
+
+        for batch in self.store.row_texts(job.id):
+            self._require_listed(job)
+            yield batch
+        self._require_listed(job)
+
     def rows(self, job: Job) -> list[dict[str, Any]]:
         # _apply stores each row as it arrives. Read on each request and not kept: a 10,000-run
         # benchmark holds about 55 MB of rows (#104, #578). Outside the lock, like export's load_rows.
@@ -492,16 +501,44 @@ class JobManager:
 
         yield f'{{"job_id": {job.id}, "label": {json.dumps(job.label)}, "rows": ['
         separator = ""
-        for batch in self.store.row_texts(job.id):
-            # Raising here breaks the connection, so the client sees a failed request.
-            self._require_listed(job)
+        for batch in self._listed_texts(job):
             text = ", ".join(batch)
             if "Infinity" in text or "NaN" in text:  # stored by json.dumps, but not JSON: null, as any other reply has it
                 text = ", ".join(json.dumps(json.loads(row, parse_constant=lambda _word: None)) for row in batch)
             yield separator + text
             separator = ", "
-        self._require_listed(job)
         yield "]}"
+
+    def csv_reply(self, jobs: list[Job]) -> Iterator[str]:
+        """The CSV of these benchmarks, in pieces. Call it off the event loop: it reads the parameters of
+        every row before it returns, because the header needs them all, and the iterator reads the rows (#624)."""
+
+        last_index: dict[int, int] = {}  # of each job, at the first read
+
+        def params() -> Iterator[dict[str, Any]]:
+            for job in jobs:
+                for batch in self._listed_texts(job):
+                    last_index[job.id] = json.loads(batch[-1])["index"]
+                    for text in batch:
+                        yield {"params": stored_params(text)}
+
+        param_names, columns = csv_columns(params())
+        known = set(param_names)
+
+        def batches() -> Iterator[list[dict[str, Any]]]:
+            for job in jobs:
+                own = {"benchmark_label": job.label, "environment": job.environment}
+                for batch in self._listed_texts(job):
+                    rows = [json.loads(text) | own for text in batch]
+                    # A running benchmark stores rows after the first read too. The file ends where that read
+                    # ended: with later rows, one left out for a parameter without a column would be a gap.
+                    # Only a parallel run can still add a row before the end.
+                    last = last_index.get(job.id, -1)
+                    yield [row for row in rows if row["index"] <= last and known.issuperset(row.get("params", {}))]
+                    if rows[-1]["index"] >= last:
+                        break
+
+        return csv_pieces(batches(), param_names, columns)
 
     def row(self, job: Job, index: int) -> dict[str, Any] | None:
         """The row with this index, or None; reads only that row (#104)."""

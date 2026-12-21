@@ -90,12 +90,12 @@ POLL_SECONDS = 0.05
 # not reach a stop check in time (either way the run is over its limit).
 KILL_MARGIN_SECONDS = 1.0
 # The child's clock starts after its interpreter has started and it has parsed
-# the request; its first log line comes once run_solver has counted the
-# variables, a little later (2.5 s at the clause limit), which only widens the
-# parent's margin. For a run with a timeout, the parent measures the limit
-# from that line; until it arrives, it adds this much for the start-up before
-# it counts a child as hung. A run without a timeout is never killed for time.
-# Measured (docs/guide/performance.md, "The solver child process"): 0.3 s for
+# the request; its first log line comes right after that. For a run with a
+# timeout, the parent measures the limit from that line; until it arrives, it
+# adds this much for the start-up before it counts a child as hung. A run
+# without a timeout is never killed for time.
+# Measured (docs/guide/performance.md, "The solver child process") when the
+# child also counted the variables, so on the safe side (#139): 0.3 s for
 # a small formula, 4.5 s at worst for 2,000,000 clauses of three literals,
 # and up to 0.83 s per million literals. The clause limit does not bound the
 # literals (a DIMACS file with long clauses), so 60 s, over ten times the

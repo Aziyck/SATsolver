@@ -763,8 +763,6 @@ def run_solver(
     parsed = spec.parse_options(options)
     name = label or spec.title
     token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
-    numbers = {abs(lit) for clause in clauses for lit in clause}
-    variables = len(numbers)
     clause_count = len(clauses)  # counted now: a handed-over list is empty after the solve
 
     def result(status, elapsed=0.0, solution=None, stats=None, error=None):
@@ -775,7 +773,6 @@ def run_solver(
             solution=solution,
             stats=stats or {},
             clauses=clause_count,
-            variables=variables,
             error=error,
         )
 

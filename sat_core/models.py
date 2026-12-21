@@ -94,7 +94,6 @@ class SolveResult:
     solution: dict[int, bool] | None
     stats: dict[str, Any] = field(default_factory=dict)
     clauses: int = 0
-    variables: int = 0
     error: str | None = None
 
 

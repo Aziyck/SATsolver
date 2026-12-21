@@ -444,7 +444,22 @@ the child. Median of 20 for the Sudoku, of 3 at the clause limit (max):
 | 2,000,000 clauses of 3 literals, CPython child | 2.3 s (2.4 s) | 6.8 s (7.2 s) | 3.7 s (3.8 s) | 2.5 s (2.8 s) | 7.1 s (7.1 s) | 4.1 s (4.2 s) |
 | 2,000,000 clauses of 3 literals, PyPy child | same run | 6.2 s (6.3 s) | 3.0 s (3.3 s) | same run | 6.0 s (6.1 s) | 3.0 s (3.0 s) |
 
-What the numbers say:
+**The variables are no longer counted (F6, #139).** Until 2026-12-21,
+`run_solver` counted the distinct variables of the formula at its start, so
+a run with a child counted them twice. Nothing read that number: an encoded
+problem keeps its own count. The tables above still include both counts.
+Measured on 2026-12-21, one version after the other: Linux, 4 logical CPUs,
+CPython 3.13.18 as the parent. The formula has 2,000,000 clauses of 3
+literals; median of 3 (max), time to the first log line:
+
+| Run | With the counts | Without |
+|---|---:|---:|
+| In-process | 1.63 s (1.76 s) | 0.00 s (0.00 s) |
+| CPython 3.13.18 child | 4.21 s (4.26 s) | 1.52 s (1.59 s) |
+| CPython child, window | 2.25 s (2.30 s) | 0.96 s (0.98 s) |
+| PyPy 3.10.16 child | not measured | 1.57 s (1.58 s) |
+
+What the numbers of the first two tables say:
 
 - **About 0.3 s per run on Windows**, for a CPython child (0.32 s) and a
   PyPy child (0.35 s) alike. Almost all of it is starting the interpreter:
@@ -464,12 +479,12 @@ What the numbers say:
 - **Busy cores slow the start-up.** On 2026-12-06, on the same Windows
   machine with frontend tests running beside it, the script gave 0.54 s
   for a CPython child and 0.94 s for a PyPy child (median of 20).
-- **About 5 s more per run at the clause limit.** Without the setting,
-  `run_solver` spends its 2.6 s counting the variables. With it, the parent
-  counts them too, then encodes the request (`json.dumps`, 0.9 s), and the
-  child parses it (`json.loads`, 1.4 s) and counts the variables again
-  (2.5 s); the 54 MB through the pipe and the interpreter start add little
-  on top. Each of these grows with the number of literals: 0.7 to 0.83 s of
+- **About 5 s more per run at the clause limit, before #139.** Without the
+  setting, `run_solver` spent its 2.6 s counting the variables. With it, the
+  parent counted them too, then encoded the request (`json.dumps`, 0.9 s),
+  and the child parsed it (`json.loads`, 1.4 s) and counted the variables
+  again (2.5 s); the 54 MB through the pipe and the interpreter start add
+  little on top. Each of these grows with the number of literals: 0.7 to 0.83 s of
   window per million literals.
 - **`START_UP_SECONDS` stays at 60 s.** It is more than ten times the worst
   window at the clause limit, and the limit counts clauses, not literals: a
@@ -479,7 +494,7 @@ What the numbers say:
   a child that hangs before its first line, and that nobody cancels, that
   much longer. A PyPy child is no slower to reach its first line: its
   window at the limit is 3.0 s (3.3 s at most), shorter than CPython's,
-  because PyPy parses the JSON and counts the variables faster. Slower
+  because PyPy parsed the JSON and counted the variables faster. Slower
   machines and busy cores (`workers` above 1) were not measured.
 
 ### What did not make the request faster
@@ -505,9 +520,9 @@ base64, read with the `array` module:
 | PyPy, collector off | 1.10 s | 1.31 s | 1.2x slower |
 
 **The collector off while parsing (F12).** First the parse with what comes
-right after it in a child (counting the variables) and a solver-like burst
-of 1,000,000 new lists, in fresh processes laid out as the child (its
-modules imported, the request read from stdin), the range of two runs; then
+right after it in a child (counting the variables, until #139) and a
+solver-like burst of 1,000,000 new lists, in fresh processes laid out as the
+child (its modules imported, the request read from stdin), the range of two runs; then
 the child's whole window from `scripts/child_cost.py --big-runs 7`, median
 of seven runs, the two versions run one right after the other:
 

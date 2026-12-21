@@ -179,7 +179,7 @@ class HandOverTests(unittest.TestCase):
         clauses = [list(clause) for clause in self.CLAUSES]
         result = run_solver(clauses, "cdcl", hand_over=True)
         self.assertEqual(clauses, [])
-        self.assertEqual((result.status, result.clauses, result.variables), ("SAT", 4, 4))
+        self.assertEqual((result.status, result.clauses), ("SAT", 4))
 
     def test_hand_over_is_a_runner_argument_not_a_log_option(self):
         real = get_solver("cdcl")
@@ -209,6 +209,34 @@ class HandOverTests(unittest.TestCase):
             clauses = [list(clause) for clause in self.CLAUSES]
             run_solver(clauses, solver, options_for(solver))
             self.assertEqual(clauses, self.CLAUSES)
+
+
+class RunSolverDoesNotWalkTheFormulaTests(unittest.TestCase):
+    """F6 (#139): one walk takes seconds at the clause limit, so only the solver and the request's encoder do it."""
+
+    class Unwalkable(list):
+        def __iter__(self):
+            raise AssertionError("run_solver walked the formula")
+
+    def test_in_process(self):
+        spec = dataclasses.replace(get_solver("cdcl"), runner=lambda *args, **kwargs: ({1: True}, {}))
+        with mock.patch.dict(solver_registry._SOLVERS, {"cdcl": spec}):
+            result = run_solver(self.Unwalkable(SAT_CLAUSES), "cdcl")
+
+        self.assertEqual((result.status, result.error, result.clauses), ("SAT", None, 3))
+
+    def test_with_a_child_finished_or_killed(self):
+        finished = {"status": "SAT", "solution": {1: True}, "stats": {}, "error": None, "elapsed": 0.1}
+        killed = {"status": "CANCELLED", "solution": None, "stats": {}, "error": None, "elapsed": 0.1, "killed": "token"}
+        for line in (finished, killed):
+            with (
+                self.subTest(line["status"]),
+                mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}),
+                mock.patch.object(solver_process, "run_in_child", return_value=line),
+            ):
+                result = run_solver(self.Unwalkable(SAT_CLAUSES), "cdcl")
+
+                self.assertEqual((result.status, result.clauses), (line["status"], 3))
 
 
 class ChildMemoryTests(unittest.TestCase):

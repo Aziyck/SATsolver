@@ -196,7 +196,6 @@ class SparseNumberingTests(unittest.TestCase):
                 elapsed = time.perf_counter() - started
                 self.assertEqual(result.status, "SAT")
                 self.assertEqual(result.solution, {5: False, 10_000_000: True})
-                self.assertEqual(result.variables, 2)
                 self.assertLess(elapsed, 1.0 + self.START_UP_SECONDS)
                 # Every solver renumbers by itself and logs the original numbers.
                 self.assertFalse(any("renumbered" in message for message in log_messages(events)))
@@ -223,7 +222,6 @@ class SparseNumberingTests(unittest.TestCase):
                 near = run_solver(compact, solver, options)
                 far = run_solver(spread, solver, options)
                 self.assertEqual(far.status, near.status)
-                self.assertEqual(far.variables, near.variables)
                 for key in ("decisions", "conflicts", "propagations", "flips"):
                     self.assertEqual(far.stats.get(key), near.stats.get(key), key)
                 if near.solution is not None:
@@ -387,7 +385,7 @@ class SolverPythonSettingTests(unittest.TestCase):
         self.assertNotIn("WIZSAT_SOLVER_PYTHON", popen.call_args.kwargs["env"])
         self.assertEqual((result.solver, result.status), ("cdcl", "SAT"))
         self.assertEqual(result.solution, {1: True, 2: True, 3: True})
-        self.assertEqual((result.clauses, result.variables), (3, 3))
+        self.assertEqual(result.clauses, 3)
         self.assertIn("conflicts", result.stats)
         messages = log_messages(events)
         self.assertEqual(messages[0], "Solving with CDCL...")

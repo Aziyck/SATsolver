@@ -256,21 +256,26 @@ class PresetTests(unittest.TestCase):
         ]
         amo = ["pairwise", "sequential", "commander", "product", "binary"]
         # Cases of each preset: the sizes of docs/guide/benchmarking.md.
-        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600]))
+        COUNTS = dict(zip(keys, [20, 20, 50, 50, 100, 100, 120, 120]))
         for key in keys:
             with self.subTest(preset=key):
                 preset = get_preset(key)
                 request = preset.request
                 self.assertIn("encodings", preset.tags)
                 local = key.endswith("_local")
-                self.assertEqual([s["solver"] for s in request["solvers"]], ["walksat", "probsat"] if local else ["cdcl", "dpll"])
-                self.assertEqual(request["repeats"], 5 if local else 1)
+                solvers = [(s["solver"], s.get("options", {}).get("random_seed")) for s in request["solvers"]]
+                if local:
+                    # Solver seeds, not repeats: a repeat would also change the instance.
+                    self.assertEqual(solvers, [(name, seed) for name in ("walksat", "probsat") for seed in range(1, 6)])
+                else:
+                    self.assertEqual(solvers, [("cdcl", None), ("dpll", None)])
+                self.assertEqual(request["repeats"], 1)
                 self.assertIn(DPLL_FALLBACK_RULE, request["rules"])
                 plan = parse_request(request)
                 field = "set_encoding" if "graphs" in key else "amo_encoding"
                 want = ["slots", "counter"] if field == "set_encoding" else amo
                 for segment in range(len(request["segments"])):
-                    cases = [c for c in plan.cases if c.segment == segment and c.repeat == 1]
+                    cases = [c for c in plan.cases if c.segment == segment]
                     self.assertEqual({c.params[field] for c in cases}, set(want))
                     if "seed" in cases[0].params:
                         self.assertEqual({c.params["seed"] for c in cases}, set(range(1, 6)))

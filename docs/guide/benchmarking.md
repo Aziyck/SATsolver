@@ -250,20 +250,23 @@ CDCL against DPLL.
 
 These presets compare the encodings of one problem with each solver on the
 same instances (thesis research question RQ2). Each problem has two presets:
-CDCL and DPLL with 1 repeat (a repeat gives a deterministic solver nothing
-new), and WalkSAT and ProbSAT with 5 repeats (local search needs several
-seeds). All eight use a 30 s limit and the DPLL cap of the other presets.
+CDCL and DPLL, which run once (a second run gives a deterministic solver
+nothing new), and WalkSAT and ProbSAT, each listed five times with the solver
+seeds 1 to 5 (local search needs several seeds). The entries are named
+`WalkSAT seed 1` to `ProbSAT seed 5`; group them by solver to compare the two
+algorithms. All eight use 1 repeat, a 30 s limit and the DPLL cap of the
+other presets.
 
 | Preset | Problem and encoding field | Sizes | Cases | Runs |
 |---|---|---|---|---|
 | `encodings_queens_complete` | N-Queens, `amo_encoding` (5 choices) | n = 16, 24, 32, 48 | 20 | 40 |
-| `encodings_queens_local` | N-Queens, `amo_encoding` | n = 12, 16, 20, 24 | 100 | 200 |
+| `encodings_queens_local` | N-Queens, `amo_encoding` | n = 12, 16, 20, 24 | 20 | 200 |
 | `encodings_sudoku_complete` | Sudoku, `amo_encoding` | generated 9x9 and 16x16, 40% givens, seeds 1..5 | 50 | 100 |
-| `encodings_sudoku_local` | Sudoku, `amo_encoding` | the same | 250 | 500 |
+| `encodings_sudoku_local` | Sudoku, `amo_encoding` | the same | 50 | 500 |
 | `encodings_hamiltonian_complete` | Hamiltonian Path, `amo_encoding` | G(n,p), n = 12, 16, 20, 24, p = 0.3, seeds 1..5 | 100 | 200 |
-| `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 500 | 1,000 |
+| `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 100 | 1,000 |
 | `encodings_graphs_complete` | Clique and Independent Set, `set_encoding` (`slots`, `counter`) | G(n,p), n = 20, 30, 40, p = 0.5, k = 5, 7, seeds 1..5 | 120 | 240 |
-| `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 600 | 1,200 |
+| `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 120 | 1,200 |
 
 The five `amo_encoding` choices are `pairwise`, `sequential`, `commander`,
 `product` and `binary`. Clique and Independent Set run on exactly the same
@@ -272,14 +275,14 @@ graphs, as in the graph suite.
 - N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Clique and
   Independent Set on random graphs give SAT and UNSAT cases. Local search can
   never finish an UNSAT case: it ends with UNKNOWN. Report the two apart.
-- A repeat of a case that has a seed derives a new seed (see the notes at the
-  top of `sat_core/benchmark.py`). So repeats 2 to 5 of a local-search preset
-  run on other graphs and puzzles than the complete-solver preset. Repeat 1
-  uses seeds 1..5, the same instances as the complete-solver preset. Every
-  encoding of one instance sees the same graph or puzzle.
+- The local-search presets use solver seeds, not repeats. A repeat of a case
+  that has a seed derives a new instance seed (see the notes at the top of
+  `sat_core/benchmark.py`), so it would run on other graphs and puzzles. With
+  solver seeds, every run of a local-search preset uses the same instances as
+  the complete-solver preset, and every run can be reproduced. Every encoding
+  of one instance sees the same graph or puzzle.
 - Generated Sudoku puzzles can have many solutions, which hides the effect of
   the encoding. The 16x16 size shows it best.
-- Local search starts without a fixed seed, as in the other presets.
 
 **How the sizes were chosen.** A pilot run on PyPy 7.3.19 (Python 3.10) with
 one worker, a 30 s limit and DPLL capped at 10 s checked each grid, with

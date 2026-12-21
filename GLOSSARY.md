@@ -84,6 +84,9 @@ documents; this file only pins the meaning.
 | limit rule | "For this solver, from this many variables on: cap the time, or skip." Skip wins over cap; the smallest cap applies. |
 | `size_variables` | The size a limit rule compares against: n for Random 3-SAT, the header count for DIMACS, else the number of distinct variables. |
 | preset | A ready-made benchmark request. |
+| preset label | A word on a preset that sorts the preset list, such as "encodings". A preset can have several. Not a tag: a started benchmark does not keep it. |
+| tag | One optional name on a benchmark, given by the user. At most one tagged benchmark runs at a time. |
+| tag group | The benchmarks that have the same tag. They all use the same interpreter, and they are exported together. Not a graph suite, which is one benchmark. |
 | workers | How many cases a benchmark solves at the same time (default 1). Changes the measured times and the order in which rows arrive, never which rows exist, their indices or their answers. |
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |

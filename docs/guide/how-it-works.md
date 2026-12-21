@@ -500,15 +500,16 @@ The table shows where and when code asks the token:
 | Where | When |
 |---|---|
 | every solver | once before it starts |
-| CDCL (`solvers/cdcl.py`) | every 2,048 clauses while loading the formula, and every 2,048 steps of propagation and of the main search loop |
-| DPLL (`solvers/dpll.py`) | every 2,048 steps of propagation |
-| WalkSAT, ProbSAT (`solvers/walksat.py`) | at the start of every try, and every 1,024 steps while flipping |
+| CDCL (`solvers/cdcl.py`) | every 2,048 clauses while it prepares the formula, and every 2,048 steps of propagation and of the main search loop |
+| DPLL (`solvers/dpll.py`) | every 2,048 clauses while it prepares the formula, and every 2,048 steps of propagation |
+| WalkSAT, ProbSAT (`solvers/walksat.py`) | every 2,048 clauses while it prepares the formula and while it starts a try, at the start of every try, and every 1,024 steps while flipping |
 | CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |
 
 The solvers ask every few thousand steps, not on every step (`CHECK_EVERY`
-in each solver). Each question reads a shared flag and the clock. When CDCL
+in each solver, and `until_stopped` in `solvers/formula.py` for the passes
+over the whole formula). Each question reads a shared flag and the clock. When CDCL
 asked on every step of its propagation, the checks took about a third of the
 run time. The comment at `CHECK_EVERY` in `solvers/cdcl.py` gives this
 number. With a

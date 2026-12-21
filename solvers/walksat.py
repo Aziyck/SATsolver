@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import time
 
-from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
 from solvers.formula import (
     DebugLog,
     compact_numbering,
@@ -39,6 +39,7 @@ from solvers.formula import (
     positive_int,
     solver_options,
     solver_result,
+    until_stopped,
 )
 
 
@@ -91,12 +92,13 @@ class LocalSearchState:
     Flipping v only touches the clauses that contain v (see flip()).
     """
 
-    def __init__(self, clauses, variables, values):
+    def __init__(self, clauses, variables, values, cancel_token=None):
         self.clauses = clauses
+        self.cancel_token = cancel_token
         max_var = max(variables) if variables else 0
         self.offset = max_var
         self.values = values  # list indexed by variable: True / False
-        self.occurs = occurrence_lists(clauses, max_var)
+        self.occurs = occurrence_lists(until_stopped(clauses, cancel_token), max_var)
         count = len(clauses)
         self.true_count = [0] * count
         self.true_sum = [0] * count
@@ -106,12 +108,12 @@ class LocalSearchState:
         self.reset(values)
 
     def reset(self, values):
-        """Recompute everything for a new assignment (used at each try)."""
+        """Recompute everything for a new assignment (used at each try). A stop raises CancellationError."""
         self.values = values
         breaks = self.breaks
         breaks[:] = [0] * len(breaks)
         self.unsat.clear()
-        for index, clause in enumerate(self.clauses):
+        for index, clause in enumerate(until_stopped(self.clauses, self.cancel_token)):
             true = 0
             total = 0
             for lit in clause:
@@ -332,7 +334,10 @@ def walksat(
     if stop_requested(cancel_token):
         return finish(None, cancellation_status(cancel_token))
 
-    formula, variables, has_empty_clause = normalise_formula(clauses)
+    try:
+        formula, variables, has_empty_clause = normalise_formula(until_stopped(clauses, cancel_token))
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
     # Local search learns nothing, so its stored literals are the formula's,
     # the same count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)
@@ -347,10 +352,13 @@ def walksat(
         return finish(model, "SAT")
 
     # Work on compact variable numbers 1..n; original[v - 1] maps them back.
-    formula, original = compact_numbering(formula, variables)
-    variables = list(range(1, len(original) + 1))
-    values = [False] * (len(original) + 1)
-    state = LocalSearchState(formula, variables, values)
+    try:
+        formula, original = compact_numbering(formula, variables, cancel_token)
+        variables = list(range(1, len(original) + 1))
+        values = [False] * (len(original) + 1)
+        state = LocalSearchState(formula, variables, values, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
     hits = [0] * len(formula)
     breaks = state.breaks
     unsat = state.unsat
@@ -390,10 +398,15 @@ def walksat(
 
         # Each try restarts from a fresh random assignment: a jump to another
         # region of the search space, not a logical backtrack.
-        stats["tries"] = try_index
         for variable in variables:
             values[variable] = rng.random() < 0.5
-        state.reset(values)
+        try:
+            state.reset(values)
+        except CancellationError:
+            # As above: this try has not started.
+            export(best_values)
+            return finish(None, cancellation_status(cancel_token))
+        stats["tries"] = try_index
         try_best = len(unsat)
         try_flips_until_best = 0
         log_debug(f"try {try_index}: random assignment with {len(unsat)} unsatisfied clauses")

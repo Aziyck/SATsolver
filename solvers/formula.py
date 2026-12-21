@@ -1,11 +1,30 @@
 """Input formula preparation and option/log setup shared by the SAT solvers."""
 
 from collections.abc import Iterable
+from itertools import islice
 import random
 
-from sat_core.runtime import EVENT_LOG, emit
+from sat_core.runtime import EVENT_LOG, CancellationError, emit, stop_requested
 
 LOG_MODES = ("normal", "periodic", "debug")
+# A pass over the formula asks the cancel token once per this many clauses.
+CHECK_EVERY_CLAUSES = 2048
+
+
+def until_stopped(clauses, cancel_token):
+    """
+    Yield the clauses; raise CancellationError once cancel_token asks to stop.
+
+    For the passes over the whole formula, which take seconds on a big one
+    (#619). Asked between blocks, not on every clause, and never before the
+    first block: the solver has just asked, and a small formula pays nothing.
+    """
+    remaining = iter(clauses)
+    yield from islice(remaining, CHECK_EVERY_CLAUSES)
+    while block := list(islice(remaining, CHECK_EVERY_CLAUSES)):
+        if stop_requested(cancel_token):
+            raise CancellationError()
+        yield from block
 
 
 def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]], list[int], bool]:
@@ -40,7 +59,7 @@ def normalise_formula(clauses: Iterable[Iterable[int]]) -> tuple[list[list[int]]
     return clean_clauses, sorted(variables), has_empty_clause
 
 
-def compact_numbering(formula, variables):
+def compact_numbering(formula, variables, cancel_token=None):
     """Renumber the variables 1..n, in the order of the sorted list `variables`.
 
     Encoders use sparse, readable numbers (a 9x9 Sudoku goes up to 90909 for
@@ -54,10 +73,10 @@ def compact_numbering(formula, variables):
         # Already 1..n: skip the copy, which costs a pass over every literal.
         return formula, original
     compact_of = {var: index + 1 for index, var in enumerate(original)}
-    return [[compact_of[lit] if lit > 0 else -compact_of[-lit] for lit in clause] for clause in formula], original
+    return [[compact_of[lit] if lit > 0 else -compact_of[-lit] for lit in clause] for clause in until_stopped(formula, cancel_token)], original
 
 
-def array_numbering(formula, variables):
+def array_numbering(formula, variables, cancel_token=None):
     """(formula, variables, original) for a solver with arrays indexed by variable.
 
     Renumbers 1..n (compact_numbering) only when the largest number is above
@@ -68,7 +87,7 @@ def array_numbering(formula, variables):
     """
     largest = variables[-1] if variables else 0
     if largest > sum(len(clause) for clause in formula):
-        formula, original = compact_numbering(formula, variables)
+        formula, original = compact_numbering(formula, variables, cancel_token)
         return formula, range(1, len(original) + 1), original
     return formula, variables, range(1, largest + 1)
 

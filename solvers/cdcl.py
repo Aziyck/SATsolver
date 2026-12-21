@@ -18,7 +18,7 @@ import gc
 import sys
 import time
 
-from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
 from solvers.formula import (
     DebugLog,
     array_numbering,
@@ -29,6 +29,7 @@ from solvers.formula import (
     positive_int,
     solver_options,
     solver_result,
+    until_stopped,
 )
 
 
@@ -342,7 +343,11 @@ def cdcl(
         return finish(None, cancellation_status(cancel_token))
 
     hand_over = flag(settings.get("hand_over"), False)
-    normalised, variables, has_empty_clause = normalise_formula(_handed_over(clauses) if hand_over else clauses)
+    source = until_stopped(_handed_over(clauses) if hand_over else clauses, cancel_token)
+    try:
+        normalised, variables, has_empty_clause = normalise_formula(source)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
     stored_literals = sum(len(lits) for lits in normalised)
     stored_literals_peak = stored_literals
 
@@ -356,7 +361,10 @@ def cdcl(
     # Sparse numbers are renumbered 1..n, so the arrays below are not sized
     # by one huge number. original[v - 1] maps v back for the model and the
     # debug lines.
-    normalised, variables, original = array_numbering(normalised, variables)
+    try:
+        normalised, variables, original = array_numbering(normalised, variables, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     def name(lit):
         """The caller's number of a compact literal, for debug lines."""
@@ -408,11 +416,14 @@ def cdcl(
     # before any conflicts have been seen. Later, conflict analysis bumps the
     # activity of variables involved in learned clauses.
     occurrence_count = [0] * (max_var + 1)
-    for clause in normalised:
-        for lit in clause:
-            var = abs(lit)
-            activity[var] += 1.0
-            occurrence_count[var] += 1
+    try:
+        for clause in until_stopped(normalised, cancel_token):
+            for lit in clause:
+                var = abs(lit)
+                activity[var] += 1.0
+                occurrence_count[var] += 1
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     # "Positive first" keeps preferred_phase all True and needs no loop. The
     # app's encoders use positive literals as constructive choices (place a
@@ -423,9 +434,12 @@ def cdcl(
             preferred_phase[var] = False
     elif initial_phase_mode == "Polarity based":
         polarity_score = [0] * (max_var + 1)
-        for clause in normalised:
-            for lit in clause:
-                polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        try:
+            for clause in until_stopped(normalised, cancel_token):
+                for lit in clause:
+                    polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        except CancellationError:
+            return finish(None, cancellation_status(cancel_token))
         for var in variables:
             preferred_phase[var] = polarity_score[var] >= 0
     elif initial_phase_mode == "Random":

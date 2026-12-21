@@ -320,7 +320,10 @@ def my_solver(clauses, *, return_stats=False, event_callback=None, cancel_token=
   `walksat()`); map the model and the debug lines back to the original
   numbers.
 - Check `stop_requested(cancel_token)` often enough (every few thousand
-  steps) that cancel and timeouts react within a fraction of a second.
+  steps) that cancel and timeouts react within a fraction of a second. A pass
+  over the whole formula takes seconds on a big one: loop over
+  `until_stopped(clauses, cancel_token)` (`solvers/formula.py`), and catch its
+  `CancellationError`.
 
 ### 2. Register it
 

@@ -193,11 +193,13 @@ class CDCLTests(unittest.TestCase):
 
         self.assertEqual(len(pairs), total)
         self.assertEqual(stats["status"], "UNSAT")
-        # Checks: before the formula is read (no list yet), at setup index 0
+        # Checks: before the formula is read and after its first 2048 clauses
+        # (no list yet either time), after 2048 clauses of the starting scores
+        # (#619; all alive), at setup index 0
         # (all alive), at setup index 2048 (the pairs read so far are freed
         # already, #545), then in the search (none alive).
-        self.assertEqual(token.alive[:3], [0, total, total - 2048])
-        self.assertGreater(len(token.alive), 3)
+        self.assertEqual(token.alive[:5], [0, 0, total, total, total - 2048])
+        self.assertGreater(len(token.alive), 5)
         self.assertEqual(token.alive[-1], 0)
 
     def test_solving_never_changes_the_callers_clauses(self):

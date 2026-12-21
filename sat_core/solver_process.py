@@ -88,8 +88,9 @@ POLL_SECONDS = 0.05
 # The child enforces the timeout itself. The parent kills it only when it is
 # still running this long after its limit: a hung child, or a solver that does
 # not reach a stop check in time (either way the run is over its limit).
-# Too short, it kills a healthy run and loses its statistics: at the clause limit
-# WalkSAT goes 1.4 to 1.7 s between two stop checks (#140, #619).
+# Too short, it kills a healthy run and loses its statistics: a child that has
+# stopped frees the solver's memory before it reports, which takes 1 to 2 s at
+# the clause limit. CDCL and DPLL lost theirs there with 1 s (#140, #619).
 KILL_MARGIN_SECONDS = 4.0
 # The child's clock starts after its interpreter has started, it has parsed
 # the request and run_solver has counted the variables; its first log line

@@ -61,7 +61,7 @@ label. Statuses live on the issues, not here. Finished plans move to
 A plan whose tasks are open is listed here, with its place in the order,
 until its closing task closes.
 
-No plan is in progress at the moment.
+1. [repeat-rule](repeat-rule.md): a repeat keeps its instance and each run gets a derived solver seed. The encoding presets of #588 (pull request #594) wait for it.
 
 Free to do at any point, when there is time or when the code is being
 touched anyway: the open `type: fix` issues, whole-repo and solver clean-up

@@ -67,3 +67,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0016](0016-item-skills-start-from-the-skill-tool.md) | The item skills start from the Skill tool; their model gate stops when the running model is below the item's level |
 | [0017](0017-one-server-per-data-folder.md) | One server per data folder: the server holds an operating system lock on `wizsat.lock` in the folder; a second start opens the holder's address |
 | [0018](0018-the-solvers-stay-plain-python.md) | The solvers stay plain Python, written as closures: no compiler, no C extension; a speed change clears a bar measured on CPython |
+| [0019](0019-a-repeat-keeps-its-instance.md) | A repeat keeps its instance; each run of a seeded solver gets a derived seed, recorded on the row; old rows with repeats are refused, not rebuilt |

@@ -207,6 +207,116 @@ PRESETS: list[BenchmarkPreset] = [
 ]
 
 
+AMO_ENCODINGS = "pairwise, sequential, commander, product, binary"
+SET_ENCODINGS = "slots, counter"
+
+
+def _encoding_presets(
+    name: str,
+    title: str,
+    problems: list[str],
+    complete_segments: list[dict[str, Any]],
+    local_segments: list[dict[str, Any]],
+    what: str,
+) -> list[BenchmarkPreset]:
+    """
+    The two presets of one encoding comparison: complete solvers, then local search.
+
+    A deterministic solver gains nothing from a second run, so CDCL and DPLL
+    run once. Local search is random, so WalkSAT and ProbSAT each run with
+    solver seeds 1 to 5. These are solver entries, not repeats: a repeat
+    would also give the case a new instance seed, and then local search
+    would see other instances than the complete solvers.
+    Local search gets its own N-Queens sizes: it ends in seconds, with SAT
+    or UNKNOWN, on boards that cost the complete solvers far more.
+    """
+
+    def preset(kind: str, segments: list[dict[str, Any]], solvers: list[dict[str, Any]], about: str) -> BenchmarkPreset:
+        return BenchmarkPreset(
+            key=f"encodings_{name}_{kind}",
+            title=f"Encodings, {title}: {about}",
+            description=f"{what} Solved by {about}.",
+            tags=("encodings",),
+            request={
+                "problems": problems,
+                "segments": segments,
+                "solvers": solvers,
+                "repeats": 1,
+                "timeout": 30,
+                "rules": [DPLL_FALLBACK_RULE],
+                "seed": 1,
+            },
+        )
+
+    return [
+        preset("complete", complete_segments, [{"solver": "cdcl"}, {"solver": "dpll"}], "CDCL and DPLL"),
+        preset(
+            "local",
+            local_segments,
+            [
+                {"solver": solver, "options": {"random_seed": seed}, "label": f"{label} seed {seed}"}
+                for solver, label in (("walksat", "WalkSAT"), ("probsat", "ProbSAT"))
+                for seed in range(1, 6)
+            ],
+            "WalkSAT and ProbSAT, solver seeds 1 to 5",
+        ),
+    ]
+
+
+_HAMILTONIAN_SEGMENT = {
+    "graph_mode": "gnp",
+    "nodes": "12, 16, 20, 24",
+    "probability": "0.3",
+    "seed": "1..5",
+    "amo_encoding": AMO_ENCODINGS,
+}
+_SUDOKU_SEGMENT = {"source": "generated", "size": "9, 16", "givens": "40", "seed": "1..5", "amo_encoding": AMO_ENCODINGS}
+_GRAPH_SUITE_SEGMENT = {
+    "graph_mode": "gnp",
+    "nodes": "20, 30, 40",
+    "probability": "0.5",
+    "target": "5, 7",
+    "seed": "1..5",
+    "set_encoding": SET_ENCODINGS,
+}
+
+# Chapter 4 of the thesis (research question RQ2): every encoding with every solver on the same instances.
+PRESETS += [
+    *_encoding_presets(
+        "queens",
+        "N-Queens",
+        ["n_queens"],
+        [{"size": "16, 24, 32, 48", "amo_encoding": AMO_ENCODINGS}],
+        [{"size": "12, 16, 20, 24", "amo_encoding": AMO_ENCODINGS}],
+        "N-Queens with each at-most-one encoding. Every board has a solution.",
+    ),
+    *_encoding_presets(
+        "sudoku",
+        "Sudoku",
+        ["sudoku"],
+        [_SUDOKU_SEGMENT],
+        [_SUDOKU_SEGMENT],
+        "Generated 9x9 and 16x16 puzzles with 40% givens, each at-most-one encoding.",
+    ),
+    *_encoding_presets(
+        "hamiltonian",
+        "Hamiltonian Path",
+        ["hamiltonian_path"],
+        [_HAMILTONIAN_SEGMENT],
+        [_HAMILTONIAN_SEGMENT],
+        "Hamiltonian Path on G(n,p) graphs with each at-most-one encoding. Answers are SAT and UNSAT.",
+    ),
+    *_encoding_presets(
+        "graphs",
+        "Clique and Independent Set",
+        ["clique", "independent_set"],
+        [_GRAPH_SUITE_SEGMENT],
+        [_GRAPH_SUITE_SEGMENT],
+        "Clique and Independent Set on the same G(n,p) graphs with the slots and counter encodings. Answers are SAT and UNSAT.",
+    ),
+]
+
+
 def all_presets() -> list[BenchmarkPreset]:
     return list(PRESETS)
 

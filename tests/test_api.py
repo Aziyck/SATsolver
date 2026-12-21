@@ -265,6 +265,23 @@ class CatalogTests(ApiTestCase):
                     errors = self.submit(kind, {**request, "timeout": value}, status=422)["errors"]
                     self.assertIn("timeout", errors)
 
+    def test_an_infinite_count_is_refused(self):
+        benchmark = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        rule = {"solver": "dpll", "action": "skip", "min_variables": float("inf")}
+        checks = [
+            ({"repeats": float("inf")}, "repeats"),
+            ({"workers": float("inf")}, "workers"),
+            ({"seed": float("inf")}, "seed"),
+            ({"rules": [rule]}, "rules.0.min_variables"),
+        ]
+        for extra, field in checks:
+            with self.subTest(field=field):
+                # json.dumps writes the bare word Infinity, which the client's json= argument refuses.
+                body = json.dumps({"kind": "benchmark", "request": {**benchmark, **extra}})
+                response = self.client.post("/api/jobs", content=body, headers={"Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn(field, response.json()["errors"])
+
     def test_benchmark_plan(self):
         response = self.client.post(
             "/api/benchmarks/plan",

@@ -93,6 +93,9 @@ skip DPLL             when variables >= 200
 cap  WalkSAT at 1 s   when variables >= 0
 ```
 
+A cap's seconds and the time limit of a run are finite numbers, 0 or more.
+The server refuses `inf` and `nan`.
+
 - The variable count is the instance's *size*: n for Random 3-SAT, the header
   count for DIMACS files, otherwise the number of distinct CNF variables.
   The distinct variables include the helper variables of an encoding, so the

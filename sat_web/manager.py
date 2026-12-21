@@ -557,7 +557,10 @@ class JobManager:
     # -- lifecycle ------------------------------------------------------------
 
     def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True) -> Job:
-        """Store, list and queue a job. Call it off the event loop: an export writes its snapshot here.
+        """Store, list and queue a job.
+
+        Call it off the event loop for an export, which reads its sources' rows and writes its snapshot
+        here. The submit helper in sat_web/api.py calls it on the event loop for every other kind.
 
         An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
 

@@ -643,7 +643,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     job = manager.get(line["id"])
                 except KeyError:
                     raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
-                # From the store, like the Results page's /rows: a finished job keeps no rows in memory (#104).
+                # From the store, like the Results page's /rows: the server keeps no rows in memory (#104, #578).
                 rows = manager.rows(job)
                 sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
             # Each formula's entry at its benchmark's version, as the export's snapshot reads it.

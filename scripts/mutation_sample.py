@@ -24,6 +24,7 @@ clean working tree, alone (it starts many test processes), and check
 
 import argparse
 import ast
+import os
 import random
 import re
 import subprocess
@@ -95,12 +96,14 @@ def tests_importing(module_path):
 
 
 def tests_fail(test_modules, timeout):
-    # -B: Python reuses compiled code for a file with the same size and modification second, so
-    # a mutant written within a second of an earlier one of the same size would run that one.
-    command = [sys.executable, "-B", "-m", "unittest"]
+    # Python reuses compiled code for a file with the same size and modification second, so a
+    # mutant written within a second of an earlier one of the same size would run that one.
+    # The variable, unlike -B, also reaches the interpreters that the tests start.
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    command = [sys.executable, "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
     try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return True
     return result.returncode != 0

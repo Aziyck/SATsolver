@@ -68,3 +68,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0017](0017-one-server-per-data-folder.md) | One server per data folder: the server holds an operating system lock on `wizsat.lock` in the folder; a second start opens the holder's address |
 | [0018](0018-the-solvers-stay-plain-python.md) | The solvers stay plain Python, written as closures: no compiler, no C extension; a speed change clears a bar measured on CPython |
 | [0019](0019-a-repeat-keeps-its-instance.md) | A repeat keeps its instance; each run of a seeded solver gets a derived seed, recorded on the row; old rows with repeats are refused, not rebuilt |
+| [0020](0020-a-tag-orders-its-benchmarks.md) | A benchmark can have one tag; at most one tagged benchmark runs at a time, and the tag is a column beside the request |

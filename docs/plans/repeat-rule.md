@@ -7,7 +7,7 @@
   CSV, the extended export), issue #588 and its pull request #594 (the
   encoding presets, merged with seeded solver entries), #595 (the next plan: run
   tagged benchmarks one after another)
-- **Issues:** none yet
+- **Issues:** #597
 
 ## Problem statement
 

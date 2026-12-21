@@ -15,10 +15,13 @@ import logging
 from pathlib import Path
 import sqlite3
 import threading
-from typing import Any
+from typing import Any, Iterator
 
 
 log = logging.getLogger(__name__)
+
+# Rows read per turn of the store's lock (Store.row_texts).
+ROW_BATCH = 1000
 
 JSON_COLUMNS = ("request", "progress", "instance", "result", "errors", "logs", "environment")
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an
@@ -241,10 +244,28 @@ class Store:
             record = self._db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return json.loads(record["request"]) if record and record["request"] is not None else None
 
+    def row_texts(self, job_id: int) -> Iterator[list[str]]:
+        """
+        The stored JSON text of each row in index order, in batches of ROW_BATCH.
+
+        The lock is free between two batches, so a read of many rows does not hold up
+        add_row, and with it every thread that waits for JobManager.lock (#620). A row stored
+        during the read is in the result only when its index is after the last one read.
+        """
+
+        last = -1
+        while True:
+            with self._lock:
+                records = self._db.execute(
+                    "SELECT idx, data FROM rows WHERE job_id = ? AND idx > ? ORDER BY idx LIMIT ?", (job_id, last, ROW_BATCH)
+                ).fetchall()
+            if not records:
+                return
+            last = records[-1]["idx"]
+            yield [record["data"] for record in records]
+
     def load_rows(self, job_id: int) -> list[dict[str, Any]]:
-        with self._lock:
-            records = self._db.execute("SELECT data FROM rows WHERE job_id = ? ORDER BY idx", (job_id,)).fetchall()
-        return [json.loads(record["data"]) for record in records]
+        return [json.loads(text) for batch in self.row_texts(job_id) for text in batch]
 
     def load_row(self, job_id: int, index: int) -> dict[str, Any] | None:
         """One row by its index, through the (job_id, idx) key: no other row is read."""

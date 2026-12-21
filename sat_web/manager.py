@@ -17,6 +17,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
+import json
 import logging
 import multiprocessing as mp
 from multiprocessing import connection
@@ -27,7 +28,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from problems import get_problem
 from sat_core.benchmark import DEFAULT_TITLE_PATTERN
@@ -471,10 +472,36 @@ class JobManager:
 
         return self.store.load_request(job.id)
 
+    def _require_listed(self, job: Job) -> None:
+        """KeyError once the job is deleted. Rows are read in batches, so a delete, or a new job that takes
+        the number after a restart of the numbering, would leave a part of them that looks complete."""
+
+        if self.get(job.id) is not job:
+            raise KeyError(job.id)
+
     def rows(self, job: Job) -> list[dict[str, Any]]:
         # _apply stores each row as it arrives. Read on each request and not kept: a 10,000-run
         # benchmark holds about 55 MB of rows (#104, #578). Outside the lock, like export's load_rows.
-        return self.store.load_rows(job.id)
+        rows = self.store.load_rows(job.id)
+        self._require_listed(job)
+        return rows
+
+    def rows_reply(self, job: Job) -> Iterator[str]:
+        """The JSON reply of GET /rows, in pieces. The stored text goes out as it is: parsing the rows
+        of a big benchmark and encoding them again held up every other request for a second (#620)."""
+
+        yield f'{{"job_id": {job.id}, "label": {json.dumps(job.label)}, "rows": ['
+        separator = ""
+        for batch in self.store.row_texts(job.id):
+            # Raising here breaks the connection, so the client sees a failed request.
+            self._require_listed(job)
+            text = ", ".join(batch)
+            if "Infinity" in text or "NaN" in text:  # stored by json.dumps, but not JSON: null, as any other reply has it
+                text = ", ".join(json.dumps(json.loads(row, parse_constant=lambda _word: None)) for row in batch)
+            yield separator + text
+            separator = ", "
+        self._require_listed(job)
+        yield "]}"
 
     def row(self, job: Job, index: int) -> dict[str, Any] | None:
         """The row with this index, or None; reads only that row (#104)."""

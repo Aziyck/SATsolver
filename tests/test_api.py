@@ -479,6 +479,55 @@ class JobTests(ApiTestCase):
         self.client.post(f"/api/jobs/{job['id']}/cancel")
         self.wait(job["id"], timeout=15)
 
+    def test_the_rows_reply_is_the_stored_text_sent_in_batches(self):
+        # #620: parsing the rows of a big benchmark and encoding them again held up every other request.
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):  # stays queued: the test stores the rows itself
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        url = f"/api/jobs/{job['id']}/rows"
+        self.assertEqual(self.client.get(url).json(), {"job_id": job["id"], "label": job["label"], "rows": []})
+        for count in (1, 2, 5):  # with batches of 2: a part of one, exactly one, and three
+            with self.subTest(rows=count):
+                stored = [{"index": index, "case_label": 'n = 4, "\u015f"'} for index in range(count)]
+                for row in stored:
+                    manager.store.add_row(job["id"], row["index"], row)
+                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(manager.store, "load_rows", side_effect=AssertionError("parsed the rows")):
+                    reply = self.client.get(url)
+                self.assertEqual(reply.headers["content-type"], "application/json")
+                self.assertEqual(reply.json(), {"job_id": job["id"], "label": job["label"], "rows": stored})
+
+    def test_a_number_json_has_no_word_for_is_null_in_the_rows_reply(self):
+        # json.dumps stores Infinity and NaN as bare words, which a browser's JSON parser refuses.
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        for index, value in enumerate((float("inf"), float("-inf"), float("nan"), "Infinity", 1.5)):
+            manager.store.add_row(job["id"], index, {"index": index, "timeout": value})
+
+        def refuse(word):
+            raise AssertionError(f"not JSON: {word}")
+
+        rows = json.loads(self.client.get(f"/api/jobs/{job['id']}/rows").text, parse_constant=refuse)["rows"]
+        self.assertEqual([row["timeout"] for row in rows], [None, None, None, "Infinity", 1.5])
+
+    def test_a_csv_of_a_benchmark_deleted_during_the_read_is_a_404_not_an_empty_file(self):
+        job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        self.wait(job["id"])
+        manager = self.client.app.state.manager
+        load_rows = manager.store.load_rows
+        for path in (f"/api/jobs/{job['id']}/export.csv", f"/api/export.csv?jobs={job['id']}"):
+            with self.subTest(path=path):
+                kept = dict(manager.jobs)
+
+                def load_then_delete(job_id):
+                    rows = load_rows(job_id)
+                    manager.jobs.pop(job_id)
+                    return rows
+
+                with mock.patch.object(manager.store, "load_rows", side_effect=load_then_delete):
+                    self.assertEqual(self.client.get(path).status_code, 404)
+                manager.jobs.update(kept)
+
     def test_cancel_a_running_job(self):
         job = self.submit(
             "solve",

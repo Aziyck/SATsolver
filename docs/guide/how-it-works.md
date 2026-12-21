@@ -884,13 +884,30 @@ each row in the store when it arrives, and the `Job` keeps only the number
 of rows. Each request for the rows (the Results page, the CSV, the export
 dialog) reads them from the store and does not keep them. This is the same
 for a running and for a finished benchmark. So a 10,000-run benchmark costs
-no memory for its rows until a page asks for them. The read holds the
-store's lock for the whole query. A new row of a running benchmark waits for
-it while it holds `JobManager.lock`, so other requests wait too (about 0.4 s
-for 200,000 rows). The CNF viewer pages a big `instance.cnf` through an
-index of line starts (`CnfLineIndex` in `sat_web/api.py`). The index keeps
-the files that were paged most recently, at most `CNF_INDEX_FILES` (4).
-Another file is indexed again on its next page.
+no memory for its rows until a page asks for them.
+
+**Rows are read in batches.** `Store.row_texts` reads `ROW_BATCH` (1,000)
+rows at a time and gives the store's lock back between two batches. So a new
+row of a running benchmark is saved during the read. `GET
+/api/jobs/{id}/rows` sends the stored JSON text to the browser batch by
+batch and does not parse it (`JobManager.rows_reply`, [ADR
+0021](../adr/0021-the-rows-reply-is-the-stored-text.md)). So a very large
+benchmark does not hold up other requests. The CSV export and the export
+dialog need the values, so they parse the rows (`JobManager.rows`), and a
+very large benchmark still holds up the server for a moment there. When a
+benchmark is deleted during a read, the request fails. It never gives a part
+of the rows.
+
+A parallel benchmark stores its rows out of order. So a read during such a
+run can miss a row that arrives after the read has passed its index. The
+Results page gets that row from the WebSocket when it is connected during
+the read. A CSV of a running benchmark holds only the rows that the read
+met.
+
+The CNF viewer pages a big `instance.cnf` through an index of line starts
+(`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were
+paged most recently, at most `CNF_INDEX_FILES` (4). Another file is indexed
+again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as

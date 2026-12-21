@@ -69,3 +69,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0018](0018-the-solvers-stay-plain-python.md) | The solvers stay plain Python, written as closures: no compiler, no C extension; a speed change clears a bar measured on CPython |
 | [0019](0019-a-repeat-keeps-its-instance.md) | A repeat keeps its instance; each run of a seeded solver gets a derived seed, recorded on the row; old rows with repeats are refused, not rebuilt |
 | [0020](0020-a-tag-orders-its-benchmarks.md) | A benchmark can have one tag; at most one tagged benchmark runs at a time, and the tag is a column beside the request |
+| [0021](0021-the-rows-reply-is-the-stored-text.md) | The rows of a benchmark go to the browser as the stored JSON text, in batches, and are not parsed |

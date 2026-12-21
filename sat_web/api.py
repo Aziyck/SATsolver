@@ -25,7 +25,7 @@ from anyio import create_task_group
 from anyio.abc import TaskGroup
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
@@ -37,7 +37,7 @@ from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, default_
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
-from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request, rows_to_csv
+from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError, ParamField
 from sat_core.presets import all_presets
@@ -606,6 +606,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError:
             raise HTTPException(404, f"Job {job_id} not found") from None
 
+    async def csv_or_404(request: Request, jobs: list[Job], filename: str) -> StreamingResponse:
+        try:
+            pieces = await run_in_threadpool(manager_of(request).csv_reply, jobs)
+        except KeyError as exc:
+            raise HTTPException(404, f"Job {exc.args[0]} was deleted while its rows were read") from None
+        # Starlette runs the iterator in the endpoint thread pool, one batch at a time.
+        return StreamingResponse(
+            pieces, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+
     @app.exception_handler(ParamError)
     async def param_error_handler(_request: Request, exc: ParamError):
         return JSONResponse(status_code=422, content={"message": str(exc), "errors": exc.errors})
@@ -640,11 +650,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The export job's own check (JobManager.submit calls it too): the same refusals and the same lines.
             for line in manager.export_sources(normalized):
                 try:
-                    job = manager.get(line["id"])
+                    # From the store, like the Results page's /rows: the server keeps no rows in memory (#104, #578).
+                    rows = manager.rows(manager.get(line["id"]))
                 except KeyError:
                     raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
-                # From the store, like the Results page's /rows: a finished job keeps no rows in memory (#104).
-                rows = manager.rows(job)
                 sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
             # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
             return estimate_export(sources, manager.cnf_features, normalized["files"])
@@ -746,10 +755,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await saved_request(request, job_or_404(request, job_id))
 
     @app.get("/api/jobs/{job_id}/rows")
-    async def get_rows(request: Request, job_id: int) -> dict[str, Any]:
+    async def get_rows(request: Request, job_id: int) -> StreamingResponse:
         job = job_or_404(request, job_id)
-        rows = await run_in_threadpool(manager_of(request).rows, job)
-        return {"job_id": job_id, "label": job.label, "rows": rows}
+        # Starlette runs the generator in the endpoint thread pool, one batch at a time.
+        return StreamingResponse(manager_of(request).rows_reply(job), media_type="application/json")
 
     @app.get("/api/jobs/{job_id}/logs")
     async def get_logs(request: Request, job_id: int) -> dict[str, Any]:
@@ -825,17 +834,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"offset": offset, "lines": lines, "total": total}
 
     @app.get("/api/jobs/{job_id}/export.csv")
-    async def export_job(request: Request, job_id: int) -> PlainTextResponse:
+    async def export_job(request: Request, job_id: int) -> StreamingResponse:
         job = job_or_404(request, job_id)
-        rows = await run_in_threadpool(manager_of(request).rows, job)
-        return _csv_response(
-            rows_to_csv(rows, benchmark_label=job.label, environment=job.environment), f"{job.label}_benchmark.csv"
-        )
+        return await csv_or_404(request, [job], f"{job.label}_benchmark.csv")
 
     @app.get("/api/export.csv")
-    async def export_jobs(request: Request, jobs: str = Query(..., description="Comma-separated job ids")) -> PlainTextResponse:
-        combined: list[dict[str, Any]] = []
-        labels = []
+    async def export_jobs(request: Request, jobs: str = Query(..., description="Comma-separated job ids")) -> StreamingResponse:
+        sources = []
         for raw_id in jobs.split(","):
             if not raw_id.strip():
                 continue
@@ -843,11 +848,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 job_id = int(raw_id)
             except ValueError:
                 raise HTTPException(400, f"Not a job id: {raw_id.strip()}") from None
-            job = job_or_404(request, job_id)
-            labels.append(job.label)
-            for row in await run_in_threadpool(manager_of(request).rows, job):
-                combined.append({**row, "benchmark_label": job.label, "environment": job.environment})
-        return _csv_response(rows_to_csv(combined), f"benchmark_{'_'.join(labels) or 'empty'}.csv")
+            sources.append(job_or_404(request, job_id))
+        return await csv_or_404(request, sources, f"benchmark_{'_'.join(job.label for job in sources) or 'empty'}.csv")
 
     def benchmark_or_400(job: Job) -> Job:
         # Before the job's request is loaded: a solve job gets this answer, not one about its formula.
@@ -973,14 +975,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(index_file)
 
     return app
-
-
-def _csv_response(text: str, filename: str) -> PlainTextResponse:
-    return PlainTextResponse(
-        text,
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
 
 
 NOT_BUILT_PAGE = """<!doctype html>

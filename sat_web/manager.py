@@ -17,6 +17,7 @@ import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
+import json
 import logging
 import multiprocessing as mp
 from multiprocessing import connection
@@ -27,12 +28,12 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from problems import get_problem
 from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
-from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, write_snapshot
+from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces, write_snapshot
 from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -51,7 +52,7 @@ from sat_core.runtime import (
 )
 from sat_web.config import Settings
 from sat_web.lifecycle import ACTIVE, FINISHED, Happening, next_status
-from sat_web.store import Store
+from sat_web.store import Store, stored_params
 
 log = logging.getLogger(__name__)
 
@@ -232,8 +233,7 @@ class Job:
     # logs[i] is line log_first + i; a client merges the full log and the
     # live lines by number (#401). A restored job numbers its stored lines from 1.
     log_first: int = 1
-    # Only while the job runs and its rows arrive; None otherwise, and rows() reads the store (#104).
-    rows: list[dict[str, Any]] | None = None
+    # Only the count: the rows are in the store, also while the job runs (#578).
     row_count: int = 0
     process: Any = None
     reader: Any = None
@@ -472,20 +472,77 @@ class JobManager:
 
         return self.store.load_request(job.id)
 
+    def _require_listed(self, job: Job) -> None:
+        """KeyError once the job is deleted. Rows are read in batches, so a delete, or a new job that takes
+        the number after a restart of the numbering, would leave a part of them that looks complete."""
+
+        if self.get(job.id) is not job:
+            raise KeyError(job.id)
+
+    def _listed_texts(self, job: Job) -> Iterator[list[str]]:
+        """Store.row_texts, or KeyError once the job is deleted. In the middle of a streamed reply the
+        error breaks the connection, so the client sees a failed request."""
+
+        for batch in self.store.row_texts(job.id):
+            self._require_listed(job)
+            yield batch
+        self._require_listed(job)
+
     def rows(self, job: Job) -> list[dict[str, Any]]:
-        with self.lock:
-            if job.rows is not None:
-                return list(job.rows)  # running: its rows are still arriving
-        # A job that is not running has every row in the store. Read on each request and not kept:
-        # a 10,000-run benchmark holds about 55 MB of rows (#104). Outside the lock, like export's load_rows.
-        return self.store.load_rows(job.id)
+        # _apply stores each row as it arrives. Read on each request and not kept: a 10,000-run
+        # benchmark holds about 55 MB of rows (#104, #578). Outside the lock, like export's load_rows.
+        rows = self.store.load_rows(job.id)
+        self._require_listed(job)
+        return rows
+
+    def rows_reply(self, job: Job) -> Iterator[str]:
+        """The JSON reply of GET /rows, in pieces. The stored text goes out as it is: parsing the rows
+        of a big benchmark and encoding them again held up every other request for a second (#620)."""
+
+        yield f'{{"job_id": {job.id}, "label": {json.dumps(job.label)}, "rows": ['
+        separator = ""
+        for batch in self._listed_texts(job):
+            text = ", ".join(batch)
+            if "Infinity" in text or "NaN" in text:  # stored by json.dumps, but not JSON: null, as any other reply has it
+                text = ", ".join(json.dumps(json.loads(row, parse_constant=lambda _word: None)) for row in batch)
+            yield separator + text
+            separator = ", "
+        yield "]}"
+
+    def csv_reply(self, jobs: list[Job]) -> Iterator[str]:
+        """The CSV of these benchmarks, in pieces. Call it off the event loop: it reads the parameters of
+        every row before it returns, because the header needs them all, and the iterator reads the rows (#624)."""
+
+        last_index: dict[int, int] = {}  # of each job, at the first read
+
+        def params() -> Iterator[dict[str, Any]]:
+            for job in jobs:
+                for batch in self._listed_texts(job):
+                    last_index[job.id] = json.loads(batch[-1])["index"]
+                    for text in batch:
+                        yield {"params": stored_params(text)}
+
+        param_names, columns = csv_columns(params())
+        known = set(param_names)
+
+        def batches() -> Iterator[list[dict[str, Any]]]:
+            for job in jobs:
+                own = {"benchmark_label": job.label, "environment": job.environment}
+                for batch in self._listed_texts(job):
+                    rows = [json.loads(text) | own for text in batch]
+                    # A running benchmark stores rows after the first read too. The file ends where that read
+                    # ended: with later rows, one left out for a parameter without a column would be a gap.
+                    # Only a parallel run can still add a row before the end.
+                    last = last_index.get(job.id, -1)
+                    yield [row for row in rows if row["index"] <= last and known.issuperset(row.get("params", {}))]
+                    if rows[-1]["index"] >= last:
+                        break
+
+        return csv_pieces(batches(), param_names, columns)
 
     def row(self, job: Job, index: int) -> dict[str, Any] | None:
-        """The row with this index, or None; reads only that row of a job that is not running (#104)."""
+        """The row with this index, or None; reads only that row (#104)."""
 
-        with self.lock:
-            if job.rows is not None:
-                return next((row for row in job.rows if row["index"] == index), None)
         return self.store.load_row(job.id, index)
 
     def cnf_features(self, sha256: str, version: int | None = None) -> dict[str, Any] | None:
@@ -640,7 +697,6 @@ class JobManager:
         """
 
         def load_rows(job_id: int) -> list[dict[str, Any]]:
-            # From the store, not job.rows: the rows of every source would otherwise stay in memory (#104).
             # Outside self.lock, like full_request: parsing many rows must not hold up every other job.
             rows = self.store.load_rows(job_id)
             with self.lock:
@@ -856,11 +912,9 @@ class JobManager:
                 return
             if kind == EVENT_ROW:
                 row = event.payload["row"]
-                if job.rows is None:
-                    job.rows = []
-                job.rows.append(row)
-                job.row_count = len(job.rows)
+                # Stored before it is counted or published: rows() reads the store only.
                 self.store.add_row(job.id, row["index"], row)
+                job.row_count += 1
                 if event.total:
                     job.progress = {"current": event.current, "total": event.total, "message": f"{event.current}/{event.total} runs"}
                 self.publish({"type": "row", "job_id": job.id, "row": row})
@@ -927,8 +981,6 @@ class JobManager:
         self._log(job, f"Job {job.status}.")
         self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         job.process = None
-        # Every row is in the store now; rows() reads them from there (#104).
-        job.rows = None
         self.publish_job(job)
 
     # -- actions --------------------------------------------------------------

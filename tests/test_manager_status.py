@@ -6,7 +6,10 @@ max_parallel_jobs=0 a submitted job stays queued, and the tests put it into the
 status they need and call the same methods the reader thread calls.
 """
 
+import csv
 import dataclasses
+import io
+import json
 import multiprocessing as mp
 import os
 import re
@@ -17,10 +20,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from sat_core.models import BenchmarkRow
 from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import START_RETRY_SECONDS, JobManager
-from sat_web.store import Store
+from sat_web.store import Store, stored_params
 
 WEB_SOURCES = sorted((Path(__file__).resolve().parents[1] / "sat_web").glob("*.py"))
 
@@ -472,37 +476,169 @@ class LogLimitTests(ManagerCase):
 
 
 class RowMemoryTests(ManagerCase):
-    def test_a_finished_benchmark_keeps_no_row_list(self):
+    def test_a_benchmark_keeps_no_row_list(self):
         # A6 (#104): every opened benchmark kept its rows in memory until it was deleted.
-        job = self.job_in("running", rows=[])
+        # A42 (#578): a running one kept them until it ended.
+        job = self.job_in("running")
         for index in range(3):
             self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
-        self.assertEqual(len(self.manager.rows(job)), 3)  # running: rows still arrive
+        self.assertEqual([row["index"] for row in self.manager.rows(job)], [0, 1, 2])  # running: rows still arrive
+        self.assertEqual(job.row_count, 3)
+        self.assertFalse(hasattr(job, "rows"))
         self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
         self.manager._finalize(job, 0)
 
         first = self.manager.rows(job)
 
-        self.assertIsNone(job.rows)
         self.assertEqual(job.row_count, 3)
         self.assertEqual([row["index"] for row in first], [0, 1, 2])
         self.assertEqual(self.manager.rows(job), first)
-        self.assertIsNone(job.rows)
+        self.assertFalse(hasattr(job, "rows"))
 
-
-    def test_one_row_of_a_finished_benchmark_is_read_alone(self):
+    def test_one_row_of_a_benchmark_is_read_alone(self):
         # The case and CNF views of one row must not decode every row of a big benchmark.
         job = self.job_in("running")
         for index in range(3):
             self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
-        self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # running: from the list
-        self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
-        self.manager._finalize(job, 0)
 
         with mock.patch.object(self.manager.store, "load_rows", side_effect=AssertionError("read every row")):
+            self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # still running
+            self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
+            self.manager._finalize(job, 0)
             self.assertEqual(self.manager.row(job, 2), {"index": 2, "status": "SAT"})
             self.assertIsNone(self.manager.row(job, 7))
-        self.assertIsNone(job.rows)
+
+
+class RowBatchTests(ManagerCase):
+    """#620: a read of many rows gives the store's lock back between batches."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("sat_web.store.ROW_BATCH", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.job = self.job_in("running")
+        for index in (4, 0, 3, 1, 2):  # a parallel benchmark stores them out of order
+            self.manager.store.add_row(self.job.id, index, {"index": index})
+
+    def during_the_read(self, action):
+        """Patch the parser of the stored rows: `action` runs once, after the first row is parsed."""
+        parse, calls = json.loads, []
+
+        def loads(text):
+            calls.append(text)
+            if len(calls) == 1:
+                action()
+            return parse(text)
+
+        return mock.patch("sat_web.store.json.loads", side_effect=loads)
+
+    def test_a_row_is_stored_while_the_rows_are_read_and_each_row_comes_once_in_order(self):
+        with self.during_the_read(lambda: self.manager.store.add_row(self.job.id, 5, {"index": 5})):
+            rows = self.manager.rows(self.job)
+
+        # Row 5 can be in the answer only when the read was still going on when it was stored.
+        self.assertEqual([row["index"] for row in rows], [0, 1, 2, 3, 4, 5])
+
+    def test_a_benchmark_deleted_during_the_read_is_an_error_not_a_part_of_its_rows(self):
+        self.job.status = "done"
+        with self.during_the_read(lambda: self.manager.delete(self.job.id)):
+            with self.assertRaises(KeyError):
+                self.manager.rows(self.job)
+
+    def test_a_reply_never_closes_or_goes_on_with_another_job_after_a_delete(self):
+        # A closed list would look complete; a new J1 could add its own rows to the old one's.
+        for renumbered in (False, True):
+            with self.subTest(renumbered=renumbered):
+                job = self.job if not renumbered else self.job_in("running")
+                for index in range(5):
+                    self.manager.store.add_row(job.id, index, {"index": index})
+                job.status = "done"
+                pieces = self.manager.rows_reply(job)
+                sent = next(pieces) + next(pieces)
+                for other in list(self.manager.jobs):
+                    self.manager.delete(other)
+                if renumbered:
+                    self.manager.reset_numbering()
+                    new = self.job_in("running")
+                    self.manager.store.add_row(new.id, 7, {"index": 7})
+                with self.assertRaises(KeyError):
+                    for piece in pieces:
+                        sent += piece
+                self.assertTrue(sent.endswith('{"index": 0}, {"index": 1}'), sent)
+
+
+class CsvReplyTests(ManagerCase):
+    """#624: the CSV reads the rows twice, first for the columns, then for the cells."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("sat_web.store.ROW_BATCH", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.job = self.job_in("running")
+        for index in range(5):
+            self.store_row(index, {"size": 4})
+
+    def store_row(self, index, params, job=None):
+        row = BenchmarkRow(index, index, "n_queens", "n = 4", params, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80)
+        self.manager.store.add_row((job or self.job).id, index, row.to_dict())
+
+    def test_the_text_comes_in_one_piece_per_batch(self):
+        pieces = list(self.manager.csv_reply([self.job]))
+        self.assertEqual([piece.count("\n") for piece in pieces], [1, 2, 2, 1])
+
+    def cases_of(self, pieces):
+        return [row["case"] for row in csv.DictReader(io.StringIO("".join(pieces)))]
+
+    def test_the_file_of_a_running_benchmark_ends_where_the_first_read_ended(self):
+        # Row 5 has no column for its parameter. With row 6 and without row 5, the file would have a gap.
+        pieces = self.manager.csv_reply([self.job])
+        self.store_row(5, {"size": 4, "seed": 1})
+        self.store_row(6, {"size": 5})
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5"])
+
+    def test_a_late_row_of_a_parallel_run_is_whole_or_not_there(self):
+        # A line without the value of "seed" would look like a run without it.
+        self.store_row(8, {"size": 4})
+        pieces = self.manager.csv_reply([self.job])
+        self.store_row(5, {"size": 4, "seed": 1})
+        self.store_row(6, {"size": 5})
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5", "7", "9"])
+
+    def test_a_benchmark_without_rows_at_the_first_read_gives_only_the_header(self):
+        empty = self.job_in("running")
+        pieces = self.manager.csv_reply([empty, self.job])
+        self.store_row(0, {"size": 4}, empty)
+        self.assertEqual(self.cases_of(pieces), ["1", "2", "3", "4", "5"])
+
+    def test_a_benchmark_deleted_during_the_download_breaks_it_off(self):
+        self.job.status = "done"
+        pieces = self.manager.csv_reply([self.job])
+        next(pieces), next(pieces)
+        self.manager.delete(self.job.id)
+        with self.assertRaises(KeyError):
+            list(pieces)
+
+
+class StoredParamsTests(unittest.TestCase):
+    def test_no_field_before_the_params_of_a_row_can_hold_an_object(self):
+        # stored_params takes the first "params" key: an object before it could have one of its own.
+        fields = [(field.name, field.type) for field in dataclasses.fields(BenchmarkRow)]
+        before = fields[: [name for name, _ in fields].index("params")]
+        self.assertEqual(before, [("index", "int"), ("case_index", "int"), ("problem", "str"), ("case_label", "str")])
+
+    def test_they_are_the_params_of_the_parsed_row(self):
+        rows = (
+            {"index": 0, "case_label": "n = 4", "params": {"size": 4, "edges": [[1, 2]], "note": None}, "stats": {"params": {"x": 1}}},
+            {"index": 0, "case_label": 'a "params": {"fake": 1} label', "params": {"cnf": '}, "params": {'}},
+            {"index": 0, "case_label": "\\", "params": {}},
+            {"index": 0, "case_label": "a row without them"},
+        )
+        for row in rows:
+            for text in (json.dumps(row), json.dumps(row, separators=(",", ":"))):
+                with self.subTest(text=text):
+                    self.assertEqual(stored_params(text), row.get("params", {}))
 
 
 class DeleteTests(ManagerCase):

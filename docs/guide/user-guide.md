@@ -122,7 +122,8 @@ solver's options at once. The *Advanced options* button says how many hidden
 options are changed.
 
 **Time limit (s)** stops the solver after that many seconds (blank means no
-limit). **Log detail** controls how much the solver writes to the log:
+limit). The limit starts with the solver, not while the formula is prepared.
+**Log detail** controls how much the solver writes to the log:
 *Normal* (start and finish), *Progress* (periodic updates) or *Debug*
 (every decision; slow on big formulas).
 

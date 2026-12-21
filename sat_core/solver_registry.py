@@ -749,7 +749,8 @@ def run_solver(
     """
     Run one solver on a CNF formula.
 
-    timeout is in seconds (None means no limit, 0 times out immediately).
+    timeout is in seconds (None means no limit, 0 times out immediately). It
+    limits the solver, not the start of a child process.
     hand_over=True is for a caller that does not read `clauses` afterwards:
     CDCL then empties the list while it reads it, so the formula is held once
     during the search (OPT-10). The other solvers leave it as it is, and so
@@ -762,8 +763,9 @@ def run_solver(
     spec = get_solver(solver)
     parsed = spec.parse_options(options)
     name = label or spec.title
-    token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
     clause_count = len(clauses)  # counted now: a handed-over list is empty after the solve
+    # Made just before the solver starts its own clock: a timed-out run's elapsed is then no shorter than its limit.
+    token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
 
     def result(status, elapsed=0.0, solution=None, stats=None, error=None):
         return SolveResult(

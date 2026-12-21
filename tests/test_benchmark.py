@@ -116,11 +116,18 @@ class PlanTests(unittest.TestCase):
             (request(segments=[{"size": "0"}]), "segments.0.size"),
             (request(segments=[{"colors": 3}]), "segments.0.colors"),
             (request(repeats=0), "repeats"),
+            *((request(**{key: float("inf")}), key) for key in ("repeats", "workers", "seed")),
+            (request(rules=[{"solver": "dpll", "action": "skip", "min_variables": float("inf")}]), "rules.0.min_variables"),
             (request(rules=[{"solver": "dpll", "action": "cap"}]), "rules.0.seconds"),
             (request(timeout="soon"), "timeout"),
+            *((request(timeout=value), "timeout") for value in ("inf", "nan", float("inf"), float("nan"), 10**400)),
+            *(
+                (request(rules=[{"solver": "dpll", "action": "cap", "seconds": value}]), "rules.0.seconds")
+                for value in ("inf", "nan", float("inf"), float("nan"), 10**400)
+            ),
         ]
         for raw, key in checks:
-            with self.subTest(key=key):
+            with self.subTest(key=key, raw=raw):
                 with self.assertRaises(ParamError) as context:
                     parse_request(raw)
                 self.assertIn(key, context.exception.errors)

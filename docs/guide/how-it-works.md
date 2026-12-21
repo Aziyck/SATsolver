@@ -487,7 +487,10 @@ the token of the job.
 Code never reads a flag alone. It calls `stop_requested(token)`, which
 checks everything at once: the cancel flag, the deadline, the skip flag, and
 the same for the parent token. The deadline check compares the time since
-the run started with its timeout. When the answer is yes,
+the token was made with its timeout. `run_solver` makes the token just
+before the solver starts. So the time limit covers the solver, and a run
+that ends as `TIMEOUT` reports an `elapsed` that is not shorter than its
+limit, apart from the moment between the two clocks. When the answer is yes,
 `cancellation_status(token)` names the reason, in this order: `TIMEOUT`,
 `CANCELLED`, `SKIPPED`.
 
@@ -496,15 +499,16 @@ The table shows where and when code asks the token:
 | Where | When |
 |---|---|
 | every solver | once before it starts |
-| CDCL (`solvers/cdcl.py`) | every 2,048 clauses while loading the formula, and every 2,048 steps of propagation and of the main search loop |
-| DPLL (`solvers/dpll.py`) | every 2,048 steps of propagation |
-| WalkSAT, ProbSAT (`solvers/walksat.py`) | at the start of every try, and every 1,024 steps while flipping |
+| CDCL (`solvers/cdcl.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation and of the main search loop |
+| DPLL (`solvers/dpll.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation |
+| WalkSAT, ProbSAT (`solvers/walksat.py`) | every 2,048 clauses or variables while it prepares the formula and while it starts a try, at the start of every try, and every 1,024 steps while flipping |
 | CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |
 
 The solvers ask every few thousand steps, not on every step (`CHECK_EVERY`
-in each solver). Each question reads a shared flag and the clock. When CDCL
+in each solver, and `until_stopped` in `solvers/formula.py` for the passes
+over the whole formula). Each question reads a shared flag and the clock. When CDCL
 asked on every step of its propagation, the checks took about a third of the
 run time. The comment at `CHECK_EVERY` in `solvers/cdcl.py` gives this
 number. With a
@@ -530,7 +534,7 @@ What each of the three does:
   Skip through a counter instead of a flag
   ([Parallel benchmark runs](#parallel-benchmark-runs)).
 - **A timeout** is not a flag. It is a deadline that the token calculates
-  from the start of the run, so nobody has to set anything. A benchmark
+  from the start of the solver, so nobody has to set anything. A benchmark
   gives each run its own deadline, and a limit rule can make it shorter.
 
 The time of a run comes from the solver. Each solver reads the clock
@@ -610,7 +614,7 @@ the wrong tool:
   pipes, so the parent is the only holder. The lifeline depends on that.
 - **A solver that never asks the token.** The watchdogs still work, but Stop
   and the deadline do not. There are two fallbacks. The parent kills a
-  solver child on Stop, or `KILL_MARGIN_SECONDS` (1 s) after its deadline. A
+  solver child on Stop, or `KILL_MARGIN_SECONDS` (4 s) after its deadline. A
   solver in the job process ends with its process, `CANCEL_GRACE_SECONDS`
   (3 s) after a Stop.
 
@@ -879,12 +883,43 @@ stored. Compacting runs in two places:
   the lock until it is done, so a server that starts meanwhile cannot open
   the file.
 
-**The server keeps little in memory after a job ends.** While a benchmark
-runs, its `Job` keeps the rows that arrive. When the job ends, the manager
-drops that list. Each later request for the rows (the Results page, the CSV,
-the export dialog) reads them from the store and does not keep them. So a
-finished 10,000-run benchmark costs no memory until a page asks for it. The
-CNF viewer pages a big `instance.cnf` through an index of line starts
+**The server keeps no benchmark rows in memory.** The reader thread saves
+each row in the store when it arrives, and the `Job` keeps only the number
+of rows. Each request for the rows (the Results page, the CSV, the export
+dialog) reads them from the store and does not keep them. This is the same
+for a running and for a finished benchmark. So a 10,000-run benchmark costs
+no memory for its rows until a page asks for them.
+
+**Rows are read in batches.** `Store.row_texts` reads `ROW_BATCH` (1,000)
+rows at a time and gives the store's lock back between two batches. So a new
+row of a running benchmark is saved during the read. `GET
+/api/jobs/{id}/rows` sends the stored JSON text to the browser batch by
+batch and does not parse it (`JobManager.rows_reply`, [ADR
+0021](../adr/0021-the-rows-reply-is-the-stored-text.md)). So a very large
+benchmark does not hold up other requests.
+
+The CSV download needs the values, so it parses the rows, but only one batch
+at a time (`JobManager.csv_reply`). It reads the rows twice. The header has
+one column for each parameter of any row, so the first read collects the
+parameters (`stored_params` in `sat_web/store.py`). The second read makes the
+lines and sends them batch by batch. Both reads run in the endpoint thread
+pool, not on the event loop. The export dialog parses all the rows at once
+(`JobManager.rows`), and a very large benchmark still holds up the server for
+a moment there.
+
+When a benchmark is deleted during a read, the request fails. It never gives
+a part of the rows as if they were all. A CSV request answers 404 during the
+first read. During the second read the connection ends early, and the browser
+shows a failed download.
+
+A parallel benchmark stores its rows out of order. So a read during such a
+run can miss a row that arrives after the read has passed its index. The
+Results page gets that row from the WebSocket when it is connected during
+the read. A CSV of a running benchmark ends at the last row that its first
+read met. A row that a parallel run stores before that point between the two
+reads is left out when it has a parameter without a column.
+
+The CNF viewer pages a big `instance.cnf` through an index of line starts
 (`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were
 paged most recently, at most `CNF_INDEX_FILES` (4). Another file is indexed
 again on its next page.

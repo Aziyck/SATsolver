@@ -344,7 +344,8 @@ learned database grows past it, it is cut to half of the limit.
 The solver asks the cancel token whether to stop every 2,048 propagation
 steps (`CHECK_EVERY`). Asking on every step used to cost about a third of the
 run time; every 2,048 steps still means well under a millisecond between
-checks. The answer can be `CANCELLED` (Stop), `SKIPPED` (Skip in a
+checks. While the solver prepares
+the formula, it asks every 2,048 clauses or variables. The answer can be `CANCELLED` (Stop), `SKIPPED` (Skip in a
 benchmark) or `TIMEOUT`.
 
 ## Statistics

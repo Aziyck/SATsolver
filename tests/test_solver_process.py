@@ -23,6 +23,7 @@ from unittest import mock
 
 from child_process_spy import replace_child_program
 import process_table
+from slow_count import COUNT_SECONDS, SlowToCount
 from problems import build_problem
 from sat_core import solver_process, solver_registry
 from sat_core.runtime import EVENT_LOG, RunToken
@@ -538,6 +539,52 @@ class StopReachesTheChildTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "SAT")
         self.assertNotIn("killed", result)
+
+
+# The real child, but the first pass over its clauses takes COUNT_SECONDS.
+SLOW_COUNTING_CHILD = (
+    "import sys\n"
+    "from sat_core import solver_process\n"
+    "from tests.slow_count import SlowToCount\n"
+    "real = solver_process.run_solver\n"
+    "solver_process.run_solver = lambda clauses, *args, **kwargs: real(SlowToCount(clauses), *args, **kwargs)\n"
+)
+SERVE = "sys.stdin.reconfigure(encoding='utf-8')\nsys.exit(solver_process.main(lifeline=True))\n"
+
+
+class TimeLimitStartsWithTheSolverTests(unittest.TestCase):
+    """
+    A timed-out run reports an elapsed no shorter than its limit (#140).
+
+    The first pass over the clauses is slow. It is the solver's own since #139; a pass in
+    run_solver after the limit has started, such as the old count of the variables, fails here.
+    """
+
+    def timed_out_run(self, clauses, timeout, python=""):
+        with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": python}):
+            result = run_solver(clauses, "walksat", ENDLESS, timeout=timeout)
+        self.assertEqual(result.status, "TIMEOUT")
+        # The solver's own clock starts a moment after the limit's: allow for that, not for a slow pass.
+        self.assertGreater(result.elapsed, timeout - COUNT_SECONDS / 4)
+        return result
+
+    def test_in_process(self):
+        self.timed_out_run(SlowToCount(UNSAT_CLAUSES), COUNT_SECONDS + 0.2)
+
+    def test_the_parent_does_not_use_up_the_childs_limit(self):
+        children = replace_child_program(self)
+        self.timed_out_run(SlowToCount(UNSAT_CLAUSES), COUNT_SECONDS / 2, python=sys.executable)
+        self.assertEqual(len(children), 1)
+
+    def test_in_a_child_that_stops_itself(self):
+        replace_child_program(self, script=SLOW_COUNTING_CHILD + SERVE)
+        result = self.timed_out_run(UNSAT_CLAUSES, COUNT_SECONDS + 0.2, python=sys.executable)
+        self.assertGreater(result.stats["flips"], 0)  # the child's own result: a killed run has no statistics
+
+    def test_in_a_child_the_parent_kills(self):
+        replace_child_program(self, script=SLOW_COUNTING_CHILD + SLEEPING_CHILD)
+        result = self.timed_out_run(UNSAT_CLAUSES, COUNT_SECONDS / 2, python=sys.executable)
+        self.assertEqual(result.stats, {})
 
 
 # A parent that runs one endless request through run_in_child and prints the

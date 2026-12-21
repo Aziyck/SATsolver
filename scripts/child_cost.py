@@ -84,6 +84,7 @@ def timed_run(clauses, python, stop_at_first_line=False):
             if stop_at_first_line:
                 token.cancel()
 
+    # No timeout: the token's cancel at the first log line ends the big runs.
     started = time.perf_counter()
     result = run_solver(clauses, "cdcl", event_callback=on_event, cancel_token=token)
     ended = time.perf_counter()

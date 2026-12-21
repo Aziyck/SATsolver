@@ -18,17 +18,19 @@ import gc
 import sys
 import time
 
-from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
 from solvers.formula import (
     DebugLog,
     array_numbering,
     flag,
+    lists_per_literal,
     log_settings,
     make_rng,
     normalise_formula,
     positive_int,
     solver_options,
     solver_result,
+    until_stopped,
 )
 
 
@@ -342,7 +344,11 @@ def cdcl(
         return finish(None, cancellation_status(cancel_token))
 
     hand_over = flag(settings.get("hand_over"), False)
-    normalised, variables, has_empty_clause = normalise_formula(_handed_over(clauses) if hand_over else clauses)
+    source = until_stopped(_handed_over(clauses) if hand_over else clauses, cancel_token)
+    try:
+        normalised, variables, has_empty_clause = normalise_formula(source)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
     stored_literals = sum(len(lits) for lits in normalised)
     stored_literals_peak = stored_literals
 
@@ -356,7 +362,10 @@ def cdcl(
     # Sparse numbers are renumbered 1..n, so the arrays below are not sized
     # by one huge number. original[v - 1] maps v back for the model and the
     # debug lines.
-    normalised, variables, original = array_numbering(normalised, variables)
+    try:
+        normalised, variables, original = array_numbering(normalised, variables, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     def name(lit):
         """The caller's number of a compact literal, for debug lines."""
@@ -381,14 +390,17 @@ def cdcl(
     # val[offset + var] is UNASSIGNED.
     offset = max_var
     val = [UNASSIGNED] * (2 * max_var + 1)
-    watches = [[] for _ in range(2 * max_var + 1)]  # clauses watching each literal
     # Input clauses of two literals, the "at most one" pairs of the encodings,
     # live only here: binary_watches[offset + a] holds b for each clause
     # (a or b). When a becomes false, b is forced, with no watch to move.
     # That also saves a Clause object and a literal list per pair, nearly all
     # of the clauses of a large N-Queens. Learned two-literal clauses stay
     # Clause objects, so cleanup and the learned-clause statistics count them.
-    binary_watches = [[] for _ in range(2 * max_var + 1)]
+    try:
+        watches = lists_per_literal(max_var, cancel_token)  # clauses watching each literal
+        binary_watches = lists_per_literal(max_var, cancel_token)
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     original_clauses = []
     cancelled = object()
@@ -408,11 +420,14 @@ def cdcl(
     # before any conflicts have been seen. Later, conflict analysis bumps the
     # activity of variables involved in learned clauses.
     occurrence_count = [0] * (max_var + 1)
-    for clause in normalised:
-        for lit in clause:
-            var = abs(lit)
-            activity[var] += 1.0
-            occurrence_count[var] += 1
+    try:
+        for clause in until_stopped(normalised, cancel_token):
+            for lit in clause:
+                var = abs(lit)
+                activity[var] += 1.0
+                occurrence_count[var] += 1
+    except CancellationError:
+        return finish(None, cancellation_status(cancel_token))
 
     # "Positive first" keeps preferred_phase all True and needs no loop. The
     # app's encoders use positive literals as constructive choices (place a
@@ -423,9 +438,12 @@ def cdcl(
             preferred_phase[var] = False
     elif initial_phase_mode == "Polarity based":
         polarity_score = [0] * (max_var + 1)
-        for clause in normalised:
-            for lit in clause:
-                polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        try:
+            for clause in until_stopped(normalised, cancel_token):
+                for lit in clause:
+                    polarity_score[abs(lit)] += 1 if lit > 0 else -1
+        except CancellationError:
+            return finish(None, cancellation_status(cancel_token))
         for var in variables:
             preferred_phase[var] = polarity_score[var] >= 0
     elif initial_phase_mode == "Random":
@@ -499,8 +517,11 @@ def cdcl(
         return top
 
     if use_heap:
-        for var in variables:
-            heap_insert(var)
+        try:
+            for var in until_stopped(variables, cancel_token):
+                heap_insert(var)
+        except CancellationError:
+            return finish(None, cancellation_status(cancel_token))
 
     def current_level():
         return len(trail_lim)

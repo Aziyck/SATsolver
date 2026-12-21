@@ -541,7 +541,9 @@ parsing only that row's formula; when that file is missing they return 409.
 Only `instance.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both
 CSV endpoints end every row with the machine columns of the job that row
-belongs to, so a combined export keeps each row's own machine.
+belongs to, so a combined export keeps each row's own machine. The
+server sends the CSV in pieces, without a `Content-Length`. When a benchmark is
+deleted during the download, the connection ends early.
 
 ## Live events: `WS /api/ws`
 

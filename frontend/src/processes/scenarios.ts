@@ -251,11 +251,10 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads the job's row list under the lock. There are none yet. From now on rows reach the page only through the WebSocket.",
-        where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows"],
-        light: ["http", "page", "cache", "cache-read", "endpoint-pool", "lock-pool", "lock"],
+        what: "The page gets the reply and opens the job's results page. It asks for the rows so far; the endpoint thread pool reads them from the Database. There are none yet. From now on rows reach the page only through the WebSocket.",
+        where: ["frontend/src/api/queries.ts:useRows", "sat_web/api.py:get_rows", "sat_web/manager.py:JobManager.rows_reply"],
+        light: ["http", "page", "cache", "cache-read", "endpoint-pool", "db-save", "db"],
         move: [{ on: "http", item: "201 + job", back: true }],
-        lock: { holder: "endpoint-pool" },
       },
       {
         what: "In the Job process, the main thread starts the parent watchdog and builds the stop token, as in a solve. Then it adds the first event, the environment report. That first event starts the event queue feeder, which sends it through the pipe.",
@@ -302,7 +301,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "row 1" }],
       },
       {
-        what: "The job event reader takes the row off the pipe. Under the lock, it adds the row to the job's list, saves it in the Database at once and sends it on. The progress event marks the job as changed.",
+        what: "The job event reader takes the row off the pipe. Under the lock, it saves the row in the Database at once, counts it and sends it on. The server keeps no copy in memory. The progress event marks the job as changed.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._apply", "sat_web/store.py:Store.add_row"],
         why: {
           text: "A row is saved the moment it arrives, not when the job ends: the rows finished before a Stop, a force stop or a crash are in the Database and stay. The job's log is the exception, saved when the job ends.",
@@ -364,7 +363,7 @@ export const SCENARIOS: Scenario[] = [
         badge: { on: "lock", text: "J1: done" },
       },
       {
-        what: "In the browser, the live updates patch the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in the Database and the Job list, so a page opened later gets them from the server.",
+        what: "In the browser, the live updates patch the cached job. The results page shows done with all six rows and swaps the Stop and Skip case buttons for Rerun. The rows are in the Database, so a page opened later gets them from the server.",
         where: ["frontend/src/api/live.ts:applyEvents", "frontend/src/pages/BenchmarkResults.tsx:BenchmarkResults"],
         fade: ["reader", "lock-reader", "event-queue"],
         light: ["live", "cache-patch", "cache", "cache-read", "page"],

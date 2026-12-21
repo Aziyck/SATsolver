@@ -42,8 +42,9 @@ from fake_python import write_fake_python
 from test_data_lock import hold_in_another_process
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.environment import VERSION
+from sat_core import export
 from sat_core.export import EXPORT_FILES
-from sat_core.models import ProblemInstance
+from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
@@ -256,6 +257,32 @@ class CatalogTests(ApiTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("problem", response.json()["errors"])
 
+    def test_a_time_limit_that_is_not_finite_is_refused(self):
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        benchmark = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        for kind, request in (("solve", solve), ("benchmark", benchmark)):
+            for value in ("inf", "nan"):
+                with self.subTest(kind=kind, value=value):
+                    errors = self.submit(kind, {**request, "timeout": value}, status=422)["errors"]
+                    self.assertIn("timeout", errors)
+
+    def test_an_infinite_count_is_refused(self):
+        benchmark = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        rule = {"solver": "dpll", "action": "skip", "min_variables": float("inf")}
+        checks = [
+            ({"repeats": float("inf")}, "repeats"),
+            ({"workers": float("inf")}, "workers"),
+            ({"seed": float("inf")}, "seed"),
+            ({"rules": [rule]}, "rules.0.min_variables"),
+        ]
+        for extra, field in checks:
+            with self.subTest(field=field):
+                # json.dumps writes the bare word Infinity, which the client's json= argument refuses.
+                body = json.dumps({"kind": "benchmark", "request": {**benchmark, **extra}})
+                response = self.client.post("/api/jobs", content=body, headers={"Content-Type": "application/json"})
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn(field, response.json()["errors"])
+
     def test_benchmark_plan(self):
         response = self.client.post(
             "/api/benchmarks/plan",
@@ -451,6 +478,129 @@ class JobTests(ApiTestCase):
         # The combined export tells its benchmarks apart by the benchmark column.
         self.assertEqual([row["benchmark"] for row in combined_table], [job["label"]] * 4 + [rerun["label"]] * 4)
         self.assertEqual(self.client.get("/api/export.csv", params={"jobs": "1,x"}).status_code, 400)
+
+    def test_a_running_benchmark_serves_its_rows_from_the_store_and_keeps_no_list(self):
+        # A42 (#578): the job kept every row in the server's memory until it ended.
+        job = self.submit(
+            "benchmark",
+            # The first case ends at once; the second runs until it is cancelled.
+            {"problems": ["random_3sat"], "segments": [{"variables": "20, 250", "ratio": 4.26, "mode": "random", "seed": 3}], "solvers": ["dpll"], "timeout": None},
+        )
+        manager = self.client.app.state.manager
+        deadline = time.monotonic() + 60
+        while self.client.get(f"/api/jobs/{job['id']}").json()["row_count"] < 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+        rows = self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
+        case = self.client.get(f"/api/jobs/{job['id']}/rows/0/case")
+        missing = self.client.get(f"/api/jobs/{job['id']}/rows/1/case")
+        lists = [name for name, value in vars(manager.get(job["id"])).items() if isinstance(value, list)]
+        detail = self.client.get(f"/api/jobs/{job['id']}").json()
+
+        self.assertEqual((detail["status"], detail["row_count"]), ("running", 1))  # still running after the reads
+        self.assertEqual([(row["index"], row["variables"]) for row in rows], [(0, 20)])
+        self.assertEqual(case.status_code, 200, case.text)
+        self.assertEqual((case.json()["row"], case.json()["params"]["variables"]), (rows[0], 20))
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(lists, [])
+        self.client.post(f"/api/jobs/{job['id']}/cancel")
+        self.wait(job["id"], timeout=15)
+
+    def test_the_rows_reply_is_the_stored_text_sent_in_batches(self):
+        # #620: parsing the rows of a big benchmark and encoding them again held up every other request.
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):  # stays queued: the test stores the rows itself
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        url = f"/api/jobs/{job['id']}/rows"
+        self.assertEqual(self.client.get(url).json(), {"job_id": job["id"], "label": job["label"], "rows": []})
+        for count in (1, 2, 5):  # with batches of 2: a part of one, exactly one, and three
+            with self.subTest(rows=count):
+                stored = [{"index": index, "case_label": 'n = 4, "\u015f"'} for index in range(count)]
+                for row in stored:
+                    manager.store.add_row(job["id"], row["index"], row)
+                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(manager.store, "load_rows", side_effect=AssertionError("parsed the rows")):
+                    reply = self.client.get(url)
+                self.assertEqual(reply.headers["content-type"], "application/json")
+                self.assertEqual(reply.json(), {"job_id": job["id"], "label": job["label"], "rows": stored})
+
+    def test_a_number_json_has_no_word_for_is_null_in_the_rows_reply(self):
+        # json.dumps stores Infinity and NaN as bare words, which a browser's JSON parser refuses.
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        for index, value in enumerate((float("inf"), float("-inf"), float("nan"), "Infinity", 1.5)):
+            manager.store.add_row(job["id"], index, {"index": index, "timeout": value})
+
+        def refuse(word):
+            raise AssertionError(f"not JSON: {word}")
+
+        rows = json.loads(self.client.get(f"/api/jobs/{job['id']}/rows").text, parse_constant=refuse)["rows"]
+        self.assertEqual([row["timeout"] for row in rows], [None, None, None, "Infinity", 1.5])
+
+    def benchmark_with_rows(self, all_params):
+        """A queued benchmark whose rows the test stores itself, one for each entry of `all_params`."""
+        manager = self.client.app.state.manager
+        with mock.patch.object(manager, "_schedule"):
+            job = self.submit("benchmark", {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]})
+        rows = [
+            BenchmarkRow(index, index, "n_queens", f'n = 4, "{index}"', params, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80).to_dict()
+            for index, params in enumerate(all_params)
+        ]
+        for row in rows:
+            manager.store.add_row(job["id"], row["index"], row)
+        return job, rows
+
+    def test_a_csv_is_built_in_batches_off_the_event_loop_and_its_text_does_not_change(self):
+        # #624: a CSV of a very large benchmark held up every other request, Stop included.
+        first, first_rows = self.benchmark_with_rows([{"size": 4}] * 4 + [{"size": 4, "late": 1}])
+        second, second_rows = self.benchmark_with_rows([{"other": 2, "size": 4}] * 2)
+        empty, _ = self.benchmark_with_rows([])
+        for job, rows in ((first, first_rows), (second, second_rows)):
+            for row in rows:
+                row["benchmark_label"] = job["label"]
+        on_the_loop = []
+        run_values = export._run_values
+
+        def recorded(*args):
+            try:
+                asyncio.get_running_loop()
+                on_the_loop.append(True)
+            except RuntimeError:  # a pool thread has no loop
+                on_the_loop.append(False)
+            return run_values(*args)
+
+        cases = (
+            (f"/api/jobs/{first['id']}/export.csv", first_rows, f"{first['label']}_benchmark.csv"),
+            (f"/api/export.csv?jobs={first['id']},{second['id']}", first_rows + second_rows, f"benchmark_{first['label']}_{second['label']}.csv"),
+            (f"/api/jobs/{empty['id']}/export.csv", [], f"{empty['label']}_benchmark.csv"),
+            ("/api/export.csv?jobs=", [], "benchmark_empty.csv"),
+        )
+        for url, rows, filename in cases:
+            with self.subTest(url=url):
+                expected = export.rows_to_csv(rows)
+                on_the_loop.clear()
+                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch("sat_core.export._run_values", side_effect=recorded):
+                    reply = self.client.get(url)
+                self.assertEqual(on_the_loop, [False] * len(rows))
+                self.assertEqual(reply.text, expected)
+                self.assertEqual(reply.headers["content-type"], "text/csv; charset=utf-8")
+                self.assertEqual(reply.headers["content-disposition"], f'attachment; filename="{filename}"')
+
+    def test_a_csv_of_a_benchmark_deleted_before_the_download_starts_is_a_404_not_an_empty_file(self):
+        job, _ = self.benchmark_with_rows([{"size": 4}])
+        manager = self.client.app.state.manager
+        row_texts = manager.store.row_texts
+        for path in (f"/api/jobs/{job['id']}/export.csv", f"/api/export.csv?jobs={job['id']}"):
+            with self.subTest(path=path):
+                kept = dict(manager.jobs)
+
+                def read_then_delete(job_id):
+                    yield from row_texts(job_id)
+                    manager.jobs.pop(job_id)
+
+                with mock.patch.object(manager.store, "row_texts", side_effect=read_then_delete):
+                    self.assertEqual(self.client.get(path).status_code, 404)
+                manager.jobs.update(kept)
 
     def test_cancel_a_running_job(self):
         job = self.submit(

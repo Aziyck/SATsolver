@@ -75,6 +75,17 @@ describe("the details of a benchmark run", () => {
     expect(screen.queryAllByLabelText(/^Queen at/)).toHaveLength(0);
   });
 
+  it.each([
+    ["graph_coloring", "graph", { too_large: true, edge_count: 9000 }, /too many to draw/],
+    ["n_queens", "queens", { size: 65 }, /are not drawn/],
+  ] as const)("does not say that the input is shown when the %s box cannot draw it", (key, view, visual, note) => {
+    open(row({ problem: key, status: "SAT", decoded: null }), view, visual);
+
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.getByText(/has no stored answer/)).toBeTruthy();
+    expect(screen.queryByText(/input is shown/i)).toBeNull();
+  });
+
   it("leaves the reason to the checks when the decoder failed", () => {
     open(row({ problem: "n_queens", status: "SAT", decoded: null, verified: false, check_errors: ["decoding failed: boom"] }), "queens", { size: 4 });
 

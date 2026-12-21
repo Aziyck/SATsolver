@@ -112,7 +112,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
                 otherwise no answer means the server dropped a large one (MAX_ROW_DECODED_CHARS) or the benchmark predates them. */}
             {row.status === "SAT" && !row.decoded && !row.check_errors.some((error) => error.startsWith("decoding failed")) ? (
               <Text size="sm" c="dimmed" mb="xs">
-                This run has no stored answer: it was too large to keep, or the benchmark is older than stored answers. The input is shown without a solution.
+                This run has no stored answer: it was too large to keep, or the benchmark is older than stored answers.
               </Text>
             ) : null}
             {caseQuery.isLoading ? (

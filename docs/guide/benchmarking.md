@@ -246,6 +246,79 @@ around d = 4.7; the SAT share chart shows the drop.
 Generated puzzles of size 4, 9 and 16 with 30% and 50% givens, seeds 1..3,
 CDCL against DPLL.
 
+### Encoding presets (eight presets, tag `encodings`)
+
+These presets compare the encodings of one problem with each solver on the
+same instances (thesis research question RQ2). Each problem has two presets:
+CDCL and DPLL, which run once (a second run gives a deterministic solver
+nothing new), and WalkSAT and ProbSAT, each listed five times with the solver
+seeds 1 to 5 (local search needs several seeds). The entries are named
+`WalkSAT seed 1` to `ProbSAT seed 5`; group them by solver to compare the two
+algorithms. All eight use 1 repeat, a 30 s limit and the DPLL cap of the
+other presets.
+
+| Preset | Problem and encoding field | Sizes | Cases | Runs |
+|---|---|---|---|---|
+| `encodings_queens_complete` | N-Queens, `amo_encoding` (5 choices) | n = 16, 24, 32, 48 | 20 | 40 |
+| `encodings_queens_local` | N-Queens, `amo_encoding` | n = 12, 16, 20, 24 | 20 | 200 |
+| `encodings_sudoku_complete` | Sudoku, `amo_encoding` | generated 9x9 and 16x16, 40% givens, seeds 1..5 | 50 | 100 |
+| `encodings_sudoku_local` | Sudoku, `amo_encoding` | the same | 50 | 500 |
+| `encodings_hamiltonian_complete` | Hamiltonian Path, `amo_encoding` | G(n,p), n = 12, 16, 20, 24, p = 0.3, seeds 1..5 | 100 | 200 |
+| `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 100 | 1,000 |
+| `encodings_graphs_complete` | Clique and Independent Set, `set_encoding` (`slots`, `counter`) | G(n,p), n = 20, 30, 40, p = 0.5, k = 5, 7, seeds 1..5 | 120 | 240 |
+| `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 120 | 1,200 |
+
+The five `amo_encoding` choices are `pairwise`, `sequential`, `commander`,
+`product` and `binary`. Clique and Independent Set run on exactly the same
+graphs, as in the graph suite.
+
+- N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Clique and
+  Independent Set on random graphs give SAT and UNSAT cases. Local search can
+  never finish an UNSAT case: it ends with UNKNOWN. Report the two apart.
+- The local-search presets use solver seeds, not repeats. A repeat of a case
+  that has a seed derives a new instance seed (see the notes at the top of
+  `sat_core/benchmark.py`), so it would run on other graphs and puzzles. With
+  solver seeds, every run of a local-search preset uses the same instances as
+  the complete-solver preset, and every run can be reproduced. Every encoding
+  of one instance sees the same graph or puzzle.
+- Generated Sudoku puzzles can have many solutions, which hides the effect of
+  the encoding. The 16x16 size shows it best.
+
+**How the sizes were chosen.** A pilot run on PyPy 7.3.19 (Python 3.10) with
+one worker, a 30 s limit and DPLL capped at 10 s checked each grid, with
+seeds 1 to 3 (Hamiltonian Path) or 1 to 2 (Sudoku, graphs). The rule: the
+slowest solver reaches the limit on some cases but not on all, and not every
+run ends in milliseconds, because then overhead decides the times. Two pilots
+ran at the same time on a 4-core machine, so the times are only a rough guide.
+
+- **N-Queens, complete.** CDCL needs 0.1 to 0.9 s up to n = 32 and 0.3 to
+  3.3 s at n = 48. DPLL needs 2 to 3 s at n = 24 and reaches its 10 s cap
+  for all five encodings from n = 32. At n = 8 every run took under 0.05 s,
+  so the sizes start at 16.
+- **N-Queens, local.** Every local-search run ended in under 1.5 s, with SAT
+  or UNKNOWN, because it used up its tries before the limit. At n = 8 every
+  run was SAT. The SAT share of the pilot runs falls with the size: 9 of 10
+  at n = 12, 6 of 10 at n = 16, 4 of 10 at n = 20, 3 of 10 at n = 24.
+- **Sudoku.** CDCL needs 0.07 to 0.7 s. DPLL needs under 0.1 s at 9x9. At
+  16x16 it needs under 0.3 s on seed 1 and reaches the cap on seed 2, for
+  all five encodings. WalkSAT and ProbSAT solved 9x9 with some encodings and
+  16x16 only with `pairwise`.
+- **Hamiltonian Path.** At p = 0.3, n = 8 and 12 give UNSAT for some seeds.
+  CDCL needs 0.03 to 1.1 s up to n = 24. DPLL reached its cap on 7 of 15
+  runs at n = 20 and on 5 of 15 at n = 24. At n = 20 and 24 local search
+  ended with UNKNOWN on some SAT cases.
+- **Clique and Independent Set.** A first grid (p = 0.3, n = 20, 40, 60,
+  k = 4, 6) had 3 of 48 CDCL runs above 1 s, so most runs ended in
+  milliseconds. A grid with p = 0.5, n = 40 and 60, k = 8 to 12 was too hard:
+  CDCL with `slots` reached the limit on every n = 40 case, while `counter`
+  needed under 0.6 s. The chosen grid (p = 0.5, n = 20, 30, 40, k = 5, 7) has
+  8 of 48 CDCL runs above 1 s and 1 run at the limit (`slots`, n = 40).
+  CDCL with `counter` needed under 0.3 s on every case, and DPLL finished
+  every run (under 1.7 s).
+
+The thesis runs of these presets wait for #139 and #140, which change the
+times measured through the PyPy child. The presets themselves do not change.
+
 ## Reading results
 
 - **Status first, time second.** A fast `UNKNOWN` is not a fast answer.

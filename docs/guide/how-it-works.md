@@ -487,7 +487,11 @@ the token of the job.
 Code never reads a flag alone. It calls `stop_requested(token)`, which
 checks everything at once: the cancel flag, the deadline, the skip flag, and
 the same for the parent token. The deadline check compares the time since
-the run started with its timeout. When the answer is yes,
+the token was made with its timeout. `run_solver` makes the token after it
+counts the variables of the formula, just before the solver starts. So the
+time limit covers the solver, and a run that ends as `TIMEOUT` reports an
+`elapsed` that is not shorter than its limit, apart from the moment between
+the two clocks. When the answer is yes,
 `cancellation_status(token)` names the reason, in this order: `TIMEOUT`,
 `CANCELLED`, `SKIPPED`.
 
@@ -530,7 +534,7 @@ What each of the three does:
   Skip through a counter instead of a flag
   ([Parallel benchmark runs](#parallel-benchmark-runs)).
 - **A timeout** is not a flag. It is a deadline that the token calculates
-  from the start of the run, so nobody has to set anything. A benchmark
+  from the start of the solver, so nobody has to set anything. A benchmark
   gives each run its own deadline, and a limit rule can make it shorter.
 
 The time of a run comes from the solver. Each solver reads the clock
@@ -610,7 +614,7 @@ the wrong tool:
   pipes, so the parent is the only holder. The lifeline depends on that.
 - **A solver that never asks the token.** The watchdogs still work, but Stop
   and the deadline do not. There are two fallbacks. The parent kills a
-  solver child on Stop, or `KILL_MARGIN_SECONDS` (1 s) after its deadline. A
+  solver child on Stop, or `KILL_MARGIN_SECONDS` (4 s) after its deadline. A
   solver in the job process ends with its process, `CANCEL_GRACE_SECONDS`
   (3 s) after a Stop.
 

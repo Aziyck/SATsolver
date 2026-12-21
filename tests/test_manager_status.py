@@ -17,14 +17,16 @@ import sys
 import tempfile
 import threading
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
 from sat_core.models import BenchmarkRow
+from sat_core.params import ParamError
 from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import START_RETRY_SECONDS, JobManager
-from sat_web.store import Store, stored_params
+from sat_web.store import ROW_BATCH, Store, stored_params
 
 WEB_SOURCES = sorted((Path(__file__).resolve().parents[1] / "sat_web").glob("*.py"))
 
@@ -488,11 +490,11 @@ class RowMemoryTests(ManagerCase):
         self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
         self.manager._finalize(job, 0)
 
-        first = self.manager.rows(job)
+        first = list(self.manager.rows(job))
 
         self.assertEqual(job.row_count, 3)
         self.assertEqual([row["index"] for row in first], [0, 1, 2])
-        self.assertEqual(self.manager.rows(job), first)
+        self.assertEqual(list(self.manager.rows(job)), first)
         self.assertFalse(hasattr(job, "rows"))
 
     def test_one_row_of_a_benchmark_is_read_alone(self):
@@ -535,7 +537,7 @@ class RowBatchTests(ManagerCase):
 
     def test_a_row_is_stored_while_the_rows_are_read_and_each_row_comes_once_in_order(self):
         with self.during_the_read(lambda: self.manager.store.add_row(self.job.id, 5, {"index": 5})):
-            rows = self.manager.rows(self.job)
+            rows = list(self.manager.rows(self.job))
 
         # Row 5 can be in the answer only when the read was still going on when it was stored.
         self.assertEqual([row["index"] for row in rows], [0, 1, 2, 3, 4, 5])
@@ -544,7 +546,7 @@ class RowBatchTests(ManagerCase):
         self.job.status = "done"
         with self.during_the_read(lambda: self.manager.delete(self.job.id)):
             with self.assertRaises(KeyError):
-                self.manager.rows(self.job)
+                list(self.manager.rows(self.job))
 
     def test_a_reply_never_closes_or_goes_on_with_another_job_after_a_delete(self):
         # A closed list would look complete; a new J1 could add its own rows to the old one's.
@@ -619,6 +621,74 @@ class CsvReplyTests(ManagerCase):
         self.manager.delete(self.job.id)
         with self.assertRaises(KeyError):
             list(pieces)
+
+
+class ExportEstimateTests(ManagerCase):
+    """#629: the size estimate reads the rows one by one, then only the sampled ones again."""
+
+    ROWS = 2 * ROW_BATCH + 100
+
+    def setUp(self):
+        super().setUp()
+        self.job = self.manager.submit("benchmark", {"problems": ["n_queens"]}, "t")
+        self.job.status, self.job.result = "done", {"cnf_features_version": 1}
+        self.store_rows(self.job)
+
+    def store_rows(self, job):
+        row = BenchmarkRow(0, 0, "n_queens", "n = 4", {"size": 4}, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80).to_dict()
+        rows = [(job.id, n, json.dumps({**row, "index": n, "case_index": n, "cnf_sha256": f"{n:064x}"})) for n in range(self.ROWS)]
+        self.manager.store._db.executemany("INSERT INTO rows (job_id, idx, data) VALUES (?, ?, ?)", rows)
+
+    def estimate(self):
+        return self.manager.export_estimate({"jobs": [self.job.id], "files": ["instances"]})
+
+    def test_it_never_holds_more_than_one_batch_of_rows(self):
+        class Params(dict):  # counted in place of the row: a copy of the row ({**row}) keeps them alive too
+            __hash__ = object.__hash__  # so that a WeakSet can hold it
+
+        parse, alive, most = json.loads, weakref.WeakSet(), []
+
+        def loads(text):
+            value = parse(text)
+            if "case_index" in value:
+                value["params"] = Params(value["params"])
+                alive.add(value["params"])
+                most.append(len(alive))
+            return value
+
+        with mock.patch("sat_web.store.json.loads", side_effect=loads):
+            result = self.estimate()
+
+        self.assertEqual((result["runs"], result["formulas"]), (self.ROWS, self.ROWS))
+        self.assertGreaterEqual(len(most), self.ROWS)
+        self.assertLessEqual(max(most), ROW_BATCH)
+
+    def refused_when_deleted_before(self, name, renumbered=False):
+        """The estimate fails when the benchmark is deleted just before the manager's method `name` runs."""
+
+        original = getattr(self.manager, name)
+
+        def delete_first(*args):
+            if self.manager.jobs.get(self.job.id) is self.job:
+                self.manager.delete(self.job.id)
+                if renumbered:
+                    self.manager.reset_numbering()
+                    self.store_rows(self.job_in("done"))
+            return original(*args)
+
+        with mock.patch.object(self.manager, name, side_effect=delete_first):
+            with self.assertRaises(ParamError) as caught:
+                self.estimate()
+        self.assertIn("was deleted while the estimate was being made", caught.exception.errors["jobs"])
+
+    def test_a_benchmark_deleted_during_the_read_is_refused(self):
+        self.refused_when_deleted_before("rows")
+
+    def test_a_benchmark_deleted_before_the_sample_is_read_is_refused(self):
+        self.refused_when_deleted_before("row")
+
+    def test_a_new_job_under_the_same_number_does_not_lend_its_rows_to_the_sample(self):
+        self.refused_when_deleted_before("row", renumbered=True)
 
 
 class StoredParamsTests(unittest.TestCase):

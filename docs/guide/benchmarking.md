@@ -548,8 +548,10 @@ are always in) and the fingerprint of the snapshot.
 - **The size estimate.** `estimate_export()` in `sat_core/export.py` gives the
   size of each file, and of the job's snapshot, before the export starts
   (`POST /api/exports/estimate`, [API](api.md)). It rebuilds no case. It
-  measures `runs.csv`, `instances.csv` and `manifest.json` on a sample of at
-  most 200 lines, writes the dictionary as the export does, and computes each
+  goes through the rows one by one and does not keep them
+  ([How it works](how-it-works.md#persistence)). It measures `runs.csv`,
+  `instances.csv` and `manifest.json` on a sample of at most 200 lines, writes
+  the dictionary as the export does, and computes each
   CNF file from the counts of its entry in the features table, at the
   benchmark's features version as the snapshot reads it (the newest entry
   when that one holds an error): the header, the

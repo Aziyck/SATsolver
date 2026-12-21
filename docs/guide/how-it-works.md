@@ -903,14 +903,21 @@ at a time (`JobManager.csv_reply`). It reads the rows twice. The header has
 one column for each parameter of any row, so the first read collects the
 parameters (`stored_params` in `sat_web/store.py`). The second read makes the
 lines and sends them batch by batch. Both reads run in the endpoint thread
-pool, not on the event loop. The export dialog parses all the rows at once
-(`JobManager.rows`), and a very large benchmark still holds up the server for
-a moment there.
+pool, not on the event loop.
+
+The size estimate of the export dialog also goes through the rows one batch
+at a time (`JobManager.export_estimate`). It keeps the place of each row, the
+size of each formula and the parameter names, not the rows. Then it chooses
+its sample and reads only those rows again, at most 200 for `runs.csv` and
+200 for `instances.csv`. The sample is chosen after the read, because
+`instances.csv` has one line per distinct formula, and their number is known
+only then.
 
 When a benchmark is deleted during a read, the request fails. It never gives
 a part of the rows as if they were all. A CSV request answers 404 during the
 first read. During the second read the connection ends early, and the browser
-shows a failed download.
+shows a failed download. An estimate answers 422 and names the deleted
+benchmark.
 
 A parallel benchmark stores its rows out of order. So a read during such a
 run can miss a row that arrives after the read has passed its index. The

@@ -37,7 +37,7 @@ from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, default_
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
-from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, ExportSource, estimate_export, parse_export_request
+from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, parse_export_request
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.params import ParamError, ParamField
 from sat_core.presets import all_presets
@@ -643,22 +643,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """The size of each file of an extended export, for the dialog. It rebuilds no case and starts no job."""
 
         normalized = parse_export_request(body.model_dump())
-        manager = manager_of(request)
-
-        def work() -> dict[str, Any]:
-            sources = []
-            # The export job's own check (JobManager.submit calls it too): the same refusals and the same lines.
-            for line in manager.export_sources(normalized):
-                try:
-                    # From the store, like the Results page's /rows: the server keeps no rows in memory (#104, #578).
-                    rows = manager.rows(manager.get(line["id"]))
-                except KeyError:
-                    raise ParamError({"jobs": f"J{line['id']} was deleted while the estimate was being made"}) from None
-                sources.append(ExportSource(line["label"], line["id"], line["request"], line["cnf_features_version"], rows, line["environment"]))
-            # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
-            return estimate_export(sources, manager.cnf_features, normalized["files"])
-
-        return await run_in_threadpool(work)
+        return await run_in_threadpool(manager_of(request).export_estimate, normalized)
 
     @app.post("/api/problems/{key}/preview")
     async def preview(key: str, body: ParamsBody) -> dict[str, Any]:

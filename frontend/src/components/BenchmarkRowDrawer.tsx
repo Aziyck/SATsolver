@@ -70,6 +70,8 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
                 .filter(([name]) => name !== "problem" && name !== "benchmark")
                 .map(([name, value]) => ({ label: name, value: formatValue(value) })),
               { label: "Repeat", value: row.repeat },
+              // As text: a seed is typed on the Solve page without thousands separators.
+              ...(row.solver_seed == null ? [] : [{ label: "Solver seed", value: String(row.solver_seed) }]),
               { label: "CNF variables", value: row.variables },
               { label: "CNF clauses", value: row.clauses },
               { label: "Time limit", value: row.timeout === null ? "none" : formatSeconds(row.timeout) },

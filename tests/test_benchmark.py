@@ -613,6 +613,38 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(len(parallel), 16)
         self.assertEqual(key(parallel), key(sequential))
 
+    def test_parallel_runs_have_the_solver_seeds_and_the_work_of_sequential_runs(self):
+        # Without a benchmark seed: the workers must use the one the job drew, not draw their own.
+        budget = {"max_tries": 2, "max_flips": 200}
+        plan = parse_request(request(
+            problems=["random_3sat"],
+            segments=[{"variables": 20, "ratio": "3, 6", "mode": "random", "seed": "1..2"}],
+            solvers=[
+                # The default search of CDCL does not read its seed; with random branching a wrong seed shows.
+                {"solver": "cdcl", "options": {"branching": "random"}},
+                "dpll",
+                {"solver": "walksat", "options": {**budget, "random_seed": 1}},
+                {"solver": "probsat", "options": budget},
+            ],
+            repeats=3,
+            workers=2,
+        ))
+        parallel = run_benchmark(plan)
+        # On the job's own plan: one built from plan.normalized, as the workers build theirs, would share its mistakes.
+        sequential = run_benchmark(dataclasses.replace(plan, workers=1))
+
+        def key(rows):
+            counts = ("conflicts", "decisions", "flips")
+            return sorted(
+                (row.index, row.repeat, row.solver, row.solver_seed, row.status, [row.stats.get(name) for name in counts])
+                for row in rows
+            )
+
+        self.assertEqual(len(parallel), 48)
+        self.assertEqual(key(parallel), key(sequential))
+        self.assertEqual({row.solver for row in parallel if row.solver_seed is None}, {"dpll"})
+        self.assertEqual({row.status for row in parallel} - {"SAT", "UNSAT", "UNKNOWN"}, set())
+
     def test_cancel_stops_a_parallel_benchmark(self):
         token = RunToken()
         events = []

@@ -1153,9 +1153,23 @@ class SolverChildTests(ApiTestCase):
     BENCHMARK = {
         "problems": ["random_3sat"],
         "segments": [{"variables": 20, "ratio": "3, 5", "seed": 1}],
-        # Seeded, or the local search takes a different path on every run.
-        "solvers": ["cdcl", "dpll", {"solver": "walksat", "options": {"random_seed": 1}}],
+        "solvers": ["cdcl", "dpll", "walksat"],
         "repeats": 1,
+    }
+    # Every way a run gets its solver seed (RPT-2): from the entry or from the benchmark, and for a later repeat.
+    # CDCL reads its seed only with a random choice, so it runs with one and with its defaults; the budget ends local search on the UNSAT cases.
+    SEEDED = {
+        "problems": ["random_3sat"],
+        "segments": [{"variables": 20, "ratio": "3, 6", "mode": "random", "seed": 1}],
+        "solvers": [
+            "cdcl",
+            {"solver": "cdcl", "options": {"branching": "random"}},
+            "dpll",
+            {"solver": "walksat", "options": {"max_tries": 2, "max_flips": 200, "random_seed": 1}},
+            {"solver": "probsat", "options": {"max_tries": 2, "max_flips": 200}},
+        ],
+        "repeats": 2,
+        "seed": 7,
     }
     # Cases that run for minutes: only a stop ends them.
     ENDLESS = {
@@ -1174,16 +1188,18 @@ class SolverChildTests(ApiTestCase):
         self.pretend_pypy_is_available()
 
     def outcomes(self, interpreter=None):
-        """(status, work) of the solve job, then (index, solver, status, work) of each benchmark row, sequential and with workers 2."""
+        """(status, work) of the solve job, then (index, solver, solver seed, status, work) of each benchmark row, sequential and with workers 2."""
         choice = {"interpreter": interpreter} if interpreter else {}
         detail = self.wait(self.submit("solve", {**self.SOLVE, **choice})["id"])
         self.assertEqual(detail["status"], "done", detail["error"])
         found = {"solve": [(detail["result"]["status"], work(detail["result"]["stats"]))]}
         for workers in (1, 2):
-            detail = self.wait(self.submit("benchmark", {**self.BENCHMARK, **choice, "workers": workers})["id"])
+            detail = self.wait(self.submit("benchmark", {**self.SEEDED, **choice, "workers": workers})["id"])
             self.assertEqual(detail["status"], "done", detail["error"])
             rows = self.client.get(f"/api/jobs/{detail['id']}/rows").json()["rows"]
-            found[f"workers {workers}"] = sorted((row["index"], row["solver"], row["status"], work(row["stats"])) for row in rows)
+            found[f"workers {workers}"] = sorted(
+                (row["index"], row["solver"], row["solver_seed"], row["status"], work(row["stats"])) for row in rows
+            )
         return found
 
     def test_a_solve_job_and_benchmarks_give_the_same_results_through_the_child(self):
@@ -1198,8 +1214,10 @@ class SolverChildTests(ApiTestCase):
 
         found = self.outcomes("pypy")
 
-        self.assertEqual(len(expected["workers 1"]), 6)
-        self.assertNotIn("ERROR", {row[2] for row in expected["workers 2"]})
+        self.assertEqual(len(expected["workers 1"]), 20)
+        self.assertEqual({run[1] for run in expected["workers 1"] if run[2] is None}, {"dpll"})
+        self.assertNotIn("ERROR", {run[-2] for run in expected["workers 2"]})
+        self.assertEqual(expected["workers 2"], expected["workers 1"])
         self.assertEqual(found, expected)
 
     def test_the_setting_reaches_solve_jobs_benchmarks_and_pool_workers(self):

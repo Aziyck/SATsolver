@@ -30,6 +30,7 @@ from sat_core.runtime import (
     EVENT_PLAN,
     EVENT_PROGRESS,
     EVENT_RESULT,
+    EVENT_LOG,
     EVENT_ROW,
     RunToken,
 )
@@ -429,6 +430,18 @@ class SolverSeedTests(unittest.TestCase):
                 self.assertEqual(seeds, seeds[:3] * 4)
                 # The derived seeds are for their run only.
                 self.assertEqual(plan.solvers[0].options["random_seed"], seed)
+
+    def test_the_log_line_of_a_run_names_its_solver_seed(self):
+        events = []
+        raw = self.seeded_request(solvers=[self.LOCAL, "dpll"], segments=[{"variables": 20, "ratio": 3, "seed": 1}])
+
+        rows = run_benchmark(parse_request(raw), event_callback=events.append)
+
+        lines = [event.message for event in events if event.type == EVENT_LOG and event.message.startswith("Solving with")]
+        self.assertEqual(
+            lines,
+            [f"Solving with {row.solver_label} (run seed {row.solver_seed})..." if row.solver == "walksat" else "Solving with DPLL..." for row in rows],
+        )
 
     def test_no_two_repeats_of_a_case_share_a_seed(self):
         # 1000 is the most repeats a request may have; hashing each repeat on its own gave seed 588 a pair.

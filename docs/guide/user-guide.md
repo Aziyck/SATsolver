@@ -423,7 +423,9 @@ benchmark and keeps the rows so far.
   none, as when a time limit stops it at once). A `SKIPPED` or `CANCELLED` run is
   never marked. The detail panel shows the same list. Charts and the CSV
   export leave out what a run lacks.
-  Click a row (or press Enter on it) for details: parameters,
+  Click a row (or press Enter on it) for details: parameters, the
+  **Solver seed** of a run that has one (the line that starts the run in the
+  **Log** tab names it too),
   the **CNF features** of the case's formula (as on the Solve page; a run
   of a benchmark from before the features has none), statistics, the solver's settings for that run
   (**Random seed** is the seed the run used), checks, and buttons to

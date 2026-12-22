@@ -92,6 +92,11 @@ solutions, so the cases differ only in their CNF.
   - DPLL has no such option, so its rows have `null`. A skipped run has
     `null` too.
 
+  The log line that starts a run names the seed (`Solving with WalkSAT (run
+  seed 5)...`). To repeat that run, open its case in Solve. Then choose the same
+  solver, set the options and the time limit that the run details show, and type
+  the seed in **Random seed**.
+
   A request without a benchmark seed gets a random one when the benchmark
   starts. The job stores that seed, so a rerun gives the same solver seeds.
   CDCL uses its seed only with *Random* branching or *Random* phase: with the

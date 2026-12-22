@@ -818,7 +818,8 @@ def run_solver(
             return result(status, elapsed)
         return result(line["status"], line["elapsed"], line["solution"], line["stats"], line["error"])
 
-    emit(event_callback, EVENT_LOG, f"Solving with {name}...")
+    seed = parsed.get("random_seed")
+    emit(event_callback, EVENT_LOG, f"Solving with {name}{'' if seed is None else f' (run seed {seed})'}...")
     started = time.perf_counter()
     try:
         with collector_skips_formula():

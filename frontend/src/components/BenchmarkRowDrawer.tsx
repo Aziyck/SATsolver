@@ -23,6 +23,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
     queryFn: () => api.rowCase(sourceJob, row!.index),
     enabled: row !== null,
     staleTime: Infinity,
+    retry: false, // a refused row stays refused: show the reason at once
   });
   const problem = catalog.problems.find((item) => item.key === row?.problem);
   const solverSpec = catalog.solvers.find((item) => item.key === row?.solver);
@@ -123,7 +124,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
               <AnswerView view={problem.result_view} visual={caseQuery.data.instance.visual} decoded={row.decoded} />
             ) : (
               <Text size="sm" c="dimmed">
-                Could not rebuild this case{own ? "" : " (it belongs to another run)"}.
+                Could not rebuild this case{own ? "" : " (it belongs to another run)"}.{caseQuery.error ? ` ${caseQuery.error.message}` : ""}
               </Text>
             )}
           </Paper>

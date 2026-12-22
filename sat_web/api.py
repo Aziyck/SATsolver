@@ -39,6 +39,7 @@ from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, parse_export_request
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
+from sat_core.models import OLD_REPEAT_RULE, made_under_old_repeat_rule
 from sat_core.params import ParamError, ParamField
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
@@ -845,6 +846,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def _rebuild_case(request: Request, job: Job, stored: dict[str, Any], row: dict[str, Any] | None):
         if row is None:
             raise HTTPException(404, "Row not found")
+        if made_under_old_repeat_rule(row):
+            raise HTTPException(409, OLD_REPEAT_RULE)
         # Cases do not depend on solvers: options a solver has since lost cannot fail this. Validating
         # every case would parse every formula of the benchmark (#260): list them unchecked, then read
         # and build only this row's.

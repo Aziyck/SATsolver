@@ -539,6 +539,9 @@ Cancel, skip and rerun return a job summary.
 
 The two row endpoints rebuild the case from the saved request, reading and
 parsing only that row's formula; when that file is missing they return 409.
+They also return 409 for a row made under the old repeat rule: its `repeat` is
+above 1 and it has no `solver_seed` key
+([ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)).
 
 Only `instance.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both

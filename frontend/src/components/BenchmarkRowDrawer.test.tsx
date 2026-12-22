@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import type { ElementDefinition } from "cytoscape";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "../api/client";
 import type { BenchmarkRequest, BenchmarkRow, ProblemSpec, ResultView, RowCase } from "../api/types";
 import { CATEGORICAL } from "../lib/palette";
 import { catalog } from "../test/catalog";
@@ -68,6 +69,10 @@ const nodeData = () => drawn.elements.filter((element) => !("source" in element.
 const edgeData = () => drawn.elements.filter((element) => "source" in element.data).map((element) => element.data);
 
 describe("the details of a benchmark run", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("explains why a SAT run without a stored answer shows only the input", () => {
     open(row({ problem: "n_queens", status: "SAT", decoded: null }), "queens", { size: 4 });
 
@@ -163,6 +168,18 @@ describe("the details of a benchmark run", () => {
 
     expect(screen.getByText("Repeat")).toBeTruthy();
     expect(screen.queryByText("Solver seed")).toBeNull();
+  });
+
+  it("says why the server does not rebuild the case, and keeps Open in Solve disabled", async () => {
+    const run = row({ problem: "n_queens", repeat: 2 });
+    const rowCase = vi.spyOn(api, "rowCase").mockRejectedValue(new ApiError(409, "This row was made under the old repeat rule."));
+    renderWithApp(
+      <RowDrawer row={run} missing={[]} jobId={JOB} request={REQUEST} catalog={catalog({ problems: [problem("n_queens", "queens")] })} onClose={() => {}} />,
+    );
+
+    expect(await screen.findByText(/This row was made under the old repeat rule\./)).toBeTruthy();
+    expect(rowCase).toHaveBeenCalledWith(JOB, run.index);
+    expect(screen.getByRole("button", { name: "Open in Solve" })).toHaveProperty("disabled", true);
   });
 
   it("marks the chosen vertices of an Independent Set answer", () => {

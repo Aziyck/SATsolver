@@ -996,9 +996,10 @@ partial ZIP.
 
 If CNF files are requested, the exporter rebuilds each case and compares hashes. A
 match produces the file. A mismatch or rebuild error omits that case's file, sets
-cnf_match to false for its runs and records it in mismatched_cases. If no CNF
-files were requested, cnf_match is blank. Match a formula to its runs using
-cnf_sha256 and cnf_features_version. Several runs of one formula belong in
+cnf_match to false for its runs and records it in mismatched_cases. A case with a
+repeat above 1 from before runs had a solver seed is not rebuilt and counts as a
+mismatch. If no CNF files were requested, cnf_match is blank. Match a formula to
+its runs using cnf_sha256 and cnf_features_version. Several runs of one formula belong in
 runs.csv, while formula-level analyses can use instances.csv.
 
 CSV field map. The keys of solver statistics are in section 09, problem parameters
@@ -1325,8 +1326,9 @@ deserves investigation. Preserve the two rows and the CNF.
 
 I cannot see a solution. Open a SAT row in Runs and scroll to Answer. Check
 verification, saved decoded data and drawing limits. An older missing input file
-can prevent rebuilding the case. Open in Solve creates the opportunity for a fresh
-solve. It cannot recover the exact original assignment after that assignment was
+can prevent rebuilding the case. A row with a repeat above 1 from before runs had
+a solver seed is never rebuilt, and Answer says so. Open in Solve creates the
+opportunity for a fresh solve. It cannot recover the exact original assignment after that assignment was
 discarded.
 
 The chart looks empty. Check whether the chosen solver reports that statistic,

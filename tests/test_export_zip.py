@@ -168,6 +168,31 @@ class MismatchTests(ZipCase):
         self.assertEqual({r["cnf_match"] for r in self.runs() if r["case"] == "2"}, {"False"})
         self.assertIn("manifest.json", self.names())
 
+    def test_a_row_made_under_the_old_repeat_rule_is_a_mismatch_and_its_case_is_not_built(self):
+        # RPT-5 (#602). Case 0: repeat 2 without the key. Case 1: repeat 1 without it. Case 2: repeat 2 with null.
+        rows = copy.deepcopy(ROWS)
+        for row in rows:
+            if row["case_index"] in (0, 2):
+                row["repeat"] = 2
+            if row["case_index"] in (0, 1):
+                del row["solver_seed"]
+            if row["case_index"] == 2:
+                row["solver_seed"] = None
+        built = []
+
+        def build(case):
+            built.append(case.index)
+            return get_problem(case.problem).build(case.params).clauses
+
+        self.export([source(rows=rows)], build_case=build)
+        self.assertEqual(built, [1, 2, 3])
+        [listed] = self.manifest()["mismatched_cases"]
+        self.assertEqual((listed["case"], listed["rebuilt_sha256"]), (1, None))
+        self.assertEqual(listed["stored_sha256"], [ROWS[0]["cnf_sha256"]])
+        self.assertIn("made under the old repeat rule", listed["error"])
+        self.assertEqual({run["case"] for run in self.runs() if run["cnf_match"] == "False"}, {"1"})
+        self.assertEqual(len(self.cnf_names()), CASES - 1)
+
     def test_a_request_that_cannot_be_read_any_more_mismatches_all_its_cases_and_not_the_others(self):
         broken = copy.deepcopy(STORED_REQUEST)
         broken["segments"][0]["no_such_field"] = 1

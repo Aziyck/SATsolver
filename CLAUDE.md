@@ -37,61 +37,17 @@
   sessions; the cloud environment must allow the host `cdn.playwright.dev`,
   or the hook warns and the install is retried next session); the pin stays
   at a version whose Chromium installs on the CI's `ubuntu-latest`.
-- To check a UI change by eye: start the server on a temp data dir, create
-  jobs with `curl -X POST localhost:<port>/api/jobs` (same body as the UI),
-  and take the screenshots with `frontend/e2e/screenshot.mjs`
-  (`frontend/AGENTS.md`). A flow that needs clicks first starts from a copy
-  of `screenshot.mjs`, which imports the pinned Playwright. For a pull
-  request, `scripts/screenshots.py pair` shoots `main` and `HEAD` in one
-  command, saves and commits the images and prints the `## Screenshots`
-  section; `--setup <file.json>` makes the data a page needs (a finished
-  benchmark: `scripts/screenshot_setups/finished_benchmark.json`) and
-  `--script <file.mjs>` runs a click script (`frontend/AGENTS.md`). A change
-  that is truly not visible writes `No visible change: <reason>` in the
-  section instead of images. Mantine's SegmentedControl
-  and Switch hide their inputs: click `label[for$="-<value>"]`, or the
-  switch role with `{ force: true }`.
-- A push to `main` starts three workflows: "CI" (the tests), "pages build
-  and deployment" and "Pull request conflicts" (`AGENTS.md`). Check "CI". A push that changes `docs/plans/*.md` also
-  starts "Plan issues", which makes the issues of an accepted plan
-  (`AGENTS.md`, after "Before you finish").
 - Run `python`, not `python3`: in Git Bash on Windows `python3` can be WSL's
   Python, which sees the repository as `/mnt/e/...` and fails on Windows paths.
 - Line endings: git stores LF and converts on checkout (`.gitattributes`), and
   Edit keeps a file's own endings. Edit files with Edit; a CRLF rule from a
   parent folder's `CLAUDE.md` does not apply here.
-- GitHub issues from a cloud session (tested 2026-11-30, MIG-4; the session
-  needs no setup in `.claude/hooks/session-start.sh`):
-  - `gh` is installed and its REST calls (`gh api`) work with the session's
-    own access. `gh auth status` calls the token invalid; ignore it.
-  - GraphQL is refused (HTTP 403), so `gh issue ...`, `gh pr ...` (also
-    `gh pr checkout`), `gh label ...`, `gh search` and `gh api graphql`
-    fail. The skills name the REST forms (F22); for anything else, these
-    are tested. Keep `{owner}/{repo}` literal, `gh api` fills it in from
-    the git remote:
-    - list open issues, pull requests left out (the endpoint returns both):
-      `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`
-    - only those with a label, filtered here (the `labels=` query parameter
-      returned nothing for a labelled issue):
-      `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title)"'`
-    - add a label: `gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`;
-      remove one: `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20medium"`
-      (a space in the name is `%20`)
-    - read one issue and its comments: `gh api repos/{owner}/{repo}/issues/N`
-      and `.../issues/N/comments`
-    - create: `gh api repos/{owner}/{repo}/issues -f title=... -f body=...`
-    - comment: `gh api repos/{owner}/{repo}/issues/N/comments -f body=...`
-    - close: `gh api -X PATCH repos/{owner}/{repo}/issues/N -f state=closed -f state_reason=not_planned`
-      (`completed` for done)
-    - dependencies and sub-issues, read: `.../issues/N/dependencies/blocked_by`
-      and `.../issues/N/sub_issues`; written with an issue's `id`, not its
-      number (`ISSUE-FORMAT.md` in `to-issues`; tested from a local session
-      in MIG-5, not yet from a cloud session)
-  - Pull requests and their review threads: see
-    `.claude/skills/write-plan/REVIEW.md` (tested 2026-11-30, F22).
-  - What a session posts shows under the owner's account, so a comment ends
-    with the footer the session's instructions give. `do-item` stops and
-    names the problem when it cannot read the issue.
+- GitHub from a cloud session: only REST works (`gh api`). `gh issue`, `gh pr`
+  and every other GraphQL call is refused. The skills give the calls they
+  need; the rest are in [`docs/guide/github.md`](docs/guide/github.md).
+- What a session posts on GitHub shows under the owner's account. So every
+  comment and review reply starts with `**Claude:** `, and ends with the footer
+  when the session's instructions give one.
 
 ## Difficulty and models
 

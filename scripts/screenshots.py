@@ -9,7 +9,8 @@
 the same paths and setup, saves docs/images/<issue>-<what>-before.png and
 `-after.png`, commits those files, and prints the `## Screenshots` section.
 It prints the size of each image, and leaves out and flags a pair with the
-same bytes: such a page shows no change (or the address is wrong). When the
+same bytes: such a page shows no change (or the address is wrong). A page whose
+numbers change on each run (times) never gives the same bytes. When the
 change is truly not visible, write `No visible change: <reason>` in the
 section instead (scripts/check_pull_request.py).
 
@@ -20,7 +21,8 @@ other than HEAD gets a temporary `git worktree`; HEAD is the working tree.
 a ref other than HEAD is kept in <git common dir>/wizsat-screenshot-builds/<commit>
 and reused by every worktree of the clone (the newest five stay, and none used
 in the last hour is removed). The build of HEAD is skipped when frontend/dist is
-fresh, by the check `python -m sat_web` uses.
+fresh, by the check `python -m sat_web` uses. A ref with another
+package-lock.json gets its own `npm ci`.
 
 `--setup` names a JSON list of steps that run on each server before the shots
 (a page that needs data), for example scripts/screenshot_setups/finished_benchmark.json:
@@ -30,13 +32,13 @@ fresh, by the check `python -m sat_web` uses.
 `--script` runs a click script in place of frontend/e2e/screenshot.mjs. It gets
 the same arguments (`[--dark] <url> <out-dir> <path>...`) and writes one PNG
 per path, named `01-...png`, `02-...png`, in the order of the paths. Keep it
-under frontend/ so it imports the pinned Playwright.
+in frontend/e2e/ (copy screenshot.mjs there) so it imports the pinned Playwright.
 
 In Git Bash, set MSYS_NO_PATHCONV=1 so a path such as `/jobs` stays as typed.
 
 `print` reads docs/images/<issue>-<what>-before.png and `-after.png`, which
 must be committed, and prints one address line and one `| Before | After |`
-table per pair, each image linked by the commit that added it. The optional
+table per pair, each image linked by the last commit that changed it. The optional
 `<what>=<path>` arguments give the address of a pair; without one the line
 shows the file label.
 """

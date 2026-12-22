@@ -54,7 +54,7 @@ the change, and `## Evidence`, nothing else.
    of `do-item` step 2 with
    `python scripts/screenshots.py pair <N> <what>=<address>... [--setup <file.json>] [--script <file.mjs>]`
    (`--setup` makes the data a page needs, `--script` clicks first;
-   `frontend/AGENTS.md` gives the options). It shoots `main` and this
+   `python scripts/screenshots.py --help` gives the options). It shoots `main` and this
    branch, commits `docs/images/<N>-<what>-before.png` and
    `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
    the commit, then paste the section as printed: one address line and one

@@ -25,8 +25,7 @@ python -m unittest discover -s tests     # Python tests
 python scripts/benchmark_cdcl.py         # smoke-run every solver
 python scripts/solver_timings.py         # time the solvers on a fixed set (docs/guide/performance.md)
 python scripts/child_cost.py [PYTHON]    # what the solver child process costs per run
-python scripts/screenshots.py pair <issue> <what>=<path>...  # shoot main and HEAD, save the images, print the PR section (frontend/AGENTS.md)
-python scripts/screenshots.py shoot main <dir> <path>...  # screenshots of one ref; "print <issue>" writes the PR section
+python scripts/screenshots.py --help     # before and after screenshots for a pull request
 python scripts/compact_db.py             # shrink output/wizsat.db after deleting jobs (server stopped)
 WIZSAT_SOLVER_PYTHON=<pypy>              # tell the server where PyPy is; a job runs on it with "interpreter": "pypy" (README)
 python scripts/mutation_sample.py <file.py ...>  # do the tests catch small bugs? (minutes; run alone)
@@ -172,10 +171,11 @@ needs a routine edit.
 | benchmark engine, presets, CSV (`sat_core/benchmark.py`, `export.py`, `parallel.py`, `presets.py`) | `docs/guide/benchmarking.md` |
 | server, jobs, storage, events (`sat_web/`, `sat_core/jobs.py`, `runtime.py`) | `docs/guide/architecture.md` when a part, layer, rule's home, status or database column changes; `docs/guide/how-it-works.md` for how it behaves; `docs/guide/api.md` for endpoints, JSON and events |
 | a page or a component (`frontend/src/`) | `docs/guide/user-guide.md`; "Frontend" in `docs/guide/how-it-works.md` if the structure changed |
-| launcher, settings, dependencies, CI | `README.md`, this file |
+| launcher, settings, dependencies | `README.md`, this file |
+| a GitHub workflow (`.github/workflows/`) | `docs/guide/github.md`; `README.md` ("GitHub workflows"); "Before you finish" here when a check is added or removed |
 | the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
-| a term's meaning, or a new term | `GLOSSARY.md`; when a term is renamed, rename it in the open issues that use it (search them with the REST call in `CLAUDE.md`) |
+| a term's meaning, or a new term | `GLOSSARY.md`; when a term is renamed, rename it in the open issues that use it (list them with the call in `docs/guide/github.md`) |
 | the workflow | `docs/plans/README.md` |
 | the issue format or the labels | `.claude/skills/to-issues/ISSUE-FORMAT.md` and the labels' descriptions on GitHub |
 | `docs/report/` | thesis material: edit only when the owner asks |
@@ -207,38 +207,11 @@ needs a routine edit.
 State a result only from output you have just seen: "tests pass" means the
 command ran in this session after the last edit.
 
-CI (`.github/workflows/ci.yml`) runs the same checks on every push to `main`
-and on pull requests: lint and Python tests on Ubuntu (3.10, 3.13) and Windows
-(3.12); the solver agreement tests under PyPy 3.10 and one API test with
-the solvers in a PyPy child (`WIZSAT_TEST_SOLVER_PYTHON`); the frontend
-checks, then the end-to-end tests.
-
-The "Pull request check" workflow (`.github/workflows/pr-check.yml`) runs
-`scripts/check_pull_request.py` on every pull request. A diff changes what a
-user sees when it changes a non-test `.tsx` or `.css` file under
-`frontend/src/`, or a non-test file under `frontend/src/processes/`. Then the
-check needs a `## Screenshots` section with a Before and an After image, or
-the line `No visible change: <reason>` with a reason (the check prints it). The
-check also needs the title `<ID> (#N): ...` when the issue title starts with
-an ID.
-
-The "Pull request conflicts" workflow (`.github/workflows/pr-conflicts.yml`)
-runs `scripts/conflicting_pull_requests.py` on every push to `main`. GitHub
-sends no event when a pull request becomes unmergeable. So the script comments
-on each open pull request into `main` whose `mergeable` is `false`, once for
-each branch head. The comment reaches a subscribed session as a pull request event, and
-the close step of `do-item` says what to do with it.
-
-Two more workflows run Claude Code with the `CLAUDE_CODE_OAUTH_TOKEN`
-secret. "Plan issues" (`.github/workflows/plan-issues.yml`) runs on a push
-to `main` that changes `docs/plans/*.md`: when
-`scripts/plans_without_issues.py` names a plan whose header says
-`Issues: none yet`, it starts itself again as a manual run (the action
-refuses the push event), and that run calls the `to-issues` skill on each
-plan, which creates the issues and commits the header change; otherwise it
-stops before Claude starts. "Run workflow" in the Actions tab starts the
-same manual run. "Claude Code" (`.github/workflows/claude.yml`) answers an `@claude`
-mention in an issue or pull request from a user with write access.
+CI runs the same checks on every pull request and every push to `main`.
+[`docs/guide/github.md`](docs/guide/github.md) describes each GitHub workflow
+and gives the `gh` calls that work in a cloud session. Read it when a workflow
+fails or comments, before you open a pull request without the `write-pr`
+skill, and before a `gh` call that no skill gives.
 
 ## Conventions
 

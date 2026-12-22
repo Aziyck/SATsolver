@@ -211,12 +211,15 @@ baseline, the tests pass and the conflicts column matches it.
    Stop hook asks for one) stays in it. Its reply starts with the model it
    ran on; check that it is the one in `CLAUDE.md`. If the
    agent is unavailable, says `REVIEW FAILED`, or ran on another model, ask
-   the owner to run `/code-review <level>` on that model and wait for the
-   findings. For a closing task, send `reviewer` the plan's base commit and
+   the owner to run
+   `/code-review <level> --include-nits --include-pre-existing` on that model
+   and wait for the findings. For a closing task, send `reviewer` the plan's base commit and
    paths too (`docs/plans/README.md`, "Closing a plan"), so it reviews the
    plan's whole change. Check each finding against the code: fix the ones that hold,
-   file a holding one outside this item as a new finding, and list the rest
-   with the reason for `write-pr`. The reviewer puts findings about files
+   a `nit` too, file a holding one outside this item as a new finding, and
+   list the rest with the reason for `write-pr`. A `pre_existing` finding is
+   outside this item, also in a changed file, unless this change made it
+   worse. The reviewer puts findings about files
    the diff does not change under `Outside this change`. Fix one there that
    this item's change caused, such as a caller it broke. File the others
    that hold through the `to-issues` skill, each as a standalone issue that

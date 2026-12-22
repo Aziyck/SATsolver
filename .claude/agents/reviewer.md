@@ -27,8 +27,11 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    these are the changed files. Write the whole diff to a patch file outside
    the repository: `git diff <base> > <file>`, with `<file>` in your
    scratchpad folder (`mkdir -p` it first). Run the `code-review` skill
-   through the Skill tool at the level named in your instructions (`medium`
-   or `high`). Pass the path of the patch file as its target. Pass no commit
+   through the Skill tool with the arguments
+   `<level> --include-nits --include-pre-existing <file>`. `<level>` is the
+   level named in your instructions (`medium` or `high`), and `<file>` is the
+   path of the patch file. Without the two options the skill leaves out its
+   small findings and the bugs older than the change (#643). Pass no commit
    ID, branch name or range (#487). The skill reads a commit ID as "review
    that one commit", which is already on `main`. A range leaves out the
    uncommitted changes. When the skill's reply shows that it read another
@@ -36,7 +39,10 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
    reviewed differ from `git diff --name-only <base>`: the skill is at
    fault and the review is not whole. The files its findings name do not
    show this: a changed file with no finding was still read, and a finding
-   under `Outside this change` is normal. At a fault, put a
+   under `Outside this change` is normal. An empty list of findings is not a
+   fault, nor is a short list of used tools: the list of tools can leave out
+   the calls that read the patch file (#643). When the reply does not show
+   what the skill read, say so in one line, without the heading. At a fault, put a
    `Review tool fault` heading right after the `Model:` line (#553). Under
    it, name the files the skill reviewed, the changed files and the target
    that was passed. Then review the missing files from `git diff <base>`
@@ -69,7 +75,9 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
      hard trigger file.
 7. Return `code-review`'s findings unchanged: every finding with its
    severity, file, line, summary and failure scenario, leaving out nothing it
-   reported. Put the list of changed files from step 3 before them. A finding
+   reported, however small: the sending session decides which ones to fix. A
+   finding with no severity label is `important`; the others are `nit` or
+   `pre_existing`. Put the list of changed files from step 3 before them. A finding
    whose file is not in the list of changed files goes under the heading
    `Outside this change`, after the others. Keep it whole: some are real
    bugs. The heading is absent when every finding is in the list.

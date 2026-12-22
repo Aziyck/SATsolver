@@ -1763,9 +1763,9 @@ class ManifestImportTests(ApiTestCase):
         missing = self.read({"benchmarks": benchmarks})
         self.assertEqual(missing.status_code, 422)
         self.assertIn("format_version", missing.json()["detail"])
-        newer = self.read({"format_version": 2, "benchmarks": benchmarks})
+        newer = self.read({"format_version": 3, "benchmarks": benchmarks})
         self.assertEqual(newer.status_code, 422)
-        self.assertEqual(newer.json()["detail"], "This file was made by a newer WizSAT (format 2). Update WizSAT to load it.")
+        self.assertEqual(newer.json()["detail"], "This file was made by a newer WizSAT (format 3). Update WizSAT to load it.")
 
     def test_a_file_that_is_not_a_manifest_gets_one_message(self):
         for body in ({"format_version": 1}, {"format_version": 1, "benchmarks": {}}, [1, 2], "text"):

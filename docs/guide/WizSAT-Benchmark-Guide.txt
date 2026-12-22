@@ -1021,6 +1021,11 @@ case_label
 repeat
   Repeat number of the case, from 1.
 
+solver_seed
+  The random seed the run of the solver used; empty for a solver without a random
+  seed, a skipped run, a case whose encoding failed and a run stored before the
+  seed was recorded.
+
 solver
   Solver key, such as cdcl or walksat.
 

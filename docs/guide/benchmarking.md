@@ -381,6 +381,7 @@ Every benchmark exports the same format, whatever the problem:
 | `case_label` | readable case description |
 | *one column per parameter* | the case's parameter values (`variables`, `ratio`, `mode`, `seed`, `nodes`, ...). A parameter whose name collides with a base column gets a `param_` prefix; so does a parameter named like a prefixed one (`param_status`), so no header repeats. A row made before a parameter existed has an empty cell for it, and an export of such rows only has no column for it; for an encoding field, both mean the default |
 | `repeat` | repeat number |
+| `solver_seed` | the random seed the run of the solver used. The cell is empty for a solver without a random seed (DPLL), for a skipped run, for a case whose encoding failed, and for a row stored before the seed was recorded |
 | `solver`, `solver_label` | solver key and its label in this benchmark (`CDCL (VSIDS)`) |
 | `status` | SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED or ERROR |
 | `expected` | SAT/UNSAT when known by construction, else empty |
@@ -404,7 +405,10 @@ Every benchmark exports the same format, whatever the problem:
 The statistic columns are the entries of `STAT_SPECS`
 (`sat_core/solver_registry.py`) marked `csv`, in the order of that list.
 
-The six machine columns come last, after `error`, so no older column moves.
+Read the columns by name, not by position: a new column such as `solver_seed`
+moves the columns after it.
+
+The six machine columns come last, after `error`.
 They repeat the job's recorded environment on every row, so a file that
 joins benchmarks from different machines still says which row ran where. A
 cell is empty when the fact could not be read, and all six are empty for a
@@ -604,7 +608,7 @@ what each key means:
 | Key | Meaning |
 |---|---|
 | `_comment` | free text for the reader; the import ignores it |
-| `format_version` | `1`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
+| `format_version` | `1` or `2`; the import reads both in the same way. An export and **Save as manifest** write `2`, since `runs.csv` has the column `solver_seed`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
 | `benchmarks` | the list of benchmarks; each one is a line of the import list |
 | `label` | the name in the list, and the title of the builder when `request.title` is blank |
 | `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |

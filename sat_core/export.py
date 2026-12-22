@@ -52,6 +52,7 @@ BASE_COLUMNS = (
     "problem",
     "case_label",
     "repeat",
+    "solver_seed",
     "solver",
     "solver_label",
     "status",
@@ -64,9 +65,9 @@ BASE_COLUMNS = (
     "timeout",
     "rule",
 )
-# After "error", so no column that was there before moves. One set of cells per
-# row, not header comments: the file stays a valid CSV, and benchmarks from
-# different machines can share it (docs/plans/done/run-metadata.md).
+# Last, after "error". One set of cells per row, not header comments: the file
+# stays a valid CSV, and benchmarks from different machines can share it
+# (docs/plans/done/run-metadata.md).
 MACHINE_COLUMNS = ("python", "cpu", "cores", "ram_gb", "os", "wizsat_commit")
 
 # Extended export. A feature key that is already a column (cnf_variables, cnf_clauses) is written
@@ -153,6 +154,7 @@ def _run_values(
     values += [_csv_value(params.get(name, "")) for name in param_names]
     values += [
         data["repeat"],
+        _csv_value(data.get("solver_seed")),
         data["solver"],
         data["solver_label"],
         data["status"],
@@ -330,9 +332,10 @@ def _csv_value(value: Any) -> Any:
 
 # Raised when a column or a file of the zip is added, removed or redefined, and described in
 # FORMAT_CHANGES. The manifest carries it as `format_version`.
-EXPORT_FORMAT_VERSION = 1
+EXPORT_FORMAT_VERSION = 2
 FORMAT_CHANGES: tuple[tuple[int, str], ...] = (
     (1, "First version: runs.csv, instances.csv, manifest.json, dictionary.json, README.md and the cnf folder."),
+    (2, "runs.csv has the column solver_seed after repeat: the random seed the run used."),
 )
 
 
@@ -419,6 +422,7 @@ _OWN_COLUMNS: tuple[Column, ...] = (
     Column("problem", "text", "", _RUN, "Problem key, such as random_3sat or graph_coloring."),
     Column("case_label", "text", "", _RUN, "Readable description of the case."),
     Column("repeat", "integer", "", _RUN, "Repeat number of the case, from 1."),
+    Column("solver_seed", "integer", "", _RUN, "The random seed the run of the solver used; empty for a solver without a random seed, a skipped run, a case whose encoding failed and a run stored before the seed was recorded."),
     Column("solver", "text", "", _RUN, "Solver key, such as cdcl or walksat."),
     Column("solver_label", "text", "", _RUN, "Label of the solver entry in this benchmark, such as CDCL (VSIDS); it names the solver options."),
     Column("status", "text", "", _RUN, "Outcome of the run: " + ", ".join(STATUSES) + ". UNKNOWN is never UNSAT."),

@@ -795,7 +795,8 @@ export const benchmarkRow = {
       ]
     ]
   },
-  "cnf_sha256": "a996c644dc81ed7ff21bf74a299f9316a6e145fde099611fe17aa4ac791fe105"
+  "cnf_sha256": "a996c644dc81ed7ff21bf74a299f9316a6e145fde099611fe17aa4ac791fe105",
+  "solver_seed": 1943584586
 } satisfies BenchmarkRow;
 
 export const manifestImport = {

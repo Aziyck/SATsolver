@@ -131,14 +131,14 @@ entries give 144 runs. Multiple grids contribute their own totals. Conditional
 fields and a graph suite can change simple multiplication. The Plan case count
 already includes repeats.
 
-Seeds and repeat numbers. A problem seed controls generated inputs. Repeat 1 uses
-the case seed. Later repeats derive seeds deterministically for problems with an
-active seed field. A blank grid seed falls back to the benchmark seed. When the
-benchmark seed is blank, the engine chooses one and records it. A fixed manual
-graph, DIMACS file or N-Queens board has the same input on later repeats. A
-solver's Random seed controls search choices separately. Set it explicitly to
-reproduce randomized search. To measure run-to-run time variation on identical
-data, hold the input and search seeds fixed across jobs and record both.
+Seeds and repeat numbers. A problem seed controls generated inputs. A blank grid
+seed falls back to the benchmark seed. When the benchmark seed is blank, the
+engine chooses one and records it. Every repeat of a case has the same input. For
+more instances, use a wider seed range. A solver's Random seed controls search
+choices separately. Repeat 1 uses the seed you set there, and later repeats derive
+theirs from it. When you leave it blank, each run gets a seed derived from the
+benchmark seed, the case and the repeat number. Each row records the seed of its
+run as solver_seed. DPLL has no such seed.
 
 Solver entries. Add or remove entries under Solvers. To vary an algorithm setting,
 add the same solver twice, change one setting, and give each a distinct label. Set

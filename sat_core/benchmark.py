@@ -19,9 +19,10 @@ grid, and which solvers to run on every generated instance:
   Several segments let one benchmark cover grids that are not rectangular.
 - Several graph problems may be listed together (a "graph suite"): they share
   the graph fields, so every problem sees exactly the same graphs.
-- repeats re-run each case; repeat r > 1 derives a fresh seed from the case
-  seed, so repeats are independent samples. Repeat 1 keeps the typed seed, so
-  any row can be reproduced on the Solve page.
+- repeats run each case again on the same formula. Each run of a solver with a
+  random_seed option gets its own solver seed, derived so that the same request
+  gives the same seeds, and its row records it (run_options, ADR 0019). More
+  instances come from a wider seed range.
 - The same solver may appear several times with different options (to
   compare heuristics); each entry gets its own label.
 - rules cap the timeout of, or skip, a solver once the formula has at least
@@ -64,7 +65,7 @@ from sat_core.runtime import (
     emit,
     skip_requested,
 )
-from sat_core.seeds import fresh_seed, repeat_seed
+from sat_core.seeds import fresh_seed, solver_run_seed
 from sat_core.solver_registry import LOG_LEVELS, SOLVER_PYTHON_ENV, get_solver, options_summary, parse_interpreter, run_solver
 
 
@@ -386,18 +387,16 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
             except ParamError as exc:
                 raise _prefixed(f"segments.{segment_index}", exc) from None
 
-        def with_seed(spec: ProblemSpec, params: dict[str, Any], repeat: int) -> dict[str, Any]:
-            if not spec.has_visible_seed(params):
-                return params
-            seed = params.get("seed")
-            seed = base_seed if seed is None else seed
-            return {**params, "seed": repeat_seed(seed, repeat)}
+        def with_seed(spec: ProblemSpec, params: dict[str, Any]) -> dict[str, Any]:
+            if spec.has_visible_seed(params) and params.get("seed") is None:
+                return {**params, "seed": base_seed}
+            return params
 
         if len(specs) == 1:
             spec = specs[0]
             for params in expanded[0]:
                 for repeat in range(1, repeats + 1):
-                    case_params = with_seed(spec, params, repeat)
+                    case_params = with_seed(spec, params)
                     cases.append(BenchmarkCase(0, spec.key, case_params, repeat, segment_index, spec.case_label(case_params)))
         else:
             # Group by graph so every problem runs on a graph before moving on.
@@ -409,7 +408,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
                 for repeat in range(1, repeats + 1):
                     for problem_index, params in members:
                         spec = specs[problem_index]
-                        case_params = with_seed(spec, params, repeat)
+                        case_params = with_seed(spec, params)
                         cases.append(BenchmarkCase(0, spec.key, case_params, repeat, segment_index, spec.case_label(case_params)))
 
         # Stops a huge grid early. parse_cases counts one run per case, the
@@ -562,6 +561,15 @@ def limits_for(plan: BenchmarkPlan, solver: str, size_variables: int) -> tuple[b
             timeout = rule.seconds
             applied.append(rule.describe())
     return False, timeout, (applied[-1] if applied else None)
+
+
+def run_options(plan: BenchmarkPlan, case: BenchmarkCase, solver: SolverRun) -> dict[str, Any]:
+    """The options of one run: the entry's own, with the run's seed for a solver that has random_seed."""
+
+    if not any(field.name == "random_seed" for field in get_solver(solver.solver).fields):
+        return solver.options
+    seed = solver_run_seed(solver.options.get("random_seed"), plan.seed, case.params, case.repeat)
+    return {**solver.options, "random_seed": seed}
 
 
 def _row(case, instance, spec, solver, index, **values) -> BenchmarkRow:
@@ -725,10 +733,11 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
             add(_row(case, instance, spec, solver, index, status=STATUS_SKIPPED, rule=rule_text, timeout=timeout, cnf_sha256=cnf_sha256))
             continue
 
+        options = run_options(plan, case, solver)
         result = run_solver(
             instance.clauses,
             solver.solver,
-            solver.options,
+            options,
             timeout=timeout,
             log_level=plan.log_level,
             event_callback=event_callback,
@@ -760,6 +769,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
                 error=result.error,
                 decoded=_small(verdict.decoded),
                 cnf_sha256=cnf_sha256,
+                solver_seed=None if result.status == STATUS_SKIPPED else options.get("random_seed"),
             )
         )
 

@@ -11,7 +11,8 @@ the buttons and screens, see the [user guide](user-guide.md#benchmarks).
 | **case** | one parameter combination, such as `n=100 r=4.25 Planted SAT seed=7` |
 | **grid** (segment) | a set of parameter values; its cases are all combinations of them |
 | **run** | one solver on one case (one row in the results and the CSV) |
-| **repeat** | running every case again; repeat 1 uses the case's own seed, later repeats derive new seeds |
+| **repeat** | running the same instance again with a new solver seed |
+| **solver seed** | the random seed that one run of a solver used (`solver_seed` on its row) |
 | **limit rule** | "cap solver X at S seconds" or "skip solver X" once a formula reaches N variables |
 
 The number of runs is `cases x repeats x solvers`. The plan panel shows it
@@ -73,10 +74,28 @@ solutions, so the cases differ only in their CNF.
   problem on it. Clique and Independent Set, for example, are compared on
   identical graphs.
 - **Reproducible cases.** Every generated case has a seed. A grid whose seed
-  is left blank uses the benchmark seed. Repeat 1 uses the case's seed as is,
-  so **Open in Solve** on any row rebuilds exactly the instance that was
-  measured; later repeats derive their seeds from it, so rerunning the
+  is left blank uses the benchmark seed. So **Open in Solve** on any row
+  rebuilds exactly the instance that was measured, and rerunning the
   benchmark gives the same cases again.
+- **Repeats run the same instance.** Every repeat of a case has the same
+  formula and the same `cnf_sha256`. Only the solver seed changes. For more
+  instances, use a wider seed range in the grid (`1..20`), not more repeats.
+- **Reproducible runs.** Each run of a solver with the `random_seed` option
+  (CDCL, WalkSAT, ProbSAT) gets a solver seed, and its row records the seed as
+  `solver_seed` (`solver_run_seed` in `sat_core/seeds.py`):
+  - A solver entry with its own random seed uses that seed for repeat 1. Each
+    later repeat derives a seed from it and the repeat number.
+  - A solver entry without one gets a seed derived from the benchmark seed,
+    the case parameters and the repeat number. The place of the entry in the
+    solver list does not matter. Two such entries get the same seed on the
+    same case and repeat.
+  - DPLL has no such option, so its rows have `null`. A skipped run has
+    `null` too.
+
+  A request without a benchmark seed gets a random one when the benchmark
+  starts. The job stores that seed, so a rerun gives the same solver seeds.
+  CDCL uses its seed only with *Random* branching or *Random* phase: with the
+  default options, every repeat makes the same search.
 - **Checked answers.** Every SAT model is checked against the clauses, the
   decoded answer is checked by the problem's own rules, and generators that
   know the answer (planted SAT, forced UNSAT, N-Queens) record the expected
@@ -278,12 +297,10 @@ graphs, as in the graph suite.
 - N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Clique and
   Independent Set on random graphs give SAT and UNSAT cases. Local search can
   never finish an UNSAT case: it ends with UNKNOWN. Report the two apart.
-- The local-search presets use solver seeds, not repeats. A repeat of a case
-  that has a seed derives a new instance seed (see the notes at the top of
-  `sat_core/benchmark.py`), so it would run on other graphs and puzzles. With
-  solver seeds, every run of a local-search preset uses the same instances as
-  the complete-solver preset, and every run can be reproduced. Every encoding
-  of one instance sees the same graph or puzzle.
+- The local-search presets list each solver once per solver seed. Every run
+  can be reproduced, and every encoding of one instance sees the same graph or
+  puzzle. Except for N-Queens, whose sizes differ, the local-search preset
+  uses the same instances as the complete-solver preset.
 - Generated Sudoku puzzles can have many solutions, which hides the effect of
   the encoding. The 16x16 size shows it best.
 

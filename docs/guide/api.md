@@ -484,12 +484,14 @@ Benchmark rows: `{"job_id", "label", "rows": [BenchmarkRow, ...]}`. A row has
 `index`, `case_index`, `problem`, `case_label`, `params`, `repeat`, `solver`,
 `solver_label`, `status`, `elapsed`, `variables`, `clauses`,
 `size_variables`, `expected`, `verified`, `check_errors`, `stats`, `timeout`,
-`rule`, `error`, `decoded` and `cnf_sha256`. `cnf_sha256` is the CNF hash of
+`rule`, `error`, `decoded`, `cnf_sha256` and `solver_seed`. `cnf_sha256` is the CNF hash of
 the case's formula, the same on every row of a case, skipped rows included;
 its features are read with
 [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256). It is `null`
 when the case's encoding failed or its features failed, and absent on rows
-stored before the features. A run of a benchmark whose `measure_memory` is
+stored before the features. `solver_seed` is the random seed the run used. It
+is `null` for a solver without the `random_seed` option and for a skipped run,
+and absent on rows stored before the key existed. A run of a benchmark whose `measure_memory` is
 `true` goes through the solver child and has `baseline_memory_mb` and
 `peak_memory_mb` in its `stats`, measured in that child (absent when the
 platform cannot report memory); the rows of any other benchmark have no memory

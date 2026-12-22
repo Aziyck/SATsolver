@@ -83,7 +83,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
                 Solver settings
               </Text>
               {entry && entry.solver === row.solver ? (
-                <SolverSettingsTable spec={solverSpec} options={entry.options} />
+                <SolverSettingsTable spec={solverSpec} options={entry.options} used={{ random_seed: row.solver_seed }} />
               ) : (
                 <Text size="sm" c="dimmed">
                   This run belongs to {row.benchmark_label}; open that benchmark's Setup tab for its settings.

@@ -1,9 +1,10 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import type { ElementDefinition } from "cytoscape";
 import { describe, expect, it, vi } from "vitest";
 import type { BenchmarkRequest, BenchmarkRow, ProblemSpec, ResultView, RowCase } from "../api/types";
 import { CATEGORICAL } from "../lib/palette";
 import { catalog } from "../test/catalog";
+import { field } from "../test/fields";
 import { row } from "../test/rows";
 import { renderWithApp } from "../test/render";
 import { RowDrawer } from "./BenchmarkRowDrawer";
@@ -119,6 +120,30 @@ describe("the details of a benchmark run", () => {
     expect(screen.getByText("Answer")).toBeTruthy();
     const queens = screen.getAllByLabelText(/^Queen at/).map((cell) => cell.getAttribute("aria-label"));
     expect(queens).toEqual(["Queen at row 1, column 2", "Queen at row 2, column 4", "Queen at row 3, column 1", "Queen at row 4, column 3"]);
+  });
+
+  it.each([
+    ["the derived seed of a repeat of a seeded entry", 3, 99, "99", "1 of 1 options changed"],
+    ["the derived seed of an entry without one, not as a change", null, 99, "99", "Every option at its default"],
+    ["a seed of 0", null, 0, "0", "Every option at its default"],
+    ["the entry's own value for a run that has no seed", 3, null, "3", "1 of 1 options changed"],
+  ])("shows in the solver settings %s", (_what, entrySeed, solver_seed, shown, changed) => {
+    const solver = { key: "walksat", title: "WalkSAT", complete: false, summary: "", description: "", fields: [field({ name: "random_seed", label: "Random seed", kind: "seed", default: null, optional: true })] };
+    const run = row({ problem: "n_queens", solver: "walksat", solver_seed });
+    renderWithApp(
+      <RowDrawer
+        row={run}
+        missing={[]}
+        jobId={JOB}
+        request={{ ...REQUEST, solvers: [{ solver: "walksat", options: { random_seed: entrySeed } }] }}
+        catalog={catalog({ problems: [problem("n_queens", "queens")], solvers: [solver] })}
+        onClose={() => {}}
+      />,
+      { queryData: [[["case", JOB, run.index], null]] },
+    );
+
+    expect(within(screen.getByText("Random seed").closest("tr")!).getByText(shown)).toBeTruthy();
+    expect(screen.getByText(new RegExp(changed))).toBeTruthy();
   });
 
   it("marks the chosen vertices of an Independent Set answer", () => {

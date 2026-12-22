@@ -195,7 +195,7 @@ does not stop the others.
 A file that this server cannot read as a manifest gets 422 with one message
 in `detail`, and no list: a body that is not JSON, a missing or invalid
 `format_version`, a `format_version` above the server's export format ("This
-file was made by a newer WizSAT (format 2). Update WizSAT to load it."), or
+file was made by a newer WizSAT (format 3). Update WizSAT to load it."), or
 no `benchmarks` list.
 
 ### `GET /api/cnf-features/{sha256}`

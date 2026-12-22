@@ -63,6 +63,7 @@ def fixed_rows() -> list:
             stats={"decisions": 5, "conflicts": 2, "propagations": 40},
             timeout=30.0,
             rule="cap CDCL at 10 s",
+            solver_seed=0,
         ),
         BenchmarkRow(
             index=1,
@@ -80,6 +81,7 @@ def fixed_rows() -> list:
             verified=None,
             stats={"tries": 3, "flips": 900, "best_unsatisfied": 1},
             error='gave up, "no luck"\nsecond line',
+            solver_seed=1734528811,
         ),
     ]
     dicts = [
@@ -110,6 +112,16 @@ class ExportTests(unittest.TestCase):
         if os.environ.get("WIZSAT_RECORD_GOLDEN") == "1":
             GOLDEN.write_text(text, encoding="utf-8", newline="")
         self.assertEqual(text, GOLDEN.read_text(encoding="utf-8"))
+
+    def test_the_solver_seed_follows_the_repeat_and_is_empty_when_the_row_has_none(self):
+        # Seed 0 is a seed. A null (DPLL, a skipped run) and a row stored before the key are both an empty cell.
+        seeded, _, without_key = fixed_rows()
+        rows = [seeded, {**without_key, "solver_seed": 1734528811}, {**without_key, "solver_seed": None}, without_key]
+        text = rows_to_csv(rows)
+        header = next(csv.reader(io.StringIO(text)))
+
+        self.assertEqual(header[header.index("repeat") + 1], "solver_seed")
+        self.assertEqual([row["solver_seed"] for row in csv.DictReader(io.StringIO(text))], ["0", "1734528811", "", ""])
 
     def test_every_row_carries_the_machine_it_ran_on(self):
         table = list(csv.DictReader(io.StringIO(rows_to_csv(fixed_rows()[:2], environment=ENVIRONMENT))))

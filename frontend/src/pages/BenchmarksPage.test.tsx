@@ -85,10 +85,10 @@ describe("Import manifest", () => {
   });
 
   it("shows the 422 message, the newer-version one included, and no list", async () => {
-    const message = "This file was made by a newer WizSAT (format 2). Update WizSAT to load it.";
+    const message = "This file was made by a newer WizSAT (format 3). Update WizSAT to load it.";
     stubServer({ status: 422, body: { detail: message } });
     renderPage();
-    pickFile('{"format_version": 2, "benchmarks": []}');
+    pickFile('{"format_version": 3, "benchmarks": []}');
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(message);

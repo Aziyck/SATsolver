@@ -205,7 +205,7 @@ class ManifestTests(ZipCase):
     def test_it_holds_the_fields_of_the_plan(self):
         self.export([source("J1", 1), source("J2", 2, version=2)], fingerprint="a" * 64, commit="deadbee")
         manifest = self.manifest()
-        self.assertEqual(manifest["format_version"], 1)
+        self.assertEqual(manifest["format_version"], 2)
         self.assertEqual(manifest["wizsat_commit"], "deadbee")
         self.assertEqual(manifest["fingerprint"], "a" * 64)
         self.assertRegex(manifest["exported_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")

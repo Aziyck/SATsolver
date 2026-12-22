@@ -267,6 +267,10 @@ class FilesAndReadmeTests(unittest.TestCase):
             self.assertIn(f"Version {version}", text)
             self.assertIn(change, text)
 
+    def test_the_newest_format_change_is_the_current_version_and_version_2_names_the_solver_seed_column(self):
+        self.assertEqual(FORMAT_CHANGES[-1][0], EXPORT_FORMAT_VERSION)
+        self.assertIn("solver_seed", dict(FORMAT_CHANGES)[2])
+
     def test_a_pipe_in_a_meaning_does_not_break_the_readme_table(self):
         class Pipe(ProblemSpec):
             key = "pipe"

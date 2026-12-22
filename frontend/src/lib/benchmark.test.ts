@@ -130,7 +130,7 @@ describe("benchmark drafts", () => {
     // Through a JSON file, as the download and the import read it.
     const manifest = JSON.parse(JSON.stringify(manifestFromDraft(catalog, draft, "pypy")));
     expect(Object.keys(manifest).sort()).toEqual(["benchmarks", "format_version"]);
-    expect(manifest.format_version).toBe(1);
+    expect(manifest.format_version).toBe(2);
     expect(manifest.benchmarks).toHaveLength(1);
     expect(manifest.benchmarks[0].label).toBe("My sweep");
 

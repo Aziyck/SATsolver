@@ -83,6 +83,14 @@ class RunsCsvTests(unittest.TestCase):
         added = [key for key in FEATURE_KEYS if key not in BASE_COLUMNS]
         self.assertEqual(header[len(today) :], added + ["cnf_features_version", "cnf_features_error", "cnf_match"])
 
+    def test_runs_csv_has_the_solver_seed_after_the_repeat_and_empty_when_the_row_has_none(self):
+        rows = [run_row(SMALL, solver_seed=0), run_row(SMALL, solver="dpll", solver_seed=None), run_row(SMALL)]
+        text = runs_text(rows)
+        header = next(csv.reader(io.StringIO(text)))
+
+        self.assertEqual(header[header.index("repeat") + 1], "solver_seed")
+        self.assertEqual([row["solver_seed"] for row in table_of(text)], ["0", "", ""])
+
     def test_no_column_name_repeats_and_a_feature_key_that_is_a_column_stays_in_its_place(self):
         # A parameter named like a feature key must not make a second column of that name.
         rows = [run_row(SMALL, params={"cnf_literals": 9, "cnf_match": 1, "seed": 7})]
@@ -270,7 +278,7 @@ class InstancesCsvTests(unittest.TestCase):
         self.assertEqual(len(header), len(set(header)))
         self.assertEqual(set(FEATURE_KEYS) - set(header), set())
         # No solver result, and no per-run column, in a file about formulas.
-        for name in ("solver", "status", "elapsed", "repeat", "case", "benchmark", "cnf_match"):
+        for name in ("solver", "status", "elapsed", "repeat", "solver_seed", "case", "benchmark", "cnf_match"):
             self.assertNotIn(name, header)
 
     def test_the_cells_are_the_entrys_and_the_first_runs_problem_and_parameters(self):

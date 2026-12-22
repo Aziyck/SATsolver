@@ -788,6 +788,7 @@ class CsvTests(unittest.TestCase):
     def test_csv_of_a_fixed_benchmark_is_unchanged(self):
         # Recorded before the statistics became a catalog (ARCH-2); the columns and values must not move. META-4
         # added the machine columns after the last one; this run has no environment, so their cells are empty.
+        # RPT-3 added solver_seed after repeat; the benchmark seed is fixed, because the seed of CDCL comes from it.
         # The elapsed column varies between runs, so it is blanked. The counts of the seeded local searches
         # depend on the Python version's random module, so only whether they are filled is kept ("x").
         raw = request(
@@ -799,6 +800,7 @@ class CsvTests(unittest.TestCase):
                 {"solver": "walksat", "options": {"random_seed": 3, "max_tries": 2, "max_flips": 500}},
                 {"solver": "probsat", "options": {"random_seed": 3, "max_tries": 2, "max_flips": 500}},
             ],
+            seed=1,
         )
         table = list(csv.reader(io.StringIO(rows_to_csv(run_benchmark(parse_request(raw)), benchmark_label="J1"))))
         column = {name: index for index, name in enumerate(table[0])}

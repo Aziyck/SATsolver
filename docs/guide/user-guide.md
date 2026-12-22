@@ -425,7 +425,8 @@ benchmark and keeps the rows so far.
   export leave out what a run lacks.
   Click a row (or press Enter on it) for details: parameters,
   the **CNF features** of the case's formula (as on the Solve page; a run
-  of a benchmark from before the features has none), statistics, the solver's settings for that run, checks, and buttons to
+  of a benchmark from before the features has none), statistics, the solver's settings for that run
+  (**Random seed** is the seed the run used), checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
   **Download CNF**. Below the buttons, the **Answer** box draws the run's
   solution on its problem, in the same view as the Solve page (a colored

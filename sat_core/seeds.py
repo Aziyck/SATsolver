@@ -42,8 +42,27 @@ def fresh_seed() -> int:
 
 
 def repeat_seed(seed: int, repeat: int) -> int:
-    """Seed for benchmark repeat r; repeat 1 keeps the seed the user typed."""
+    """
+    Solver seed of benchmark repeat r; repeat 1 keeps the seed it is given.
+
+    The later seeds are steps of an odd length around SEED_LIMIT, a power of two, so no two
+    repeats share a seed. A hash of each repeat would give two of 1000 repeats the same one now and then.
+    """
 
     if repeat <= 1:
         return seed
-    return derive_seed("repeat", seed, repeat)
+    step = derive_seed("repeat", seed) | 1
+    return (seed + (repeat - 1) * step) % SEED_LIMIT
+
+
+def solver_run_seed(entry_seed: int | None, benchmark_seed: int, params: dict[str, Any], repeat: int) -> int:
+    """
+    The solver seed of one benchmark run (ADR 0019).
+
+    An entry with its own random_seed derives from that. One without derives from the benchmark
+    seed and the case, never from its place in the solver list, so moving it changes no result.
+    """
+
+    if entry_seed is None:
+        entry_seed = derive_seed("solver", benchmark_seed, sorted(params.items()))
+    return repeat_seed(entry_seed, repeat)

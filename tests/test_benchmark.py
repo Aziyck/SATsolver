@@ -18,6 +18,7 @@ from sat_core.benchmark import (
 from sat_core.export import rows_to_csv
 from sat_core import solver_registry
 from sat_core.params import ParamError
+from sat_core.seeds import SEED_LIMIT, solver_run_seed
 from sat_core.solver_registry import get_solver
 from sat_core.presets import all_presets, get_preset
 from sat_core.cnf_features import CNF_FEATURES_VERSION, cnf_features
@@ -68,12 +69,11 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(plan.cases), 9)
         self.assertEqual([case.segment for case in plan.cases].count(1), 1)
 
-    def test_repeats_derive_independent_seeds_but_keep_the_first(self):
-        plan = parse_request(request(problems=["random_3sat"], segments=[{"variables": 20, "seed": 5}], repeats=3))
-        seeds = [case.params["seed"] for case in plan.cases]
+    def test_every_repeat_keeps_the_parameters_of_its_case(self):
+        plan = parse_request(request(problems=["random_3sat"], segments=[{"variables": 20, "seed": "5, 6"}], repeats=3))
 
-        self.assertEqual(seeds[0], 5)
-        self.assertEqual(len(set(seeds)), 3)
+        self.assertEqual([(case.params["seed"], case.repeat) for case in plan.cases], [(5, 1), (5, 2), (5, 3), (6, 1), (6, 2), (6, 3)])
+        self.assertEqual(len({case.label for case in plan.cases}), 2)
 
     def test_blank_seed_uses_the_request_seed(self):
         plan = parse_request(request(problems=["random_3sat"], segments=[{"variables": 20, "seed": ""}], seed=42))
@@ -272,7 +272,6 @@ class PresetTests(unittest.TestCase):
                 local = key.endswith("_local")
                 solvers = [(s["solver"], s.get("options", {}).get("random_seed")) for s in request["solvers"]]
                 if local:
-                    # Solver seeds, not repeats: a repeat would also change the instance.
                     self.assertEqual(solvers, [(name, seed) for name in ("walksat", "probsat") for seed in range(1, 6)])
                 else:
                     self.assertEqual(solvers, [("cdcl", None), ("dpll", None)])
@@ -357,6 +356,149 @@ class RunTests(unittest.TestCase):
 
         self.assertEqual(rows, [])
         self.assertTrue(any(event.type == EVENT_CANCELLED for event in events))
+
+
+class SolverSeedTests(unittest.TestCase):
+    """A repeat runs the same formula with a new solver seed (plan repeat-rule, RPT-1)."""
+
+    BUDGET = {"max_tries": 1, "max_flips": 50}
+    LOCAL = {"solver": "walksat", "options": BUDGET}
+
+    def run_spied(self, raw, **kwargs):
+        """The rows of a request, and the options each run_solver call got, by row order."""
+
+        passed = []
+
+        def spy(clauses, solver, options, **values):
+            passed.append(dict(options))
+            return solver_registry.run_solver(clauses, solver, options, **values)
+
+        with mock.patch("sat_core.benchmark.run_solver", spy):
+            rows = run_benchmark(parse_request(raw), **kwargs)
+        return rows, passed
+
+    def seeded_request(self, **overrides):
+        return request(**{
+            "problems": ["random_3sat"],
+            "segments": [{"variables": 20, "ratio": "3, 4", "mode": "random", "seed": "1..2"}],
+            "solvers": [self.LOCAL],
+            "repeats": 3,
+            "seed": 7,
+            **overrides,
+        })
+
+    def test_the_repeats_of_a_case_run_on_one_formula(self):
+        suite = {"problems": ["clique", "independent_set"], "segments": [{"nodes": 8, "probability": 0.4, "target": 3, "seed": "1..2"}]}
+        for overrides in ({}, suite):
+            with self.subTest(overrides=overrides):
+                hashes = {}
+                for row in run_benchmark(parse_request(self.seeded_request(**overrides))):
+                    hashes.setdefault((row.problem, row.case_label), []).append(row.cnf_sha256)
+                self.assertEqual(len(hashes), 4)
+                for found in hashes.values():
+                    self.assertEqual(len(found), 3)
+                    self.assertEqual(len(set(found)), 1)
+                self.assertEqual(len({found[0] for found in hashes.values()}), 4)
+
+    def test_every_run_of_a_seeded_solver_uses_the_seed_of_its_row(self):
+        solvers = [spec.key for spec in solver_registry.all_solvers() if any(field.name == "random_seed" for field in spec.fields)]
+        self.assertLessEqual({"cdcl", "walksat", "probsat"}, set(solvers))
+        entries = [{"solver": key, "options": {} if key == "cdcl" else self.BUDGET} for key in solvers]
+        raw = self.seeded_request(solvers=entries)
+
+        rows, passed = self.run_spied(raw)
+
+        self.assertEqual(len(rows), 12 * len(solvers))
+        self.assertEqual([row.solver_seed for row in rows], [options["random_seed"] for options in passed])
+        self.assertTrue(all(isinstance(row.solver_seed, int) for row in rows))
+        again = run_benchmark(parse_request(raw))
+        self.assertEqual([row.solver_seed for row in again], [row.solver_seed for row in rows])
+        # Local search follows its seed, so the runs themselves are the same too.
+        self.assertEqual([row.stats.get("flips") for row in again], [row.stats.get("flips") for row in rows])
+
+    def test_an_entry_with_a_seed_uses_it_first_and_derives_the_later_ones(self):
+        for seed in (3, 0):
+            with self.subTest(seed=seed):
+                raw = self.seeded_request(solvers=[{"solver": "walksat", "options": {**self.BUDGET, "random_seed": seed}}])
+                plan = parse_request(raw)
+                seeds = [row.solver_seed for row in run_benchmark(plan)]
+
+                self.assertEqual(seeds[0], seed)
+                self.assertEqual(len(set(seeds[:3])), 3)
+                # From the entry's seed and the repeat alone: every case gets the same three.
+                self.assertEqual(seeds, seeds[:3] * 4)
+                # The derived seeds are for their run only.
+                self.assertEqual(plan.solvers[0].options["random_seed"], seed)
+
+    def test_no_two_repeats_of_a_case_share_a_seed(self):
+        # 1000 is the most repeats a request may have; hashing each repeat on its own gave seed 588 a pair.
+        for seed in (0, 588, SEED_LIMIT - 1, 10**12):
+            with self.subTest(seed=seed):
+                self.assertEqual(len({solver_run_seed(seed, 1, {}, repeat) for repeat in range(1, 1001)}), 1000)
+        self.assertEqual(len({solver_run_seed(None, 1, {"size": 4}, repeat) for repeat in range(1, 1001)}), 1000)
+
+    def test_an_entry_without_a_seed_derives_one_from_the_case(self):
+        seeds = [row.solver_seed for row in run_benchmark(parse_request(self.seeded_request()))]
+        other = [row.solver_seed for row in run_benchmark(parse_request(self.seeded_request(seed=8)))]
+
+        self.assertEqual(len(set(seeds)), 12)
+        self.assertFalse(set(seeds) & set(other))
+
+    def test_the_place_of_an_entry_does_not_change_its_seed(self):
+        probsat = {"solver": "probsat", "options": self.BUDGET}
+        orders = ([self.LOCAL, probsat, "dpll"], ["dpll", probsat, self.LOCAL], [probsat])
+        found = []
+        for solvers in orders:
+            by_run = {}
+            for row in run_benchmark(parse_request(self.seeded_request(solvers=solvers))):
+                by_run.setdefault((row.case_label, row.repeat), set()).add((row.solver, row.solver_seed))
+            found.append(by_run)
+
+        self.assertEqual(found[0], found[1])
+        for run, entries in found[0].items():
+            seeds = dict(entries)
+            self.assertEqual(seeds["walksat"], seeds["probsat"])
+            self.assertEqual(found[2][run], {("probsat", seeds["probsat"])})
+
+    def test_a_solver_without_the_option_gets_no_seed(self):
+        rows, passed = self.run_spied(self.seeded_request(solvers=["dpll"]))
+
+        self.assertTrue(all("random_seed" not in options for options in passed))
+        self.assertEqual({(row.status in ("SAT", "UNSAT"), row.error, row.solver_seed) for row in rows}, {(True, None, None)})
+        self.assertIn("solver_seed", rows[0].to_dict())
+
+    def test_the_seed_does_not_change_the_default_search_of_cdcl(self):
+        raw = self.seeded_request(segments=[{"variables": 50, "ratio": 4.25, "mode": "random", "seed": 1}], solvers=["cdcl"])
+        rows = run_benchmark(parse_request(raw))
+
+        self.assertEqual(len({row.solver_seed for row in rows}), 3)
+        self.assertEqual(len({(row.stats["conflicts"], row.stats["decisions"]) for row in rows}), 1)
+        self.assertGreater(rows[0].stats["conflicts"], 0)
+
+    def test_a_run_that_did_not_take_place_has_no_seed(self):
+        by_rule = request(solvers=[self.LOCAL], rules=[{"solver": "walksat", "action": "skip", "min_variables": 0}])
+        self.assertEqual([(row.status, row.solver_seed) for row in run_benchmark(parse_request(by_rule))], [("SKIPPED", None)] * 2)
+
+        token = RunToken()
+        token.skip()
+        by_user = run_benchmark(parse_request(request(segments=[{"size": 4}], solvers=[self.LOCAL, "cdcl"])), cancel_token=token)
+        self.assertEqual([(row.status, row.solver_seed) for row in by_user], [("SKIPPED", None)] * 2)
+
+        broken = parse_request(request(segments=[{"size": 4}], solvers=[self.LOCAL]))
+        broken.cases[0].params["size"] = "x"  # bypasses validation, as a broken case would
+        self.assertEqual([(row.status, row.solver_seed) for row in run_benchmark(broken)], [("ERROR", None)])
+
+    def test_a_run_skipped_while_it_solves_has_no_seed(self):
+        token = RunToken()
+
+        def skip_now(clauses, solver, options, **values):
+            token.skip()
+            return solver_registry.run_solver(clauses, solver, options, **values)
+
+        raw = request(segments=[{"size": 4}], solvers=[{"solver": "walksat", "options": {"max_tries": 1000}}])
+        with mock.patch("sat_core.benchmark.run_solver", skip_now):
+            rows = run_benchmark(parse_request(raw), cancel_token=token)
+        self.assertEqual([(row.status, row.solver_seed) for row in rows], [("SKIPPED", None)])
 
 
 class CnfFeatureTests(unittest.TestCase):

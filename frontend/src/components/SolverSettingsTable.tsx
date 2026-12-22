@@ -18,9 +18,10 @@ export interface ExtraSetting {
  * The options a solver ran with, one row per option: what it means, the value
  * used and the default, with changed values marked. Options hidden by another
  * option (the restart schedule and interval while restarts are off) are left out
- * because the solver ignored them.
+ * because the solver ignored them. `used` holds values the run itself was given in place of
+ * the options, such as a derived seed: they are shown, but are not changes the user made.
  */
-export function SolverSettingsTable({ spec, options, extra = [] }: { spec: SolverSpec; options: Record<string, unknown> | undefined; extra?: ExtraSetting[] }) {
+export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { spec: SolverSpec; options: Record<string, unknown> | undefined; used?: Record<string, unknown>; extra?: ExtraSetting[] }) {
   const values: Values = { ...defaultValues(spec.fields), ...(options ?? {}) };
   const fields = spec.fields.filter((field) => isVisible(field, values));
   const known = new Set(spec.fields.map((field) => field.name));
@@ -43,7 +44,7 @@ export function SolverSettingsTable({ spec, options, extra = [] }: { spec: Solve
         </Table.Thead>
         <Table.Tbody>
           {fields.map((field) => (
-            <SettingRow key={field.name} field={field} value={values[field.name]} />
+            <SettingRow key={field.name} field={field} value={values[field.name]} used={used[field.name]} />
           ))}
           {extra.map((setting) => (
             <Table.Tr key={setting.label}>
@@ -78,7 +79,7 @@ export function SolverSettingsTable({ spec, options, extra = [] }: { spec: Solve
   );
 }
 
-function SettingRow({ field, value }: { field: Field; value: unknown }) {
+function SettingRow({ field, value, used }: { field: Field; value: unknown; used?: unknown }) {
   const changed = !isDefaultValue(field, value);
   return (
     <Table.Tr className={changed ? "wz-changed" : undefined}>
@@ -94,7 +95,7 @@ function SettingRow({ field, value }: { field: Field; value: unknown }) {
       </Table.Td>
       <Table.Td>
         <Text size="sm" fw={600} className="wz-num" style={{ whiteSpace: "nowrap" }}>
-          {displayValue(field, value)}
+          {displayValue(field, used ?? value)}
         </Text>
         {changed ? (
           <Text size="xs" c="var(--mantine-primary-color-filled)" fw={600}>

@@ -224,9 +224,7 @@ def _encoding_presets(
 
     A deterministic solver gains nothing from a second run, so CDCL and DPLL
     run once. Local search is random, so WalkSAT and ProbSAT each run with
-    solver seeds 1 to 5. These are solver entries, not repeats: a repeat
-    would also give the case a new instance seed, and then local search
-    would see other instances than the complete solvers.
+    solver seeds 1 to 5, on the instances of the complete solvers.
     Local search gets its own N-Queens sizes: it ends in seconds, with SAT
     or UNKNOWN, on boards that cost the complete solvers far more.
     """

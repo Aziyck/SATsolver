@@ -198,7 +198,7 @@ export interface JobSummary {
   error: string | null;
   /** An export job's request (which benchmarks, which files); null for the other kinds. */
   export: ExportRequest | null;
-  /** An export whose sources or format changed after it was made (plan benchmark-export, MUST 14); false for the other kinds. */
+  /** A done export whose sources or format changed after it was made (plan benchmark-export, MUST 14); false otherwise. */
   outdated: boolean;
 }
 
@@ -217,7 +217,7 @@ export interface ExportResult {
   cases: number;
   runs: number;
   mismatched_cases: number;
-  /** The stored mark: its data changed. The badge reads `outdated` of the job summary, which also compares the format. */
+  /** The stored mark: its data changed. The badge reads `outdated` of the job summary, which also checks the format and that the export is done. */
   outdated?: boolean;
 }
 
@@ -418,7 +418,7 @@ export type LiveEvent =
   | { type: "log"; job_id: number; n: number; line: LogLine; synthetic?: boolean }
   | { type: "environment"; job_id: number; environment: RunEnvironment }
   | { type: "instance"; job_id: number; instance: InstanceInfo }
-  | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult }
+  | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult | ExportResult }
   | { type: "row"; job_id: number; row: BenchmarkRow }
   | { type: "deleted"; job_id: number }
   | { type: "numbering_reset" }

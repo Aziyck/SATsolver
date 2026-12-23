@@ -171,12 +171,16 @@ owner reads the drafts.
    one, check the `blocked_by` endpoint with a read) before any other issue;
    if a call fails, stop and ask the owner (the fallback is a
    `Blocked by: #N` line in the body).
-2. A rerun skips an issue whose title already exists
-   (`T='<title>' gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title == env.T) | "\(.number) \(.id)"'`;
-   the title travels in `T`, so its quotes need no escaping in `jq`),
-   and sets its number and id variables from that output, so the later
-   calls still have them. Before a sub-issue or dependency call, read the
-   parent's `sub_issues` or the issue's `dependencies/blocked_by` and skip a
+2. A rerun skips an issue whose title already exists. List the issues once
+   and match the titles yourself:
+   `gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.labels | length > 0) or .author_association == "OWNER" or .user.login == "github-actions[bot]") | "\(.number) \(.id) \(.title)"'`.
+   When the output is too long and is saved to a file, read the whole file.
+   The filter leaves out the issues of outsiders, who cannot add a label. An
+   issue that an earlier run left without its labels gets them now.
+   Keep the title out of the command: a title can hold quotes, and the allow
+   list of the "Plan issues" workflow refuses a variable in front of `gh`.
+   Use the number and id of a skipped issue from that list in the later calls.
+   Before a sub-issue or dependency call, read the parent's `sub_issues` or the issue's `dependencies/blocked_by` and skip a
    link that is there: a repeated link gets a 422. A run that stopped
    half-way is finished, not duplicated.
 3. Apply `header.md` to the plan file and commit it to `main` on its own,

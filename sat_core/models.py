@@ -158,6 +158,20 @@ class SolveOutcome:
         return _to_dict(self)
 
 
+OLD_REPEAT_RULE = "This row was made under the old repeat rule, so its formula cannot be rebuilt."
+
+
+def made_under_old_repeat_rule(row: dict[str, Any]) -> bool:
+    """
+    Whether a stored row is from before ADR 0019, when a repeat above 1 could run on another instance.
+
+    Pass the row as stored: BenchmarkRow.from_dict adds the missing solver_seed key, and the row then
+    looks like a new one. A solver_seed of None is a new row too (a solver without a seed, a skipped run).
+    """
+
+    return row.get("repeat", 1) > 1 and "solver_seed" not in row
+
+
 @dataclass
 class BenchmarkRow:
     """One solver run inside a benchmark."""

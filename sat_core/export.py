@@ -39,7 +39,7 @@ from problems.base import ProblemSpec, get_problem
 from sat_core.benchmark import BenchmarkCase, parse_cases
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import canonical_dimacs_lines
-from sat_core.models import ENCODING_FAILED, STATUSES, BenchmarkRow
+from sat_core.models import ENCODING_FAILED, OLD_REPEAT_RULE, STATUSES, BenchmarkRow, made_under_old_repeat_rule
 from sat_core.params import ParamError, ParamField
 from sat_core.runtime import RunToken, stop_requested
 from sat_core.solver_registry import STAT_SPECS
@@ -674,19 +674,22 @@ def _write_cnf_files(
     Returns the mismatched cases (the manifest's list). Only one case's formula is alive at a time.
     """
 
-    jobs = []  # (source, case index, the stored hashes of its rows), in the order of the sources
+    jobs = []  # (source, case index, the stored hashes of its rows, made under the old repeat rule), in the order of the sources
     for source in sources:
         hashes: dict[int, list[str | None]] = {}
+        old_cases: set[int] = set()
         for row in source.rows:
             hashes.setdefault(row["case_index"], []).append(row.get("cnf_sha256"))
-        jobs += [(source, index, hashes[index]) for index in sorted(hashes)]
+            if made_under_old_repeat_rule(row):
+                old_cases.add(row["case_index"])
+        jobs += [(source, index, hashes[index], index in old_cases) for index in sorted(hashes)]
 
     mismatches: list[dict[str, Any]] = []
     written: set[str] = set()
     cases: dict[int, BenchmarkCase] = {}
     cases_of: ExportSource | None = None
     parse_error: str | None = None
-    for done, (source, index, stored) in enumerate(jobs, start=1):
+    for done, (source, index, stored, old_rule) in enumerate(jobs, start=1):
         _check_stop(token)
         if source is not cases_of:  # the jobs are grouped by source: parse each request once
             cases_of, cases, parse_error = source, {}, None
@@ -698,7 +701,9 @@ def _write_cnf_files(
                 parse_error = _error_text(exc)
         error = rebuilt = None
         try:
-            if parse_error is not None:
+            if old_rule:
+                error = OLD_REPEAT_RULE
+            elif parse_error is not None:
                 error = parse_error
             elif index not in cases:
                 error = f"the request has no case {index + 1}"
@@ -757,7 +762,8 @@ def write_export_zip(
     always written. With "cnf", each case is rebuilt from its benchmark's request, and its hash is compared
     with the hashes of its rows: when they agree the case's file `cnf/<sha256>.cnf` is added (one file per
     distinct hash), otherwise no file is added, the runs of the case get `cnf_match` false and the case is
-    listed in the manifest. A case that fails to encode counts as a mismatch, with its error. Without
+    listed in the manifest. A case that fails to encode counts as a mismatch, with its error.
+    A case with a row made under the old repeat rule (ADR 0019) is a mismatch too: it is not rebuilt. Without
     "cnf" nothing is rebuilt and `cnf_match` stays empty.
 
     The CNF files come first because runs.csv carries `cnf_match`. `fingerprint` is the SHA-256 of the

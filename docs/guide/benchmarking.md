@@ -550,7 +550,10 @@ are always in) and the fingerprint of the snapshot.
   `false` in `runs.csv` (`true` for the others), and the manifest lists the
   case with the stored hashes, the rebuilt hash and the error, if any. The
   export goes on. A request that no longer parses fails all the cases of its
-  benchmark in the same way. Without `cnf` chosen nothing is rebuilt:
+  benchmark in the same way. A case with a row made under the old repeat rule
+  (a repeat above 1 and no `solver_seed` key,
+  [ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)) is also a mismatch.
+  The writer does not rebuild it. Without `cnf` chosen nothing is rebuilt:
   `cnf_match` is empty and no case is listed.
 - **Order.** The CNF files are written first, because `runs.csv` needs the
   result of the check. Then come `runs.csv`, `instances.csv`, the dictionary
@@ -700,7 +703,8 @@ gets a fresh seed on every call. With `validate=False` it skips each case's
 problem check (for DIMACS, parsing the formula) but keeps the same order; the
 row view uses that, with each stored formula file standing in by name, and
 then reads and builds only the row's own case (`_rebuild_case` in
-`sat_web/api.py`).
+`sat_web/api.py`). A row made under the old repeat rule is refused before that
+([ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)).
 
 ## Checklist for report-quality experiments
 

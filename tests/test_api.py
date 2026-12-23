@@ -479,6 +479,39 @@ class JobTests(ApiTestCase):
         self.assertEqual([row["benchmark"] for row in combined_table], [job["label"]] * 4 + [rerun["label"]] * 4)
         self.assertEqual(self.client.get("/api/export.csv", params={"jobs": "1,x"}).status_code, 400)
 
+    def test_a_row_made_under_the_old_repeat_rule_is_refused_not_rebuilt(self):
+        from problems.random_3sat import Random3SAT
+
+        # RPT-5 (#602): under the old rule repeat 2 ran on another instance, so a rebuild would show a wrong formula.
+        job = self.submit(
+            "benchmark",
+            {"problems": ["random_3sat"], "segments": [{"variables": 6, "ratio": 3, "seed": 1}], "solvers": ["cdcl", "dpll"], "repeats": 2},
+        )
+        self.wait(job["id"])
+        url = f"/api/jobs/{job['id']}/rows"
+        rows = self.client.get(url).json()["rows"]
+        self.assertEqual([(row["repeat"], row["solver_seed"] is None) for row in rows], [(1, False), (1, True), (2, False), (2, True)])
+        store = self.client.app.state.manager.store
+        # Row 0 is a repeat 1 without the key; row 2 is a repeat 2 without it; row 3 (DPLL) keeps its null.
+        for index in (0, 2):
+            store.add_row(job["id"], index, {key: value for key, value in rows[index].items() if key != "solver_seed"})
+
+        with mock.patch.object(Random3SAT, "build", autospec=True, side_effect=Random3SAT.build) as build:
+            for answer in ("case", "cnf"):
+                refused = self.client.get(f"{url}/2/{answer}")
+                self.assertEqual(refused.status_code, 409, answer)
+                self.assertIn("made under the old repeat rule", refused.json()["detail"])
+                self.assertIn("formula cannot be rebuilt", refused.json()["detail"])
+                self.assertNotIn("content-disposition", refused.headers)
+            self.assertEqual(build.call_count, 0)  # refused before anything is built
+        for index in (0, 1, 3):
+            for answer in ("case", "cnf"):
+                self.assertEqual(self.client.get(f"{url}/{index}/{answer}").status_code, 200, (index, answer))
+
+        export = self.submit("export", {"jobs": [job["id"]], "files": ["cnf"]})
+        # Case 1 has the old row; its other row (null seed) does not save it.
+        self.assertEqual(self.wait(export["id"])["result"]["mismatched_cases"], 1)
+
     def test_a_running_benchmark_serves_its_rows_from_the_store_and_keeps_no_list(self):
         # A42 (#578): the job kept every row in the server's memory until it ended.
         job = self.submit(

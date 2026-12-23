@@ -437,6 +437,9 @@ benchmark and keeps the rows so far.
   line that says so: WizSAT keeps no answer longer than 16,000 characters,
   and a benchmark from before answers were stored has none. A graph with
   too many vertices or edges is not drawn.
+  A row made under the old repeat rule (a repeat above 1, from before runs had
+  a solver seed) cannot be rebuilt. The **Answer** box says so, **Open in
+  Solve** is greyed out, and **Download CNF** answers with the same message.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,
   time limit, parallel workers, whether memory was measured, seed, the limit rules, the **Machine** it ran
   on (Python, operating system, processor, cores, memory, WizSAT version and

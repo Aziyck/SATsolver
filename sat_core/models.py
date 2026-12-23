@@ -165,8 +165,7 @@ def made_under_old_repeat_rule(row: dict[str, Any]) -> bool:
     """
     Whether a stored row is from before ADR 0019, when a repeat above 1 could run on another instance.
 
-    Pass the row as stored: BenchmarkRow.from_dict adds the missing solver_seed key, and the row then
-    looks like a new one. A solver_seed of None is a new row too (a solver without a seed, a skipped run).
+    A solver_seed of None is a new row too (a solver without a seed, a skipped run).
     """
 
     return row.get("repeat", 1) > 1 and "solver_seed" not in row
@@ -204,8 +203,3 @@ class BenchmarkRow:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "BenchmarkRow":
-        known = {name for name in cls.__dataclass_fields__}
-        return cls(**{key: value for key, value in data.items() if key in known})

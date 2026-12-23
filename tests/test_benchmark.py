@@ -720,6 +720,9 @@ class ParallelTests(unittest.TestCase):
             parse_request(request(workers=0))
         self.assertIn("workers", context.exception.errors)
         self.assertEqual(parse_request(request()).workers, 1)
+        for blank in (None, "", "  "):
+            with self.subTest(blank=blank):
+                self.assertEqual(parse_request(request(workers=blank)).workers, 1)
 
 
 class MeasureMemoryTests(unittest.TestCase):

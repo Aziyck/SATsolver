@@ -782,6 +782,20 @@ class FailedWriteTests(ManagerCase):
             self.manager.clear_finished()
         delete_job.assert_called_once()
 
+    def test_the_server_starts_on_a_full_disk_when_a_job_was_still_active(self):
+        # #735: the failed write left the constructor, so the user could not delete jobs to free space.
+        job, queued = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        self.manager.store.update_job(job.id, status="running")
+
+        with mock.patch.object(Store, "update_job", side_effect=self.FULL) as update_job, self.assertLogs("sat_web.manager", "ERROR"):
+            manager = self.new_manager()
+        self.addCleanup(manager.store.close)
+
+        update_job.assert_called_once()  # on a locked database, each try waits for seconds
+        self.assertEqual([(s["id"], s["status"]) for s in manager.summaries()], [(job.id, "interrupted"), (queued.id, "interrupted")])
+        self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
+
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):

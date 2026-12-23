@@ -355,13 +355,20 @@ class JobManager:
 
     def _load(self) -> None:
         counts = self.store.row_counts()
+        writable = True
         for record in self.store.load_jobs():
             status = record["status"]
             error = record.get("error")
             if status in ACTIVE:
                 status = next_status(status, "found_at_startup")
                 error = "The server stopped while this job was running."
-                self.store.update_job(record["id"], status=status, error=error)
+                try:
+                    if writable:
+                        self.store.update_job(record["id"], status=status, error=error)
+                except Exception as exc:  # noqa: BLE001 - the server must start, or nobody can delete jobs to free space (#735)
+                    # The next start marks the job again. No more tries: on a locked database, each one waits for seconds.
+                    writable = False
+                    log.error("J%s: the interrupted status could not be saved: %s", record["id"], exc)
             job = Job(
                 id=record["id"],
                 kind=record["kind"],

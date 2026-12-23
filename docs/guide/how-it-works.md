@@ -950,6 +950,8 @@ again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as
+`running`. When that write fails (a full disk), the server logs the error and
+starts all the same, so the user can delete jobs to free space.
 
 A delete removes the job, its rows and the outdated marks it causes in one
 transaction, before the job leaves the list. When the transaction fails, the

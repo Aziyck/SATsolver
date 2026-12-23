@@ -31,7 +31,8 @@ said to go ahead.
     (step 2).
   - A plan whose header already has `Issues: #N` or a link to a parent issue
     has its issues: stop and say so.
-- **An audit file** (`docs/reviews/<date>-audit.md`): each `- [ ]` item.
+- **An audit file** (`docs/reviews/<date>-audit.md`): each `- [ ]` item, and
+  the audit's closing task (step 2).
 - **Findings:** the ones named in the conversation. Standalone: no parent.
 
 The folder for the drafts: the scratchpad when the system prompt names one,
@@ -40,14 +41,16 @@ The folder for the drafts: the scratchpad when the system prompt names one,
 **Done when** you can list the source's open items (or, for a new plan, its
 requirements) and their IDs.
 
-## 2. Slice (new design doc only)
+## 2. Slice, and add the closing task
 
-An item of an older source is already one commit. For a design doc, cut the
-MUST and SHOULD requirements into **tasks**: each is one commit and one
-session, ends on observable behaviour, and cuts through the layers it needs
-rather than doing one layer of everything. Test the slice: could a session
-that has read only this issue and the plan section finish it? If not, split
-it or give it the missing link.
+**An audit file:** its items are already cut, one commit each. Add only its
+closing task, below.
+
+**A new design doc:** cut the MUST and SHOULD requirements into **tasks**:
+each is one commit and one session, ends on observable behaviour, and cuts
+through the layers it needs rather than doing one layer of everything. Test
+the slice: could a session that has read only this issue and the plan section
+finish it? If not, split it or give it the missing link.
 
 Name a task `<PREFIX>-<n>. Title` with a short prefix for the plan. A
 requirement becomes the task's `Done when`; a failure path or a quality target
@@ -83,8 +86,41 @@ https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
 From plan <name>, section "Requirements" (absolute link).
 ```
 
-**Done when** every MUST of the doc is the `Done when` of at least one task,
-and the closing task exists.
+An audit gets a **closing task** too, `A<n>. Close the audit`, where `A<n>` is
+the number after the highest A number in the audit file and in the titles of
+all issues, open and closed. It is always `difficulty: hard`, a sub-issue of
+the audit's parent, and its `blocked_by` lists every other issue of the audit.
+When an issue `A<n>. Close the audit` already names this audit, linked to the
+parent or not, keep it and its number: make no second one, and only add the
+sub-issue link and the `blocked_by` links it lacks.
+Its draft:
+
+```markdown
+---
+title: "A46. Close the audit"
+labels: ["difficulty: hard", "area: workflow", "type: fix"]
+parent: "Audit: <date>"
+blocked_by: [every other issue of the audit]
+---
+**What.** Review the whole of the <date> audit, file what the review finds, and
+close the audit. Follow "Closing a plan" and "Closing an audit" in
+https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
+
+**Rated hard.** Plan closing: the review runs at level `high`.
+
+**Done when:**
+- the `reviewer` agent has reviewed the audit's whole change at level `high`;
+- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+  or is fixed in this change; one that blocks the audit's goal is fixed, or
+  blocks this task;
+- the audit file says at its top that the audit is closed, and the pull
+  request closes this issue and the parent.
+
+From the <date> audit (absolute link to its file).
+```
+
+**Done when** every MUST of a design doc is the `Done when` of at least one
+task, and the plan or the audit has one closing task.
 
 ## 3. Write one draft per issue
 
@@ -122,15 +158,16 @@ Rules, in this order:
    `difficulty: hard` (Plan closing). A parenthetical after the difficulty
    (`hard (solver code; speed must not change)`) goes into the body as
    `Rated hard: solver code; speed must not change.`
-3. **Area and type** as in `ISSUE-FORMAT.md`: plan task is `type: feature`,
-   audit or finding is `type: fix`.
+3. **Area and type** as in `ISSUE-FORMAT.md`: a plan task is `type: feature`;
+   an audit item, an audit's closing task or a finding is `type: fix`, so that
+   `/do-item` without an argument finds it.
 4. **Needs decision:** an open one gets the `needs-decision` label and stays
    in the body. A `Decided (date)` line stays as text, with no label.
 5. **Dependencies.** `Blocked by` names that are closed in the source, or
    that are not open items, are dropped; the others go in `blocked_by`. A
    name that cannot be found is a stop: ask the owner. The closing task is
-   the exception: its `blocked_by` lists every other task of the plan, so
-   nothing is dropped, and no other task is blocked by it.
+   the exception: its `blocked_by` lists every other task of the plan, or
+   every other issue of the audit, so nothing is dropped, and no other task is blocked by it.
 
 Then the parent, when the source has one: `00-parent.md` with its title, one
 sentence on what it delivers, and the link to the source file by its path

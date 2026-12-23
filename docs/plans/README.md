@@ -128,7 +128,8 @@ still open, so only a task that waits for all of them can close the plan.
 The closing task, in this order:
 
 1. **Review the whole plan.** Run the `reviewer` agent at level `high` on
-   the plan's whole change, not on one task. A cloud session can have a
+   the plan's whole change, not on one task. First run
+   `git fetch origin main`. A cloud session can have a
    shallow clone, which leaves out older commits without a warning. So when
    `git rev-parse --is-shallow-repository` prints `true`, run
    `git fetch --unshallow origin` first. The plan's commits carry the
@@ -184,6 +185,30 @@ The report to the owner then answers one question against the plan's goal:
 what can the owner still not do that the goal promised (how to install it,
 where to switch it on, where the result shows)? At most three lines, about
 the goal only; it becomes an issue when the owner asks for that.
+
+### Closing an audit
+
+Every audit ends with a closing task too, `A<n>. Close the audit`, under the
+audit's parent issue. `to-issues` makes it with the audit's other issues, as
+`type: fix`, so it is in the queue like them. It
+follows the steps of "Closing a plan", with these differences:
+
+- **The commits (step 1).** The IDs of an audit's items do not mark its
+  commits, because every audit uses the letter A. Find the commits by issue
+  number. First list the sub-issues of the parent, then the commits whose
+  subject names one of them. For the sub-issues 578 and 579:
+
+  ```bash
+  gh api --paginate "repos/{owner}/{repo}/issues/<parent>/sub_issues?per_page=100" --jq '.[].number'
+  git log --format='%h %s' origin/main | grep -E '^[0-9a-f]+ [^:]*#(578|579)[,):]'
+  ```
+- **The goal (step 3 and the report).** The goal of an audit is that each of
+  its findings is fixed. So a finding that is not fully fixed, or a bug that
+  one of the fixes added, blocks the goal.
+- **The file (step 4).** The audit file stays in `docs/reviews/`. Add a
+  paragraph below its title: `Closed on <date> with [#N](<link>) (A<n>)`, as in
+  the [2026-12-19 audit](../reviews/2026-12-19-audit.md). The pull request body
+  still says `Fixes #<closing task>` and `Fixes #<parent>`.
 
 ## Rules for writing one
 
@@ -256,8 +281,8 @@ small the change. A one-line change in a hard area is hard.
   a plan whose tasks are independent does not.
 - **Failed attempts:** three attempts at the item failed (see "Statuses and
   closing an item").
-- **Plan closing:** the closing task of a plan (see "Closing a plan"). It
-  reviews the whole plan at level `high`, so it is always hard, and a
+- **Plan closing:** the closing task of a plan or an audit (see "Closing a
+  plan"). It reviews the whole plan or audit at level `high`, so it is always hard, and a
   `Not hard:` line does not apply to it.
 
 An item that matches a trigger is rated lower only with a `Not hard:` line

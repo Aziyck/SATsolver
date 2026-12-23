@@ -51,7 +51,7 @@ change, and `## Evidence`, nothing else.
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line, one such line for each item of the branch (GitHub closes the issue
    when the pull request merges; a further
-   `Fixes #<parent>` line when the issue is a plan's closing task);
+   `Fixes #<parent>` line when the issue is the closing task of a plan or an audit);
    then one or two lines: what was wrong or missing, what is true now.
 2. `## Screenshots` (a visible change, at any difficulty), the first
    section after the opening line. Take before and after at the addresses

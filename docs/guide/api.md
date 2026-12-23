@@ -260,13 +260,13 @@ The same export twice gives one job. When a `done` export job has the same
 `format_version`, and its zip is still in its folder, the reply is that job,
 with its own title, and no job starts. A new job is never `done` in the reply,
 so the status tells the two apart. A done export of the same `jobs` and `files`
-whose fingerprint differs gets `"outdated": true` in its `result`, and a new job
-starts. Deleting a source benchmark also marks its exports outdated. A feature
-entry that changes later marks nothing until the same export is started again.
-Another `format_version`, or none, sets no mark in the `result`, but the
+whose fingerprint differs gets `"outdated": true` in its `result`, and a new
+job starts. Deleting a source benchmark also marks its done exports outdated. A
+feature entry that changes later marks nothing until the same export is started
+again. Another `format_version`, or none, sets no mark in the `result`, but the
 `outdated` field of the job summary is then `true` too. Read that field to know
-whether an export is outdated. Queued and running exports are never matched: two
-identical exports started together both run. Rerun
+whether an export is outdated. Queued and running exports are never matched:
+two identical exports started together both run. Rerun
 (`POST /api/jobs/{id}/rerun`) of an export always starts a new job.
 
 ### `POST /api/exports/estimate`
@@ -394,8 +394,9 @@ The response is the job summary.
 `export` is an export job's request, `{"jobs", "files"}`, and `null` for the
 other kinds. `outdated` is `true` for a done export job whose result has the
 outdated mark, or whose zip has another export format (see the export job
-above). It is `false` otherwise. With the two, the Results page finds the earlier exports of the same benchmarks and files in
-the job list. Marking an export outdated also publishes its summary.
+above). It is `false` otherwise. With the two, the Results page finds the
+earlier exports of the same benchmarks and files in the job list. Marking an
+export outdated also publishes its summary.
 
 `interpreter` is the interpreter the job chose for its solvers: `"python"` or
 `"pypy"`, from the request, or for a job saved before requests carried it, `"pypy"` when its

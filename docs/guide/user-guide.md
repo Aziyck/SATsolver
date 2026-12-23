@@ -521,8 +521,8 @@ shows, and their files. The number on the button counts them: with
 that export and its zip, and no other. Running jobs can be cancelled from the Jobs drawer.
 
 The page of an export job shows the benchmarks it came from, as links to their
-results. A benchmark deleted since then shows as *deleted*, and the export is
-then *outdated*. The page also shows the files chosen (the files in the zip,
+results. A benchmark deleted since then shows as *deleted*, and a done export
+is then *outdated*. The page also shows the files chosen (the files in the zip,
 once it is done), the runs and cases it holds, its progress and its log.
 **Download zip** downloads the zip of a done export. An *outdated* badge means
 that the benchmarks' rows, their CNF features or the export format changed

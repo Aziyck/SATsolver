@@ -1088,7 +1088,7 @@ class JobManager:
                 job.launch_request = None  # never started: drop its CNF texts from memory too
                 job.finished_at = now_iso()
                 self._log(job, "Cancelled before it started.")
-                self._persist(job)
+                self._persist_end(job)  # never raises: open pages must still see the end (#732)
                 self.publish_job(job)
                 self._drop_export_leftovers(job)
                 return job

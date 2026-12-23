@@ -761,7 +761,7 @@ To add a status or an arrow, change the table, the diagram and
   console say so, and the queue goes on (`JobManager._persist_end`). A normal
   shutdown tries the write once more. When that fails too, or after a crash,
   the database still has the job as active, so the next start of the server
-  shows it as `interrupted`.
+  shows it as `interrupted`. A Stop on a queued job ends it the same way.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.

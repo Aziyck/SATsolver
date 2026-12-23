@@ -659,6 +659,19 @@ class FailedWriteTests(ManagerCase):
         self.assertIn("database or disk is full", job.error)
         self.assertTrue(manager._retry_armed)
 
+    def test_stop_on_a_queued_job_on_a_full_disk_still_ends_it(self):
+        # #732: the failed write left cancel before the publish, so pages kept showing the job as queued.
+        job = self.manager._create("export", {"jobs": [], "files": []}, "t", lambda workdir: (workdir / "snapshot.jsonl").write_text("x"))
+        messages = []
+        self.manager.publish = messages.append
+
+        with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager.cancel(job.id)
+
+        self.assertEqual([m["job"]["status"] for m in messages if m["type"] == "job"], ["cancelled"])
+        self.assertEqual(list(job.workdir.iterdir()), [])
+        self.assertTrue(job.end_unsaved)
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):

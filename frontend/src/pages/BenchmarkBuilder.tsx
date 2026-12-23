@@ -599,7 +599,7 @@ function SettingsCard({
       </Text>
       <Grid gutter="sm">
         <Grid.Col span={{ base: 6, sm: 3 }}>
-          <NumberInput label="Repeats" description="Runs per case" min={1} max={1000} value={draft.repeats} onChange={(repeats) => onChange({ repeats })} error={errors.repeats} />
+          <NumberInput label="Repeats" description="Runs of each instance" min={1} max={1000} value={draft.repeats} onChange={(repeats) => onChange({ repeats })} error={errors.repeats} />
         </Grid.Col>
         <Grid.Col span={{ base: 6, sm: 3 }}>
           <NumberInput label="Time limit (s)" description="Per run; blank = none" min={0} value={draft.timeout} onChange={(timeout) => onChange({ timeout })} error={errors.timeout} />

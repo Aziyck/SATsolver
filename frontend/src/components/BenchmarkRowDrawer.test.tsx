@@ -132,17 +132,18 @@ describe("the details of a benchmark run", () => {
   it.each([
     ["the derived seed of a repeat of a seeded entry", 3, 99, "99", "1 of 1 options changed"],
     ["the derived seed of an entry without one, not as a change", null, 99, "99", "Every option at its default"],
+    ["the derived seed as it is typed on the Solve page", null, 1734528811, "1734528811", "Every option at its default"],
     ["a seed of 0", null, 0, "0", "Every option at its default"],
     ["the entry's own value for a run that has no seed", 3, null, "3", "1 of 1 options changed"],
   ])("shows in the solver settings %s", (_what, entrySeed, solver_seed, shown, changed) => {
-    const solver = { key: "walksat", title: "WalkSAT", complete: false, summary: "", description: "", fields: [field({ name: "random_seed", label: "Random seed", kind: "seed", default: null, optional: true })] };
+    const solver = { key: "walksat", title: "WalkSAT", complete: false, summary: "", description: "", fields: [field({ name: "start_seed", label: "Random seed", kind: "seed", default: null, optional: true })] };
     const run = row({ problem: "n_queens", solver: "walksat", solver_seed });
     renderWithApp(
       <RowDrawer
         row={run}
         missing={[]}
         jobId={JOB}
-        request={{ ...REQUEST, solvers: [{ solver: "walksat", options: { random_seed: entrySeed } }] }}
+        request={{ ...REQUEST, solvers: [{ solver: "walksat", options: { start_seed: entrySeed } }] }}
         catalog={catalog({ problems: [problem("n_queens", "queens")], solvers: [solver] })}
         onClose={() => {}}
       />,
@@ -182,7 +183,18 @@ describe("the details of a benchmark run", () => {
 
     expect(await screen.findByText(/This row was made under the old repeat rule\./)).toBeTruthy();
     expect(rowCase).toHaveBeenCalledWith(JOB, run.index);
+    expect(rowCase).toHaveBeenCalledTimes(1); // a refused row stays refused: no second request
     expect(screen.getByRole("button", { name: "Open in Solve" })).toHaveProperty("disabled", true);
+  });
+
+  it("asks once more when the server could not be reached", async () => {
+    const rowCase = vi.spyOn(api, "rowCase").mockRejectedValue(new ApiError(0, "The server cannot be reached."));
+    renderWithApp(
+      <RowDrawer row={row({ problem: "n_queens" })} missing={[]} jobId={JOB} request={REQUEST} catalog={catalog({ problems: [problem("n_queens", "queens")] })} onClose={() => {}} />,
+    );
+
+    expect(await screen.findByText(/The server cannot be reached\./, {}, { timeout: 4000 })).toBeTruthy();
+    expect(rowCase).toHaveBeenCalledTimes(2);
   });
 
   it("saves the CNF of a run under the name the server gives it", async () => {

@@ -373,7 +373,7 @@ export interface BenchmarkRow {
   decoded: any;
   /** The case's formula, whose features are read with GET /api/cnf-features/{sha256}; null when encoding failed, absent on rows stored before the features. */
   cnf_sha256?: string | null;
-  /** The random seed the run used, as text when it is too large for a JavaScript number (lib/json.ts); null for a solver without that option and for a skipped run, absent on rows made before it was recorded. */
+  /** The random seed the run used, as text when it is too large for a JavaScript number (lib/json.ts); null for a solver without that option, for a skipped run and for a case whose encoding failed, absent on rows made before it was recorded. */
   solver_seed?: number | string | null;
   /** Set on the client when rows of several benchmarks are shown together (lib/benchmark.ts, mergeBenchmarks). */
   benchmark_label?: string;

@@ -586,6 +586,52 @@ class SinceTest(unittest.TestCase):
         self.assertEqual(len(some), 3)
         self.assertLessEqual(set(some), set(added))
 
+    def test_the_parts_together_test_every_place_once(self):
+        # 7 + 1 + 3 places: the parts are even over all files, not only within each one.
+        for name, count in (("one.py", 7), ("two.py", 1), ("three.py", 3)):
+            self.write(name, "".join(f"N{n} = {n}\n" for n in range(count)))
+        run = ("--since", "HEAD", "one.py", "two.py", "three.py")
+
+        _, every = self.run_script(*run)
+        parts = [self.run_script(*run, "--part", f"{number}/3")[1] for number in (1, 2, 3)]
+
+        self.assertEqual(len(every), 11)
+        self.assertCountEqual(sum(parts, []), every)
+        self.assertEqual(sorted(map(len, parts)), [3, 4, 4])
+
+    def test_the_order_and_a_repeat_of_the_files_do_not_change_a_part(self):
+        for name in ("one.py", "two.py"):
+            self.write(name, "A = 1\nB = 2\nC = 3\n")
+        run = ("--since", "HEAD", "--part", "1/2")
+
+        _, listed = self.run_script(*run, "one.py", "two.py")
+        _, reversed_and_repeated = self.run_script(*run, "two.py", "one.py", "two.py")
+
+        self.assertEqual(len(listed), 3)
+        self.assertEqual(reversed_and_repeated, listed)
+
+    def test_a_part_says_which_part_it_is_also_when_it_is_empty(self):
+        self.write("one.py", "A = 1\nB = 2\n")
+        for part, tested in (("1/3", 1), ("3/3", 0)):
+            output, _ = self.run_script("--since", "HEAD", "one.py", "--part", part)
+            self.assertIn(f"part {part}: {tested} of 2 places", output)
+
+    def test_a_part_that_does_not_exist_stops_the_script(self):
+        for part in ("0/3", "4/3", "1/0", "2", "a/b", "-1/3", "1/2/3"):
+            with self.subTest(part), contextlib.redirect_stderr(io.StringIO()) as error, \
+                    self.assertRaises(SystemExit):
+                self.run_script("--since", "HEAD", "mutant_target.py", f"--part={part}")
+            self.assertIn("argument --part", error.getvalue())
+
+    def test_a_count_runs_no_test(self):
+        self.write("mutant_target.py", TARGET + "N = 1\n")
+
+        output, mutants = self.run_script("--since", "HEAD", "mutant_target.py", "--per-module", "0")
+
+        self.assertIn("mutant_target.py: 1 places for a mutant", output)
+        self.assertEqual(mutants, [])
+        self.checked.assert_not_called()
+
     def test_the_line_of_a_place_is_the_line_of_its_operator(self):
         self.write("conditions.py", CONDITIONS.replace("and third", "and not third"))
         _, operator_changed = self.run_script("--since", "HEAD", "conditions.py")

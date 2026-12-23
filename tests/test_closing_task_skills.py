@@ -32,6 +32,31 @@ class ClosingTaskTests(unittest.TestCase):
         # #658: the tip of main also holds what other pull requests merged meanwhile.
         self.assertNotIn("git diff --name-only origin/main", body)
 
+    def test_the_closing_task_fetches_the_history_before_it_lists_the_commits(self):
+        # #699: a shallow clone leaves out older plan commits without a warning.
+        body = text("docs/plans/README.md")
+        step = body[body.index("**Review the whole plan.**"):body.index("**Test the tests.**")]
+        listing = step.index("`git log --format=%h --grep")
+        for needle in ("`git rev-parse --is-shallow-repository`", "`git fetch --unshallow origin`"):
+            self.assertIn(needle, step[:listing])
+
+    def test_the_closing_task_tests_the_tests(self):
+        body = text("docs/plans/README.md")
+        review, file = body.index("**Review the whole plan.**"), body.index("**File what it finds.**")
+        step = body[review:file]
+        for needle in (
+            "**Test the tests.**",
+            "`python scripts/mutation_sample.py --since <base commit> <those files>`",
+            "at most 40 mutants in one run",
+            "`--per-module 0`",
+            "`--part 1/3`",
+            "Give each run the 2-hour limit",
+            "the number of killed and surviving mutants",
+            "A plan that changed only the frontend skips this step.",
+        ):
+            self.assertIn(needle, step)
+        self.assertIn('Follow "Closing a plan"', text(".claude/skills/to-issues/SKILL.md"))
+
     def test_write_plan_and_the_design_doc_format_name_it(self):
         for path in (
             ".claude/skills/write-plan/SKILL.md",

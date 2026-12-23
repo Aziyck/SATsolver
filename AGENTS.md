@@ -28,7 +28,7 @@ python scripts/child_cost.py [PYTHON]    # what the solver child process costs p
 python scripts/screenshots.py --help     # before and after screenshots for a pull request
 python scripts/compact_db.py             # shrink output/wizsat.db after deleting jobs (server stopped)
 WIZSAT_SOLVER_PYTHON=<pypy>              # tell the server where PyPy is; a job runs on it with "interpreter": "pypy" (README)
-python scripts/mutation_sample.py [--since <commit>] <file.py ...>  # do the tests catch small bugs? A sample of each whole file; with --since, every place in the lines changed since the commit (minutes; run alone)
+python scripts/mutation_sample.py [--since <commit>] [--part K/N] <file.py ...>  # do the tests catch small bugs? A sample of each whole file; with --since, every place in the lines changed since the commit; --part splits a long run (about 2 minutes a mutant; run alone)
 
 cd frontend
 npm run typecheck                        # tsc

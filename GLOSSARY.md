@@ -153,7 +153,8 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 | finding | A problem noticed in the existing code (a bug, a risk, a clean-up). Its issue has type `fix`. |
 | fix / feature | The two types of item. A `fix` changes existing code that is wrong or worse than it should be and starts from a reproduction or the code; a `feature` is a task of a plan and starts from the design. |
 | plan | The engineering design doc of a feature (`docs/plans/`); its tasks are issues. It is a draft (only on its pull request branch), accepted (on `main`, `Issues: none yet`), in progress (`Issues: #N`) or done (in `docs/plans/done/`). |
-| closing task | The last task of every plan, `<PREFIX>-<n>. Close the plan`: blocked by every other task, rated hard. It reviews the whole plan at level `high`, files what the review finds and moves the plan to `done/` (`docs/plans/README.md`, "Closing a plan"). |
+| closing task | The last task of every plan, `<PREFIX>-<n>. Close the plan`: blocked by every other task, rated hard. It reviews the whole plan at level `high`, tests its tests with mutants, files what the review finds and moves the plan to `done/` (`docs/plans/README.md`, "Closing a plan"). |
+| mutant | A copy of the code with one small bug that `scripts/mutation_sample.py` makes on purpose. It is killed when a test fails, and it survives when all tests pass. A survivor is a missing test, or a change that cannot alter behaviour. |
 | parent issue | The issue that groups the items of one plan or one audit as sub-issues and links its file. |
 | status of an item | open, waiting (blocked or needs decision), in progress (claimed), done (closed as completed) or dropped (closed as not planned). Not the same as a run's status. |
 | review | A check of a change before it merges: the `reviewer` agent's on a diff, the owner's on a design doc pull request. |

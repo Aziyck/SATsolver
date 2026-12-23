@@ -13,6 +13,7 @@ each one before acting on it.
     python scripts/mutation_sample.py problems/n_queens.py sat_core/verify.py
     python scripts/mutation_sample.py sat_core/*.py --per-module 20 --seed 3
     python scripts/mutation_sample.py --since 1a2b3c4 sat_core/seeds.py
+    python scripts/mutation_sample.py --since 1a2b3c4 --part 1/3 sat_core/*.py
 
 The script has two modes. By default it samples places from the whole of each
 file. With `--since <commit>` it tests every place in the lines that differ
@@ -21,6 +22,12 @@ place is the line of its operator or value. To test a branch, give the commit
 where it left main (`git merge-base origin/main HEAD`): `origin/main` itself
 also counts the lines that only main changed since. A renamed file counts as
 new, so all its lines are tested.
+
+A run of many mutants takes hours. `--part 1/3` tests a third of the places of
+all the files together; `--part 2/3` and `--part 3/3` test the others. Give each
+part the same files and options, and do not change the files between the parts:
+only then do they test every place once. `--since` with `--per-module 0` prints
+the number of places in each file and runs no test.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
@@ -155,6 +162,15 @@ def commit_id(name):
     if not found.isalnum():  # git answers `^HEAD`, which excludes a commit, with `^<ID>`
         raise argparse.ArgumentTypeError(f"unknown commit: {name!r}")
     return found
+
+
+def part_of(text):
+    """The two numbers of `--part`: `2/3` is the second of three parts."""
+
+    match = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not match or not 1 <= int(match[1]) <= int(match[2]):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a part such as 1/3, 2/3 or 3/3")
+    return int(match[1]), int(match[2])
 
 
 def changed_lines(commit, relative, source):
@@ -326,6 +342,8 @@ def main():
     parser.add_argument("--per-module", type=int,
                         help="mutants per module (default 12; with --since, every place)")
     parser.add_argument("--seed", type=int, default=1, help="which sites are sampled (default 1)")
+    parser.add_argument("--part", type=part_of, default=(1, 1), metavar="K/N",
+                        help="test only part K of N of the places, to spread them over N runs")
     parser.add_argument("--timeout", type=int, default=300, help="seconds per test run; a timeout counts as killed")
     args = parser.parse_args()
     if args.per_module is None and args.since is None:
@@ -352,10 +370,15 @@ def sample(tree, args):
             ast.parse(sources[path], filename=name)
         except (SyntaxError, ValueError) as exc:  # ValueError: bytes that are not UTF-8, or a NUL byte
             sys.exit(f"{name} cannot be read as UTF-8 Python source: {exc}")
+    paths = list(sources)  # each file once
+    if args.part[1] > 1:  # the parts depend on the order; without them, it stays as given, as in older samples
+        paths.sort()
     changes = {}
     if args.since is not None:  # asked now: an edit during the run would move the lines away from those of the copy
         changes = {path: changed_lines(args.since, path.relative_to(tree), sources[path]) for path in paths}
 
+    part, parts = args.part
+    earlier = 0  # places of the files before this one: the parts are even over all files together
     killed = survived = 0
     suite_checked = False
     for path in paths:
@@ -367,14 +390,17 @@ def sample(tree, args):
             sites = [site for site in sites if is_changed(site, changed)]
             print(f"{relative}: {len(sites)} places for a mutant in the {len(changed)} lines "
                   f"changed since {args.since[:10]}", flush=True)
-            if not sites:
-                continue
         random.Random(args.seed).shuffle(sites)
+        sites = sites[:args.per_module]
+        chosen = sites[(part - 1 - earlier) % parts::parts]
+        earlier += len(sites)
+        if not chosen:
+            continue
         test_modules = tests_importing(tree, relative)
         require_passing(tree, test_modules, args.timeout)  # no test modules: the whole suite
         suite_checked = suite_checked or not test_modules
         lines = source.split("\n")  # splitlines() also splits at a form feed, which starts no new line for Python
-        for site in sites[:args.per_module]:
+        for site in chosen:
             caught = run_mutant(tree, path, site, test_modules, args.timeout)
             if not caught and test_modules:
                 if not suite_checked:
@@ -391,6 +417,8 @@ def sample(tree, args):
             print(f"{label} {relative}:{line} {site[0]:8} {text}", flush=True)
 
     total = killed + survived
+    if parts > 1:
+        print(f"\npart {part}/{parts}: {total} of {earlier} places")
     if total:
         print(f"\n{killed} of {total} mutants killed ({100 * killed // total}%), {survived} survived")
 

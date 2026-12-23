@@ -1,10 +1,11 @@
 import { Alert, Badge, Button, Drawer, Group, Loader, Paper, Stack, Text } from "@mantine/core";
 import { IconDownload, IconInfoCircle, IconWand } from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, urls } from "../api/client";
+import { api } from "../api/client";
 import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
 import { entryForRow } from "../lib/benchmark";
+import { downloadBlob } from "../lib/download";
 import { formatSeconds } from "../lib/format";
 import { formatValue } from "../lib/params";
 import { RunStatusBadge } from "../lib/status";
@@ -103,9 +104,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
             >
               Open in Solve
             </Button>
-            <Button component="a" href={urls.rowCnf(sourceJob, row.index)} variant="default" leftSection={<IconDownload size={16} />}>
-              Download CNF
-            </Button>
+            <DownloadCnf key={`${sourceJob}-${row.index}`} jobId={sourceJob} index={row.index} />
           </Group>
           <Paper withBorder p="md" radius="md">
             <Text fw={600} size="sm" mb="xs">
@@ -131,5 +130,25 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
         </Stack>
       ) : null}
     </Drawer>
+  );
+}
+
+/** Fetches the file instead of linking to it: the server can refuse the row, and a link would then open its raw JSON answer. */
+function DownloadCnf({ jobId, index }: { jobId: number; index: number }) {
+  const file = useMutation({
+    mutationFn: () => api.rowCnf(jobId, index),
+    onSuccess: (blob) => downloadBlob(blob, `J${jobId}_case${index + 1}.cnf`), // the name the server gives it
+  });
+  return (
+    <>
+      <Button variant="default" leftSection={<IconDownload size={16} />} loading={file.isPending} onClick={() => file.mutate()}>
+        Download CNF
+      </Button>
+      {file.error ? (
+        <Text size="sm" c="red" w="100%" role="alert">
+          {file.error.message}
+        </Text>
+      ) : null}
+    </>
   );
 }

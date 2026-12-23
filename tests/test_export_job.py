@@ -187,7 +187,7 @@ class ExportJobTests(SnapshotCase):
         [result] = [event.payload for event in events if event.type == EVENT_RESULT]
         self.assertEqual(result["mismatched_cases"], 1)
         logs = [event.message for event in events if event.type == EVENT_LOG]
-        self.assertTrue(any("1 case" in line and "did not match" in line for line in logs), logs)
+        self.assertIn("1 case did not match the stored formula or could not be rebuilt; their CNF files are left out", logs)
 
     def test_stop_deletes_the_partial_zip_and_the_snapshot_and_ends_cancelled(self):
         self.write()

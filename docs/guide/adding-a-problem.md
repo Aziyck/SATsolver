@@ -164,6 +164,10 @@ Python is enough.
 | `short="n"` | the field is part of the case label (`n=50 r=4.26 ...`) |
 | `advanced=True` | the field sits under "Advanced options" |
 
+A new field whose default keeps the old formula changes no derived solver
+seed. A changed default does change the derived seeds of the problem: say so
+in the pull request ([ADR 0023](../adr/0023-only-changed-parameters-count-in-a-derived-seed.md)).
+
 A field may only depend (`show_if`) on fields declared before it and
 shown always (no `show_if` of their own: the server and the form would
 disagree about a field hidden behind a hidden one); `check_field_order`

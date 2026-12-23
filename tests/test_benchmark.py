@@ -17,7 +17,7 @@ from sat_core.benchmark import (
 )
 from sat_core.export import rows_to_csv
 from sat_core import solver_registry
-from sat_core.params import ParamError
+from sat_core.params import ParamError, ParamField
 from sat_core.seeds import SEED_LIMIT, solver_run_seed
 from sat_core.solver_registry import get_solver
 from sat_core.presets import all_presets, get_preset
@@ -458,16 +458,16 @@ class SolverSeedTests(unittest.TestCase):
         # 1000 is the most repeats a request may have; hashing each repeat on its own gave seed 588 a pair.
         for seed in (0, 588, SEED_LIMIT - 1, 10**12):
             with self.subTest(seed=seed):
-                self.assertEqual(len({solver_run_seed(seed, 1, {}, repeat) for repeat in range(1, 1001)}), 1000)
-        self.assertEqual(len({solver_run_seed(None, 1, {"size": 4}, repeat) for repeat in range(1, 1001)}), 1000)
+                self.assertEqual(len({solver_run_seed(seed, 1, "n_queens", {}, repeat) for repeat in range(1, 1001)}), 1000)
+        self.assertEqual(len({solver_run_seed(None, 1, "n_queens", {"size": 4}, repeat) for repeat in range(1, 1001)}), 1000)
 
     def test_the_first_repeat_keeps_a_typed_seed_above_the_derived_range(self):
-        self.assertEqual(solver_run_seed(10**12, 1, {}, 1), 10**12)
+        self.assertEqual(solver_run_seed(10**12, 1, "n_queens", {}, 1), 10**12)
 
     def test_the_derived_seeds_stay_the_same_between_versions(self):
         # A changed value here means that a rerun of a stored benchmark no longer repeats its local-search runs.
-        self.assertEqual([solver_run_seed(3, 1, {"size": 4}, repeat) for repeat in (1, 2, 3)], [3, 1090680730, 33877809])
-        self.assertEqual([solver_run_seed(None, 1, {"size": 4}, repeat) for repeat in (1, 2, 3)], [368379083, 1690841136, 865819541])
+        self.assertEqual([solver_run_seed(3, 1, "n_queens", {"size": 4}, repeat) for repeat in (1, 2, 3)], [3, 1090680730, 33877809])
+        self.assertEqual([solver_run_seed(None, 1, "n_queens", {"size": 4}, repeat) for repeat in (1, 2, 3)], [1336308800, 1521145337, 1705981874])
 
     def test_an_entry_without_a_seed_derives_one_from_the_case(self):
         seeds = [row.solver_seed for row in run_benchmark(parse_request(self.seeded_request()))]
@@ -475,6 +475,61 @@ class SolverSeedTests(unittest.TestCase):
 
         self.assertEqual(len(set(seeds)), 12)
         self.assertFalse(set(seeds) & set(other))
+
+    def seeds_of(self, problem, segment):
+        raw = self.seeded_request(problems=[problem], segments=[segment], repeats=2)
+        return [row.solver_seed for row in run_benchmark(parse_request(raw))]
+
+    def test_the_file_name_of_a_formula_does_not_change_its_seed(self):
+        def loaded(name, text):
+            return self.seeds_of("dimacs", {"cnf": {"name": name, "text": text}})
+
+        formula = "p cnf 2 1\n1 2 0\n"
+        self.assertEqual(loaded("a.cnf", formula), loaded("b.cnf", formula))
+        self.assertNotEqual(loaded("a.cnf", formula), loaded("a.cnf", "p cnf 2 1\n1 -2 0\n"))
+        # The example formula is the default of the field: its name does not count either.
+        example = get_problem("dimacs").field("cnf").default["text"]
+        self.assertEqual(loaded("a.cnf", example), self.seeds_of("dimacs", {}))
+
+    def test_a_field_added_at_its_default_does_not_change_the_seed(self):
+        spec = get_problem("n_queens")
+        before = self.seeds_of("n_queens", {"size": 5})
+        added = (
+            ParamField("extra", "Extra", "int", default=1),
+            # The parsed value of these two differs from the default as it is written in the field.
+            ParamField("extra_edges", "Extra edges", "edges", default="2-1, 2-3"),
+            ParamField("extra_cnf", "Extra formula", "cnf", default="p cnf 1 1\n1 0\n"),
+            ParamField("hidden_edges", "Hidden edges", "edges", default="2-1", show_if=(("extra", (2,)),)),
+        )
+        with mock.patch.object(type(spec), "fields", spec.fields + added):
+            self.assertEqual(self.seeds_of("n_queens", {"size": 5}), before)
+            for changed in ({"extra": 2}, {"extra_edges": "1-2"}, {"extra_cnf": "p cnf 1 1\n-1 0\n"}):
+                with self.subTest(changed=changed):
+                    self.assertNotEqual(self.seeds_of("n_queens", {"size": 5, **changed}), before)
+
+    def test_cases_with_different_formulas_get_different_seeds(self):
+        grids = {
+            "n_queens": [{"size": "4..8"}, {"size": 8, "amo_encoding": "sequential"}],
+            "graph_coloring": [
+                {"nodes": "9, 10", "seed": "1..3"},
+                {"graph_mode": "manual", "nodes": 10},
+                {"graph_mode": "manual", "nodes": 10, "edges": "1-2, 2-3"},
+            ],
+        }
+        for problem, segments in grids.items():
+            with self.subTest(problem=problem):
+                rows = run_benchmark(parse_request(self.seeded_request(problems=[problem], segments=segments, repeats=1)))
+                self.assertEqual(len({row.cnf_sha256 for row in rows}), len(rows))
+                self.assertEqual(len({row.solver_seed for row in rows}), len(rows))
+
+    def test_two_problems_on_one_graph_get_different_seeds(self):
+        problems = ["graph_coloring", "hamiltonian_path", "clique", "independent_set"]
+        rows = run_benchmark(parse_request(self.seeded_request(problems=problems, segments=[{"nodes": 6}], repeats=1)))
+        self.assertEqual(len({row.solver_seed for row in rows}), 4)
+
+    def test_the_seeds_of_a_request_stay_the_same_between_versions(self):
+        # Also pins which parameters count: size 4 does, and the encoding at its default does not.
+        self.assertEqual(self.seeds_of("n_queens", {"size": 4}), [solver_run_seed(None, 7, "n_queens", {"size": 4}, repeat) for repeat in (1, 2)])
 
     def test_the_place_of_an_entry_does_not_change_its_seed(self):
         probsat = {"solver": "probsat", "options": self.BUDGET}
@@ -821,6 +876,7 @@ class CsvTests(unittest.TestCase):
         # Recorded before the statistics became a catalog (ARCH-2); the columns and values must not move. META-4
         # added the machine columns after the last one; this run has no environment, so their cells are empty.
         # RPT-3 added solver_seed after repeat; the benchmark seed is fixed, because the seed of CDCL comes from it.
+        # #669 changed the rule that derives that seed, and so the two seeds of CDCL.
         # The elapsed column varies between runs, so it is blanked. The counts of the seeded local searches
         # depend on the Python version's random module, so only whether they are filled is kept ("x").
         raw = request(

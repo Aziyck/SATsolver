@@ -52,7 +52,7 @@ from sat_core.models import (
     STATUS_SKIPPED,
     BenchmarkRow,
 )
-from sat_core.params import ParamError
+from sat_core.params import ParamError, non_default_params
 from sat_core.runtime import (
     EVENT_CANCELLED,
     EVENT_CNF_FEATURES,
@@ -570,7 +570,8 @@ def run_options(plan: BenchmarkPlan, case: BenchmarkCase, solver: SolverRun) -> 
 
     if not any(field.name == "random_seed" for field in get_solver(solver.solver).fields):
         return solver.options
-    seed = solver_run_seed(solver.options.get("random_seed"), plan.seed, case.params, case.repeat)
+    params = non_default_params(get_problem(case.problem).fields, case.params)
+    seed = solver_run_seed(solver.options.get("random_seed"), plan.seed, case.problem, params, case.repeat)
     return {**solver.options, "random_seed": seed}
 
 

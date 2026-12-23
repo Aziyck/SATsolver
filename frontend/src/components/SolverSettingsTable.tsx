@@ -3,7 +3,7 @@ import { useStatSpecs } from "../api/queries";
 import type { Field, RunEnvironment, SolverSpec, Stats } from "../api/types";
 import { machineFacts } from "../lib/environment";
 import { formatSeconds, formatStat, statHelp, statLabel } from "../lib/format";
-import { defaultValues, displayValue, isDefaultValue, isVisible, type Values } from "../lib/params";
+import { defaultValues, displayValue, isBlank, isDefaultValue, isVisible, type Values } from "../lib/params";
 import { FactsList } from "./Display";
 
 /** A setting that is not a solver option (time limit, log level), shown in the same table. */
@@ -81,6 +81,9 @@ export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { 
 
 function SettingRow({ field, value, used }: { field: Field; value: unknown; used?: unknown }) {
   const changed = !isDefaultValue(field, value);
+  const shown = used ?? value;
+  // A number stays on one line with its unit; the words for a blank wrap, or they squeeze the help text.
+  const wrap = (item: unknown) => ({ whiteSpace: isBlank(item) ? undefined : ("nowrap" as const) });
   return (
     <Table.Tr className={changed ? "wz-changed" : undefined}>
       <Table.Td>
@@ -94,8 +97,8 @@ function SettingRow({ field, value, used }: { field: Field; value: unknown; used
         ) : null}
       </Table.Td>
       <Table.Td>
-        <Text size="sm" fw={600} className="wz-num" style={{ whiteSpace: "nowrap" }}>
-          {displayValue(field, used ?? value)}
+        <Text size="sm" fw={600} className="wz-num" style={wrap(shown)}>
+          {displayValue(field, shown)}
         </Text>
         {changed ? (
           <Text size="xs" c="var(--mantine-primary-color-filled)" fw={600}>
@@ -104,7 +107,7 @@ function SettingRow({ field, value, used }: { field: Field; value: unknown; used
         ) : null}
       </Table.Td>
       <Table.Td visibleFrom="xs">
-        <Text size="sm" c="dimmed" className="wz-num" style={{ whiteSpace: "nowrap" }}>
+        <Text size="sm" c="dimmed" className="wz-num" style={wrap(field.default)}>
           {displayValue(field, field.default)}
         </Text>
       </Table.Td>

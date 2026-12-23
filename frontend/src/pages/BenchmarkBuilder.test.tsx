@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { catalog } from "../test/catalog";
+import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import BenchmarkBuilder from "./BenchmarkBuilder";
 
@@ -18,4 +19,12 @@ it("says that the benchmark seed is used for grids and for solvers without a see
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
   renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]] });
   expect(screen.getByText("For grids and solvers without a seed")).toBeTruthy();
+});
+
+it("says in a solver entry that a blank random seed comes from the benchmark seed (#668)", () => {
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
+  const seed = field({ name: "random_seed", label: "Random seed", kind: "seed", optional: true, placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+  const seeded = catalog({ solvers: [{ ...testCatalog.solvers[0], fields: [seed] }] });
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], seeded]] });
+  expect(screen.getByRole("textbox", { name: "Random seed" })).toHaveProperty("placeholder", "from the benchmark seed");
 });

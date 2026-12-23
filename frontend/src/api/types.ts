@@ -23,6 +23,8 @@ export interface Field {
   group: string;
   show_if: Record<string, unknown[]>;
   placeholder: string;
+  /** What a blank means in a benchmark; "" when it means the same as on the Solve page. */
+  benchmark_placeholder: string;
   unit: string;
   advanced: boolean;
   short: string;

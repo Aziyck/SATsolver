@@ -179,6 +179,7 @@ CDCL_FIELDS = (
         default=None,
         optional=True,
         placeholder="random",
+        benchmark_placeholder="from the benchmark seed",
         help="Makes Random branching and Random phase reproducible.",
         advanced=True,
     ),
@@ -211,6 +212,7 @@ _LOCAL_SEARCH_SEED = ParamField(
     default=None,
     optional=True,
     placeholder="random",
+    benchmark_placeholder="from the benchmark seed",
     help="Makes the local search reproducible.",
     advanced=True,
 )

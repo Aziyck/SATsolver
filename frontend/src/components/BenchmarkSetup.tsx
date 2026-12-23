@@ -3,6 +3,7 @@ import type { BenchmarkRequest, Catalog, Interpreter, RunEnvironment } from "../
 import { ruleText } from "../lib/benchmark";
 import { formatSeconds } from "../lib/format";
 import { interpreterOf } from "../lib/interpreter";
+import { benchmarkFields } from "../lib/params";
 import { FactsList } from "./Display";
 import { MachineBlock, SolverSettingsTable } from "./SolverSettingsTable";
 
@@ -12,12 +13,15 @@ export function BenchmarkSetup({
   catalog,
   environment,
   interpreter = null,
+  hasSolverSeeds = true,
 }: {
   request: BenchmarkRequest;
   catalog: Catalog;
   environment: RunEnvironment | null;
   /** The job summary's `interpreter`; absent or null shows Python. */
   interpreter?: Interpreter | null;
+  /** False for a benchmark from before each run had a solver seed (ADR 0019): a blank seed was random then. */
+  hasSolverSeeds?: boolean;
 }) {
   const problems = (request.problems ?? []).map((key) => catalog.problems.find((item) => item.key === key)?.title ?? key);
   const rules = request.rules ?? [];
@@ -67,7 +71,7 @@ export function BenchmarkSetup({
                   {entry.label || spec?.title || entry.solver}
                 </Text>
                 {spec ? (
-                  <SolverSettingsTable spec={spec} options={entry.options} />
+                  <SolverSettingsTable spec={hasSolverSeeds ? { ...spec, fields: benchmarkFields(spec.fields) } : spec} options={entry.options} />
                 ) : (
                   <Text size="sm" c="dimmed">
                     This solver is no longer available.

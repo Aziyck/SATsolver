@@ -50,3 +50,15 @@ describe("A Solve form too large for the browser (#544)", () => {
     expect((await screen.findByRole("status")).textContent).toContain("This formula is too large to keep in the browser");
   });
 });
+
+it("still says random for a blank random seed: only a benchmark derives it (#668)", async () => {
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ estimate: null, too_large: false })));
+  const seed = field({ name: "random_seed", label: "Random seed", kind: "seed", optional: true, placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+  renderWithApp(
+    <Routes>
+      <Route path="/solve/:problem" element={<SolvePage />} />
+    </Routes>,
+    { queryData: [[["catalog"], { ...testCatalog, solvers: [{ ...testCatalog.solvers[0], fields: [seed] }] }]], initialEntries: ["/solve/dimacs"] },
+  );
+  expect(await screen.findByRole("textbox", { name: "Random seed" })).toHaveProperty("placeholder", "random");
+});

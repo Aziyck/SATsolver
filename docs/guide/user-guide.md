@@ -331,7 +331,9 @@ Loading another file, or reloading the page, clears the list.
    - **Time limit (s)**: per run; blank means none.
    - **Seed**: used for cases whose grid has no seed, and to derive the solver
      seed of each CDCL, WalkSAT or ProbSAT entry whose **Random seed** is
-     blank.
+     blank. Such an entry says "from the benchmark seed", here and on the
+     **Setup** tab of the results. The Setup tab of a benchmark from before
+     runs had a solver seed says "random".
    - **Log detail**: as on the Solve page.
    - **Run with**: *Python* or *PyPy*, as on the Solve page, for the whole
      benchmark: one interpreter for every solver, so the comparison stays about

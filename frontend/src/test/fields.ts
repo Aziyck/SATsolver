@@ -15,6 +15,7 @@ export function field(partial: Partial<Field> & Pick<Field, "name" | "kind">): F
     group: "",
     show_if: {},
     placeholder: "",
+    benchmark_placeholder: "",
     unit: "",
     advanced: false,
     short: "",

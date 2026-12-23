@@ -75,6 +75,8 @@ class ParamField:
     group: str = ""
     show_if: tuple[tuple[str, tuple[Any, ...]], ...] = ()
     placeholder: str = ""
+    # What a blank means in a benchmark, when that differs from placeholder (a solver seed is derived there).
+    benchmark_placeholder: str = ""
     unit: str = ""
     advanced: bool = False
     short: str = ""
@@ -107,6 +109,7 @@ class ParamField:
             "group": self.group,
             "show_if": {other: list(allowed) for other, allowed in self.show_if},
             "placeholder": self.placeholder,
+            "benchmark_placeholder": self.benchmark_placeholder,
             "unit": self.unit,
             "advanced": self.advanced,
             "short": self.short,

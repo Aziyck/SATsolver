@@ -99,7 +99,7 @@ features are listed (`CNF_FEATURE_SPECS` in
   "name": "probability", "label": "Edge probability p", "kind": "float",
   "default": 0.3, "help": "...", "min": 0, "max": 1, "step": 0.05,
   "choices": [], "optional": false, "sweepable": true, "group": "",
-  "show_if": {"graph_mode": ["gnp"]}, "placeholder": "", "unit": "",
+  "show_if": {"graph_mode": ["gnp"]}, "placeholder": "", "benchmark_placeholder": "", "unit": "",
   "advanced": false, "short": "p"
 }
 ```

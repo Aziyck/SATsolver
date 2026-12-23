@@ -76,6 +76,15 @@ class DimacsInput(ProblemSpec):
             raise ParamError({"cnf": str(exc)}) from None
 
     def validate(self, params: dict[str, Any]) -> None:
+        # Here and not in parse_cnf_value: a stored benchmark rebuilds its cases without validate, so it still opens.
+        for part in (params["cnf"]["text"], params["cnf"].get("name") or ""):
+            try:
+                part.encode()
+            except UnicodeEncodeError as exc:
+                line = part.count("\n", 0, exc.start) + 1
+                raise ParamError(
+                    {"cnf": f"line {line} has a broken character (half of a two-part Unicode character): remove it"}
+                ) from None
         formula = self.parse_formula(params)
         if not formula.clauses:
             raise ParamError({"cnf": "the formula has no clauses"})

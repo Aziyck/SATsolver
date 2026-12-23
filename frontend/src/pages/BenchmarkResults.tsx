@@ -42,8 +42,8 @@ import { type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyb
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
-import { rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
-import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
+import { jobOptions, rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, JobDetail } from "../api/types";
 import {
   AggregateTable,
   FacetedCharts,
@@ -62,7 +62,7 @@ import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from 
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { incompleteRuns, missingInformation } from "../lib/incomplete";
 import { interpreterOf } from "../lib/interpreter";
-import { CASE_X, defaultAxes, filterRows, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type SortKey } from "../lib/stats";
+import { CASE_X, defaultAxes, filterRows, runNumbers, sortByNumber, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type RepeatPlan, type SortKey } from "../lib/stats";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { usePersistentState } from "../lib/storage";
 import { DRAFT_KEY } from "./BenchmarkBuilder";
@@ -71,6 +71,10 @@ import { DRAFT_KEY } from "./BenchmarkBuilder";
 // changes, and shares the structure of its output, so `rows` below is rebuilt only then.
 function loadedBenchmarks(results: { data?: { job_id: number; label: string; rows: BenchmarkRow[] } }[]) {
   return results.flatMap((query) => (query.data ? [{ jobId: query.data.job_id, label: query.data.label, rows: query.data.rows }] : []));
+}
+
+function loadedPlans(results: { data?: JobDetail }[]) {
+  return results.flatMap(({ data }) => (data?.kind === "benchmark" ? [{ label: data.label, repeats: data.request.repeats, problems: data.request.problems }] : []));
 }
 
 export default function BenchmarkResults() {
@@ -99,6 +103,10 @@ export default function BenchmarkResults() {
     queries: compareIds.map((compareId) => rowsOptions(compareId)),
     combine: loadedBenchmarks,
   });
+
+  // The request of each benchmark in the table: the run numbers need its repeats.
+  const planList = useQueries({ queries: [jobId, ...compareIds].map((planId) => jobOptions(planId)), combine: loadedPlans });
+  const plans = useMemo(() => new Map<string | undefined, RepeatPlan>(planList.map((plan) => [plan.label, plan])), [planList]);
 
   const ownRows = useMemo(() => rowsQuery.data?.rows ?? [], [rowsQuery.data]);
   const comparing = compareIds.length > 0;
@@ -266,7 +274,7 @@ export default function BenchmarkResults() {
           {rows.length ? <ChartsPanel rows={rows} comparing={comparing} /> : <EmptyRows active={active} />}
         </Tabs.Panel>
         <Tabs.Panel value="runs" pt="md">
-          {rows.length ? <RunsTable rows={rows} catalog={catalog} showBenchmark={comparing} showProblem={suite} onSelect={setSelectedRow} /> : <EmptyRows active={active} />}
+          {rows.length ? <RunsTable rows={rows} plans={plans} catalog={catalog} showBenchmark={comparing} showProblem={suite} onSelect={setSelectedRow} /> : <EmptyRows active={active} />}
         </Tabs.Panel>
         <Tabs.Panel value="setup" pt="md">
           <BenchmarkSetup request={job.request} catalog={catalog} environment={job.environment} interpreter={job.interpreter} />
@@ -385,12 +393,14 @@ const COLUMN_GAP = 8;
 
 function RunsTable({
   rows,
+  plans,
   catalog,
   showBenchmark,
   showProblem,
   onSelect,
 }: {
   rows: BenchmarkRow[];
+  plans: ReadonlyMap<string | undefined, RepeatPlan>;
   catalog: Catalog;
   showBenchmark: boolean;
   showProblem: boolean;
@@ -402,13 +412,18 @@ function RunsTable({
   const [onlySuspicious, setOnlySuspicious] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "index", desc: false });
   const suspicious = useMemo(() => new Set(suspiciousRows(rows)), [rows]);
+  const numbers = useMemo(() => runNumbers(rows, plans), [rows, plans]);
+  const hasRepeats = useMemo(() => [...numbers.values()].some((number) => number.repeat > 0), [numbers]);
   const incomplete = useMemo(() => incompleteRuns(rows), [rows]);
   const solvers = useMemo(() => [...new Set(rows.map((row) => row.solver_label))], [rows]);
   const statuses = useMemo(() => [...new Set(rows.map((row) => row.status))], [rows]);
 
   const filtered = useMemo(
-    () => sortRows(filterRows(rows, { statuses: statusFilter, solvers: solverFilter, query, onlySuspicious }), sort.key, sort.desc),
-    [rows, statusFilter, solverFilter, query, onlySuspicious, sort],
+    () => {
+      const kept = filterRows(rows, { statuses: statusFilter, solvers: solverFilter, query, onlySuspicious });
+      return sort.key === "index" ? sortByNumber(kept, numbers, sort.desc) : sortRows(kept, sort.key, sort.desc);
+    },
+    [rows, numbers, statusFilter, solverFilter, query, onlySuspicious, sort],
   );
 
   const parent = useRef<HTMLDivElement | null>(null);
@@ -517,6 +532,11 @@ function RunsTable({
           {formatCount(filtered.length)} runs
         </Text>
       </Group>
+      {hasRepeats ? (
+        <Text size="xs" c="dimmed">
+          In the # column, 1.2 means instance 1, repeat 2. The repeats of an instance run the same formula.
+        </Text>
+      ) : null}
       {/* A virtualised list styled as a table; the ARIA roles give it table semantics. */}
       <Paper withBorder radius="md" style={{ overflow: "hidden" }} role="table" aria-label="Solver runs" aria-rowcount={filtered.length + 1}>
         <div ref={parent} style={{ height: 520, overflow: "auto" }}>
@@ -535,6 +555,7 @@ function RunsTable({
               const row = filtered[item.index];
               const flag = suspicious.has(row);
               const missing = incomplete.get(row);
+              const number = numbers.get(row)!;
               return (
                 <div
                   key={item.key}
@@ -542,7 +563,7 @@ function RunsTable({
                   onClick={() => onSelect(row)}
                   role="row"
                   aria-rowindex={item.index + 2}
-                  aria-label={`Run ${row.case_index + 1}: ${row.case_label}, ${row.solver_label}, ${row.status}. Press Enter for details.`}
+                  aria-label={`Run ${number.text}: ${row.case_label}, ${row.solver_label}, ${row.status}. Press Enter for details.`}
                   tabIndex={0}
                   onKeyDown={(event) => event.key === "Enter" && onSelect(row)}
                   style={{
@@ -562,8 +583,7 @@ function RunsTable({
                   }}
                 >
                   <Cell>
-                    {row.case_index + 1}
-                    {row.repeat > 1 ? `.${row.repeat}` : ""}
+                    <span title={number.title}>{number.text}</span>
                   </Cell>
                   {showBenchmark ? <Cell>{row.benchmark_label}</Cell> : null}
                   {showProblem ? (

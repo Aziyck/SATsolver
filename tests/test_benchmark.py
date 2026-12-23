@@ -264,7 +264,7 @@ class PresetTests(unittest.TestCase):
         ]
         amo = ["pairwise", "sequential", "commander", "product", "binary"]
         # Cases of each preset: the sizes of docs/guide/benchmarking.md.
-        COUNTS = dict(zip(keys, [20, 20, 50, 50, 100, 100, 120, 120]))
+        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600]))
         for key in keys:
             with self.subTest(preset=key):
                 preset = get_preset(key)
@@ -273,10 +273,10 @@ class PresetTests(unittest.TestCase):
                 local = key.endswith("_local")
                 solvers = [(s["solver"], s.get("options", {}).get("random_seed")) for s in request["solvers"]]
                 if local:
-                    self.assertEqual(solvers, [(name, seed) for name in ("walksat", "probsat") for seed in range(1, 6)])
+                    self.assertEqual(solvers, [("walksat", None), ("probsat", None)])
                 else:
                     self.assertEqual(solvers, [("cdcl", None), ("dpll", None)])
-                self.assertEqual(request["repeats"], 1)
+                self.assertEqual(request["repeats"], 5 if local else 1)
                 self.assertIn(DPLL_FALLBACK_RULE, request["rules"])
                 plan = parse_request(request)
                 field = "set_encoding" if "graphs" in key else "amo_encoding"

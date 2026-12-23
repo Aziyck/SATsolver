@@ -40,7 +40,7 @@ from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, parse_export_request
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.models import OLD_REPEAT_RULE, made_under_old_repeat_rule
-from sat_core.params import ParamError, ParamField
+from sat_core.params import ParamError, ParamField, refuse_broken_character
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
@@ -360,6 +360,7 @@ def validate_job(
     the catalog): a job that could only fail never gets queued (INTERP-2).
     """
 
+    refuse_broken_character("title", title or "")
     try:
         normalized, default_title = _validate_job(kind, request, title)
     finally:

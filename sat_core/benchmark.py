@@ -52,7 +52,7 @@ from sat_core.models import (
     STATUS_SKIPPED,
     BenchmarkRow,
 )
-from sat_core.params import ParamError, non_default_params
+from sat_core.params import ParamError, non_default_params, refuse_broken_character
 from sat_core.runtime import (
     EVENT_CANCELLED,
     EVENT_CNF_FEATURES,
@@ -197,7 +197,9 @@ def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
             options = spec.parse_options(raw.get("options"))
         except ParamError as exc:
             raise _prefixed(f"solvers.{index}.options", exc) from None
-        runs.append(SolverRun(spec.key, options, str(raw.get("label") or "").strip()))
+        label = str(raw.get("label") or "").strip()
+        refuse_broken_character(f"solvers.{index}.label", label)
+        runs.append(SolverRun(spec.key, options, label))
 
     # Give every entry a distinct label: "CDCL", or "CDCL (branching=MOMS)"
     # when the same solver appears more than once.
@@ -473,6 +475,8 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     log_level = raw.get("log_level", "normal")
     if log_level not in LOG_LEVELS:
         raise ParamError({"log_level": f"must be one of {', '.join(LOG_LEVELS)}"})
+    title = str(raw.get("title") or "")
+    refuse_broken_character("title", title)
     workers = _parse_workers(raw.get("workers", 1))
     solvers = _parse_solvers(raw.get("solvers"))
     rules = _parse_rules(raw.get("rules"))
@@ -492,7 +496,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         "rules": [rule.to_dict() for rule in rules],
         "log_level": log_level,
         "seed": expansion.seed,
-        "title": str(raw.get("title") or ""),
+        "title": title,
         "workers": workers,
         "interpreter": interpreter,
         "measure_memory": measure_memory,
@@ -509,7 +513,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         repeats=expansion.repeats,
         log_level=log_level,
         seed=expansion.seed,
-        title=str(raw.get("title") or ""),
+        title=title,
         normalized=normalized,
         workers=workers,
         measure_memory=measure_memory,

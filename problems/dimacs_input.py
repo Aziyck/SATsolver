@@ -16,7 +16,7 @@ from problems.assignment import assignment_bits
 from problems.base import ProblemSpec, fact, register_problem
 from sat_core.dimacs import DimacsError, parse_dimacs
 from sat_core.models import ProblemInstance
-from sat_core.params import ParamError, ParamField
+from sat_core.params import BROKEN_CHARACTER, ParamError, ParamField
 
 
 EXAMPLE_CNF = """c A small example: (x1 or x2) and (not x1 or x2) and (not x2 or x3)
@@ -52,17 +52,16 @@ def _refuse_broken_character(cnf: dict[str, str]) -> None:
     before this check must still rebuild its cases.
     """
     text, name = cnf["text"], cnf["name"]
-    message = "broken character (half of a two-part Unicode character)"
     try:
         name.encode()
     except UnicodeEncodeError:  # first, so the message below never quotes a broken name
-        raise ParamError({"cnf": f"file name {ascii(name)}: {message}"}) from None
+        raise ParamError({"cnf": f"file name {ascii(name)}: {BROKEN_CHARACTER}"}) from None
     try:
         text.encode()
     except UnicodeEncodeError as exc:
         line = len((text[:exc.start] + "x").splitlines())  # counted as parse_dimacs does
         where = f"{name}, line {line}" if name else f"line {line}"
-        raise ParamError({"cnf": f"{where}: {message}"}) from None
+        raise ParamError({"cnf": f"{where}: {BROKEN_CHARACTER}"}) from None
 
 
 @register_problem

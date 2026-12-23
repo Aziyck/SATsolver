@@ -2447,6 +2447,25 @@ class StoredFormulaTests(ApiTestCase):
                     self.assertTrue(errors[field].startswith(message), errors[field])
         self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [])
 
+    def test_a_title_or_a_solver_label_utf8_cannot_encode_is_refused(self):
+        # #725: SQLite cannot store such a title, and no reply can hold such a label.
+        solve = {"problem": "dimacs", "solver": "cdcl"}
+        benchmark = {"problems": ["dimacs"], "segments": [{}], "solvers": ["cdcl"]}
+        bodies = (
+            ("title", {"kind": "solve", "title": "odd \ud800", "request": solve}),
+            ("title", {"kind": "benchmark", "title": "odd \ud800", "request": benchmark}),
+            # A good title of the job does not hide the broken one in the request.
+            ("title", {"kind": "benchmark", "title": "good", "request": {**benchmark, "title": "odd \ud800"}}),
+            ("solvers.1.label", {"kind": "benchmark", "request": {**benchmark, "solvers": ["cdcl", {"solver": "dpll", "label": "odd \ud800"}]}}),
+        )
+        for field, body in bodies:
+            with self.subTest(field=field, kind=body["kind"], title=ascii(body.get("title"))):
+                response = self.client.post("/api/jobs", content=json.dumps(body), headers={"content-type": "application/json"})
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(list(response.json()["errors"]), [field])
+                self.assertIn("broken character", response.json()["errors"][field])
+        self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [])
+
     def test_a_benchmark_stored_with_a_broken_character_still_opens(self):
         # Before A51 such a formula was accepted, and its text stayed in the request in the database.
         cnf = {"name": "old.cnf", "text": "p cnf 1 1\n1 0\n"}
@@ -2465,6 +2484,9 @@ class StoredFormulaTests(ApiTestCase):
             response = self.client.get(f"/api/jobs/{job['id']}{path}")
             self.assertEqual(response.status_code, 200, path + response.text)
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["status"], "done")
+        # Rerun starts a new job, so it is refused like any new request.
+        rerun = self.client.post(f"/api/jobs/{job['id']}/rerun")
+        self.assertEqual((rerun.status_code, list(rerun.json()["errors"])), (422, ["segments.0.cnf"]))
 
     def test_a_job_saved_with_its_text_in_the_database_still_edits_and_reruns(self):
         # Jobs saved before #255 keep their text in the request; nothing moves them.

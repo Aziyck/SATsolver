@@ -123,7 +123,8 @@ gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[
 
 For one label, add a second filter,
 `select(any(.labels[]; .name == "type: fix"))`, after the first. The `labels=`
-query parameter returned nothing for a labelled issue.
+query parameter does the same (`labels=type:%20fix`). It once returned nothing
+for a labelled issue; on 2026-12-23 it gave the same issues as the filter.
 
 Elsewhere:
 

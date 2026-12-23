@@ -54,8 +54,8 @@ changes to skill behaviour.
 ## Order of work
 
 Take the first issue, going down this list, that can start: it is open,
-every issue it is blocked by is closed, and it has no `needs-decision`
-label. Statuses live on the issues, not here. Finished plans move to
+every issue it is blocked by is closed, and it has no `needs-decision` or
+`in progress` label. Statuses live on the issues, not here. Finished plans move to
 [`done/`](done/).
 
 A plan whose tasks are open is listed here, with its place in the order,
@@ -75,6 +75,32 @@ commits the header change. When that run fails (its log says why),
 
 To list the open issues:
 `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`.
+
+## Claims
+
+A session **claims** its item, so that no other session picks it or suggests
+it to the owner. An item with the `in progress` label is claimed.
+
+- **Claim** the item after the pick and before any work. Add the label, then
+  post the comment. A session without a link writes `local session`.
+
+  ```bash
+  gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=in progress"
+  gh api repos/{owner}/{repo}/issues/N/comments -f body='**Claude:** Working on this: <session link>, branch `<branch>`.'
+  ```
+
+- **An item another session claimed** stays with that session. When the owner
+  names such an item, show the claim comment and its date, and ask whether to
+  take the item over. After a yes, post your own claim comment.
+- **Keep** the claim while you wait for the owner, for CI or for the merge.
+  The merge closes the issue, so a finished item needs no release.
+- **Release** the item when you stop and no pull request of yours is left to
+  merge: the owner drops the item, you hand it over, or its pull request is
+  closed without a merge.
+  `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/in%20progress"`
+
+A claim does not expire. A session that died keeps its claim until the owner
+lets another session take the item over.
 
 ## Closing a plan
 
@@ -205,6 +231,7 @@ the review, and swaps the `difficulty:` label when a trigger matches.
 |---|---|
 | open | open issue |
 | waiting | open, with a `blocked by` dependency or the `needs-decision` label |
+| in progress | open, with the `in progress` label: a session claimed it ("Claims") |
 | done | closed as completed, by the merged pull request whose body starts with `Fixes #N` (a documentation-only commit pushed to `main` carries `Fixes #N` in its body) |
 | dropped | closed as not planned, with the reason in a closing comment |
 

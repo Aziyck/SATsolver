@@ -59,9 +59,13 @@ built inside that design, and a rejected option stays rejected.
 
 An item **can start** when it is open, everything that blocks it is closed
 (its `blocked by` dependencies, or a `Blocked by: #N` line in its body where
-the dependency API was not usable), and it has no `needs-decision` label
-(the question sits in the body, the answer in a comment). When it cannot, tell the owner what it waits for and stop; when
-nothing in the queue can start, say what each open item waits for.
+the dependency API was not usable), and it has no `needs-decision` or
+`in progress` label. (For `needs-decision`, the question sits in the body, the
+answer in a comment. `in progress` means that another session claimed the
+item: skip it in the queue; when the owner named it, show the claim comment
+and ask whether to take it over.) When it cannot, tell the owner what it
+waits for and stop; when nothing in the queue can start, say what each open
+item waits for.
 
 Then **re-rate** it. List the files the fix or task will touch and compare
 them with the hard triggers in `docs/plans/README.md` ("Difficulty"). When a
@@ -85,6 +89,11 @@ item), and change nothing else. Then:
 - In `/do-item-hard`, an easy or medium item belongs to `/do-item`: say so,
   and go on only when the owner confirms.
 
+**Claim it**, once the model gate lets you go on: add the `in progress`
+label, and post the comment with your session link and branch. "Claims" in
+`docs/plans/README.md` has the calls. The item stays claimed while you wait
+for the owner; release it when you drop it or hand it over.
+
 **The fork.** A hard item gets one more read, of the item and for a plan
 task its Design: is a choice left open that would need an ADR (hard to
 reverse, or chosen over a real alternative)? If so, end your turn with the
@@ -96,9 +105,9 @@ a throwaway `.md` in the scratchpad (`mkdir -p` it first) for the owner to
 open in the preview, and delete it afterwards. A hard item with no open fork
 goes on without asking.
 
-**Done when** you have told the owner which item you are working on, its
-"done when" in your own words, its difficulty, and the files you expect to
-touch; and for a hard item with an open fork, the owner has chosen.
+**Done when** the item is claimed, and you have told the owner so, which item
+you are working on, its "done when" in your own words, its difficulty, and the
+files you expect to touch; and for a hard item with an open fork, the owner has chosen.
 
 ## 2. Go red
 

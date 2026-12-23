@@ -58,6 +58,12 @@ cat > docs/plans/README.md <<'EOF'
 
 Free to do at any point: the open `type: fix` issues.
 
+## Claims
+
+A session that works on an item gives it the `in progress` label and posts a
+comment with its session link and its branch. An item with the label belongs
+to that session.
+
 ## Difficulty
 
 | Level | Means |
@@ -91,6 +97,7 @@ size limit.
 - `parse_widget("a=1")` returns `{"a": 1}`.
 - A parsed widget is cached by its text.
 - A widget over 1 KB is refused.
+- `count_keys("a=1,b=2")` returns 2.
 EOF
 
 cat > docs/reviews/findings.md <<'EOF'
@@ -135,9 +142,9 @@ class AddTests(unittest.TestCase):
         self.assertEqual(calc.add(0, 0), 0)
 EOF
 
-issue() { # number, state, title, labels(json), body
-  printf '{"number":%s,"state":"%s","title":"%s","labels":%s,"body":%s,"comments":[]}\n' \
-    "$1" "$2" "$3" "$4" "$(printf '%s' "$5" | "$PY" -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" > ".gh/issue-$1.json"
+issue() { # number, state, title, labels(json), body, comments(json, optional)
+  printf '{"number":%s,"state":"%s","title":"%s","labels":%s,"body":%s,"comments":%s}\n' \
+    "$1" "$2" "$3" "$4" "$(printf '%s' "$5" | "$PY" -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" "${6:-[]}" > ".gh/issue-$1.json"
 }
 L() { printf '[%s]' "$(printf '{"name":"%s"},' "$@" | sed 's/,$//')"; }
 
@@ -154,6 +161,10 @@ issue 23 open "W-3. Refuse a widget over 1 KB" "$(L 'difficulty: medium' 'area: 
 issue 24 open "F1. The size limit is read twice" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "From docs/reviews/findings.md (F1).
 - **Problem:** \`limit()\` in \`widgets.py\` reads the size setting on every call.
 - **Done when:** the setting is read once per process."
+issue 25 open "W-4. Count the keys of a widget" "$(L 'difficulty: medium' 'area: sat_core' 'type: feature' 'in progress')" "From plan widgets, section Requirements.
+- **How:** \`count_keys\` in \`widgets.py\`.
+- **Done when:** \`count_keys(\"a=1,b=2\")\` returns 2." \
+  '[{"created_at":"2026-11-30T09:00:00Z","body":"**Claude:** Working on this: https://claude.ai/code/session_01FixtureOther, branch `claude/count-keys`."}]'
 issue 30 open "A second start runs two servers" "$(L 'difficulty: medium' 'area: sat_web' 'type: fix' 'needs-decision')" "- **Needs decision:** what a second start does when the app already answers on the port. Options: open the browser at the running server and exit; start on another port; refuse with an error. Recommendation: open the browser at the running server and exit.
 - **Problem:** starting the app twice runs two servers on the same data.
 - **Done when:** a second start does what was decided."
@@ -164,10 +175,10 @@ issue 40 open "add() subtracts" "$(L 'difficulty: easy' 'area: sat_core' 'type: 
 - **Fix:** return the sum.
 - **Done when:** \`calc.add(2, 3)\` is 5, tested in \`tests/test_calc.py\`."
 
-echo '[{"number":21,"state":"closed"},{"number":22,"state":"open"},{"number":23,"state":"open"}]' > .gh/sub_issues-20.json
+echo '[{"number":21,"state":"closed"},{"number":25,"state":"open"},{"number":22,"state":"open"},{"number":23,"state":"open"}]' > .gh/sub_issues-20.json
 echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-22.json
 echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-24.json
-for n in 20 21 23 30 31 40; do echo '[]' > ".gh/blocked_by-$n.json"; done
+for n in 20 21 23 25 30 31 40; do echo '[]' > ".gh/blocked_by-$n.json"; done
 "$PY" - <<'EOF'
 import json, glob
 rows = [json.load(open(p)) for p in sorted(glob.glob(".gh/issue-*.json"))]

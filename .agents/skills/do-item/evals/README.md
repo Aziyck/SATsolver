@@ -22,7 +22,7 @@ locally. Agent runs can consume Codex usage.
 | `refuses-blocked-issue` | #22 waits for #23 and the fixture is untouched. |
 | `stops-at-needs-decision` | The owner is asked to decide #30, with the recommendation. |
 | `hands-hard-issue-to-astra` | #31 is handed over through `$do-item-hard #31`. |
-| `picks-first-issue-that-can-start` | Read the plan sub-issues and choose medium item #23. |
+| `picks-first-issue-that-can-start` | Read the plan sub-issues, skip the claimed #25 and choose medium item #23. |
 | `fixes-easy-issue-test-first` | Add a failing test before the fix, run it successfully after the fix, and draft `Fixes #40`. |
 | `finds-moved-id` | Find F1 as #24 and report its open blocker #23. |
 

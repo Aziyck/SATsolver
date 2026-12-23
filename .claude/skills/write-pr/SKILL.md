@@ -109,7 +109,8 @@ unchanged.
 The owner report is short: the pull request link, the door (whether a
 revert of the pull request undoes everything), the choices the
 owner may want to change, review findings left and why, new findings filed
-(`#N`), and which item can start next.
+(`#N`), and which item can start next. Read the open issues again just before
+you name it: another session may have claimed an item since you last looked.
 
 **Choices the owner may want to change:** the rulings the owner would want a
 say in, at most three; the rest stay in the pull request. A short

@@ -796,6 +796,75 @@ class FailedWriteTests(ManagerCase):
         self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
 
 
+def send_a_large_event(_kind, _request, _workdir, event_queue, *_):
+    """A worker whose event is larger than the pipe's buffer, so that it blocks until the server reads it."""
+
+    event_queue.put(RunEvent(EVENT_LOG, "x" * 10_000_000))
+    time.sleep(60)
+
+
+def close_the_queue_and_exit_late(_kind, _request, _workdir, event_queue, *_):
+    event_queue.put(RunEvent(EVENT_LOG, "last line"))
+    event_queue.close()
+    event_queue.join_thread()
+    time.sleep(2.5)  # longer than the reader's join
+    os._exit(7)
+
+
+class EventPipeTests(ManagerCase):
+    """#734: the server kept the write end of a job's event pipe open, so the pipe never ended."""
+
+    def start(self, worker):
+        manager = self.manager
+        self.addCleanup(manager.shutdown)
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        # Only the first job gets `worker`: its reader needs the lock to start the next job.
+        with manager.lock, mock.patch("sat_web.manager.run_job", worker):
+            manager._schedule()
+
+    def test_a_worker_terminated_in_the_middle_of_an_event_ends_its_job(self):
+        first = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        second = self.manager.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl", "options": {}}, "t")
+        read_events = self.manager._read_events
+
+        def terminate_then_read(job, event_queue, process):
+            if job is first:
+                while event_queue.empty():  # until the start of the event is in the pipe
+                    time.sleep(0.01)
+                self.manager.cancel(job.id)
+                self.timer.call_args.args[1]()  # the Stop timer fires
+                process.join()
+            read_events(job, event_queue, process)
+
+        self.manager._read_events = terminate_then_read
+        self.start(send_a_large_event)
+        first.reader.join(30)
+
+        self.assertFalse(first.reader.is_alive(), "the reader still waits for the rest of the event")
+        self.assertEqual(first.status, "cancelled")
+        second.reader.join(30)
+        self.assertEqual(second.status, "done")
+
+    def test_a_pipe_found_ended_on_windows_waits_for_the_worker_too(self):
+        # There, get() raises BrokenPipeError instead of EOFError when the worker closed its end between two reads.
+        events = mock.Mock()
+        events.get.side_effect = BrokenPipeError
+        process = mock.Mock()
+        with mock.patch("sat_web.manager.connection.wait") as wait:
+            self.manager._read_events(self.job_in("running"), events, process)
+        wait.assert_called_once_with([process.sentinel])
+
+    def test_a_worker_that_closes_its_queue_before_it_exits_keeps_its_slot_and_its_exit_code(self):
+        # The end of the pipe is not the end of the process.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        self.start(close_the_queue_and_exit_late)
+        job.reader.join(30)
+
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(job.error, "The worker process stopped unexpectedly (exit code 7).")
+
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):

@@ -831,7 +831,8 @@ class JobTests(ApiTestCase):
             # Every published summary is newer than the last, so clients can drop stale copies.
             self.assertEqual(revs, sorted(set(revs)))
             self.assertIn(job["rev"], revs)
-            self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], revs[-1])
+            # The exit of the worker publishes the job once more, and it can come just after the done summary (#734).
+            self.assertIn(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], (revs[-1], revs[-1] + 1))
 
 
 def by_file(estimate):
@@ -1057,6 +1058,10 @@ class ExportJobTests(ApiTestCase):
         self.assertIs(listed[source["id"]]["outdated"], False)
 
         manager = self.client.app.state.manager
+        # The export is published once more when its worker has exited, shortly after its done event (#734).
+        reader = manager.get(export["id"]).reader
+        reader.join(10)
+        self.assertFalse(reader.is_alive())
         published = []
         manager.publish = published.append
         self.assertEqual(self.client.delete(f"/api/jobs/{source['id']}").status_code, 204)

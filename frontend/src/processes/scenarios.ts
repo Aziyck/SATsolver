@@ -184,7 +184,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "done" }],
       },
       {
-        what: "The Job process is gone with its threads. The reader sees it, reads what is left in the pipe and finishes the job: it saves the final status and the end of the log, and sends the job once more. Then a waiting job, if any, takes the free slot.",
+        what: "The Job process is gone with its threads. The reader reads the pipe to its end and finishes the job: it saves the final status and the end of the log, and sends the job once more. Then a waiting job, if any, takes the free slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "db-save", "event-loop", "websocket"],
@@ -353,7 +353,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "done" }],
       },
       {
-        what: "The process is gone with its threads. The reader sees this, drains the pipe and finishes the job: status done, progress set to the total, the log's tail saved, and the job sent to the pages once more. Then the server checks whether a waiting job can take the slot.",
+        what: "The process is gone with its threads. The reader empties the pipe and finishes the job: status done, progress set to the total, the log's tail saved, and the job sent to the pages once more. Then the server checks whether a waiting job can take the slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db", "event-loop", "websocket"],
@@ -439,7 +439,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "cancelled" }],
       },
       {
-        what: "The job event reader applies the cancelled events; they only record that a final event arrived, so the status stays cancelling. It sees the process gone and drains the pipe. Cancelling plus process exited gives cancelled: the server saves it, keeps the log tail and tells every page.",
+        what: "The job event reader applies the cancelled events; they only record that a final event arrived, so the status stays cancelling. It reads the pipe to its end. Cancelling plus process exited gives cancelled: the server saves it, keeps the log tail and tells every page.",
         where: ["sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         why: {
           text: "After a Stop the Stop decides the status, not the events: a cancelling job whose process ends is cancelled even when no final event arrived (a cancelled worker often ends without one), and done only when a done event came first because the work was already finished. The force stop below depends on this rule.",
@@ -512,9 +512,8 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "terminate", item: "terminate" }],
       },
       {
-        what: "Gone with its threads, the job process leaves no cancelled event: what sat in the feeder's buffer may never reach the pipe. The job event reader notices the dead process and drains the pipe. With no final event, cancelling plus process exited still gives cancelled, not failed. Applied rows stay.",
+        what: "Gone with its threads, the job process leaves no cancelled event: what sat in the feeder's buffer may never reach the pipe. The job event reader reads the pipe to its end. With no final event, cancelling plus process exited still gives cancelled, not failed. Applied rows stay.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
-        clock: "0.25 s: reader poll",
         fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
         fill: { "event-queue": 0 },

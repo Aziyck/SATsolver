@@ -29,9 +29,11 @@ The reader thread does three things:
 
 - It waits on the queue (`get` with a timeout of 0.25 s). It does not poll
   the job: the job puts an event on the queue when it has one, and the `get`
-  returns at once. The timeout lets the reader notice that the process has
-  exited. After a normal end or a crash, the `get` times out, and the process
-  is no longer alive. The reader then drains the events that are left.
+  returns at once. After a normal end or a crash, the pipe ends: the reader
+  gets the events that are left, and the next `get` raises an error. The
+  reader then waits until the process has exited. The timeout is a second way
+  to notice the exit: the `get` finds nothing, and the process is no longer
+  alive.
 - It gives each event to `JobManager._apply`. This method updates the job
   while it holds the lock, saves what must survive a restart, and publishes
   the change. The rules are in this manager code, and the reader thread only
@@ -139,8 +141,8 @@ After this step, the page does not ask the server again while the job runs.
    size appears, the badge changes to **done**, and the solved board
    appears.
 
-**Phase 3: the end.** The process exits. The reader thread notices this,
-drains the events that are left in the queue, and calls `_finalize()`.
+**Phase 3: the end.** The process exits, and its pipe ends. The reader thread
+reads the events that are left, up to that end, and calls `_finalize()`.
 `_finalize()` records the final status and the end time, saves the log tail,
 and publishes the job one more time. Then `_schedule()` runs again, so a
 waiting job can take the free slot.
@@ -436,7 +438,9 @@ a hidden feeder thread on the sending side, which pickles each event and
 pushes it into the pipe.
 
 The code of the job only calls `put()`. On the server side, the `job-N`
-thread of that job reads the queue. `JobManager.lock` never crosses into
+thread of that job reads the queue. The server closes its own copy of the
+pipe's write end as soon as the job process runs. So the pipe ends when the
+job process ends, even in the middle of an event. `JobManager.lock` never crosses into
 another process: it lives in the server. The only things that processes
 share are pipes and the two flags of
 [Talking to a running job](#talking-to-a-running-job).

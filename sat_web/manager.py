@@ -890,6 +890,9 @@ class JobManager:
             self._persist(job)
             self.publish_job(job)
             job.process.start()
+            # The worker has its own copy of the write end. While this one stays open, the pipe never ends, and the
+            # reader waits for good on the rest of an event whose worker was terminated (#734).
+            event_queue._writer.close()  # type: ignore[attr-defined]  # Queue has no public way to close one end
             job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
             job.reader.start()
         except Exception as exc:  # noqa: BLE001
@@ -942,7 +945,11 @@ class JobManager:
                 # Once the process is gone: drain what it flushed before exiting.
                 draining = not process.is_alive()
                 continue
-            except (EOFError, OSError):
+            except (EOFError, BrokenPipeError):  # Windows raises the second when the pipe had already ended
+                # The worker has closed its end, which it does shortly before it exits. It keeps its slot until then.
+                connection.wait([process.sentinel])
+                return
+            except OSError:  # also an event that was cut off
                 return
             self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
 

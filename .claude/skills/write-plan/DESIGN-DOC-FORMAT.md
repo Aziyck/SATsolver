@@ -47,7 +47,7 @@ anyway, so nothing is flipped by hand:
 |---|---|---|
 | draft | the file exists only on its pull request branch (`plan/<name>`) | `write-plan` opens the pull request |
 | accepted | the file is on `main` and its header says `- **Issues:** none yet` | `write-plan` writes `none yet`; the owner's merge accepts |
-| in progress | the header says `- **Issues:** #N`, the plan's parent issue | `to-issues` replaces `none yet`, in a docs-only commit to `main`, run by the "Plan issues" workflow when the plan reaches `main` |
+| in progress | the header says `- **Issues:** #N`, the plan's parent issue | the "Plan issues" workflow replaces `none yet` when the plan reaches `main` (`scripts/plan_header.py`); a run of `to-issues` by hand does it itself. Both use a docs-only commit to `main` |
 | done | the file is in `docs/plans/done/` | the pull request of the plan's closing task |
 
 - An open question that blocks the decision is closed before the merge,

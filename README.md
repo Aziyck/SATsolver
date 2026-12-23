@@ -277,7 +277,8 @@ stopped working on it.
 Besides CI, two workflows run Claude Code. They use the repository secret
 `CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes. A fork needs its
 own secret. "Plan issues" makes the issues of a plan when its design doc
-reaches `main`. "Claude Code" answers an `@claude` mention from a user with
+reaches `main`. It also needs a deploy key
+([how](docs/guide/github.md#the-rules-of-main)). "Claude Code" answers an `@claude` mention from a user with
 write access. [GitHub](docs/guide/github.md) describes every workflow.
 
 ## Project layout

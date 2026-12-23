@@ -24,13 +24,12 @@ function readText(file: File) {
 /** Read a manifest file in the browser and post its JSON; the server never receives the file itself. */
 async function importFile(file: File) {
   const text = await readText(file);
-  let manifest: unknown;
   try {
-    manifest = JSON.parse(text);
+    JSON.parse(text);
   } catch {
     throw new Error(`${file.name} is not valid JSON, so it is not a manifest.`);
   }
-  return api.importManifest(manifest);
+  return api.importManifest(text);
 }
 
 /**

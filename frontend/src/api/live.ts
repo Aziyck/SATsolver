@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
+import { parseJson } from "../lib/json";
 import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
@@ -264,7 +265,7 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
       useLive.getState().setConnected(true);
     };
     socket.onmessage = (message) => {
-      const data = JSON.parse(message.data as string) as ServerMessage;
+      const data = parseJson(message.data as string) as ServerMessage;
       if (data.type === "hello") {
         useLive.getState().setJobs(data.jobs);
         // Anything cached may be stale after a reconnect.

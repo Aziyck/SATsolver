@@ -52,17 +52,22 @@ export function compactGroups(fields: Field[]): Field[][] {
   return groups;
 }
 
+/** True for a whole number that a JavaScript number would round; lib/json.ts keeps such a seed as text. */
+function isLargeInteger(text: string): boolean {
+  return /^\s*-?\d+\s*$/.test(text) && !Number.isSafeInteger(Number(text));
+}
+
 /** MAX_SWEEP_VALUES of sat_core/params.py; tests/fixtures/number_list_cases.json checks both sides. */
 const MAX_SWEEP_VALUES = 10000;
 
 /**
  * Parse "10, 20, 30", "1..20" or "0.1..0.5:0.1" like the server does.
- * Returns the numbers, or an error message.
+ * Returns the numbers, or an error message. A number too large for JavaScript is a text with its digits.
  */
-export function parseNumberList(text: string, integer: boolean): number[] | string {
+export function parseNumberList(text: string, integer: boolean): (number | string)[] | string {
   const normalized = text.trim().replace(/\s*(\.\.|:)\s*/g, "$1");
   if (!normalized) return "enter at least one value";
-  const values: number[] = [];
+  const values: (number | string)[] = [];
   for (const item of normalized.split(/[,;\s]+/).filter(Boolean)) {
     const range = /^(-?[\d.eE+-]+)\.\.(-?[\d.eE+-]+)(?::(-?[\d.eE+-]+))?$/.exec(item);
     if (range) {
@@ -71,18 +76,22 @@ export function parseNumberList(text: string, integer: boolean): number[] | stri
       const step = range[3] === undefined ? 1 : Number(range[3]);
       if ([start, stop, step].some((n) => Number.isNaN(n))) return `invalid range "${item}"`;
       if (integer && ![start, stop, step].every(Number.isInteger)) return `"${item}" needs whole numbers`;
+      // BigInt reads digits only, so a range with an end like 1e3 stays with numbers.
+      const large = integer && isLargeInteger(range[2]) && /^-?\d+$/.test(range[1]);
       if (step <= 0) return `range "${item}" needs a positive step`;
-      if (stop < start) return `range "${item}" ends before it starts`;
-      const count = Math.floor((stop - start) / step + 1e-9) + 1;
+      const span = large ? Number(BigInt(range[2]) - BigInt(range[1])) : stop - start;
+      if (span < 0) return `range "${item}" ends before it starts`;
+      const count = Math.floor(span / step + 1e-9) + 1;
       if (values.length + count > MAX_SWEEP_VALUES) return `too many values (limit ${MAX_SWEEP_VALUES})`;
       for (let index = 0; index < count; index += 1) {
-        values.push(integer ? start + index * step : Math.round((start + index * step) * 1e10) / 1e10);
+        if (large) values.push(String(BigInt(range[1]) + BigInt(index) * BigInt(step)));
+        else values.push(integer ? start + index * step : Math.round((start + index * step) * 1e10) / 1e10);
       }
     } else {
       const value = Number(item);
       if (Number.isNaN(value)) return `"${item}" is not a number`;
       if (integer && !Number.isInteger(value)) return `"${item}" is not a whole number`;
-      values.push(value);
+      values.push(integer && isLargeInteger(item) ? item : value);
     }
   }
   return values;
@@ -138,7 +147,7 @@ export function displayValue(field: Field, value: unknown): string {
   if (isBlank(value)) return field.placeholder || "none";
   if (field.kind === "bool") return value ? "On" : "Off";
   if (field.kind === "choice" || field.choices.length) return choiceLabel(field, value);
-  const number = typeof value === "string" && isNumericKind(field) ? Number(value) : value;
-  const text = typeof number === "number" && Number.isInteger(number) ? number.toLocaleString("en-US") : formatValue(number);
+  const number = typeof value === "string" && isNumericKind(field) ? (isLargeInteger(value) ? BigInt(value) : Number(value)) : value;
+  const text = typeof number === "bigint" || Number.isInteger(number) ? (number as number | bigint).toLocaleString("en-US") : formatValue(number);
   return field.unit ? `${text} ${field.unit}` : text;
 }

@@ -397,7 +397,8 @@ benchmark and keeps the rows so far.
   problem becomes a chart parameter and the Runs table shows a Problem
   column. A compared benchmark that is deleted leaves the comparison.
 - **Charts** tab:
-  - **X axis**: any parameter that varies (or the case number);
+  - **X axis**: any parameter that varies, or **each case**. **each case** gives one
+    position for each case label, so the repeats of an instance share one position;
   - **Split into panels by**: a second parameter, one small chart per value;
   - **Measure**: time, or any statistic the catalog marks for charts
     (decisions, conflicts, propagations, learned clauses, flips, stored literals

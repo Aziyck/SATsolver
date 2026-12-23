@@ -11,7 +11,7 @@ The files are in `.github/workflows/`.
 | Workflow | Runs on | Does |
 |---|---|---|
 | CI (`ci.yml`) | a push to `main`, a pull request | Lint and Python tests on Ubuntu and Windows, the solvers under PyPy, the frontend checks, then the end-to-end tests. |
-| Pull request check (`pr-check.yml`) | a pull request, also when its text is edited | Runs `scripts/check_pull_request.py`: the title carries the issue's ID, and a change a user sees has its screenshots. The top of the script gives both rules. |
+| Pull request check (`pr-check.yml`) | a pull request, also when its text is edited | Runs `scripts/check_pull_request.py`: the title carries the issue's ID, and a visible change has its screenshots. The top of the script gives both rules. |
 | Pull request conflicts (`pr-conflicts.yml`) | a push to `main` | Comments on each open pull request that conflicts with `main`. |
 | Plan issues (`plan-issues.yml`) | a push to `main` that changes `docs/plans/*.md`, or by hand | Makes the issues of an accepted plan. |
 | Claude Code (`claude.yml`) | an `@claude` mention by a user with write access | Answers in the issue or pull request. |

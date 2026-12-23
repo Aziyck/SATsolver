@@ -106,9 +106,14 @@ claim comment says by whom.
   can be built. Do it only when the newest claim is your own.
   `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/in%20progress"`
 
-A claim does not expire. A session that died keeps its claim until the owner
-lets another session take the item over. A claim from before the issue was
-last closed does not count: remove the label from a reopened issue.
+A claim **expires** after 2 days without a new claim or a commit on its
+branch, unless that branch has an open pull request. The "Expire claims"
+workflow then removes the label and comments on the issue. It also removes the
+label from closed issues, so a session does nothing after the merge.
+
+When you continue after a wait, check that the claim is still yours: read the
+labels and the newest claim comment. When it expired and nobody took the item,
+claim it again. When another session claimed it, stop and tell the owner.
 
 ## Closing a plan
 

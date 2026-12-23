@@ -48,6 +48,12 @@ class ClaimRuleTests(unittest.TestCase):
         for path in (RULE, "docs/guide/github.md", ".claude/skills/do-item/SKILL.md"):
             self.assertIn('\\(.title) [\\([.labels[].name] | join(", "))]', words(path), path)
 
+    def test_a_session_checks_its_claim_after_a_wait(self):
+        # #673: the claim can expire while the session waits, and another session can take the item.
+        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+            self.assertIn("When you continue after a wait, check that the claim is still yours", words(path), path)
+        self.assertNotIn("A claim does not expire", words(RULE))
+
 
 if __name__ == "__main__":
     unittest.main()

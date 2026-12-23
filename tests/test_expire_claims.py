@@ -1,0 +1,166 @@
+"""The script of .github/workflows/expire-claims.yml: free the items of dead sessions (#673).
+
+These tests run it against a fake of the GitHub REST calls.
+"""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import expire_claims  # noqa: E402  (the scripts folder is not a package)
+
+NOW = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+LABEL = "in progress"
+
+
+def ago(hours):
+    return (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def claim(hours, branch="claude/x", author="OWNER"):
+    body = f"**Claude:** Working on this: https://claude.ai/code/session_1, branch `{branch}`."
+    return {"body": body, "created_at": ago(hours), "author_association": author}
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.issues, self.comments, self.labelled = {}, {}, {}
+        self.branches = {"main": ago(1)}  # name -> date of its last commit
+        self.pull_branches = set()  # branches with an open pull request
+        self.broken = set()  # paths that fail with a server error
+
+    def add(self, number, *comments, labelled, state="open", labels=(LABEL,), pull=False):
+        self.issues[number] = {"number": number, "state": state, "labels": [{"name": n} for n in labels]}
+        if pull:
+            self.issues[number]["pull_request"] = {}
+        self.comments[number] = list(comments)
+        self.labelled[number] = ago(labelled)
+
+    def labels(self, number):
+        return [label["name"] for label in self.issues[number]["labels"]]
+
+    def get(self, path):
+        if path in self.broken:
+            raise RuntimeError(f"gh api {path}: HTTP 502")
+        if path == "repos/o/r":
+            return {"default_branch": "main"}
+        name = path.removeprefix("repos/o/r/branches/")
+        if name not in self.branches:
+            raise RuntimeError(f"gh api {path}: gh: Branch not found (HTTP 404)")
+        return {"commit": {"commit": {"committer": {"date": self.branches[name]}}}}
+
+    def get_all(self, path):
+        if path.startswith("repos/o/r/issues?"):
+            assert "state=all" in path, path
+            return list(self.issues.values())
+        if path.startswith("repos/o/r/pulls?"):
+            assert "state=open" in path, path
+            return [{} for branch in self.pull_branches if f"head=o:{branch}&" in path]
+        number = int(path.split("/")[4])
+        if "/events" in path:
+            other = {"event": "labeled", "label": {"name": "type: fix"}, "created_at": ago(0)}
+            return [{"event": "labeled", "label": {"name": LABEL}, "created_at": self.labelled[number]}, other]
+        return self.comments[number]
+
+    def post(self, path, body):
+        self.comments[int(path.split("/")[4])].append(
+            {"body": body, "created_at": ago(0), "author_association": "NONE"})
+
+    def delete(self, path):
+        number, name = int(path.split("/")[4]), path.rsplit("/", 1)[1].replace("%20", " ")
+        self.issues[number]["labels"] = [x for x in self.issues[number]["labels"] if x["name"] != name]
+
+
+class ExpireClaimsTests(unittest.TestCase):
+    def setUp(self):
+        self.github = FakeGitHub()
+
+    def run_script(self):
+        return expire_claims.expire_claims(self.github, "o/r", NOW)
+
+    def assert_kept(self, number=1):
+        before = len(self.github.comments[number])
+        self.run_script()
+        self.assertIn(LABEL, self.github.labels(number))
+        self.assertEqual(len(self.github.comments[number]), before)
+
+    def test_a_dead_claim_loses_the_label_and_gets_one_comment(self):
+        self.github.add(1, claim(49), labelled=49, labels=("type: fix", LABEL))
+        self.github.branches["claude/x"] = ago(49)
+        self.run_script()
+        self.assertEqual(self.github.labels(1), ["type: fix"])
+        self.assertIn("claude/x", self.github.comments[1][-1]["body"])
+        self.run_script()
+        self.assertEqual(len(self.github.comments[1]), 2)
+
+    def test_a_branch_that_does_not_exist_is_no_activity(self):
+        self.github.add(1, claim(49), labelled=49)
+        self.run_script()
+        self.assertEqual(self.github.labels(1), [])
+
+    def test_a_claim_of_the_last_two_days_stays(self):
+        self.github.add(1, claim(47), labelled=47)
+        self.assert_kept()
+
+    def test_the_newest_claim_counts(self):
+        self.github.add(1, claim(90), claim(3, "claude/y"), labelled=90)
+        self.assert_kept()
+
+    def test_a_label_added_again_counts_before_its_comment_arrives(self):
+        self.github.add(1, claim(90), labelled=0)
+        self.assert_kept()
+
+    def test_a_recent_commit_keeps_the_claim(self):
+        self.github.add(1, claim(90), labelled=90)
+        self.github.branches["claude/x"] = ago(47)
+        self.assert_kept()
+
+    def test_an_open_pull_request_keeps_the_claim(self):
+        self.github.add(1, claim(90), labelled=90)
+        self.github.branches["claude/x"] = ago(80)
+        self.github.pull_branches.add("claude/x")
+        self.assert_kept()
+
+    def test_commits_on_main_do_not_keep_a_claim_that_names_main(self):
+        self.github.add(1, claim(49, "main"), labelled=49)
+        self.run_script()
+        self.assertEqual(self.github.labels(1), [])
+
+    def test_a_label_without_a_comment_expires_by_its_own_age(self):
+        self.github.add(1, labelled=49)
+        self.github.add(2, labelled=47)
+        self.run_script()
+        self.assertEqual((self.github.labels(1), self.github.labels(2)), ([], [LABEL]))
+
+    def test_a_comment_of_a_stranger_is_no_claim(self):
+        # The repository is public: anyone can write a comment that looks like a claim.
+        self.github.add(1, claim(49), claim(1, author="NONE"), labelled=49)
+        self.run_script()
+        self.assertEqual(self.github.labels(1), [])
+
+    def test_a_closed_issue_loses_the_label_without_a_comment(self):
+        self.github.add(1, claim(1), labelled=1, state="closed")
+        self.run_script()
+        self.assertEqual(self.github.labels(1), [])
+        self.assertEqual(len(self.github.comments[1]), 1)
+
+    def test_a_failed_read_keeps_the_claim_and_does_not_stop_the_others(self):
+        self.github.add(1, claim(49), labelled=49)
+        self.github.broken.add("repos/o/r/branches/claude/x")
+        self.github.add(2, claim(49, "claude/y"), labelled=49)
+        failed = self.run_script()
+        self.assertEqual((self.github.labels(1), self.github.labels(2)), ([LABEL], []))
+        self.assertEqual(failed, [1])
+
+    def test_items_without_the_label_and_pull_requests_are_left_alone(self):
+        self.github.add(1, claim(90), labelled=90, labels=("type: fix",))
+        self.github.add(2, claim(90), labelled=90, pull=True)
+        self.run_script()
+        self.assertEqual((self.github.labels(1), self.github.labels(2)), (["type: fix"], [LABEL]))
+
+
+if __name__ == "__main__":
+    unittest.main()

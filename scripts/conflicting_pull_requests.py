@@ -32,7 +32,7 @@ PAUSE_SECONDS = 5
 
 
 class GhApi:
-    """The three REST calls the script needs, through the `gh` CLI."""
+    """The REST calls of this script and of expire_claims.py, through the `gh` CLI."""
 
     def _run(self, path: str, *flags: str) -> str:
         done = subprocess.run(["gh", "api", *flags, path], capture_output=True, text=True)
@@ -49,6 +49,10 @@ class GhApi:
 
     def post(self, path: str, body: str) -> None:
         self._run(path, "-f", f"body={body}")
+
+    def delete(self, path: str) -> None:
+        self._run(path, "-X", "DELETE")
+
 
 def mergeable(api, repo: str, number: int, sleep) -> dict:
     """The pull request as GitHub reports it, once `mergeable` is known (or after the last read)."""

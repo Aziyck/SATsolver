@@ -58,17 +58,17 @@ def longest_share(formula, spec):
     return max(later - earlier for earlier, later in zip(asked, asked[1:])) / (ended - asked[0])
 
 
-def least_share(measure, *arguments):
+def least_of_three(limit, measure, *arguments):
     """
     The smallest of up to three measurements; the first one under the limit is enough.
 
-    A pause of the machine makes one run go long (#684); a missing question makes nearly every run go long.
+    A pause of the machine makes one run go long (#684); a solver that asks too seldom makes nearly every run go long.
     """
 
-    shares = []
-    while len(shares) < 3 and (not shares or shares[-1] >= LONGEST_SHARE):
-        shares.append(measure(*arguments))
-    return min(shares)
+    found = []
+    while len(found) < 3 and (not found or found[-1] >= limit):
+        found.append(measure(*arguments))
+    return min(found)
 
 
 class StopDuringSetupTests(unittest.TestCase):
@@ -76,7 +76,7 @@ class StopDuringSetupTests(unittest.TestCase):
         for shares, least, runs in (([0.1], 0.1, 1), ([0.9, 0.1], 0.1, 2), ([0.9, 0.8, 0.1], 0.1, 3), ([0.9, 0.8, 0.7, 0.1], 0.7, 3)):
             with self.subTest(shares=shares):
                 measure = mock.Mock(side_effect=shares)
-                self.assertEqual(least_share(measure), least)
+                self.assertEqual(least_of_three(LONGEST_SHARE, measure), least)
                 self.assertEqual(measure.call_count, runs)
 
     def test_no_solver_goes_long_without_asking(self):
@@ -88,7 +88,7 @@ class StopDuringSetupTests(unittest.TestCase):
             for shape, arguments in shapes.items():
                 with self.subTest(solver=spec.key, shape=shape):
                     formula = big_formula(*arguments)
-                    self.assertLess(least_share(longest_share, formula, spec), LONGEST_SHARE)
+                    self.assertLess(least_of_three(LONGEST_SHARE, longest_share, formula, spec), LONGEST_SHARE)
 
     def test_a_skip_at_any_question_ends_the_run_at_once(self):
         # Three blocks of clauses: every pass asks at least twice. Few variables,
@@ -109,6 +109,18 @@ class StopDuringSetupTests(unittest.TestCase):
                     # The question that says yes, then cancellation_status(), which asks again.
                     self.assertLessEqual(len(token.asked_at), stop_at + 2)
 
+    def test_cdcl_asks_while_it_fills_its_heap(self):
+        # MOMS uses no heap, so any other question is in both counts. Fewer clauses
+        # than one block: a pass over the clauses cannot hide the missing question.
+        formula = big_formula(2_000, variables=100_000)
+        questions = {}
+        for branching in ("moms", "vsids", "frequent"):
+            token = ProbeToken()
+            run_solver(formula, "cdcl", {"branching": branching}, cancel_token=token)
+            questions[branching] = len(token.asked_at)
+        self.assertGreater(questions["vsids"], questions["moms"])
+        self.assertGreater(questions["frequent"], questions["moms"])
+
     def test_a_stop_while_a_later_try_starts_keeps_the_earlier_tries(self):
         formula = big_formula(5_000)
         options = {"random_seed": 1, "max_flips": 40}
@@ -126,14 +138,17 @@ class StopDuringSetupTests(unittest.TestCase):
         self.assertEqual(stopped["best_assignment"], one_try["best_assignment"])
         self.assertEqual(stopped["hard_clause_hits"], one_try["hard_clause_hits"])
 
+    def elapsed_with_a_time_limit(self, formula, spec):
+        result = run_solver(formula, spec.key, options_for(spec), timeout=0.05)
+        self.assertEqual(result.status, "TIMEOUT")
+        self.assertGreater(result.elapsed, 0.04)
+        return result.elapsed
+
     def test_a_time_limit_ends_the_setup(self):
         formula = big_formula(300_000)
         for spec in all_solvers():
             with self.subTest(solver=spec.key):
-                result = run_solver(formula, spec.key, options_for(spec), timeout=0.05)
-                self.assertEqual(result.status, "TIMEOUT")
-                self.assertGreater(result.elapsed, 0.04)
-                self.assertLess(result.elapsed, 0.3)
+                self.assertLess(least_of_three(0.3, self.elapsed_with_a_time_limit, formula, spec), 0.3)
 
 
 if __name__ == "__main__":

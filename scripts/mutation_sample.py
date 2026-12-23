@@ -19,9 +19,13 @@ mutant as killed, so the script runs them once first and stops if they do.
 Coverage cannot replace this: a function every test calls is fully covered
 even when no test checks its answer.
 
-The source file is restored after each mutant, also on Ctrl+C. Run it on a
-clean working tree, alone (it starts many test processes), and check
-`git status` afterwards.
+The mutants are made in a temporary copy of the working tree, and the tests
+run there, so the script never writes to your files. The copy holds the
+uncommitted and the untracked files, but not the ignored ones and not the git
+history. It is removed at the end, also on Ctrl+C. A run that is stopped from
+outside leaves its `wizsat-mutants-*` folder in the temp folder, and so can, on
+Windows, a test process that is still running. Run the script alone: it starts
+many test processes.
 """
 
 import argparse
@@ -29,8 +33,10 @@ import ast
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +90,22 @@ def mutate(source, site):
     raise ValueError(f"site not found: {site}")
 
 
-def tests_importing(module_path):
+def copy_tree(target):
+    """Copy the working tree to `target`: tracked and untracked files, not the ignored ones."""
+
+    try:
+        listed = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"The script needs git and a git checkout to list the files to copy ({exc}).")
+    for name in set(filter(None, os.fsdecode(listed).split("\0"))):
+        source = ROOT / name
+        # git also lists a deleted file until the deletion is staged, and an untracked repository as a folder.
+        if source.is_file() or source.is_symlink():
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target / name, follow_symlinks=False)
+
+
+def tests_importing(tree, module_path):
     """Test modules whose source names the module (import or from-import)."""
 
     dotted = ".".join(module_path.with_suffix("").parts)
@@ -92,41 +113,54 @@ def tests_importing(module_path):
     pattern = re.compile(rf"\b{re.escape(dotted)}\b|from {re.escape(package)} import [^\n]*\b{re.escape(name)}\b")
     return sorted(
         f"tests.{path.stem}"
-        for path in (ROOT / "tests").glob("test_*.py")
+        for path in (tree / "tests").glob("test_*.py")
         if pattern.search(path.read_text(encoding="utf-8"))
     )
 
 
-def tests_fail(test_modules, timeout):
+def path_in_copy(tree, entry):
+    """The same folder of the copy for a PYTHONPATH entry inside the working tree, else the entry itself."""
+
+    path = Path(entry).resolve()
+    if Path(entry).is_absolute() and path.is_relative_to(ROOT) and (tree / path.relative_to(ROOT)).is_dir():
+        return str(tree / path.relative_to(ROOT))
+    return entry
+
+
+def tests_fail(tree, test_modules, timeout):
     # Python reuses compiled code for a file with the same size and modification second, so a
     # mutant written within a second of an earlier one of the same size would run that one.
     # The variable, unlike -B, also reaches the interpreters that the tests start.
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     # A test run by name does not get tests/ on the path, as `discover -s tests` does.
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "tests"), env.get("PYTHONPATH")]))
+    # An entry that names the working tree would hide the mutant from a child in another folder. Adding the
+    # copy when no entry asks for it would hide a mutant that breaks how a program finds the repository.
+    inherited = filter(None, env.get("PYTHONPATH", "").split(os.pathsep))
+    env["PYTHONPATH"] = os.pathsep.join([str(tree / "tests"), *(path_in_copy(tree, entry) for entry in inherited)])
     command = [sys.executable, "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
     try:
-        result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return True
     return result.returncode != 0
 
 
-def require_passing(test_modules, timeout):
+def require_passing(tree, test_modules, timeout):
     """Stop the script when the tests fail before any mutant is made."""
 
-    if tests_fail(test_modules, timeout):
+    if tests_fail(tree, test_modules, timeout):
         named = " ".join(test_modules) or "the whole suite"
         sys.exit(f"The tests fail on the unchanged source ({named}): fix them first.")
 
 
-def run_mutant(path, source, site, test_modules, timeout):
-    path.write_text(mutate(source, site), encoding="utf-8")
+def run_mutant(tree, path, site, test_modules, timeout):
+    original = path.read_bytes()  # bytes, so that the line endings come back too
+    path.write_text(mutate(path.read_text(encoding="utf-8"), site), encoding="utf-8")
     try:
-        return tests_fail(test_modules, timeout)
+        return tests_fail(tree, test_modules, timeout)
     finally:
-        path.write_text(source, encoding="utf-8")
+        path.write_bytes(original)
 
 
 def main():
@@ -137,25 +171,39 @@ def main():
     parser.add_argument("--timeout", type=int, default=300, help="seconds per test run; a timeout counts as killed")
     args = parser.parse_args()
 
+    # Windows cannot delete the folder of a process that still runs; the results stand all the same.
+    with tempfile.TemporaryDirectory(prefix="wizsat-mutants-", ignore_cleanup_errors=True) as folder:
+        tree = Path(folder).resolve()
+        copy_tree(tree)
+        sample(tree, args)
+
+
+def sample(tree, args):
+    """Run the tests of the copy `tree` against the sampled mutants, and print each result."""
+
+    paths = [(tree / name).resolve() for name in args.modules]
+    for name, path in zip(args.modules, paths):
+        if not path.is_file() or not path.is_relative_to(tree):  # an absolute path or a link can lead out of the copy
+            sys.exit(f"{name} is not a file of the repository, relative to its root (an ignored file is not copied).")
+
     killed = survived = 0
     suite_checked = False
-    for name in args.modules:
-        relative = Path(name)
-        path = ROOT / relative
+    for path in paths:
+        relative = path.relative_to(tree)
         source = path.read_text(encoding="utf-8")
         sites = mutation_sites(ast.parse(source))
         random.Random(args.seed).shuffle(sites)
-        test_modules = tests_importing(relative)
-        require_passing(test_modules, args.timeout)  # no test modules: the whole suite
+        test_modules = tests_importing(tree, relative)
+        require_passing(tree, test_modules, args.timeout)  # no test modules: the whole suite
         suite_checked = suite_checked or not test_modules
         lines = source.splitlines()
         for site in sites[:args.per_module]:
-            caught = run_mutant(path, source, site, test_modules, args.timeout)
+            caught = run_mutant(tree, path, site, test_modules, args.timeout)
             if not caught and test_modules:
                 if not suite_checked:
-                    require_passing([], args.timeout)
+                    require_passing(tree, [], args.timeout)
                     suite_checked = True
-                caught = run_mutant(path, source, site, [], args.timeout)
+                caught = run_mutant(tree, path, site, [], args.timeout)
             killed += caught
             survived += not caught
             label = "killed  " if caught else "SURVIVED"

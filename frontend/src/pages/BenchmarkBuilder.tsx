@@ -623,7 +623,7 @@ function SettingsCard({
         </Grid.Col>
       </Grid>
       <Text size="xs" c="dimmed" mt="xs">
-        Repeat 1 uses each case's own seed, so any row can be reproduced on the Solve page; later repeats derive fresh seeds.
+        A repeat runs the same instance with a new solver seed. DPLL, and CDCL with its default options, search the same way each time. For more instances, use a wider seed range in the grid.
       </Text>
 
       <Divider my="md" />

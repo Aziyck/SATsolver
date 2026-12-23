@@ -1072,8 +1072,8 @@ def parse_export_request(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _snapshot_line(item: dict[str, Any]) -> str:
-    # Sorted keys: the same data always gives the same bytes, so the same fingerprint. ASCII: a formula
-    # stored before submit refused a lone surrogate may hold one, which UTF-8 cannot encode.
+    # Sorted keys: the same data always gives the same bytes, so the same fingerprint. ASCII: a stored
+    # request may hold a lone surrogate, which UTF-8 cannot encode (a formula from before A51, for example).
     return json.dumps(item, sort_keys=True, ensure_ascii=True, separators=(",", ":")) + "\n"
 
 

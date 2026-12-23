@@ -72,7 +72,8 @@ text under each field. A few special inputs:
   encodings for [Independent Set](../algorithms/encodings.md#independent-set)
   and [Clique](../algorithms/encodings.md#clique).
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
-  name the line. Files exported by WizSAT remember which problem they came
+  name the line. A formula or file name with a broken character (half of a
+  two-part Unicode character) is refused too. Files exported by WizSAT remember which problem they came
   from; after solving one, **Open as that problem** reloads its parameters.
   Variable numbers may be sparse: the solvers renumber them inside when
   that saves memory, and the answer and the debug lines use the file's

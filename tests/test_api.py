@@ -40,7 +40,6 @@ except ImportError as exc:  # pragma: no cover
 import process_table
 from fake_python import write_fake_python
 from test_data_lock import hold_in_another_process
-from sat_core.benchmark import parse_cases
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.environment import VERSION
 from sat_core import export
@@ -2424,37 +2423,48 @@ class StoredFormulaTests(ApiTestCase):
         # The server's own log keeps the full message, path included.
         self.assertIn(data_dir.name, "\n".join(server_log.output))
 
-    def test_a_text_utf8_cannot_encode_is_refused_at_the_formula(self):
-        # A lone surrogate passes JSON and the DIMACS parser but cannot be written as UTF-8.
-        text = "p cnf 1 1\nc " + chr(0xD800) + "\n1 0\n"
-        solvers = [{"solver": "cdcl"}]
-        for cnf in ({"name": "odd.cnf", "text": text}, {"name": "odd" + chr(0xD800), "text": "p cnf 1 1\n1 0\n"}):
-            solve = {"problem": "dimacs", "params": {"cnf": cnf}, "solver": "cdcl"}
-            benchmark = {"problems": ["dimacs"], "segments": [{"cnf": cnf}], "solvers": solvers}
-            for kind, request in (("solve", solve), ("benchmark", benchmark)):
-                with self.subTest(kind=kind, name=cnf["name"] == "odd.cnf"):
+    def test_a_formula_utf8_cannot_encode_is_refused_at_its_field(self):
+        # A51: a lone surrogate passes JSON and the DIMACS parser but cannot be written as UTF-8.
+        good = {"name": "good.cnf", "text": "p cnf 1 1\n1 0\n"}
+        broken = (
+            ({**good, "name": "b.cnf", "text": "p cnf 1 1\rc \ud800\n1 0\n"}, "b.cnf, line 2: broken character"),
+            ({"name": "", "text": "p cnf 1 1\nc \ud800\n1 0\n"}, "line 2: broken character"),
+            ({**good, "name": "odd\ud800.cnf"}, r"file name 'odd\ud800.cnf': broken character"),
+        )
+        for cnf, message in broken:
+            requests = (
+                ("solve", "cnf", {"problem": "dimacs", "params": {"cnf": cnf}, "solver": "cdcl"}),
+                ("benchmark", "segments.0.cnf", {"problems": ["dimacs"], "segments": [{"cnf": [good, cnf]}], "solvers": ["cdcl"]}),
+            )
+            for kind, field, request in requests:
+                with self.subTest(kind=kind, message=message):
                     # json.dumps escapes the surrogate as \ud800; httpx's own encoder cannot send it.
                     body = json.dumps({"kind": kind, "request": request})
                     response = self.client.post("/api/jobs", content=body, headers={"content-type": "application/json"})
                     self.assertEqual(response.status_code, 422, response.text)
-                    [(field, message)] = response.json()["errors"].items()
-                    self.assertTrue(field.endswith("cnf"), field)
-                    self.assertIn("broken character", message)
+                    errors = response.json()["errors"]
+                    self.assertEqual(list(errors), [field])
+                    self.assertTrue(errors[field].startswith(message), errors[field])
         self.assertEqual(self.client.get("/api/jobs").json()["jobs"], [])
 
-    def test_a_job_stored_with_a_broken_character_still_opens(self):
-        request = {"problem": "dimacs", "params": {"cnf": {"name": "old.cnf", "text": "c " + chr(0xD800) + "\n"}}, "solver": "cdcl"}
-        store = self.client.app.state.manager.store
-        job_id = store.insert_job({"kind": "solve", "title": "old", "status": "done", "request": request})
-        self.client.app.state.manager._load()
-        self.assertEqual(self.client.get(f"/api/jobs/{job_id}").status_code, 200)
-        rerun = self.client.post(f"/api/jobs/{job_id}/rerun")
-        self.assertEqual(rerun.status_code, 422, rerun.text)
-
-    def test_a_stored_benchmark_with_a_broken_character_still_opens_its_rows(self):
-        cnf = {"name": "old.cnf", "text": "c " + chr(0xD800) + "\np cnf 1 1\n1 0\n"}
-        request = {"problems": ["dimacs"], "segments": [{"cnf": cnf}], "seed": 1}
-        self.assertEqual(len(parse_cases(request, validate=False)), 1)
+    def test_a_benchmark_stored_with_a_broken_character_still_opens(self):
+        # Before A51 such a formula was accepted, and its text stayed in the request in the database.
+        cnf = {"name": "old.cnf", "text": "p cnf 1 1\n1 0\n"}
+        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": cnf}], "solvers": ["cdcl"]})
+        self.wait(job["id"])
+        manager = self.client.app.state.manager
+        # The store gets the status when the worker process has ended; _load reads it from there.
+        deadline = time.monotonic() + 30
+        while manager.store.load_jobs()[0]["status"] != "done" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        old = manager.store.load_request(job["id"])
+        old["segments"][0]["cnf"] = {**cnf, "text": "c \ud800\n" + cnf["text"]}
+        manager.store.update_job(job["id"], request=old)
+        manager._load()
+        for path in ("", "/rows", "/rows/0/cnf"):
+            response = self.client.get(f"/api/jobs/{job['id']}{path}")
+            self.assertEqual(response.status_code, 200, path + response.text)
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["status"], "done")
 
     def test_a_job_saved_with_its_text_in_the_database_still_edits_and_reruns(self):
         # Jobs saved before #255 keep their text in the request; nothing moves them.

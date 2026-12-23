@@ -45,6 +45,26 @@ def release_parse_cache() -> None:
     _parse_formula.cache_clear()
 
 
+def _refuse_broken_character(cnf: dict[str, str]) -> None:
+    """ParamError when the text or the file name holds a lone surrogate, which UTF-8 cannot encode (A51).
+
+    For new requests only, so not in validate(): build() calls that too, and a benchmark stored
+    before this check must still rebuild its cases.
+    """
+    text, name = cnf["text"], cnf["name"]
+    message = "broken character (half of a two-part Unicode character)"
+    try:
+        name.encode()
+    except UnicodeEncodeError:  # first, so the message below never quotes a broken name
+        raise ParamError({"cnf": f"file name {ascii(name)}: {message}"}) from None
+    try:
+        text.encode()
+    except UnicodeEncodeError as exc:
+        line = len((text[:exc.start] + "x").splitlines())  # counted as parse_dimacs does
+        where = f"{name}, line {line}" if name else f"line {line}"
+        raise ParamError({"cnf": f"{where}: {message}"}) from None
+
+
 @register_problem
 class DimacsInput(ProblemSpec):
     key = "dimacs"
@@ -75,16 +95,19 @@ class DimacsInput(ProblemSpec):
         except DimacsError as exc:
             raise ParamError({"cnf": str(exc)}) from None
 
+    def parse(self, raw: dict[str, Any] | None) -> dict[str, Any]:
+        params = super().parse(raw)
+        _refuse_broken_character(params["cnf"])
+        return params
+
+    def expand(self, raw: dict[str, Any] | None, validate: bool = True) -> list[dict[str, Any]]:
+        cases = super().expand(raw, validate)
+        if validate:
+            for params in cases:
+                _refuse_broken_character(params["cnf"])
+        return cases
+
     def validate(self, params: dict[str, Any]) -> None:
-        # Here and not in parse_cnf_value: a stored benchmark rebuilds its cases without validate, so it still opens.
-        for part in (params["cnf"]["text"], params["cnf"].get("name") or ""):
-            try:
-                part.encode()
-            except UnicodeEncodeError as exc:
-                line = part.count("\n", 0, exc.start) + 1
-                raise ParamError(
-                    {"cnf": f"line {line} has a broken character (half of a two-part Unicode character): remove it"}
-                ) from None
         formula = self.parse_formula(params)
         if not formula.clauses:
             raise ParamError({"cnf": "the formula has no clauses"})

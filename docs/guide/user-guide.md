@@ -42,6 +42,7 @@ text under each field. A few special inputs:
 - **Seed**: the same parameters and seed always give the same graph, puzzle or
   formula. Leave it blank for a random one; the seed that was used is recorded
   with the job so the instance can be rebuilt. The dice button picks a seed.
+  A very large seed keeps all its digits.
 - **Sudoku**: type into the grid (arrow keys move, Backspace clears), paste a
   whole puzzle as digits with `0` or `.` for empty cells, or switch the source
   to *Generated* to get a random puzzle with a chosen percentage of givens.
@@ -397,7 +398,8 @@ benchmark and keeps the rows so far.
   problem becomes a chart parameter and the Runs table shows a Problem
   column. A compared benchmark that is deleted leaves the comparison.
 - **Charts** tab:
-  - **X axis**: any parameter that varies (or the case number);
+  - **X axis**: any parameter that varies, or **each case**. **each case** gives one
+    position for each case label, so the repeats of an instance share one position;
   - **Split into panels by**: a second parameter, one small chart per value;
   - **Measure**: time, or any statistic the catalog marks for charts
     (decisions, conflicts, propagations, learned clauses, flips, stored literals

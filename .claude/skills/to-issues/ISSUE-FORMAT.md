@@ -61,6 +61,7 @@ issue has only the `idea` label (see "Idea issues").
 | `type: fix` | existing code is wrong or worse than it should be (a bug, a risk, a clean-up); the work starts from a reproduction or from reading the code |
 | `type: feature` | a task of a plan that builds something new; the work starts from the design |
 | `needs-decision` | an owner question is open; work stops |
+| `in progress` | a session works on this item; its comment names the session and the branch; other sessions skip it (`docs/plans/README.md`, "Claims") |
 | `idea` | context for a future plan, not an item: `/do-item` skips it, and `/write-plan` turns it into a plan |
 | `plan` | a parent issue (`Plan: <name>` or `Audit: <date>`) that groups the issues of one plan or audit; for sorting in the issues list |
 
@@ -76,7 +77,7 @@ MIG-5; an agent offered `bug` next to `type: fix` would have to guess.
 Each label has a GitHub description, the one-line "Means" above. Colours:
 one per group (`difficulty:` green to red by level, `area:` one shared
 colour, `type:` one shared colour, `needs-decision` yellow,
-`plan` blue).
+`in progress` teal, `plan` blue).
 
 ## Statuses
 
@@ -84,11 +85,12 @@ colour, `type:` one shared colour, `needs-decision` yellow,
 |---|---|
 | open | open issue |
 | waiting | open, with a `blocked by` dependency or `needs-decision` |
+| in progress | open, with the `in progress` label |
 | done | closed as completed, by the merged pull request's `Fixes #N` |
 | dropped | closed as not planned, with the reason in a closing comment |
 
 An issue may start when it is open, every issue it is blocked by is closed,
-and it has no `needs-decision` label.
+and it has no `needs-decision` or `in progress` label.
 
 ## Dependencies and parents
 

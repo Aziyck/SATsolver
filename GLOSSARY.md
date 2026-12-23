@@ -155,7 +155,7 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 | plan | The engineering design doc of a feature (`docs/plans/`); its tasks are issues. It is a draft (only on its pull request branch), accepted (on `main`, `Issues: none yet`), in progress (`Issues: #N`) or done (in `docs/plans/done/`). |
 | closing task | The last task of every plan, `<PREFIX>-<n>. Close the plan`: blocked by every other task, rated hard. It reviews the whole plan at level `high`, files what the review finds and moves the plan to `done/` (`docs/plans/README.md`, "Closing a plan"). |
 | parent issue | The issue that groups the items of one plan or one audit as sub-issues and links its file. |
-| status of an item | open, waiting (blocked or needs decision), done (closed as completed) or dropped (closed as not planned). Not the same as a run's status. |
+| status of an item | open, waiting (blocked or needs decision), in progress (claimed), done (closed as completed) or dropped (closed as not planned). Not the same as a run's status. |
 | review | A check of a change before it merges: the `reviewer` agent's on a diff, the owner's on a design doc pull request. |
 | audit | A deliberate pass over the whole repository; it produces issues (`docs/reviews/` keeps the 2026-10-16 one). |
 | done when | The observable behaviour that proves an item is finished. The agent turns it into a test first. |
@@ -163,4 +163,5 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 | difficulty | easy, medium or hard: how much can go wrong, which decides the model and the review an item gets. |
 | blocked | An issue with an open `blocked by` dependency. |
 | needs decision | An issue with the `needs-decision` label: an open choice only the owner can make. Work on the item stops there. |
+| claim | The `in progress` label on an issue, with a comment that names the session and its branch. Other sessions neither pick nor suggest a claimed item (`docs/plans/README.md`, "Claims"). A plan "in progress" is something else: a plan that has its issues. |
 | ADR | Architecture decision record: a short, numbered, never-edited note of one decision and its reasons (`docs/adr/`). |

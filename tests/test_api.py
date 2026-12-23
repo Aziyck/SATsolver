@@ -570,6 +570,22 @@ class JobTests(ApiTestCase):
         rows = json.loads(self.client.get(f"/api/jobs/{job['id']}/rows").text, parse_constant=refuse)["rows"]
         self.assertEqual([row["timeout"] for row in rows], [None, None, None, "Infinity", 1.5])
 
+    def test_a_large_seed_is_exact_and_may_come_as_text(self):
+        # #649: the frontend holds a seed above 2**53 - 1 as text, because a JavaScript number would round it,
+        # and sends that text back. The server reads it as the number, and replies with the exact number.
+        big = 2**53 + 1
+        job = self.submit("benchmark", {
+            "problems": ["random_3sat"], "segments": [{"variables": 20, "ratio": 3, "seed": ""}], "seed": str(big),
+            "solvers": [{"solver": "walksat", "options": {"random_seed": str(big)}}],
+        })
+        self.assertEqual(self.wait(job["id"])["request"]["seed"], big)
+        row = self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"][0]
+        self.assertEqual((row["params"]["seed"], row["solver_seed"]), (big, big))
+        params = {**row["params"], "seed": str(row["params"]["seed"])}
+        solve = self.submit("solve", {"problem": "random_3sat", "params": params, "solver": "walksat", "options": {"random_seed": str(big)}})
+        request = self.wait(solve["id"])["request"]
+        self.assertEqual((request["params"]["seed"], request["options"]["random_seed"]), (big, big))
+
     def benchmark_with_rows(self, all_params):
         """A queued benchmark whose rows the test stores itself, one for each entry of `all_params`."""
         manager = self.client.app.state.manager

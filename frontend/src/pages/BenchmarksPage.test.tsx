@@ -57,6 +57,15 @@ describe("Import manifest", () => {
     expect(calls[0].contentType).toBe("application/json");
   });
 
+  it("posts a seed too large for a JavaScript number with all its digits, and 2.0 as 2", async () => {
+    const calls = stubServer({ status: 200, body: manifestImport });
+    renderPage();
+    pickFile('{ "format_version": 2.0, "benchmarks": [{ "label": "J8", "request": { "seed": 9007199254740993 } }] }');
+    await screen.findByText("J8");
+
+    expect(calls[0].body).toBe('{"format_version":2,"benchmarks":[{"label":"J8","request":{"seed":"9007199254740993"}}]}');
+  });
+
   it("makes a blocked entry unclickable and starts no benchmark", async () => {
     const calls = stubServer({ status: 200, body: manifestImport });
     renderPage();

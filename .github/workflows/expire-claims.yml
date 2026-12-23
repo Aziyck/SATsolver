@@ -1,0 +1,31 @@
+name: Expire claims
+
+# A session that died keeps its `in progress` label, and every other session
+# skips its item (#673). scripts/expire_claims.py removes the label after 2
+# days without activity, and from closed issues.
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write          # the label and the comment
+  pull-requests: read    # an open pull request keeps the claim
+
+concurrency:
+  group: expire-claims
+  cancel-in-progress: false
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Remove the label from dead claims and closed issues
+        run: python scripts/expire_claims.py "${{ github.repository }}"

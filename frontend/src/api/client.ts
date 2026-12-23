@@ -1,3 +1,4 @@
+import { parseJson } from "../lib/json";
 import type {
   BenchmarkRequest,
   BenchmarkRow,
@@ -59,7 +60,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 function safeJson(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return parseJson(text);
   } catch {
     return { message: text };
   }

@@ -34,6 +34,8 @@ class NumberListAgreementTests(unittest.TestCase):
                 elif "error" in case:
                     with self.assertRaisesRegex(ValueError, KIND_WORDS[case["error"]]):
                         parse_number_list(case["text"], case["integer"])
+                elif "texts" in case:  # numbers a browser cannot read from JSON exactly
+                    self.assertEqual([str(value) for value in parse_number_list(case["text"], case["integer"])], case["texts"])
                 elif "count" in case:
                     self.assertEqual(len(parse_number_list(case["text"], case["integer"])), case["count"])
                 else:

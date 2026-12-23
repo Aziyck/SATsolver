@@ -156,7 +156,8 @@ describe("the details of a benchmark run", () => {
   it.each([
     [1734528811, "1734528811"], // as it is typed on the Solve page, without thousands separators
     [0, "0"],
-  ])("shows the solver seed %d of the run", (solver_seed, shown) => {
+    ["9007199254740993", "9007199254740993"], // a large seed comes as text (#649)
+  ])("shows the solver seed %s of the run", (solver_seed, shown) => {
     open(row({ problem: "n_queens", solver: "walksat", solver_seed }), "queens", { size: 4 });
 
     expect(within(screen.getByText("Solver seed").parentElement!).getByText(shown)).toBeTruthy();

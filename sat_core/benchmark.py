@@ -368,6 +368,8 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
         base_seed = int(base_seed)
     except (TypeError, ValueError, OverflowError):
         raise ParamError({"seed": "must be a whole number"}) from None
+    if validate and base_seed < 0:  # as coerce does for a seed field; a job stored before the check still rebuilds
+        raise ParamError({"seed": "must be a non-negative integer"})
 
     cases: list[BenchmarkCase] = []
     for segment_index, segment in enumerate(segments):

@@ -563,8 +563,49 @@ class SinceTest(unittest.TestCase):
         self.write("conditions.py", CONDITIONS.replace("return (first", "return (not first  # and"))
         _, only_operand_changed = self.run_script("--since", "HEAD", "conditions.py")
 
-        self.assertEqual(operator_changed, ["conditions.py:4 and/or"])
-        self.assertEqual(only_operand_changed, [])
+        self.assertCountEqual(operator_changed, ["conditions.py:4 and/or", "conditions.py:4 drop"])
+        self.assertEqual(only_operand_changed, ["conditions.py:2 drop"], "the operator did not change")
+
+    def test_a_new_condition_without_a_test_survives(self):
+        # #677: the old test of `second` also catches the swap of the new `and`.
+        two = "def ready(first, second, third=True):\n    return (first\n            and second\n            )\n"
+        self.write("conditions.py", two)
+        test = "import unittest\n\nimport conditions\n\n\nclass ReadyTest(unittest.TestCase):\n    def test_ready(self):\n"
+        test += "        self.assertTrue(conditions.ready(1, 1))\n        self.assertFalse(conditions.ready(1, 0))\n"
+        self.write("tests/test_conditions.py", test)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "two conditions")
+        self.write("conditions.py", two.replace("            )", "            and third)"))
+
+        output, mutants = self.run_script("--since", "HEAD", "conditions.py", real_tests=True)
+
+        self.assertCountEqual(mutants, ["conditions.py:4 and/or", "conditions.py:4 drop"])
+        self.assertIn("killed   conditions.py:4 and/or", output)
+        self.assertIn("SURVIVED conditions.py:4 drop", output)
+
+    def dropped(self, source, changed):
+        """The source after each `drop` mutant for these changed lines, as ast.unparse writes it."""
+
+        script = load_script()
+        sites = script.mutation_sites(source, each_operator=True)
+        mutants = [script.mutate(source, site) for site in sites if site[0] == "drop" and script.is_changed(site, changed)]
+        return [ast.unparse(ast.parse(mutant)) for mutant in mutants]
+
+    def test_a_mutant_drops_only_a_condition_in_a_changed_line(self):
+        source = "x = (a\n     or b\n     or not c)\n"
+        self.assertEqual(self.dropped(source, {1}), ["x = b or not c"])
+        self.assertEqual(self.dropped(source, {3}), ["x = a or b"])
+        self.assertEqual(self.dropped("x = (a and\n     b)\n", {2}), ["x = a"])
+        self.assertEqual(self.dropped("x = not (a or f(b,\n               c))\n", {2}), ["x = not a"])
+
+    def test_a_group_of_conditions_is_dropped_only_when_all_of_it_changed(self):
+        source = "x = (a\n     and not (b\n              or c))\n"
+        self.assertEqual(self.dropped(source, {3}), ["x = a and (not b)"], "`b` did not change")
+        self.assertCountEqual(self.dropped(source, {2, 3}), ["x = a", "x = a and (not b)", "x = a and (not c)"])
+
+    def test_the_default_mode_drops_no_condition(self):
+        kinds = {site[0] for site in load_script().mutation_sites(CONDITIONS)}
+        self.assertEqual(kinds, {"and/or"})
 
     def test_and_before_or_gets_its_own_mutant(self):
         # Both expressions start at `a`, and only the inner one has its operator in line 1.
@@ -579,7 +620,8 @@ class SinceTest(unittest.TestCase):
         source = "x = (a and b\n     and c\n     and d)\n"
         script = load_script()
 
-        mutants = {site[4][0]: script.mutate(source, site) for site in script.mutation_sites(source, each_operator=True)}
+        mutants = {site[4][0]: script.mutate(source, site) for site in script.mutation_sites(source, each_operator=True)
+                   if site[0] == "and/or"}
         whole = [script.mutate(source, site) for site in script.mutation_sites(source)]
 
         # Through ast, so that a bracket without meaning makes no difference.
@@ -591,8 +633,9 @@ class SinceTest(unittest.TestCase):
     def test_a_place_in_a_multi_line_f_string_has_a_line(self):
         # Python 3.10 gives wrong columns there (`pypy3 -m unittest tests.test_mutation_sample`).
         source = 'y = f"""a\n{a and\n b}\n{c ==\n 1}\n"""\n'
-        for site in load_script().mutation_sites(source):
-            self.assertTrue(site[4], site)
+        for each_operator in (False, True):
+            for site in load_script().mutation_sites(source, each_operator):
+                self.assertTrue(site[4], site)
 
     def test_a_path_that_git_spells_in_another_way_stops_the_script(self):
         # On Windows and macOS, `Mutant_target.py` opens the file, but git has no file of that name.

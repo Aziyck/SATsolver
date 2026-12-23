@@ -3,8 +3,9 @@ Measure how well the tests catch bugs: break the code on purpose, one small
 change at a time, and see whether a test fails.
 
 Each mutant flips one comparison (== and !=, < and <=, in and not in, ...),
-swaps `and` and `or`, adds 1 to an integer or flips True and False. A mutant
-is "killed" when the tests fail and "survives" when they all pass. A
+swaps `and` and `or`, adds 1 to an integer or flips True and False. With
+`--since`, a mutant can also drop one condition of an `and` or an `or`. A
+mutant is "killed" when the tests fail and "survives" when they all pass. A
 survivor is either a missing test or an equivalent change (one that cannot
 alter behaviour, such as `n > 1` to `n >= 1` in `n * (n - 1) // 2`): read
 each one before acting on it.
@@ -23,6 +24,9 @@ new, so all its lines are tested.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
+The `drop` mutants of `--since` show such a condition; the default mode does not
+make them, so that its samples stay comparable with older ones. A condition that
+is itself a group, such as `(b or c)`, is dropped when all its lines changed.
 
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
@@ -86,7 +90,8 @@ def mutation_sites(source, each_operator=False):
     `line` and `column` are where Python says the expression starts. In an expression
     over several lines, the mutant can alter other lines: those of its operators.
     The mutant of `a and b and c` swaps both operators. With `each_operator`, each
-    operator is a place of its own, so a mutant never alters an unchanged one.
+    operator is a place of its own, so a mutant never alters an unchanged one, and each
+    condition is one too: its `drop` mutant removes it.
     """
 
     source_lines = source.encode("utf-8").split(b"\n")  # ast counts columns in UTF-8 bytes
@@ -105,6 +110,10 @@ def mutation_sites(source, each_operator=False):
             if each_operator:
                 sites += [("and/or", node.lineno, node.col_offset, (is_and, number), lines)
                           for number, lines in enumerate(operators)]
+                for number, value in enumerate(node.values):
+                    is_group = any(isinstance(part, ast.BoolOp) for part in ast.walk(value))
+                    lines = list(range(value.lineno, value.end_lineno + 1)) or [value.lineno]  # 3.10, as above
+                    sites.append(("drop", node.lineno, node.col_offset, (is_and, number, is_group), lines))
             else:
                 sites.append(("and/or", node.lineno, node.col_offset, (is_and, None), sum(operators, [])))
         elif isinstance(node, ast.Constant) and type(node.value) is int:
@@ -112,6 +121,14 @@ def mutation_sites(source, each_operator=False):
         elif isinstance(node, ast.Constant) and type(node.value) is bool:
             sites.append(("bool", node.lineno, node.col_offset, 0, [node.lineno]))
     return sites
+
+
+def is_changed(site, changed):
+    """Whether `--since` tests this place: a changed line holds part of what its mutant alters."""
+
+    if site[0] == "drop" and site[3][2]:  # a group of conditions: dropping it must not remove an unchanged one
+        return changed.issuperset(site[4])
+    return not changed.isdisjoint(site[4])
 
 
 def git(*arguments):
@@ -167,6 +184,8 @@ def mutate(source, site):
                 parts = node.values[:index[1] + 1], node.values[index[1] + 1:]
                 node.values = [part[0] if len(part) == 1 else ast.BoolOp(node.op, part) for part in parts]
             node.op = ast.Or() if index[0] else ast.And()
+        elif kind == "drop" and isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And) == index[0]:
+            del node.values[index[1]]  # one value may be left: ast.unparse writes it without an operator
         elif kind == "int+1" and isinstance(node, ast.Constant) and type(node.value) is int:
             node.value += 1
         elif kind == "bool" and isinstance(node, ast.Constant) and type(node.value) is bool:
@@ -322,7 +341,7 @@ def sample(tree, args):
         sites = mutation_sites(source, each_operator=args.since is not None)
         if args.since is not None:
             changed = changes[path]
-            sites = [site for site in sites if changed.intersection(site[4])]
+            sites = [site for site in sites if is_changed(site, changed)]
             print(f"{relative}: {len(sites)} places for a mutant in the {len(changed)} lines "
                   f"changed since {args.since[:10]}", flush=True)
             if not sites:

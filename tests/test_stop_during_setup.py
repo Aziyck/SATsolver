@@ -3,6 +3,7 @@
 import random
 import time
 import unittest
+from unittest import mock
 
 from sat_core.runtime import RunToken
 from sat_core.solver_registry import all_solvers, run_solver
@@ -12,6 +13,8 @@ ONE_FLIP = {"random_seed": 1, "max_tries": 1, "max_flips": 1}
 # How often each solver goes over the whole formula before its search: clean,
 # renumber, then its own counts and lists.
 PASSES = {"cdcl": 5, "dpll": 3, "walksat": 5, "probsat": 5}
+# The longest time between two questions, as a share of the run, stays under this.
+LONGEST_SHARE = 1 / 4
 
 
 def options_for(spec):
@@ -45,7 +48,37 @@ class ProbeToken(RunToken):
         return super().is_cancelled()
 
 
+def longest_share(formula, spec):
+    """The longest time that one run goes without asking, as a share of that run."""
+
+    token = ProbeToken()
+    run_solver(formula, spec.key, options_for(spec), cancel_token=token)
+    ended = time.perf_counter()
+    asked = [*token.asked_at, ended]
+    return max(later - earlier for earlier, later in zip(asked, asked[1:])) / (ended - asked[0])
+
+
+def least_share(measure, *arguments):
+    """
+    The smallest of up to three measurements; the first one under the limit is enough.
+
+    A pause of the machine makes one run go long (#684); a missing question makes nearly every run go long.
+    """
+
+    shares = []
+    while len(shares) < 3 and (not shares or shares[-1] >= LONGEST_SHARE):
+        shares.append(measure(*arguments))
+    return min(shares)
+
+
 class StopDuringSetupTests(unittest.TestCase):
+    def test_a_pause_of_the_machine_is_measured_again(self):
+        for shares, least, runs in (([0.1], 0.1, 1), ([0.9, 0.1], 0.1, 2), ([0.9, 0.8, 0.1], 0.1, 3), ([0.9, 0.8, 0.7, 0.1], 0.7, 3)):
+            with self.subTest(shares=shares):
+                measure = mock.Mock(side_effect=shares)
+                self.assertEqual(least_share(measure), least)
+                self.assertEqual(measure.call_count, runs)
+
     def test_no_solver_goes_long_without_asking(self):
         # Compared with the run itself, so the speed of the machine does not
         # matter. Sparse numbers add the pass that renumbers the formula; many
@@ -55,12 +88,7 @@ class StopDuringSetupTests(unittest.TestCase):
             for shape, arguments in shapes.items():
                 with self.subTest(solver=spec.key, shape=shape):
                     formula = big_formula(*arguments)
-                    token = ProbeToken()
-                    run_solver(formula, spec.key, options_for(spec), cancel_token=token)
-                    ended = time.perf_counter()
-                    asked = [*token.asked_at, ended]
-                    longest = max(later - earlier for earlier, later in zip(asked, asked[1:]))
-                    self.assertLess(longest, (ended - asked[0]) / 4)
+                    self.assertLess(least_share(longest_share, formula, spec), LONGEST_SHARE)
 
     def test_a_skip_at_any_question_ends_the_run_at_once(self):
         # Three blocks of clauses: every pass asks at least twice. Few variables,

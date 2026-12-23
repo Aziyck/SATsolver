@@ -10,6 +10,7 @@ import json
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,8 +19,20 @@ import urllib.request
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "screenshots.py"
+
+
+def setUpModule():
+    # A git hook exports GIT_DIR: with it, the git commands of these tests and of the
+    # script would act on the real repository instead of the temporary one.
+    clean = mock.patch.dict(os.environ)
+    clean.start()
+    unittest.addModuleCleanup(clean.stop)
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            del os.environ[name]
 
 
 def load():
@@ -44,9 +57,11 @@ class TempRepo(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
-        # The script commits with plain `git`, and a CI runner has no global identity.
+        # The script commits with plain `git`: a CI runner has no global identity,
+        # and a developer may sign every commit, with no key for this address.
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "user.email", "t@example.com")
+        git(self.repo, "config", "commit.gpgsign", "false")
         git(self.repo, "remote", "add", "origin", "https://github.com/OWNER/REPO.git")
         (self.repo / "README").write_text("x")
         git(self.repo, "add", ".")
@@ -134,6 +149,30 @@ class SectionTests(TempRepo):
         self.add("8-x-before.png", "8-x-after.png")
         with self.assertRaisesRegex(ValueError, "no docs/images/7-"):
             load().screenshots_section(self.repo, 7, {})
+
+
+class GitEnvironmentTests(TempRepo):
+    def test_the_tests_leave_the_repository_of_a_git_hook_alone(self):
+        # #679: a git hook exports GIT_DIR, and a developer may sign every commit.
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n")
+
+        def state():
+            folder = self.repo / ".git"
+            return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+        before = state()
+        # Every class with a temporary repository but this one, which would start itself again.
+        classes = [case.__name__ for case in TempRepo.__subclasses__() if case is not GitEnvironmentTests]
+        run = subprocess.run(
+            [sys.executable, "-m", "unittest", *(f"test_screenshots.{name}" for name in classes)],
+            cwd=Path(__file__).resolve().parent, capture_output=True, text=True,
+            env={**os.environ, "GIT_DIR": str(self.repo / ".git"), "HOME": str(home)},
+        )
+
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(state(), before)
 
 
 class CheckoutTests(TempRepo):

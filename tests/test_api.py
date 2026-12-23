@@ -1824,6 +1824,12 @@ class ManifestImportTests(ApiTestCase):
                 blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
                 self.assertEqual(blocked, [None, "solvers.0.options: must be an object"])
 
+    def test_problem_params_that_are_not_an_object_get_a_message_at_the_params(self):
+        request = {"problem": "n_queens", "solver": "cdcl", "params": ["size"]}
+        response = self.client.post("/api/jobs", json={"kind": "solve", "request": request})
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(response.json()["errors"], {"params": "must be an object"})
+
     def test_the_minimal_manifest_is_accepted(self):
         answer = self.read({"format_version": 1, "benchmarks": [{"label": "Queens", "request": self.REQUEST}]})
         self.assertEqual(answer.status_code, 200, answer.text)

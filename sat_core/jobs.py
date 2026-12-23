@@ -95,7 +95,11 @@ def parse_problem_request(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, A
     """
 
     spec = lookup_problem(raw.get("problem"))
-    params = spec.resolve_seed(spec.parse(raw.get("params")))
+    try:
+        parsed = spec.parse(raw.get("params"))
+    except ParamError as exc:
+        raise (exc.under("params") if "" in exc.errors else exc) from None  # "" is no key of a reply
+    params = spec.resolve_seed(parsed)
     spec.check_size(params)
     return spec, params, {"problem": spec.key, "params": visible_params(spec, params)}
 

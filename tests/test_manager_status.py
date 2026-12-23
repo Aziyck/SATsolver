@@ -647,6 +647,16 @@ class FailedWriteTests(ManagerCase):
         process.join(10)
         self.assertFalse(process.is_alive())
 
+    def test_shutdown_on_a_locked_database_waits_for_one_save_only(self):
+        # #737: each failed save waits about 5 s for the lock, under the manager's lock.
+        jobs = [self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(3)]
+        locked = sqlite3.OperationalError("database is locked")
+        with mock.patch.object(self.manager.store, "update_job", side_effect=locked) as save, self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager.shutdown()
+
+        self.assertEqual(save.call_count, 1)
+        self.assertEqual([job.status for job in jobs], ["interrupted"] * 3)
+
     def test_a_failed_start_on_a_full_disk_leaves_the_scheduling_pass(self):
         job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
         manager = self.manager

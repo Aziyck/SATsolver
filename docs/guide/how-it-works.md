@@ -742,11 +742,13 @@ To add a status or an arrow, change the table, the diagram and
 `next_status` together. The tests find a table that differs from
 `next_status`. Nothing checks the diagram, so keep it in step by hand.
 
-- `running -> failed` has four causes: the job sent an error event, the
-  process ended without a final event, the server could not record an event
-  of the job (see below), or the manager could not start the process or its
-  reader thread. When only the reader thread fails, the manager ends the
-  process that already runs. When the start fails, the job log gets the error
+- `running -> failed` has four causes:
+  - The job sent an error event.
+  - The process ended without a final event.
+  - The server could not record an event of the job (see below).
+  - The manager could not start the process or its reader thread.
+- When only the reader thread fails to start, the manager ends the process
+  that already runs. When the start fails, the job log gets the error
   and "Job failed.", and the store keeps that log. The failed job takes no
   slot. The scheduling pass stops after it, so a short shortage (no free file
   descriptors or threads) fails one job, not every queued job. The next
@@ -759,9 +761,10 @@ To add a status or an arrow, change the table, the diagram and
   the job as usual. The next queued job starts.
 - When the write of a job's end fails too, the job's log and the server's
   console say so, and the queue goes on (`JobManager._persist_end`). A normal
-  shutdown tries the write once more. When that fails too, or after a crash,
-  the database still has the job as active, so the next start of the server
-  shows it as `interrupted`.
+  shutdown tries the write once more. After one failed write, a shutdown
+  tries no other, because each one can wait for a locked database. The
+  database still has an unsaved job as active, also after a crash. So the
+  next start of the server shows it as `interrupted`.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.

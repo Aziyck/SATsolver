@@ -1197,13 +1197,18 @@ class JobManager:
             for job in running:
                 if job.cancel_event is not None:
                     job.cancel_event.set()
+            saving = True
             for job in self.jobs.values():
                 if job.status == "queued":
                     self._transition(job, "server_stopping")
                     job.error = "The server stopped before this job started."
-                    self._persist_end(job)  # never raises: the running jobs must still be stopped (#727)
-                elif job.end_unsaved:
+                elif not job.end_unsaved:
+                    continue
+                if saving:
+                    # Never raises: the running jobs must still be stopped (#727). After one failure the others
+                    # stay active in the database (each could wait again), and the next start interrupts them.
                     self._persist_end(job)
+                    saving = not job.end_unsaved
         deadline = time.monotonic() + 2
         for job in running:
             process = job.process

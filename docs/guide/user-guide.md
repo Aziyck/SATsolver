@@ -328,7 +328,9 @@ Loading another file, or reloading the page, clears the list.
      options, search the same way each time. For more instances, use a wider
      seed range in the grid.
    - **Time limit (s)**: per run; blank means none.
-   - **Seed**: used for cases whose grid has no seed.
+   - **Seed**: used for cases whose grid has no seed, and to derive the solver
+     seed of each CDCL, WalkSAT or ProbSAT entry whose **Random seed** is
+     blank.
    - **Log detail**: as on the Solve page.
    - **Run with**: *Python* or *PyPy*, as on the Solve page, for the whole
      benchmark: one interpreter for every solver, so the comparison stays about

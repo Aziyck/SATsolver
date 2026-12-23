@@ -13,3 +13,9 @@ it("says under Repeats that a repeat keeps the instance and takes a new solver s
   renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]] });
   expect(screen.getByText(/A repeat runs the same instance with a new solver seed\..*wider seed range/)).toBeTruthy();
 });
+
+it("says that the benchmark seed is used for grids and for solvers without a seed (#660)", () => {
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]] });
+  expect(screen.getByText("For grids and solvers without a seed")).toBeTruthy();
+});

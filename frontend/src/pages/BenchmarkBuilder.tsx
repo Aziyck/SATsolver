@@ -605,7 +605,7 @@ function SettingsCard({
           <NumberInput label="Time limit (s)" description="Per run; blank = none" min={0} value={draft.timeout} onChange={(timeout) => onChange({ timeout })} error={errors.timeout} />
         </Grid.Col>
         <Grid.Col span={{ base: 6, sm: 3 }}>
-          <NumberInput label="Seed" description="Used where a grid has no seed" min={0} allowDecimal={false} value={draft.seed} onChange={(seed) => onChange({ seed })} error={errors.seed} />
+          <NumberInput label="Seed" description="For grids and solvers without a seed" min={0} allowDecimal={false} value={draft.seed} onChange={(seed) => onChange({ seed })} error={errors.seed} />
         </Grid.Col>
         <Grid.Col span={{ base: 6, sm: 3 }}>
           <Select

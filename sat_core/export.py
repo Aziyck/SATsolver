@@ -332,7 +332,7 @@ def _csv_value(value: Any) -> Any:
 
 # Raised when a column or a file of the zip is added, removed or redefined, and described in
 # FORMAT_CHANGES. The manifest carries it as `format_version`, and so does the export job's result:
-# "Start export" does not reuse a zip of another version (JobManager._same_export).
+# "Start export" does not reuse a zip of another version (Job.outdated in sat_web/manager.py).
 EXPORT_FORMAT_VERSION = 2
 FORMAT_CHANGES: tuple[tuple[int, str], ...] = (
     (1, "First version: runs.csv, instances.csv, manifest.json, dictionary.json, README.md and the cnf folder."),

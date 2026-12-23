@@ -502,10 +502,11 @@ each case that could not be rebuilt.
 When a done export has the same benchmarks, the same files, the same data and
 the current export format, **Start export** downloads its zip and starts no
 job: the dialog says which job it was. The line **Earlier exports of this
-choice** lists these jobs. When the benchmarks' rows, their CNF features or the
-export format changed after the export was made, **Start export** does not reuse
-it: it makes a new one, and the old one gets an *outdated* badge. The export
-format changes when a new version of WizSAT adds or changes a column or a file.
+choice** lists these jobs. The benchmarks' rows or their CNF features can change
+after the export was made. **Start export** then makes a new one, and the old
+one gets an *outdated* badge. An export in another export
+format is not reused either, and it has the badge already. The export format
+changes when a new version of WizSAT adds or changes a column or a file.
 
 ## Jobs
 
@@ -526,8 +527,9 @@ once it is done), the runs and cases it holds, its progress and its log.
 **Download zip** downloads the zip of a done export. An *outdated* badge means
 that the benchmarks' rows, their CNF features or the export format changed
 after the export was made. The server sets it when a source benchmark is
-deleted, or when the same export is started again and finds changed data or
-another export format. **Rerun** makes the same export again, from the same
+deleted, or when the same export is started again and finds changed data. An
+export in another export format has the badge from the first start of the new
+WizSAT. **Rerun** makes the same export again, from the same
 benchmarks and files, and opens it. Rerun is greyed out when a source benchmark
 was deleted. Delete removes the job and its zip. The export runs on the server,
 so you can close the browser while it runs and find the zip on its page later.

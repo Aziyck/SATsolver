@@ -260,11 +260,12 @@ The same export twice gives one job. When a `done` export job has the same
 `format_version`, and its zip is still in its folder, the reply is that job,
 with its own title, and no job starts. A new job is never `done` in the reply,
 so the status tells the two apart. A done export of the same `jobs` and `files`
-whose fingerprint or `format_version` differs, or that has no `format_version`,
-gets `"outdated": true` in its `result`, and a new job starts. Deleting a
-source benchmark also marks its exports outdated. The mark is set at these two
-moments only: a feature entry that changes later marks nothing until the same
-export is started again. Queued and running exports are never matched: two
+whose fingerprint differs gets `"outdated": true` in its `result`, and a new job
+starts. Deleting a source benchmark also marks its exports outdated. A feature
+entry that changes later marks nothing until the same export is started again.
+Another `format_version`, or none, sets no mark in the `result`, but the
+`outdated` field of the job summary is then `true` too. Read that field to know
+whether an export is outdated. Queued and running exports are never matched: two
 identical exports started together both run. Rerun
 (`POST /api/jobs/{id}/rerun`) of an export always starts a new job.
 
@@ -392,7 +393,8 @@ The response is the job summary.
 
 `export` is an export job's request, `{"jobs", "files"}`, and `null` for the
 other kinds. `outdated` is `true` for an export job whose result has the
-outdated mark (see the export job above), and `false` otherwise. With the two,
+outdated mark, and for a done one of another export format (see the export job
+above). It is `false` otherwise. With the two,
 the Results page finds the earlier exports of the same benchmarks and files in
 the job list. Marking an export outdated also publishes its summary.
 

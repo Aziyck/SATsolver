@@ -261,6 +261,20 @@ class Job:
     def label(self) -> str:
         return f"J{self.id}"
 
+    @property
+    def outdated(self) -> bool:
+        """An outdated export (GLOSSARY.md): marked in its result, or done in another export format.
+
+        The format is compared here and not stored as a mark. A stored mark is never removed, so a
+        start of an older WizSAT on the same data folder would leave a wrong one.
+        An export made before #647 has no version in its result.
+        """
+
+        if self.kind != "export" or not self.result:
+            return False
+        other_format = self.status == "done" and self.result.get("format_version") != EXPORT_FORMAT_VERSION
+        return bool(self.result.get("outdated")) or other_format
+
     def summary(self) -> dict[str, Any]:
         result = self.result or {}
         request = self.request or {}
@@ -288,7 +302,7 @@ class Job:
             "error": self.error,
             # An export's choice and its mark, so the Results page's dialog finds earlier exports in the job list.
             "export": request if self.kind == "export" else None,
-            "outdated": bool(result.get("outdated")),
+            "outdated": self.outdated,
         }
 
     def detail(self, log_tail: int = 400) -> dict[str, Any]:
@@ -711,23 +725,22 @@ class JobManager:
     def _same_export(self, request: dict[str, Any], fingerprint: str) -> Job | None:
         """The done export of the same sources, files and data, if its zip is there (MUST 14). Call it under the lock.
 
-        A done export of the same sources and files is marked outdated when its data has changed since,
-        or when its zip has another format version. The fingerprint covers the data only, and an export
-        made before #647 has no version in its result.
+        A done export of the same sources and files is marked outdated when its data has changed since.
+        The fingerprint covers the data only; Job.outdated compares the format version of the zip.
         Exports still queued or running are not matched: two identical ones may both run.
         """
 
         for job in self.jobs.values():
             if job.kind != "export" or job.status != "done" or job.request != request or not job.result:
                 continue
-            if job.result.get("fingerprint") != fingerprint or job.result.get("format_version") != EXPORT_FORMAT_VERSION:
+            if job.result.get("fingerprint") != fingerprint:
                 self._mark_outdated(job)
-            elif not job.result.get("outdated") and (job.workdir / ZIP_FILE).is_file():
+            elif not job.outdated and (job.workdir / ZIP_FILE).is_file():
                 return job
         return None
 
     def _mark_outdated(self, job: Job) -> None:
-        """Store that `job`'s export no longer matches its sources or the export format. Call it under the lock."""
+        """Store that `job`'s export no longer matches its sources. Call it under the lock."""
 
         if job.result is not None and not job.result.get("outdated"):
             job.result = {**job.result, "outdated": True}

@@ -1003,8 +1003,11 @@ class ExportJobTests(ApiTestCase):
                 new = self.submit("export", request)
                 self.assertNotEqual(new["id"], made["id"])
                 self.assertEqual(self.wait(new["id"])["status"], "done")
-                self.assertTrue(self.client.get(f"/api/jobs/{made['id']}").json()["result"]["outdated"])
-                self.assertNotIn("outdated", self.client.get(f"/api/jobs/{new['id']}").json()["result"])
+                page = self.client.get(f"/api/jobs/{made['id']}").json()
+                self.assertIs(page["outdated"], True)
+                # No mark is stored for the format: nothing would remove it (#688).
+                self.assertNotIn("outdated", page["result"])
+                self.assertIs(self.client.get(f"/api/jobs/{new['id']}").json()["outdated"], False)
                 # The new zip has the current format, so the same request gives it back.
                 self.assertEqual(self.submit("export", request)["id"], new["id"])
 
@@ -1997,6 +2000,44 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(jobs["ghost"]["status"], "interrupted")
                 restored = client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]
                 self.assertEqual(len(restored), 2)
+
+    def test_after_a_start_the_done_exports_of_another_format_version_are_outdated(self):
+        # #688: the badge must not wait until the same export is started again.
+        from sat_web.store import Store
+
+        def result(**version):
+            return {"fingerprint": "0" * 64, **version, "files": ["runs.csv"], "cases": 1, "runs": 1, "mismatched_cases": 0}
+
+        saved = {
+            "older": ("export", "done", result(format_version=EXPORT_FORMAT_VERSION - 1), True),
+            "not stored": ("export", "done", result(), True),
+            "current": ("export", "done", result(format_version=EXPORT_FORMAT_VERSION), False),
+            "source deleted": ("export", "done", {**result(format_version=EXPORT_FORMAT_VERSION), "outdated": True}, True),
+            # The server stopped between the result and the end of the job: only a done export is outdated.
+            "interrupted": ("export", "interrupted", result(), False),
+            "failed": ("export", "failed", None, False),
+            "solve": ("solve", "done", {"status": "SAT"}, False),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            settings = make_settings(folder)
+            settings.ensure_dirs()
+            store = Store(settings.db_path)
+            ids = {}
+            for title, (kind, status, _, _) in saved.items():
+                request = {"jobs": [1], "files": []} if kind == "export" else {}
+                ids[title] = store.insert_job({"kind": kind, "title": title, "status": status, "request": request})
+                store.update_job(ids[title], result=saved[title][2])
+            store.close()
+
+            with local_client(make_settings(folder)) as client:
+                listed = {job["title"]: job["outdated"] for job in client.get("/api/jobs").json()["jobs"]}
+                pages = {title: client.get(f"/api/jobs/{job_id}").json() for title, job_id in ids.items()}
+
+        expected = {title: outdated for title, (_, _, _, outdated) in saved.items()}
+        self.assertEqual(listed, expected)
+        self.assertEqual({title: page["outdated"] for title, page in pages.items()}, expected)
+        # Nothing is stored: an older WizSAT on the same data folder must not leave a mark behind.
+        self.assertEqual({title: page["result"] for title, page in pages.items()}, {title: row[2] for title, row in saved.items()})
 
     def test_a_server_on_a_held_data_folder_stops_before_it_touches_the_database(self):
         # A second server would mark the first one's running jobs as interrupted (#498).

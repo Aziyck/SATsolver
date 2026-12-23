@@ -217,6 +217,7 @@ export interface ExportResult {
   cases: number;
   runs: number;
   mismatched_cases: number;
+  /** The stored mark: its data changed. The badge reads `outdated` of the job summary, which also compares the format. */
   outdated?: boolean;
 }
 

@@ -438,8 +438,10 @@ benchmark and keeps the rows so far.
   and a benchmark from before answers were stored has none. A graph with
   too many vertices or edges is not drawn.
   A row made under the old repeat rule (a repeat above 1, from before runs had
-  a solver seed) cannot be rebuilt. The **Answer** box says so, **Open in
-  Solve** is greyed out, and **Download CNF** answers with the same message.
+  a solver seed) cannot be rebuilt. The **Answer** box says so, and **Open in
+  Solve** is greyed out. A click on **Download CNF** shows the same message
+  below the buttons. The same happens to each row that the server cannot
+  rebuild, for example when its formula file is missing.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,
   time limit, parallel workers, whether memory was measured, seed, the limit rules, the **Machine** it ran
   on (Python, operating system, processor, cores, memory, WizSAT version and
@@ -480,8 +482,10 @@ files are the large ones: the dialog shows their size before you choose them.
 progress bar (cases done of cases total) and a **Stop** button. When the job is
 done, the browser downloads the zip. You can close the dialog while the export
 runs: the job goes on, and its page in the [Jobs](#jobs) tab keeps the zip.
-When the CNF files were chosen and a rebuilt formula did not match the stored
-one, the dialog shows how many cases, and the manifest lists them.
+When the CNF files were chosen, some cases can get no CNF file: the rebuilt
+formula did not match the stored one, or the case could not be rebuilt. The
+dialog shows how many cases, and the manifest lists them, with the error of
+each case that could not be rebuilt.
 
 When a done export has the same benchmarks, the same files and the same
 data, **Start export** downloads its zip and starts no job: the dialog says

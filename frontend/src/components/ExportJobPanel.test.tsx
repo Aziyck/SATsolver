@@ -90,7 +90,7 @@ describe("the export job's page", () => {
 
   it("shows the count of the mismatched cases", () => {
     renderPanel(exportJob({ result: { fingerprint: "0".repeat(64), files: ["runs.csv", "manifest.json"], cases: 3, runs: 6, mismatched_cases: 2 } }));
-    expect(screen.getByText(/2 cases did not match the stored formula/)).toBeTruthy();
+    expect(screen.getByText(/2 cases did not match the stored formula or could not be rebuilt/)).toBeTruthy();
   });
 
   it("reruns the export and deletes it through the job endpoints", async () => {

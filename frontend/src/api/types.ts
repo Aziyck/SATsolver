@@ -206,7 +206,7 @@ export interface ExportRequest {
   files: string[];
 }
 
-/** An export job's result. `files` names the files of the zip; `mismatched_cases` counts the cases whose rebuilt formula differed. */
+/** An export job's result. `files` names the files of the zip; `mismatched_cases` counts the cases that did not match the stored formula or could not be rebuilt. */
 export interface ExportResult {
   fingerprint: string;
   files: string[];

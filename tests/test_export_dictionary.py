@@ -125,6 +125,12 @@ class DictionarySourceTests(unittest.TestCase):
             with self.subTest(key=spec.key):
                 self.assertEqual((entry["unit"], entry["group"], entry["meaning"]), (spec.unit, spec.group, spec.meaning))
 
+    def test_the_match_column_and_the_manifest_name_both_reasons_of_a_mismatch(self):
+        holds = {file.name: file.holds for file in EXPORT_FILES}
+        for text in (self.entry("runs.csv", "cnf_match")["meaning"], holds["manifest.json"]):
+            self.assertRegex(text, "another hash|did not match")
+            self.assertIn("could not be rebuilt", text)
+
     def test_feature_types_are_the_types_of_the_catalogue(self):
         types = {entry["name"]: entry["type"] for entry in dictionary()["columns"]["instances.csv"]}
 

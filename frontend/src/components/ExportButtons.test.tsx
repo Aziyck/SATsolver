@@ -171,7 +171,7 @@ describe("the extended export dialog", () => {
       useLive.getState().upsertJob(exportSummary(9, { rev: 3, status: "done", progress: { current: 4, total: 4, message: "4/4 cases" } }));
     });
     await waitFor(() => expect(clicks).toEqual(["/api/jobs/9/files/export.zip"]));
-    expect(dialog.getByText(/2 cases did not match/)).toBeTruthy();
+    expect(dialog.getByText(/2 cases did not match the stored formula or could not be rebuilt/)).toBeTruthy();
     expect(dialog.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
@@ -182,7 +182,7 @@ describe("the extended export dialog", () => {
     renderButtons([1], [benchmark(1), detail]);
     const dialog = await openDialog();
     fireEvent.click(dialog.getByRole("button", { name: "Start export" }));
-    expect(await dialog.findByText(/1 case did not match the stored formula/)).toBeTruthy();
+    expect(await dialog.findByText(/1 case did not match the stored formula or could not be rebuilt/)).toBeTruthy();
   });
 
   it("links the done export that the same data matches, and downloads its zip", async () => {

@@ -338,7 +338,7 @@ def export_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, t
         partial.unlink(missing_ok=True)
     mismatched = len(manifest["mismatched_cases"])
     if mismatched:
-        emit_event(RunEvent(EVENT_LOG, f"{mismatched} case{'s' if mismatched != 1 else ''} did not match the stored hash; their CNF files are left out"))
+        emit_event(RunEvent(EVENT_LOG, f"{mismatched} case{'s' if mismatched != 1 else ''} did not match the stored formula or could not be rebuilt; their CNF files are left out"))
     emit_event(
         RunEvent(
             EVENT_RESULT,

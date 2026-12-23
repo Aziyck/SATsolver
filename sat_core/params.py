@@ -43,6 +43,18 @@ class ParamError(ValueError):
         return ParamError({f"{prefix}.{name}" if name else prefix: message for name, message in self.errors.items()})
 
 
+BROKEN_CHARACTER = "broken character (half of a two-part Unicode character)"
+
+
+def refuse_broken_character(field: str, text: str) -> None:
+    """ParamError on `field` when the text holds a lone surrogate: JSON carries one, UTF-8 and SQLite cannot."""
+
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        raise ParamError({field: BROKEN_CHARACTER}) from None
+
+
 @dataclass(frozen=True)
 class Choice:
     value: str
@@ -543,6 +555,7 @@ def format_value(value: Any) -> str:
 
 
 __all__ = [
+    "BROKEN_CHARACTER",
     "Choice",
     "ParamError",
     "ParamField",
@@ -555,4 +568,5 @@ __all__ = [
     "parse_number_list",
     "parse_params",
     "parse_sudoku_grid",
+    "refuse_broken_character",
 ]

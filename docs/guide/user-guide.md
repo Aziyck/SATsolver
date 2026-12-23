@@ -72,8 +72,10 @@ text under each field. A few special inputs:
   encodings for [Independent Set](../algorithms/encodings.md#independent-set)
   and [Clique](../algorithms/encodings.md#clique).
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
-  name the line. Files exported by WizSAT remember which problem they came
-  from; after solving one, **Open as that problem** reloads its parameters.
+  name the line. A formula or file name with a broken character (half of a
+  two-part Unicode character) is refused too. Files exported by WizSAT
+  remember which problem they came from; after solving one, **Open as that
+  problem** reloads its parameters.
   Variable numbers may be sparse: the solvers renumber them inside when
   that saves memory, and the answer and the debug lines use the file's
   numbers.
@@ -320,7 +322,9 @@ Loading another file, or reloading the page, clears the list.
    seeds and large n with few); the plan is the union of the grids.
 3. **Solvers**: add one or more. Every case runs with every solver on the same
    CNF. Add the same solver twice with different options (for example CDCL
-   with VSIDS and with DLIS) and give each a label to compare settings. The
+   with VSIDS and with DLIS) and give each a label to compare settings. A
+   label or a benchmark name with half of a two-part Unicode character is
+   refused, and its field turns red. The
    same reset buttons as on the Solve page put options back to their
    defaults.
 4. **Run settings**:

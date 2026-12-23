@@ -665,9 +665,8 @@ class JobManager:
         if files:
             try:
                 write_inputs(workdir, files)
-            except (OSError, ValueError):
-                # Disk full, or a text UTF-8 cannot encode (a lone surrogate): keep the text in the
-                # database rather than lose it; full_request reads it there.
+            except OSError:
+                # Disk full: keep the text in the database rather than lose it; full_request reads it there.
                 self.store.update_job(job_id, request=request)
         self.publish_job(job)
         self._schedule()

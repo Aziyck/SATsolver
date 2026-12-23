@@ -107,7 +107,7 @@ class SnapshotTests(SnapshotCase):
         self.assertEqual((features["cnf_sha256"], features["entry"]), ("0" * 64, None))
         self.assertEqual(dict(read_snapshot(self.snapshot)[1]), {})
 
-    def test_a_pasted_formula_with_a_lone_surrogate_is_written_and_read_back(self):
+    def test_a_request_stored_with_a_lone_surrogate_is_written_and_read_back(self):
         request = {**PLAN.normalized, "title": "odd \ud800 text"}
         self.write([header(request=request)])
         self.assertEqual(read_snapshot(self.snapshot)[0][0].request["title"], "odd \ud800 text")

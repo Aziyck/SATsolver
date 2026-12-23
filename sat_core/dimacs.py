@@ -69,9 +69,11 @@ def parse_dimacs(text: str) -> DimacsFormula:
             if comment.startswith(APP_HEADER_PREFIX) and app_header is None:
                 try:
                     header = json.loads(comment[len(APP_HEADER_PREFIX):])
+                    # Raises on what no reply can send: a lone surrogate (from the plain text \ud800) and NaN (#729).
+                    json.dumps(header, ensure_ascii=False, allow_nan=False).encode()
                     if isinstance(header, dict):
                         app_header = header
-                except json.JSONDecodeError:
+                except (ValueError, RecursionError):  # ValueError covers JSONDecodeError and UnicodeEncodeError
                     warnings.append(f"line {line_number}: ignored unreadable wizsat header")
             continue
         if line.startswith("%"):

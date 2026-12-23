@@ -15,6 +15,21 @@ from sat_core.dimacs import (
 
 
 class DimacsParserTests(unittest.TestCase):
+    def test_a_wizsat_header_with_an_escaped_lone_surrogate_is_ignored_with_a_warning(self):
+        # #729: json.loads turns the plain text \\ud800 into a character no reply can hold.
+        formula = parse_dimacs('c wizsat {"problem": "x", "params": {"a": "\\ud800"}}\np cnf 1 1\n1 0\n')
+        self.assertIsNone(formula.app_header)
+        self.assertEqual(formula.warnings, ["line 1: ignored unreadable wizsat header"])
+        # Neither JSON the socket can send (NaN) nor readable by Python (a number of 5000 digits, 200,000 levels).
+        for header in ('{"a": NaN}', '{"a": ' + "9" * 5000 + "}", "[" * 200_000):
+            with self.subTest(header=header[:10]):
+                formula = parse_dimacs(f"c wizsat {header}\n1 0\n")
+                self.assertIsNone(formula.app_header)
+                self.assertEqual(formula.warnings, ["line 1: ignored unreadable wizsat header"])
+        # A whole pair is one valid character.
+        formula = parse_dimacs('c wizsat {"problem": "\\ud83d\\ude00"}\n1 0\n')
+        self.assertEqual(formula.app_header, {"problem": "\U0001f600"})
+
     def test_several_clauses_on_one_line(self):
         self.assertEqual(parse_dimacs("p cnf 3 2\n1 -2 0 3 0\n").clauses, [[1, -2], [3]])
 

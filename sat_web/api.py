@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import logging
 import threading
 from collections import OrderedDict
@@ -25,10 +26,13 @@ from anyio import create_task_group
 from anyio.abc import TaskGroup
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from problems import all_problems, get_problem, release_parse_cache
@@ -40,7 +44,7 @@ from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, parse_export_request
 from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
 from sat_core.models import OLD_REPEAT_RULE, made_under_old_repeat_rule
-from sat_core.params import ParamError, ParamField
+from sat_core.params import ParamError, ParamField, refuse_broken_character
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
@@ -57,6 +61,19 @@ CNF_INDEX_FILES = 4
 # The files of a job's folder that can be downloaded, and their media types. export.zip exists only
 # once complete: the export job writes it under another name and renames it at the end.
 DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
+
+
+class ApiJSONResponse(JSONResponse):
+    """A reply that may hold a lone surrogate, for example from a job stored before submit refused them (#729).
+
+    UTF-8 cannot encode one, so such a reply is sent with JSON's own escapes. NaN and infinity are null.
+    """
+
+    def render(self, content: Any) -> bytes:
+        try:
+            return super().render(content)
+        except ValueError:  # UnicodeEncodeError is one; NaN raises a plain one
+            return json.dumps(json.loads(json.dumps(content), parse_constant=lambda _word: None)).encode()
 
 
 class JobBody(BaseModel):
@@ -360,6 +377,7 @@ def validate_job(
     the catalog): a job that could only fail never gets queued (INTERP-2).
     """
 
+    refuse_broken_character("title", title or "")
     try:
         normalized, default_title = _validate_job(kind, request, title)
     finally:
@@ -587,7 +605,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await run_in_threadpool(manager.shutdown)
                 store.close()
 
-    app = FastAPI(title="WizSAT", version=VERSION, lifespan=lifespan)
+    app = FastAPI(title="WizSAT", version=VERSION, lifespan=lifespan, default_response_class=ApiJSONResponse)
     app.state.settings = settings
     app.add_middleware(LocalOnlyGuard, allowed_hosts=settings.allowed_hosts)
     cnf_index = CnfLineIndex()
@@ -614,12 +632,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, f"Job {exc.args[0]} was deleted while its rows were read") from None
         # Starlette runs the iterator in the endpoint thread pool, one batch at a time.
         return StreamingResponse(
-            pieces, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+            # An old file name can hold a lone surrogate (#729).
+            (piece.encode("utf-8", "backslashreplace") for piece in pieces), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
 
     @app.exception_handler(ParamError)
     async def param_error_handler(_request: Request, exc: ParamError):
-        return JSONResponse(status_code=422, content={"message": str(exc), "errors": exc.errors})
+        return ApiJSONResponse(status_code=422, content={"message": str(exc), "errors": exc.errors})
+
+    # FastAPI's own two handlers, with a reply that can quote a broken character.
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(_request: Request, exc: StarletteHTTPException):
+        return ApiJSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def body_error_handler(_request: Request, exc: RequestValidationError):
+        return ApiJSONResponse({"detail": jsonable_encoder(exc.errors())}, status_code=422)
 
     # -- catalog & previews ---------------------------------------------------
 
@@ -895,7 +923,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         text = await run_in_threadpool(work)
         return PlainTextResponse(
-            text,
+            text.encode("utf-8", "backslashreplace"),  # an old file name can hold a lone surrogate (#729)
             headers={"Content-Disposition": f'attachment; filename="{job.label}_case{index + 1}.cnf"'},
         )
 

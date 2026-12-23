@@ -1,4 +1,4 @@
-import type { BenchmarkRow, StatSpec } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, StatSpec } from "../api/types";
 import { formatCount, formatSeconds, statLabel } from "./format";
 
 export type Aggregate = "median" | "mean" | "min" | "max";
@@ -218,6 +218,83 @@ export function sortRows(rows: readonly BenchmarkRow[], key: SortKey, desc: bool
     const y = sortValue(b, key);
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // runs without the value last, whichever way
     const order = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return desc ? -order : order;
+  });
+}
+
+/** The number of a run in the Runs table: "1.2" for instance 1, repeat 2, or "3" for case 3 of a benchmark without repeats. */
+export interface RunNumber {
+  text: string;
+  /** What the number means in words. */
+  title: string;
+  /** Instance and repeat, or the case number and 0: what the number is sorted by. */
+  first: number;
+  repeat: number;
+}
+
+/** What the numbers of a benchmark depend on: its repeats, and whether it has more than one problem. */
+export type RepeatPlan = Pick<BenchmarkRequest, "repeats" | "problems">;
+
+/**
+ * The number of every row. `plans` holds the request of each benchmark by its label; the repeats of
+ * a benchmark whose request is not loaded yet are read from its rows.
+ */
+export function runNumbers(rows: readonly BenchmarkRow[], plans: ReadonlyMap<string | undefined, RepeatPlan>): Map<BenchmarkRow, RunNumber> {
+  const benchmarks = new Map<string | undefined, BenchmarkRow[]>();
+  for (const row of rows) {
+    const own = benchmarks.get(row.benchmark_label);
+    if (own) own.push(row);
+    else benchmarks.set(row.benchmark_label, [row]);
+  }
+  const numbers = new Map<BenchmarkRow, RunNumber>();
+  for (const [label, own] of benchmarks) {
+    const plan = plans.get(label);
+    const repeats = plan ? (plan.repeats ?? 1) : own.reduce((most, row) => Math.max(most, row.repeat), 1);
+    const suite = plan ? (plan.problems?.length ?? 1) > 1 : new Set(own.map((row) => row.problem)).size > 1;
+    // Before ADR 0019 a repeat could be another formula, so such a benchmark shows its case numbers.
+    const oldRule = own.some((row) => row.repeat > 1 && row.solver_seed === undefined);
+    const instances = suite ? suiteInstances(own) : null;
+    for (const row of own) {
+      const caseNumber = row.case_index + 1;
+      if (repeats <= 1 || oldRule) {
+        numbers.set(row, { text: String(caseNumber), title: `Case ${caseNumber}`, first: caseNumber, repeat: 0 });
+        continue;
+      }
+      const first = instances?.get(row.case_index) ?? Math.floor(row.case_index / repeats) + 1;
+      numbers.set(row, { text: `${first}.${row.repeat}`, title: `Instance ${first}, repeat ${row.repeat} (case ${caseNumber})`, first, repeat: row.repeat });
+    }
+  }
+  return numbers;
+}
+
+/**
+ * The instance number of each case of a graph suite, where the problems of one graph take turns
+ * within each repeat: the n-th case with one label and repeat belongs to the n-th instance of that label.
+ * shortcut: counts the cases that have rows, so a suite stopped while several workers ran can skip
+ * an unfinished instance; store an instance number on the row if that matters.
+ */
+function suiteInstances(rows: readonly BenchmarkRow[]): Map<number, number> {
+  const cases = new Map(rows.map((row) => [row.case_index, row]));
+  const seen = new Map<string, number>();
+  const instances = new Map<string, number>();
+  const result = new Map<number, number>();
+  for (const [index, row] of [...cases].sort(([a], [b]) => a - b)) {
+    const label = JSON.stringify([row.problem, row.case_label]);
+    const nth = seen.get(`${label}${row.repeat}`) ?? 0;
+    seen.set(`${label}${row.repeat}`, nth + 1);
+    const instance = `${label}#${nth}`;
+    if (!instances.has(instance)) instances.set(instance, instances.size + 1);
+    result.set(index, instances.get(instance)!);
+  }
+  return result;
+}
+
+/** A copy sorted by the number of the run, so the repeats of an instance stand together. */
+export function sortByNumber(rows: readonly BenchmarkRow[], numbers: ReadonlyMap<BenchmarkRow, RunNumber>, desc: boolean): BenchmarkRow[] {
+  return [...rows].sort((a, b) => {
+    const x = numbers.get(a)!;
+    const y = numbers.get(b)!;
+    const order = x.first - y.first || x.repeat - y.repeat || a.index - b.index;
     return desc ? -order : order;
   });
 }

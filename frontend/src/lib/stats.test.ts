@@ -4,6 +4,9 @@ import { statSpec } from "../test/catalog";
 import { row } from "../test/rows";
 import {
   aggregate,
+  runNumbers,
+  sortByNumber,
+  type RepeatPlan,
   CASE_X,
   chartMetrics,
   defaultAxes,
@@ -191,5 +194,62 @@ describe("filtering runs", () => {
   it("combines the filters", () => {
     expect(kept({ statuses: ["SAT"], solvers: ["DPLL"], query: "ratio=5" })).toEqual([3]);
     expect(kept({ statuses: ["UNSAT"], onlySuspicious: true })).toEqual([]);
+  });
+});
+
+describe("runNumbers", () => {
+  const single = { repeats: 2, problems: ["clique"] };
+  const suite = { repeats: 2, problems: ["clique", "independent_set"] };
+  const texts = (rows: BenchmarkRow[], plan?: RepeatPlan) => {
+    const numbers = runNumbers(rows, new Map(plan ? [[undefined, plan]] : []));
+    return rows.map((item) => numbers.get(item)!.text);
+  };
+  /** One row per case: [case label, repeat, problem]. */
+  const cases = (...list: [string, number, string?][]) =>
+    list.map(([case_label, repeat, problem = "clique"], case_index) => row({ index: case_index, case_index, case_label, repeat, problem, solver_seed: 7 }));
+  const four = cases(["s=1", 1], ["s=1", 2], ["s=2", 1], ["s=2", 2]);
+  const graphs = cases(["g1", 1, "clique"], ["g1", 1, "independent_set"], ["g1", 2, "clique"], ["g1", 2, "independent_set"], ["g2", 1, "clique"], ["g2", 2, "clique"]);
+
+  it("gives every repeat of an instance the same first number, with or without the request", () => {
+    expect(texts(four, single)).toEqual(["1.1", "1.2", "2.1", "2.2"]);
+    expect(texts(four)).toEqual(["1.1", "1.2", "2.1", "2.2"]);
+  });
+
+  it("keeps the numbers when earlier cases or every repeat 2 are missing from a stopped benchmark", () => {
+    expect(texts(four.slice(2), single)).toEqual(["2.1", "2.2"]);
+    expect(texts([four[0], four[2]], single)).toEqual(["1.1", "2.1"]);
+  });
+
+  it("follows a graph suite, whose problems take turns within a repeat", () => {
+    expect(texts(graphs, suite)).toEqual(["1.1", "2.1", "1.2", "2.2", "3.1", "3.2"]);
+  });
+
+  it("keeps the instances of a suite with a duplicated value apart", () => {
+    const rows = cases(["k=3", 1], ["k=3", 1], ["k=3", 1, "independent_set"], ["k=3", 2], ["k=3", 2], ["k=3", 2, "independent_set"]);
+    expect(texts(rows, suite)).toEqual(["1.1", "2.1", "3.1", "1.2", "2.2", "3.2"]);
+  });
+
+  it("shows the case number alone without repeats, also next to a benchmark with repeats", () => {
+    const plain = [0, 4].map((index) => row({ index, case_index: index, benchmark_label: "J1" }));
+    const repeated = four.slice(0, 2).map((item) => ({ ...item, benchmark_label: "J2" }));
+    const rows = [...plain, ...repeated];
+    const numbers = runNumbers(rows, new Map([["J1", { ...single, repeats: 1 }], ["J2", single]]));
+    expect(rows.map((item) => numbers.get(item)!.text)).toEqual(["1", "5", "1.1", "1.2"]);
+  });
+
+  it("shows the case number alone for rows of the old repeat rule, whose repeats were other formulas", () => {
+    const old = four.map(({ solver_seed: _seed, ...item }) => item);
+    expect(texts(old, single)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("says in words what the number means, with the case number of the log", () => {
+    expect(runNumbers(four, new Map([[undefined, single]])).get(four[3])!.title).toBe("Instance 2, repeat 2 (case 4)");
+  });
+
+  it("sorts the repeats of an instance next to each other, and each case's solvers by row", () => {
+    const rows = [...graphs, row({ ...graphs[0], index: 9 })];
+    const numbers = runNumbers(rows, new Map([[undefined, suite]]));
+    expect(sortByNumber(rows, numbers, false).map((item) => item.index)).toEqual([0, 9, 2, 1, 3, 4, 5]);
+    expect(sortByNumber(rows, numbers, true).map((item) => item.index)).toEqual([5, 4, 3, 1, 2, 9, 0]);
   });
 });

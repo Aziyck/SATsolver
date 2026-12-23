@@ -21,7 +21,7 @@ function rowsOf(id: number, rows: BenchmarkRow[]) {
 }
 
 /** The results page of benchmark 1, with benchmark 2 in the live list; fetches of rows answer `serverRows`. */
-function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] = [row({ index: 0 })]) {
+function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] = [row({ index: 0 })], repeats = 1) {
   const fetched: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     fetched.push(url);
@@ -29,7 +29,7 @@ function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: Be
     if (serverRows[id]) return new Response(JSON.stringify(rowsOf(id, serverRows[id])));
     return new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
   });
-  const job: JobDetail = { ...benchmarkJobDetail, id: 1, label: "J1" };
+  const job: JobDetail = { ...benchmarkJobDetail, id: 1, label: "J1", request: { ...benchmarkJobDetail.request, repeats } };
   const view = renderWithApp(
     <Routes>
       <Route path="/benchmarks/:id" element={<BenchmarkResults />} />
@@ -66,22 +66,34 @@ afterEach(() => {
 });
 
 describe("the Runs table", () => {
-  it("numbers the cases 1 to 4 and names the repeat apart from the number (#662)", async () => {
+  it("numbers the repeats of an instance 1.1 and 1.2, and says what that means (#662)", async () => {
     // jsdom has no layout: without a height, the virtualised table renders no rows.
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(520);
     const cases = [["seed=1", 1], ["seed=1", 2], ["seed=2", 1], ["seed=2", 2]] as const;
-    renderPage({}, cases.map(([case_label, repeat], index) => row({ index, case_index: index, case_label, repeat })));
+    renderPage({}, cases.map(([case_label, repeat], index) => row({ index, case_index: index, case_label, repeat, solver_seed: 7 })), 2);
     fireEvent.click(runsTab());
 
     const rows = await screen.findAllByRole("row", { name: /^Run / });
     const cells = rows.map((element) => within(element).getAllByRole("cell").slice(0, 2).map((cell) => cell.textContent));
     expect(cells).toEqual([
-      ["1", "seed=1"],
-      ["2 (repeat 2)", "seed=1"],
-      ["3", "seed=2"],
-      ["4 (repeat 2)", "seed=2"],
+      ["1.1", "seed=1"],
+      ["1.2", "seed=1"],
+      ["2.1", "seed=2"],
+      ["2.2", "seed=2"],
     ]);
-    expect(rows[1].getAttribute("aria-label")).toMatch(/^Run 2 \(repeat 2\): seed=1, CDCL/);
+    expect(within(rows[1]).getByTitle("Instance 1, repeat 2 (case 2)").textContent).toBe("1.2");
+    expect(screen.getByText(/1\.2 means instance 1, repeat 2/)).toBeTruthy();
+    expect(rows[1].getAttribute("aria-label")).toMatch(/^Run 1\.2: seed=1, CDCL/);
+  });
+
+  it("shows plain numbers and no explanation without repeats (#662)", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(520);
+    renderPage();
+    fireEvent.click(runsTab());
+
+    const [only] = await screen.findAllByRole("row", { name: /^Run 1: / });
+    expect(within(only).getAllByRole("cell")[0].textContent).toBe("1");
+    expect(screen.queryByText(/means instance/)).toBeNull();
   });
 });
 

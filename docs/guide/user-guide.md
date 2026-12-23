@@ -415,8 +415,10 @@ benchmark and keeps the rows so far.
 - **Runs** tab: every run, sortable by any column (one column per charted
   statistic, including **Peak memory** and **Stored literals**; a run without
   the number shows "not measured", never 0), with search, status and solver
-  filters. The **#** column numbers the cases. Each repeat is its own case.
-  From repeat 2 on, the repeat number follows, for example "2 (repeat 2)".
+  filters. The **#** column numbers the cases. With more than one repeat, it
+  shows the instance and the repeat: 1.2 is instance 1, repeat 2, which runs
+  the same formula as 1.1. A line above the table and a hover over the number
+  say so.
   Drag the right edge of a column header to resize the column
   (or focus the edge and press the arrow keys). Text that does not fit ends
   in "...", and the full header shows on hover. The browser keeps the widths.

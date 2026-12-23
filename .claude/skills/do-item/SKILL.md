@@ -70,7 +70,7 @@ its `difficulty:` label
 (`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
 then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
 and add a comment
-`Re-rated <date>: <trigger>`. A small change in a hard area is hard.
+`**Claude:** Re-rated <date>: <trigger>`. A small change in a hard area is hard.
 
 **The model gate.** The `model:` line pins the model only when the owner
 types the skill. Started through the Skill tool, the skill runs on the
@@ -136,9 +136,9 @@ after screenshots at the same ones. After the fix, the before state is gone.
 An item with the `area: frontend` label usually makes such a change, but the
 files decide: compare the files you expect to touch with the rule at the top
 of `scripts/check_pull_request.py`. `## Known gaps` is not a place to skip screenshots. Write
-`No visible change: <reason>` only when the page truly shows nothing
-different. The "Pull request check" workflow fails a visible change whose pull
-request has neither.
+`No visible change: <reason>` under `## Screenshots` only when the page truly
+shows nothing different. The "Pull request check" workflow fails a visible
+change whose `## Screenshots` section has neither the images nor that line.
 
 **Done when** you have seen the command fail for the item's reason (not for
 a typo or a missing import), or saved the baseline, and a visible

@@ -46,12 +46,14 @@ the permission check refuses the braces, write the repository from
 
 | To | Call |
 |---|---|
-| read an issue, its comments | `gh api repos/{owner}/{repo}/issues/N`, `.../issues/N/comments` |
+| read an issue | `gh api repos/{owner}/{repo}/issues/N` |
+| read its comments | `gh api --paginate repos/{owner}/{repo}/issues/N/comments` |
 | create an issue | `gh api repos/{owner}/{repo}/issues -f title=... -f body=...` |
 | comment | `gh api repos/{owner}/{repo}/issues/N/comments -f body=...` |
 | add a label | `gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"` |
 | remove a label (a space is `%20`) | `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20medium"` |
 | close an issue (`completed` for done) | `gh api -X PATCH repos/{owner}/{repo}/issues/N -f state=closed -f state_reason=not_planned` |
+| open a pull request | `gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=main -F body=@pr.md` |
 | read blockers, sub-issues | `.../issues/N/dependencies/blocked_by`, `.../issues/N/sub_issues` |
 
 List the open issues. The endpoint also returns pull requests, so filter them
@@ -69,5 +71,5 @@ Elsewhere:
 
 - Writing dependencies and sub-issues, which takes an issue's `id` and not its
   number: [`ISSUE-FORMAT.md`](../../.claude/skills/to-issues/ISSUE-FORMAT.md).
-- Pull requests and their review threads:
+- A pull request's review threads:
   [`REVIEW.md`](../../.claude/skills/write-plan/REVIEW.md).

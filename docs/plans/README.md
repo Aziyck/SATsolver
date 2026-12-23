@@ -216,12 +216,15 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   `Decided (date): ...` and removes the label. A choice that shapes the
   project also gets an ADR.
 - **Three failed attempts.** After three different attempts to make the "done
-  when" test pass, stop. Leave the issue open, and report to the owner what was
-  tried and where it failed. A wrong fix that looks done costs more than an open
-  issue. What comes next depends on the difficulty:
-  - easy or medium: it was rated too low. Re-rate the issue to hard, with the
-    comment `Re-rated <date>: three failed attempts`. Leave the work in the
-    tree, and name `/do-item-hard <ID>` as the next step.
+  when" test pass, stop and leave the issue open. A wrong fix that looks done
+  costs more than an open issue. Keep the work in the tree; in a cloud session,
+  commit it and push the branch. Write each attempt, how it failed and the
+  branch in a signed comment on the issue, because the next session reads only
+  the issue. Report the same to the owner. What comes next depends on the
+  difficulty:
+  - easy or medium: it was rated too low. Swap the label to hard, start the
+    comment with `Re-rated <date>: three failed attempts`, and name
+    `/do-item-hard <ID>` as the next step.
   - hard: the owner decides.
 - A **new finding** met along the way (a bug, a weak spot, a review finding
   left unfixed) is filed the moment it is found, through the `to-issues`

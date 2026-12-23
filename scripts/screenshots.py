@@ -9,7 +9,9 @@
 the same paths and setup, saves docs/images/<issue>-<what>-before.png and
 `-after.png`, commits those files, and prints the `## Screenshots` section.
 It prints the size of each image, and leaves out and flags a pair with the
-same bytes: such a page shows no change (or the address is wrong). A page whose
+same bytes: such a page shows no change (or the address is wrong). It also
+deletes that pair's images of an earlier run. With no pair left, it ends with an
+error. A page whose
 numbers change on each run (times) never gives the same bytes. When the
 change is truly not visible, write `No visible change: <reason>` in the
 section instead (scripts/check_pull_request.py).

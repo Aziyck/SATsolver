@@ -24,9 +24,9 @@
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
 - Screenshots for a pull request: `python scripts/screenshots.py pair`, from
-  the repository root. Read its `--help` first: it is the one description of
-  the options, of pages that need data (`--setup`) or clicks (`--script`), and
-  of a change that is not visible. Paste the section it prints; `write-pr`
+  the repository root. Read `python scripts/screenshots.py --help` first (not
+  `pair --help`): it is the one description of the options, of pages that need
+  data (`--setup`) or clicks (`--script`), and of a change that is not visible. Paste the section it prints; `write-pr`
   says what to add to it. Open an image only when its size or a flag looks
   wrong.
 - To check a UI change by eye against a server you started yourself, start

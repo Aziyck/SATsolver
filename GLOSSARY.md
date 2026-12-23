@@ -78,7 +78,7 @@ documents; this file only pins the meaning.
 | sweep | A list or range for one field (`"50, 100"`, `"1..10"`), expanded into one value per case. |
 | case | One instance of the benchmark: a problem, concrete parameter values and a repeat number. Encoded once. |
 | repeat | Running the same instance again with a new solver seed. More instances come from a wider seed range, not from repeats. See [ADR 0019](docs/adr/0019-a-repeat-keeps-its-instance.md). |
-| solver seed | The random seed one run of a solver used, stored on its row as `solver_seed`. Repeat 1 uses the seed of the solver entry, and later repeats derive one from it. An entry without a seed gets one derived from the benchmark seed, the case parameters and the repeat number. `null` for a solver without the `random_seed` option and for a skipped run. |
+| solver seed | The random seed one run of a solver used, stored on its row as `solver_seed`. Repeat 1 uses the seed of the solver entry, and later repeats derive one from it. An entry without a seed gets one derived from the benchmark seed, the case parameters and the repeat number. `null` for a solver without the `random_seed` option, for a skipped run and for a case whose encoding failed. |
 | solver entry | One line of the benchmark's solver list: a solver, its options and a label. The same solver may appear twice. |
 | run | One solver entry on one case. Every solver entry of a case gets the same CNF. |
 | row | The stored result of one run. Row index = case index x number of solver entries + position of the entry. |

@@ -324,7 +324,7 @@ Loading another file, or reloading the page, clears the list.
    same reset buttons as on the Solve page put options back to their
    defaults.
 4. **Run settings**:
-   - **Repeats**: runs per case. A repeat runs the same instance with a new
+   - **Repeats**: runs of each instance per solver. A repeat runs the same instance with a new
      solver seed (CDCL, WalkSAT, ProbSAT). DPLL, and CDCL with its default
      options, search the same way each time. For more instances, use a wider
      seed range in the grid.

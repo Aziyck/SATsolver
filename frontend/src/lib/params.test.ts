@@ -71,8 +71,10 @@ describe("defaults and display", () => {
     expect(displayValue(strategy, "fixed")).toBe("Fixed interval");
     expect(displayValue(timeout, 30)).toBe("30 s");
     expect(displayValue(field({ name: "flips", kind: "int" }), 100000)).toBe("100,000");
+    // A seed is shown as it is typed on the Solve page (#605).
+    expect(displayValue(field({ name: "random_seed", kind: "seed" }), 1734528811)).toBe("1734528811");
     // A large seed comes as text (#649): as a number it would lose its last digits.
-    expect(displayValue(field({ name: "random_seed", kind: "seed" }), "9007199254740993")).toBe("9,007,199,254,740,993");
+    expect(displayValue(field({ name: "random_seed", kind: "seed" }), "9007199254740993")).toBe("9007199254740993");
   });
 });
 

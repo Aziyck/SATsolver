@@ -941,15 +941,19 @@ def estimate_export(
     first_of_pair: dict[tuple[Any, ...], tuple[int, int]] = {}
     names: dict[str, None] = {}  # the parameters of all the rows, in first-seen order
     instance_names: dict[str, None] = {}  # those of the rows in first_of_pair
-    # One CNF file per hash, whatever its versions: the zip rebuilds every case, so any version with
-    # usable counts sizes it. Without one at the benchmarks' versions, the newest entry (version None) does.
+    # One CNF file per hash, whatever its versions: any version with usable counts sizes it. Without
+    # one at the benchmarks' versions, the newest entry (version None) does.
     cnf_sizes: dict[str, int | None] = {}
+    # The hashes with a file: the zip does not rebuild a case made under the old repeat rule (ADR 0019).
+    rebuilt: set[str] = set()
     snapshot = 0
     for source in sources:
         snapshot += _snapshot_size("benchmark", **source)
         version = source["cnf_features_version"]
         for row in load_rows(source["id"]):
             sha256 = row.get("cnf_sha256")
+            if sha256 and not made_under_old_repeat_rule(row):
+                rebuilt.add(sha256)
             params = dict.fromkeys(row.get("params", {}))
             place = (source["id"], row["index"])
             places.append(place)
@@ -993,7 +997,7 @@ def estimate_export(
         "instances.csv": csv_size(
             write_instances_csv, read(_sample(list(first_of_pair.values()))), instance_names, len(first_of_pair)
         ),
-        "cnf/<cnf_sha256>.cnf": sum(size for size in cnf_sizes.values() if size is not None),
+        "cnf/<cnf_sha256>.cnf": sum(cnf_sizes[sha256] or 0 for sha256 in rebuilt),
         "dictionary.json": len(dictionary_json(rows=dictionary_rows).encode("utf-8")),
         "README.md": len(readme_text(rows=dictionary_rows).encode("utf-8")),
     }
@@ -1031,7 +1035,7 @@ def estimate_export(
         "snapshot_bytes": snapshot,
         "runs": len(places),
         "formulas": len(cnf_sizes),
-        "unknown_formulas": sum(size is None for size in cnf_sizes.values()),
+        "unknown_formulas": sum(cnf_sizes[sha256] is None for sha256 in rebuilt),
     }
 
 

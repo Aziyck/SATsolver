@@ -99,6 +99,7 @@ solutions, so the cases differ only in their CNF.
 
   A request without a benchmark seed gets a random one when the benchmark
   starts. The job stores that seed, so a rerun gives the same solver seeds.
+  A negative benchmark seed is refused, as a negative seed in a grid is.
   CDCL uses its seed only with *Random* branching or *Random* phase: with the
   default options, every repeat makes the same search.
 - **Checked answers.** Every SAT model is checked against the clauses, the

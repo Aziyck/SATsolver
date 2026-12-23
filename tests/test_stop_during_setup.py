@@ -109,6 +109,18 @@ class StopDuringSetupTests(unittest.TestCase):
                     # The question that says yes, then cancellation_status(), which asks again.
                     self.assertLessEqual(len(token.asked_at), stop_at + 2)
 
+    def test_cdcl_asks_while_it_fills_its_heap(self):
+        # MOMS uses no heap, so any other question is in both counts. Fewer clauses
+        # than one block: a pass over the clauses cannot hide the missing question.
+        formula = big_formula(2_000, variables=100_000)
+        questions = {}
+        for branching in ("moms", "vsids", "frequent"):
+            token = ProbeToken()
+            run_solver(formula, "cdcl", {"branching": branching}, cancel_token=token)
+            questions[branching] = len(token.asked_at)
+        self.assertGreater(questions["vsids"], questions["moms"])
+        self.assertGreater(questions["frequent"], questions["moms"])
+
     def test_a_stop_while_a_later_try_starts_keeps_the_earlier_tries(self):
         formula = big_formula(5_000)
         options = {"random_seed": 1, "max_flips": 40}

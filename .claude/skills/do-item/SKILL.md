@@ -70,7 +70,7 @@ its `difficulty:` label
 (`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
 then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
 and add a comment
-`Re-rated <date>: <trigger>`. A small change in a hard area is hard.
+`**Claude:** Re-rated <date>: <trigger>`. A small change in a hard area is hard.
 
 **The model gate.** The `model:` line pins the model only when the owner
 types the skill. Started through the Skill tool, the skill runs on the
@@ -126,30 +126,23 @@ flipped comparison, a skipped case, an answer that is off by one. If none
 comes to mind, the assertion is too loose. A test of a checker or a
 validator includes an input it must reject.
 
-**A change a user sees** also gets its **before** screenshots now, while
+**A visible change** (`GLOSSARY.md`) also gets its **before** screenshots now, while
 the problem still shows: the addresses that show it, into the scratchpad,
 with `python scripts/screenshots.py shoot main <dir> <path>...`, plus
 `--setup <file.json>` for a page that needs data and `--script <file.mjs>`
 for one that needs clicks (it builds and serves `main` in a temporary worktree, and cleans up;
-`frontend/AGENTS.md` has the options). Note each address; `write-pr` takes the
+`python scripts/screenshots.py --help` has the options). Note each address; `write-pr` takes the
 after screenshots at the same ones. After the fix, the before state is gone.
 An item with the `area: frontend` label usually makes such a change, but the
-files decide: a change is one a user sees when it changes a non-test `.tsx` or
-`.css` file under `frontend/src/`, or any non-test file under
-`frontend/src/processes/` (its narration text is in `.ts` files). Changed text
-counts: a label, a hint or a narration line is a visible change, also when no
-layout moves.
-
-A change only to plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)
-needs none. `## Known gaps` is not a place to skip screenshots. Write
-`No visible change: <reason>` only when the page truly shows nothing
-different. The "Pull request check" workflow fails a pull request that has no
-`## Screenshots` section, or whose section has neither a Before and an After
-image nor that line.
+files decide: compare the files you expect to touch with the rule at the top
+of `scripts/check_pull_request.py`. `## Known gaps` is not a place to skip screenshots. Write
+`No visible change: <reason>` under `## Screenshots` only when the page truly
+shows nothing different. The "Pull request check" workflow fails a visible
+change whose `## Screenshots` section has neither the images nor that line.
 
 **Done when** you have seen the command fail for the item's reason (not for
-a typo or a missing import), or saved the baseline, and a change a user
-sees has its before screenshots. If no loop can be built
+a typo or a missing import), or saved the baseline, and a visible
+change has its before screenshots. If no loop can be built
 after a real attempt, say what you tried and what you would need, and stop.
 
 ## 3. Find the cause (bugs and findings)
@@ -183,6 +176,9 @@ task skips this step.
   hard trigger, do not design around it. In `/do-item`, stop before building
   it and name `/do-item-hard <ID>`, as step 5 does; the work done so far
   stays in the tree. In `/do-item-hard`, build the right fix.
+- **Three failed attempts** to turn the loop green end the build. Stop, and
+  follow the rule of that name in `docs/plans/README.md` ("Statuses and
+  closing an item"): it re-rates the item and says who takes it over.
 - Stop and ask only for: a `Needs decision`; a choice that no ruling may
   settle (above); an action that can lose data or cannot be undone; anything
   security-sensitive; something a plan's Non-goals exclude; or a design that
@@ -234,9 +230,6 @@ baseline, the tests pass and the conflicts column matches it.
    that changes an agent in `.claude/agents/` or the steps of a skill also
    needs one run of that agent or skill on a test branch or fixture; keep
    its output for `write-pr`. A wording test does not replace the run.
-
-If the loop will not go green after three different attempts, stop: leave
-the item open, and report what was tried and where it failed.
 
 ## 6. Close
 

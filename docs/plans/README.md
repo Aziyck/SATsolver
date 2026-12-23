@@ -96,7 +96,8 @@ The closing task, in this order:
      (`git rev-parse <oldest>^`);
    - the paths: every file those commits changed
      (`git show --name-only --format= <commit>` for each), and the files of
-     the closing branch (`git diff --name-only origin/main`).
+     the closing branch (`git merge-base origin/main HEAD`, then
+     `git diff --name-only <that ID>`).
 
    The diff from that base also holds other work merged into the same files
    meanwhile. A finding in a line that no plan commit changed is filed, not
@@ -184,6 +185,8 @@ small the change. A one-line change in a hard area is hard.
   mistake in it, so it is built and reviewed on the hard level, however
   small it is. Only a task that later tasks copy matches: the first task of
   a plan whose tasks are independent does not.
+- **Failed attempts:** three attempts at the item failed (see "Statuses and
+  closing an item").
 - **Plan closing:** the closing task of a plan (see "Closing a plan"). It
   reviews the whole plan at level `high`, so it is always hard, and a
   `Not hard:` line does not apply to it.
@@ -213,9 +216,17 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   owner answers in a comment; the next session rewrites it as
   `Decided (date): ...` and removes the label. A choice that shapes the
   project also gets an ADR.
-- After three failed attempts to make the "done when" test pass, stop, leave
-  the issue open, and report to the owner what was tried and where it failed.
-  A wrong fix that looks done costs more than an open issue.
+- **Three failed attempts.** After three different attempts to make the "done
+  when" test pass, stop and leave the issue open. A wrong fix that looks done
+  costs more than an open issue. Keep the work in the tree; in a cloud session,
+  commit it and push the branch. Write each attempt, how it failed and the
+  branch in a signed comment on the issue, because the next session reads only
+  the issue. Report the same to the owner. What comes next depends on the
+  difficulty:
+  - easy or medium: it was rated too low. Swap the label to hard, start the
+    comment with `Re-rated <date>: three failed attempts`, and name
+    `/do-item-hard <ID>` as the next step.
+  - hard: the owner decides.
 - A **new finding** met along the way (a bug, a weak spot, a review finding
   left unfixed) is filed the moment it is found, through the `to-issues`
   skill: a standalone `type: fix` issue whose body says `Found while #N`. It

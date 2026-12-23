@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyEvents, mergeJobSnapshot, mergeRowsSnapshot, startLiveConnection, trackFetch, useLive } from "./live";
 import type { ServerMessage } from "./types";
+import { exportJobDetail } from "./wireSamples";
 import type { BenchmarkRow, JobDetail, JobSummary, RunEnvironment, SolveResult } from "./types";
 
 function summary(partial: Partial<JobSummary>): JobSummary {
@@ -110,6 +111,15 @@ describe("live events", () => {
 
     expect(job.status).toBe("done");
     expect(job.result).toEqual(RESULT);
+  });
+
+  it("puts an export's live result on its open page", () => {
+    const client = new QueryClient();
+    client.setQueryData(["job", exportJobDetail.id], { ...exportJobDetail, result: null });
+
+    applyEvents([{ type: "result", job_id: exportJobDetail.id, result: exportJobDetail.result }], client);
+
+    expect(client.getQueryData<JobDetail>(["job", exportJobDetail.id])?.result).toEqual(exportJobDetail.result);
   });
 
   it("merges rows streamed during a fetch without duplicates", async () => {

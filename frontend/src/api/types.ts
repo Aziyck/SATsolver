@@ -418,7 +418,7 @@ export type LiveEvent =
   | { type: "log"; job_id: number; n: number; line: LogLine; synthetic?: boolean }
   | { type: "environment"; job_id: number; environment: RunEnvironment }
   | { type: "instance"; job_id: number; instance: InstanceInfo }
-  | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult }
+  | { type: "result"; job_id: number; result: SolveResult | BenchmarkResult | ExportResult }
   | { type: "row"; job_id: number; row: BenchmarkRow }
   | { type: "deleted"; job_id: number }
   | { type: "numbering_reset" }

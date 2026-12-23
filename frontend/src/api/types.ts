@@ -373,8 +373,8 @@ export interface BenchmarkRow {
   decoded: any;
   /** The case's formula, whose features are read with GET /api/cnf-features/{sha256}; null when encoding failed, absent on rows stored before the features. */
   cnf_sha256?: string | null;
-  /** The random seed the run used; null for a solver without that option and for a skipped run, absent on rows made before it was recorded. */
-  solver_seed?: number | null;
+  /** The random seed the run used, as text when it is too large for a JavaScript number (lib/json.ts); null for a solver without that option and for a skipped run, absent on rows made before it was recorded. */
+  solver_seed?: number | string | null;
   /** Set on the client when rows of several benchmarks are shown together (lib/benchmark.ts, mergeBenchmarks). */
   benchmark_label?: string;
   job_id?: number;
@@ -388,7 +388,7 @@ export interface PlanSummary {
   largest: Estimate | null;
   total_clauses: number | null;
   sample: { problem: string; label: string; repeat: number; estimate: Estimate | null }[];
-  seed: number;
+  seed: number | string;
   workers: number;
   measure_memory: boolean;
 }

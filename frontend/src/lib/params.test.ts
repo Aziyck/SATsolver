@@ -5,7 +5,7 @@ import { EDGES, MODE, P } from "../test/graphFields";
 import { changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
 
 // The same cases run on the server in tests/test_number_list_agreement.py: both sides must agree.
-type NumberListCase = { text: string; integer: boolean; values?: number[]; count?: number; error?: string };
+type NumberListCase = { text: string; integer: boolean; values?: number[]; texts?: string[]; count?: number; error?: string };
 // The words of each error kind in the form's message.
 const KIND_WORDS: Record<string, RegExp> = {
   empty: /enter at least one value/,
@@ -17,10 +17,11 @@ const KIND_WORDS: Record<string, RegExp> = {
 };
 
 describe("parseNumberList agrees with the server", () => {
-  it.each(numberListCases.cases as NumberListCase[])("$text (integer: $integer)", ({ text, integer, values, count, error }) => {
+  it.each(numberListCases.cases as NumberListCase[])("$text (integer: $integer)", ({ text, integer, values, texts, count, error }) => {
     const parsed = parseNumberList(text, integer);
     if (error) expect(parsed).toMatch(KIND_WORDS[error]);
-    else if (count !== undefined) expect((parsed as number[]).length).toBe(count);
+    else if (texts) expect((parsed as (number | string)[]).map(String)).toEqual(texts);
+    else if (count !== undefined) expect((parsed as (number | string)[]).length).toBe(count);
     else expect(parsed).toEqual(values);
   });
 });
@@ -70,6 +71,8 @@ describe("defaults and display", () => {
     expect(displayValue(strategy, "fixed")).toBe("Fixed interval");
     expect(displayValue(timeout, 30)).toBe("30 s");
     expect(displayValue(field({ name: "flips", kind: "int" }), 100000)).toBe("100,000");
+    // A large seed comes as text (#649): as a number it would lose its last digits.
+    expect(displayValue(field({ name: "random_seed", kind: "seed" }), "9007199254740993")).toBe("9,007,199,254,740,993");
   });
 });
 

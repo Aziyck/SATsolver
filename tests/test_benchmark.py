@@ -108,6 +108,16 @@ class PlanTests(unittest.TestCase):
 
         self.assertEqual([solver.label for solver in plan.solvers], ["CDCL (branching=MOMS)", "CDCL (defaults)", "CDCL (defaults) #2"])
 
+    def test_a_negative_benchmark_seed_is_refused_but_a_stored_one_still_rebuilds(self):
+        # #665: it ran, and then the Solve page refused the seed of its rows.
+        raw = request(problems=["random_3sat"], segments=[{"variables": 20, "seed": ""}], seed=-5)
+        with self.assertRaises(ParamError) as caught:
+            parse_request(raw)
+        self.assertEqual(caught.exception.errors, {"seed": "must be a non-negative integer"})
+        self.assertEqual(parse_request({**raw, "seed": 0}).cases[0].params["seed"], 0)
+        # The case view and the CNF export of a job stored before the check read its request with validate=False.
+        self.assertEqual(parse_cases(raw, validate=False)[0].params["seed"], -5)
+
     def test_invalid_requests_name_the_field(self):
         checks = [
             (request(problems=[]), "problems"),

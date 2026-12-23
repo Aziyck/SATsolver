@@ -42,6 +42,7 @@ text under each field. A few special inputs:
 - **Seed**: the same parameters and seed always give the same graph, puzzle or
   formula. Leave it blank for a random one; the seed that was used is recorded
   with the job so the instance can be rebuilt. The dice button picks a seed.
+  A very large seed keeps all its digits.
 - **Sudoku**: type into the grid (arrow keys move, Backspace clears), paste a
   whole puzzle as digits with `0` or `.` for empty cells, or switch the source
   to *Generated* to get a random puzzle with a chosen percentage of givens.

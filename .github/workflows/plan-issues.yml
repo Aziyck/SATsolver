@@ -115,7 +115,7 @@ jobs:
             --max-turns 200
             --permission-mode default
             --add-dir ${{ runner.temp }}
-            --allowed-tools "Bash(gh api:*),Bash(T=:*),Bash(git remote:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill"
+            --allowed-tools "Bash(gh api:*),Bash(git remote:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill"
           prompt: |
             You run in GitHub Actions after a push to main of ${{ github.repository }}.
             The plan `${{ matrix.plan }}` is accepted and has no issues yet.
@@ -133,8 +133,8 @@ jobs:
             - Put the drafts in `${{ runner.temp }}/to-issues/${{ matrix.plan }}`, and each
               issue body (the draft without its front matter) in its own file there,
               written with the Write tool.
-            - Only `gh api ...`, `T='...' gh api ...`, `git remote ...` and `mkdir ...` commands
-              can run. Run each `gh api` call on its own and use the numbers and ids
+            - Only `gh api ...`, `git remote ...` and `mkdir ...` commands can run. A command that
+              sets a variable first is refused. Run each `gh api` call on its own and use the numbers and ids
               from its output literally in the next call: no shell variables, `$(...)`,
               pipes into other programs, or scripts.
             - If a call fails, stop as the skill says, and make your last message the

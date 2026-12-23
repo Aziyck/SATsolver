@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "plan-issues.yml"
+TO_ISSUES = ROOT / ".claude" / "skills" / "to-issues" / "SKILL.md"
 PLAN = "# Plan: x\n\n- **Written:** 2026-12-01\n- **Issues:** none yet\n\n## Text\n\n- **Issues:** none yet\n"
 
 
@@ -142,6 +143,16 @@ class WorkflowTests(unittest.TestCase):
         # The environment gives its secrets to main only.
         self.assertIn("environment: plan-header", jobs["header"])
         self.assertNotIn("environment:", jobs["issues"])
+
+    def test_claude_needs_no_variable_in_front_of_a_command(self):
+        # `Bash(T=:*)` matches nothing: `T='...' gh api` is refused with it (#719).
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        allowed = re.search(r'--allowed-tools "([^"]*)"', workflow).group(1)
+        self.assertEqual(allowed, "Bash(gh api:*),Bash(git remote:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill")
+        # Only in this mode is the allow list the whole list.
+        self.assertIn("--permission-mode default", workflow)
+        for text in (workflow, TO_ISSUES.read_text(encoding="utf-8")):
+            self.assertNotRegex(text, r"\b\w+='[^'\n]*' gh api|\benv\.\w+")
 
 
 if __name__ == "__main__":

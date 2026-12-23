@@ -306,6 +306,7 @@ def coerce(field: ParamField, value: Any) -> Any:
         raise ValueError("is required")
 
     kind = field.kind
+    number: float
     if kind == "int":
         number = _to_int(value)
         _check_range(field, number)
@@ -363,6 +364,9 @@ def parse_number_list(text: str, integer: bool) -> list[float | int]:
         match = _RANGE_RE.match(item)
         if match:
             start_text, stop_text, step_text = match.groups()
+            start: float
+            stop: float
+            step: float
             if integer:
                 start, stop = _to_int(start_text), _to_int(stop_text)
                 step = _to_int(step_text) if step_text else 1

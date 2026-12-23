@@ -1,4 +1,5 @@
 -r requirements.txt
-# Test and lint dependencies (not needed to run the app).
+# Test, lint and type check dependencies (not needed to run the app).
 httpx>=0.27
+mypy~=2.5.0
 ruff~=0.17.5

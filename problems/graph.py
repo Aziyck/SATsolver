@@ -130,7 +130,7 @@ class Graph:
     meta: dict[str, Any] = field(default_factory=dict)
 
     def adjacency(self) -> dict[int, set[int]]:
-        adjacency = {node: set() for node in range(1, self.nodes + 1)}
+        adjacency: dict[int, set[int]] = {node: set() for node in range(1, self.nodes + 1)}
         for u, v in self.edges:
             adjacency[u].add(v)
             adjacency[v].add(u)

@@ -8,7 +8,7 @@ so a dead server never leaves a stale lock.
 
 from __future__ import annotations
 
-import os
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,7 +24,8 @@ _WINDOWS_LOCK_OFFSET = 1 << 20
 # lock of a killed process a moment after it ends: a server retries this long.
 _LOCK_PATIENCE_S = 1.0
 
-if os.name == "nt":
+# sys.platform, not os.name: mypy follows it, and checks only the half of its own platform.
+if sys.platform == "win32":
     import msvcrt
 
     def _try_lock(file: BinaryIO) -> bool:

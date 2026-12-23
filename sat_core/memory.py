@@ -22,7 +22,9 @@ def _linux_peak_bytes() -> int:
 
 
 def _posix_peak_bytes(platform_name: str = sys.platform) -> int:
-    import resource  # POSIX only
+    if sys.platform == "win32":  # mypy skips the rest there
+        raise OSError("Windows has no resource module")
+    import resource
 
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # The same field is bytes on macOS and kilobytes on Linux and the BSDs.
@@ -30,6 +32,8 @@ def _posix_peak_bytes(platform_name: str = sys.platform) -> int:
 
 
 def _windows_peak_bytes() -> int:
+    if sys.platform != "win32":  # mypy skips the rest elsewhere
+        raise OSError("only Windows has these calls")
     import ctypes
     from ctypes import wintypes
 

@@ -45,6 +45,9 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Solver smoke benchmark
         run: python scripts/benchmark_cdcl.py
+      # Last: a new FastAPI release can change its types, and that must not hide the test results.
+      - name: Type check
+        run: python -m mypy
 
   pypy:
     # The server stays on CPython; only the solvers run under PyPy (docs/plans/done/pypy-solver-runner.md).

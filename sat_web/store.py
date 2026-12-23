@@ -179,7 +179,8 @@ class Store:
         )
         if cursor is None:
             raise RuntimeError("the job store is closed")
-        return int(cursor.lastrowid)
+        assert cursor.lastrowid is not None  # set by every INSERT
+        return cursor.lastrowid
 
     def update_job(self, job_id: int, **values: Any) -> None:
         if not values:

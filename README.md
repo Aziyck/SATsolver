@@ -208,9 +208,10 @@ npm run dev                              # UI on http://localhost:5173, proxies 
 ### Tests
 
 ```bash
-# Python: lint, then core, encoders, solvers, and the web API
-python -m pip install -r requirements-dev.txt   # FastAPI, httpx and ruff
+# Python: lint, type check, then core, encoders, solvers, and the web API
+python -m pip install -r requirements-dev.txt   # FastAPI, httpx, mypy and ruff
 python -m ruff check .
+python -m mypy
 python -m unittest discover -s tests
 
 # Frontend: type check, lint, unit tests, production build

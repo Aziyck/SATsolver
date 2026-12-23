@@ -19,8 +19,9 @@ python -m sat_web                        # build the UI if stale, start, open th
 python -m sat_web --dev --no-browser     # API with auto-reload on :8000
 cd frontend && npm run dev               # UI with hot reload on :5173 (proxies /api)
 
-python -m pip install -r requirements-dev.txt   # FastAPI, httpx (API tests), ruff
+python -m pip install -r requirements-dev.txt   # FastAPI, httpx (API tests), mypy, ruff
 python -m ruff check .                   # lint (settings in pyproject.toml)
+python -m mypy                           # check the types of the annotated functions (settings in pyproject.toml)
 python -m unittest discover -s tests     # Python tests
 python scripts/benchmark_cdcl.py         # smoke-run every solver
 python scripts/solver_timings.py         # time the solvers on a fixed set (docs/guide/performance.md)
@@ -187,7 +188,10 @@ needs a routine edit.
 
 ## Before you finish
 
-1. `python -m ruff check .` is clean.
+1. `python -m ruff check .` and `python -m mypy` are clean. mypy checks the
+   code of the platform it runs on, so add `--platform win32` (or `linux`)
+   when you change platform code. An ignore names its error code and has a
+   comment with the reason: `# type: ignore[attr-defined]  # <reason>`.
 2. Run the tests once, with a command that also lists the skips:
    `python -m unittest discover -s tests -v 2>&1 | grep -E "\.\.\. skipped|^Ran|^OK|^FAILED"`
    (Git Bash; in PowerShell use `Select-String` with the same pattern). The

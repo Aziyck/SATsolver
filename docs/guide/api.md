@@ -392,10 +392,9 @@ The response is the job summary.
 ```
 
 `export` is an export job's request, `{"jobs", "files"}`, and `null` for the
-other kinds. `outdated` is `true` for an export job whose result has the
-outdated mark, and for a done one of another export format (see the export job
-above). It is `false` otherwise. With the two,
-the Results page finds the earlier exports of the same benchmarks and files in
+other kinds. `outdated` is `true` for a done export job whose result has the
+outdated mark, or whose zip has another export format (see the export job
+above). It is `false` otherwise. With the two, the Results page finds the earlier exports of the same benchmarks and files in
 the job list. Marking an export outdated also publishes its summary.
 
 `interpreter` is the interpreter the job chose for its solvers: `"python"` or

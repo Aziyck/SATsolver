@@ -2015,6 +2015,8 @@ class PersistenceTests(unittest.TestCase):
             "source deleted": ("export", "done", {**result(format_version=EXPORT_FORMAT_VERSION), "outdated": True}, True),
             # The server stopped between the result and the end of the job: only a done export is outdated.
             "interrupted": ("export", "interrupted", result(), False),
+            # Deleting a source marks the stored result of any export (#702).
+            "interrupted, source deleted": ("export", "interrupted", {**result(format_version=EXPORT_FORMAT_VERSION), "outdated": True}, False),
             "failed": ("export", "failed", None, False),
             "solve": ("solve", "done", {"status": "SAT"}, False),
         }

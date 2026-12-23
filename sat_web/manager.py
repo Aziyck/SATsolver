@@ -263,17 +263,16 @@ class Job:
 
     @property
     def outdated(self) -> bool:
-        """An outdated export (GLOSSARY.md): marked in its result, or done in another export format.
+        """An outdated export (GLOSSARY.md): a done one, marked in its result or made in another export format.
 
         The format is compared here and not stored as a mark. A stored mark is never removed, so a
         start of an older WizSAT on the same data folder would leave a wrong one.
         An export made before #647 has no version in its result.
         """
 
-        if self.kind != "export" or not self.result:
+        if self.kind != "export" or self.status != "done" or not self.result:
             return False
-        other_format = self.status == "done" and self.result.get("format_version") != EXPORT_FORMAT_VERSION
-        return bool(self.result.get("outdated")) or other_format
+        return bool(self.result.get("outdated")) or self.result.get("format_version") != EXPORT_FORMAT_VERSION
 
     def summary(self) -> dict[str, Any]:
         result = self.result or {}

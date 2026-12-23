@@ -55,14 +55,16 @@ def repeat_seed(seed: int, repeat: int) -> int:
     return (seed + (repeat - 1) * step) % SEED_LIMIT
 
 
-def solver_run_seed(entry_seed: int | None, benchmark_seed: int, params: dict[str, Any], repeat: int) -> int:
+def solver_run_seed(entry_seed: int | None, benchmark_seed: int, problem: str, params: dict[str, Any], repeat: int) -> int:
     """
-    The solver seed of one benchmark run (ADR 0019).
+    The solver seed of one benchmark run (ADR 0019, ADR 0023).
 
     An entry with its own random_seed derives from that. One without derives from the benchmark
     seed and the case, never from its place in the solver list, so moving it changes no result.
+    params holds only what differs from the defaults (non_default_params), so that a field added
+    later changes no seed.
     """
 
     if entry_seed is None:
-        entry_seed = derive_seed("solver", benchmark_seed, sorted(params.items()))
+        entry_seed = derive_seed("solver", benchmark_seed, problem, sorted(params.items()))
     return repeat_seed(entry_seed, repeat)

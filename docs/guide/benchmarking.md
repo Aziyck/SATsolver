@@ -86,9 +86,17 @@ solutions, so the cases differ only in their CNF.
   - A solver entry with its own random seed uses that seed for repeat 1. Each
     later repeat derives a seed from it and the repeat number.
   - A solver entry without one gets a seed derived from the benchmark seed,
-    the case parameters and the repeat number. The place of the entry in the
-    solver list does not matter. Two such entries get the same seed on the
-    same case and repeat.
+    the problem, the case parameters that differ from their default, and the
+    repeat number ([ADR 0023](../adr/0023-only-changed-parameters-count-in-a-derived-seed.md)).
+    The place of the entry in the solver list does not matter. Two such entries
+    get the same seed on the same case and repeat.
+  - The file name of a loaded formula does not count, only its text. The same
+    text under another name gets the same seeds.
+  - A parameter that a later version adds changes no seed while it is at its
+    default. When a version changes the default of a parameter, the derived
+    seeds of that problem can change.
+  - A benchmark that ran before 2026-12-23 gets other derived seeds when you
+    run it again. The `solver_seed` on its rows still repeats each old run.
   - DPLL has no such option, so its rows have `null`. A skipped run has
     `null` too.
 

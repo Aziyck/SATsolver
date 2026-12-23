@@ -494,6 +494,31 @@ def parse_params(fields: Iterable[ParamField], raw: dict[str, Any] | None) -> di
     return expand_params(fields, raw, allow_sweep=False)[0]
 
 
+def non_default_params(fields: Iterable[ParamField], params: dict[str, Any]) -> dict[str, Any]:
+    """
+    The validated values that make this case differ from the defaults, for the derived solver seed.
+
+    A field at its default is left out, so a field added later changes no seed. A loaded formula
+    counts by its text alone: its file name does not change the formula (#669).
+    """
+
+    def content(field: ParamField, value: Any) -> Any:
+        return value["text"] if field.kind == "cnf" else value
+
+    changed = {}
+    for field in fields:
+        if not field.visible(params):  # it holds its default, in the form the field is written in
+            continue
+        value = content(field, params[field.name])
+        try:
+            default = content(field, coerce(field, field.default))
+        except ValueError:
+            default = None  # a required field without a default: its value always counts
+        if value != default:
+            changed[field.name] = value
+    return changed
+
+
 def format_value(value: Any) -> str:
     """Short human-readable form of a parameter value (for labels)."""
 
@@ -514,6 +539,7 @@ __all__ = [
     "coerce",
     "expand_params",
     "format_value",
+    "non_default_params",
     "parse_edge_list",
     "parse_number_list",
     "parse_params",

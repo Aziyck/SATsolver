@@ -1,6 +1,8 @@
 # 0019. A repeat keeps its instance; each run gets a derived solver seed
 
-- **Status:** Accepted (2026-12-21, with the plan [repeat-rule](../plans/done/repeat-rule.md))
+- **Status:** Accepted (2026-12-21, with the plan [repeat-rule](../plans/done/repeat-rule.md));
+  what the seed of an entry without one is derived from is superseded by
+  [0023](0023-only-changed-parameters-count-in-a-derived-seed.md)
 - **Decided by:** the repository owner
 
 ## Context

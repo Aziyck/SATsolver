@@ -8,6 +8,7 @@ from sat_core.params import (
     ParamField,
     check_field_order,
     expand_params,
+    non_default_params,
     parse_edge_list,
     parse_params,
     parse_sudoku_grid,
@@ -96,6 +97,17 @@ class SweepTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "c depends on b"):
             register_problem(Chained)
         self.assertNotIn("chained_show_if", [spec.key for spec in all_problems()])
+
+
+class NonDefaultParamsTests(unittest.TestCase):
+    def test_a_required_field_without_a_default_always_counts(self):
+        fields = (ParamField("size", "Size", "int"), ParamField("note", "Note", "text"), ParamField("limit", "Limit", "int", default=5))
+        self.assertEqual(non_default_params(fields, parse_params(fields, {"size": 4})), {"size": 4})
+
+    def test_an_optional_field_counts_only_with_a_value(self):
+        fields = (ParamField("seed", "Seed", "seed", optional=True),)
+        self.assertEqual(non_default_params(fields, parse_params(fields, {})), {})
+        self.assertEqual(non_default_params(fields, parse_params(fields, {"seed": 0})), {"seed": 0})
 
 
 class StructuredValueTests(unittest.TestCase):

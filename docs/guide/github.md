@@ -14,7 +14,7 @@ The files are in `.github/workflows/`.
 | Pull request check (`pr-check.yml`) | a pull request, also when its text is edited | Runs `scripts/check_pull_request.py`: the title carries the issue's ID, and a visible change has its screenshots. The top of the script gives both rules. |
 | Pull request conflicts (`pr-conflicts.yml`) | a push to `main` | Comments on each open pull request that conflicts with `main`. |
 | Expire claims (`expire-claims.yml`) | every 6 hours, or by hand | Removes the `in progress` label from closed issues and from items that no session works on any more. |
-| Plan issues (`plan-issues.yml`) | a push to `main` that changes `docs/plans/*.md`, or by hand | Makes the issues of an accepted plan. |
+| Plan issues (`plan-issues.yml`) | a push to `main` that changes `docs/plans/*.md`, or by hand | Makes the issues of an accepted plan, and writes their parent's number into the plan. |
 | Claude Code (`claude.yml`) | an `@claude` mention by a user with write access | Answers in the issue or pull request. |
 
 A push to `main` also starts "pages build and deployment". After such a push,
@@ -36,11 +36,61 @@ Actions tab switches it on again.
 **Plan issues.** `scripts/plans_without_issues.py` names each plan whose header
 says `Issues: none yet`. When there is one, the workflow starts itself again
 as a manual run, because the Claude action refuses the push event. The manual
-run calls the `to-issues` skill on each plan, which creates the issues and
-commits the header change. With no such plan, Claude does not start. "Run
-workflow" in the Actions tab starts the same manual run.
+run has two jobs. In the first, Claude calls the `to-issues` skill on each
+plan, which creates the issues. This job cannot push. The second job runs no
+AI: `scripts/plan_header.py` checks that the issues are complete and writes the
+parent's number into the plan. The job then pushes that commit to `main` with
+a deploy key. It needs the file that Claude writes as its last step, so a plan
+that Claude did not finish keeps `none yet`. With no such plan, Claude does not
+start. "Run workflow" in the Actions tab starts the same manual run; it makes
+issues only on the branch `main`.
 
 "Plan issues" and "Claude Code" use the `CLAUDE_CODE_OAUTH_TOKEN` secret.
+
+The key of "Plan issues" is the secret `PLAN_HEADER_KEY` of the environment
+`plan-header`.
+
+## The rules of main
+
+The ruleset `main` refuses the merge of a pull request until its checks pass.
+[ADR 0025](../adr/0025-plan-headers-are-pushed-with-a-deploy-key.md) gives the
+reasons. The rulesets page in the repository settings shows if it is active.
+
+Two actors bypass it, both in the mode "Always":
+
+- **Repository admin**, so the owner can push documentation to `main`. A cloud
+  session pushes as the owner, so it bypasses the ruleset too. The ruleset does
+  not know code from documentation: only `AGENTS.md` ("Working on items") keeps
+  code changes in pull requests. On a pull request with a failed check, GitHub
+  asks the owner to confirm the bypass.
+- **Deploy keys**, for the second job of "Plan issues". This covers every
+  deploy key with write access, so add no other one.
+
+To set it up, first make the key (once, on your own computer):
+
+1. Run `ssh-keygen -t ed25519 -N "" -C plan-header -f plan-header-key`.
+2. In Settings, "Deploy keys", add the text of `plan-header-key.pub`. Tick
+   "Allow write access".
+3. In Settings, "Environments", make the environment `plan-header`. Under
+   "Deployment branches and tags", allow only the branch `main`.
+4. In that environment, add the secret `PLAN_HEADER_KEY` with the whole text of
+   `plan-header-key`.
+5. Delete both files.
+
+Then make the ruleset, in Settings, "Rules", "Rulesets", "New branch ruleset":
+
+1. Name it `main`, and set "Enforcement status" to "Active".
+2. Add "Repository admin" and "Deploy keys" to the bypass list, both as
+   "Always".
+3. Under "Target branches", include the default branch.
+4. Tick "Require status checks to pass", and add these checks:
+   `Python 3.10 (ubuntu-latest)`, `Python 3.13 (ubuntu-latest)`,
+   `Python 3.12 (windows-latest)`, `Solvers under PyPy`, `Frontend`,
+   `End to end` and `Title and screenshots`.
+
+A check is required by its name. When a job in `ci.yml` or `pr-check.yml` gets
+a new name or another Python version, change the ruleset too: a pull request
+waits forever for a name that no job has.
 
 ## `gh` from a cloud session
 

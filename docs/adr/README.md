@@ -73,3 +73,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0022](0022-a-large-seed-is-text-only-in-the-frontend.md) | A seed too large for a JavaScript number is text only in the frontend; the server sends the exact number and has no limit |
 | [0023](0023-only-changed-parameters-count-in-a-derived-seed.md) | A derived solver seed counts the problem and only the case parameters that differ from their default; a loaded formula counts without its file name |
 | [0024](0024-the-process-handling-is-our-own.md) | The process handling stays our own code on the standard library: Pebble, psutil and Celery do not replace the watchdog that ends orphans |
+| [0025](0025-plan-headers-are-pushed-with-a-deploy-key.md) | Required checks guard `main`; the owner bypasses them, and a job without AI pushes plan headers with a deploy key |

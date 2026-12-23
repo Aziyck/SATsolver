@@ -15,6 +15,11 @@
 # workflow_dispatch run, which the action accepts and which makes the issues.
 # A dispatch sent with the workflow token does start a run (pushes made with
 # it do not).
+#
+# Claude only makes the issues: its job cannot push. The "header" job runs no
+# AI. It checks that the issues are complete, writes the parent's number into
+# the plan, and pushes that line to main with a deploy key, which the ruleset
+# of main lets through (docs/adr/0025-plan-headers-are-pushed-with-a-deploy-key.md).
 name: Plan issues
 
 on:
@@ -24,8 +29,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # the header commit "Plan <name>: issues created (#N)"
-  issues: write     # the issues, their labels, sub-issues and dependencies
+  contents: read
 
 concurrency:
   group: plan-issues
@@ -43,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main   # a manual run from another branch still works on main
+          ref: main   # the newest main, also for a run that waited
 
       - uses: actions/setup-python@v5
         with:
@@ -70,31 +74,23 @@ jobs:
 
   issues:
     needs: find
-    if: github.event_name != 'push' && needs.find.outputs.plans != '[]'
+    # Only on main: elsewhere the "header" job gets no key and could not finish.
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main' && needs.find.outputs.plans != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write   # the issues, their labels, sub-issues and dependencies
     strategy:
-      # One plan per run, one after the other: each starts from the main the
-      # previous one pushed its header commit to, and has its own turn budget.
+      # One plan per run, one after the other, each with its own turn budget.
       max-parallel: 1
       fail-fast: false
       matrix:
         plan: ${{ fromJSON(needs.find.outputs.plans) }}
-    env:
-      PLAN: ${{ matrix.plan }}   # checked by the script: [a-z0-9-] only
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Set the commit author
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Create the issues
         uses: anthropics/claude-code-action@v1
@@ -119,14 +115,16 @@ jobs:
             --max-turns 200
             --permission-mode default
             --add-dir ${{ runner.temp }}
-            --allowed-tools "Bash(gh api:*),Bash(T=:*),Bash(git:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill"
+            --allowed-tools "Bash(gh api:*),Bash(T=:*),Bash(git remote:*),Bash(mkdir:*),Read,Write,Edit,Glob,Grep,Skill"
           prompt: |
             You run in GitHub Actions after a push to main of ${{ github.repository }}.
             The plan `${{ matrix.plan }}` is accepted and has no issues yet.
 
             Call the Skill tool for `to-issues` with the argument `${{ matrix.plan }}`
-            (create mode, not `draft`) and follow it to the end, including the header
-            commit, pushed to main with `git push`.
+            (create mode, not `draft`) and follow it to the end, except the header
+            commit (step 6.3): do not change the plan file, commit or push. The next job
+            of this workflow does that, after it has checked that the closing task is
+            blocked by every other task.
 
             - The owner's merge of the plan is the go-ahead its step 6 asks for; nobody
               can answer a question here, so do not wait for one.
@@ -135,23 +133,87 @@ jobs:
             - Put the drafts in `${{ runner.temp }}/to-issues/${{ matrix.plan }}`, and each
               issue body (the draft without its front matter) in its own file there,
               written with the Write tool.
-            - Only `gh api ...`, `T='...' gh api ...`, `git ...` and `mkdir ...` commands
+            - Only `gh api ...`, `T='...' gh api ...`, `git remote ...` and `mkdir ...` commands
               can run. Run each `gh api` call on its own and use the numbers and ids
               from its output literally in the next call: no shell variables, `$(...)`,
               pipes into other programs, or scripts.
-            - Before creating issues, run `git pull --ff-only` and check that the plan's
-              header still says `- **Issues:** none yet`; if not, stop: nothing to do.
             - If a call fails, stop as the skill says, and make your last message the
               failing command and its error.
+            - When every issue, sub-issue link and dependency is made, and only then,
+              write the parent's number to `${{ runner.temp }}/to-issues/${{ matrix.plan }}/finished.txt`
+              with the Write tool. Without this file the plan gets no header.
 
-      - name: Check that main has the header change
+      - name: Pass on that Claude finished
+        uses: actions/upload-artifact@v4
+        with:
+          name: finished-${{ matrix.plan }}
+          path: ${{ runner.temp }}/to-issues/${{ matrix.plan }}/finished.txt
+          if-no-files-found: error
+          overwrite: true   # a rerun of the job uploads it again
+          retention-days: 7
+
+  header:
+    needs: [find, issues]
+    # Also after a failed `issues` job: one failed plan must not hold back the
+    # others. A plan that Claude did not finish has no artifact and stops below.
+    if: ${{ !cancelled() && needs.find.result == 'success' && needs.issues.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    environment: plan-header   # holds the key, and gives it only to runs on main
+    permissions:
+      contents: read   # the push uses the key, not the workflow token
+      issues: read
+    strategy:
+      max-parallel: 1   # each push starts from the main of the previous one
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJSON(needs.find.outputs.plans) }}
+    env:
+      PLAN: ${{ matrix.plan }}   # checked by the script: [a-z0-9-] only
+    steps:
+      - name: Check that the key exists
+        env:
+          HAS_KEY: ${{ secrets.PLAN_HEADER_KEY != '' }}
         run: |
-          # What origin has, not this checkout: a commit Claude made but could
-          # not push must fail here.
-          git fetch origin main
-          git checkout -q --detach FETCH_HEAD
-          python scripts/plans_without_issues.py > left.txt   # a crash fails the step
-          if grep -qx "$PLAN" left.txt; then
-            echo "::error::$PLAN still says 'Issues: none yet' on main"
+          # Without a key, checkout falls back to the token, and only the push fails.
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::The environment plan-header has no secret PLAN_HEADER_KEY (docs/guide/github.md, 'The rules of main')"
             exit 1
           fi
+
+      - name: Check that Claude finished this plan
+        uses: actions/download-artifact@v4
+        with:
+          name: finished-${{ matrix.plan }}
+          path: ${{ runner.temp }}/finished
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          ssh-key: ${{ secrets.PLAN_HEADER_KEY }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Write the parent issue into the plan and push it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/plans_without_issues.py > "$RUNNER_TEMP/open.txt"
+          if ! grep -qx "$PLAN" "$RUNNER_TEMP/open.txt"; then
+            echo "::notice::$PLAN has its issues already: somebody wrote the header meanwhile"
+            exit 0
+          fi
+          parent=$(python scripts/plan_header.py "$GITHUB_REPOSITORY" "$PLAN")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A push with a key starts workflows. This one would cancel the CI run of
+          # the plan's merge, so its message skips them.
+          git commit -m "Plan $PLAN: issues created (#$parent)" -m "[skip actions]" -- "docs/plans/$PLAN.md"
+          # Another push can reach main first.
+          for _ in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main || break
+          done
+          echo "::error::$PLAN: the header commit did not reach main"
+          exit 1

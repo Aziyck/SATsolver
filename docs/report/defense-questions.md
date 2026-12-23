@@ -43,3 +43,11 @@ answer to say aloud, the code that backs it, and how well the owner knows it
 - Evidence: `sat_core/solver_registry.py:run_solver` (`SOLVER_PYTHON_ENV`), `sat_core/solver_process.py:run_in_child` (the `env` it builds), `sat_core/solver_process.py` (`__main__`)
 - Doc gap: none (RUNNER-8 adds the setting to `README.md`)
 - Confidence: ok
+
+## Why did you write the process handling yourself instead of using a library, and would another language avoid the problem?
+
+- Asked: 2026-12-23
+- Answer: The hard part is that no operating system ends a child process when its parent dies, whatever the language. I compared my code with Pebble, the closest library: it stops a job well, but the job's own workers ran on, so I would still need my watchdog, a small thread in each process that ends it when its parent is gone. Celery needs a separate message server, which is too much for a local app. In Go, Rust or Java the solvers could be threads of one process, so there would be no orphans, but a thread cannot be stopped safely from outside, and one crash could end the whole app.
+- Evidence: `docs/adr/0024-the-process-handling-is-our-own.md` (the comparison and its table), `sat_core/parallel.py:exit_when_parent_dies`, `sat_core/jobs.py:run_job`, `sat_core/parallel.py:_init_worker`, `tests/test_api.py:SolverChildTests.test_a_job_process_that_is_killed_leaves_no_child_behind` (also with two pool workers)
+- Doc gap: none (ADR 0024; why processes and not threads: `docs/guide/how-it-works.md`, "Jobs")
+- Confidence: shaky

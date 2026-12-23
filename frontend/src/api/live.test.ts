@@ -273,6 +273,16 @@ describe("live connection", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("keeps the digits of a seed too large for a JavaScript number in a live row (#649)", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["rows", 1], { job_id: 1, label: "J1", rows: [] });
+    const stop = startLiveConnection(queryClient);
+    FakeSocket.opened[0].onmessage!({ data: '{"type": "batch", "events": [{"type": "row", "job_id": 1, "row": {"index": 0, "solver_seed": 9007199254740993}}]}' });
+
+    expect(queryClient.getQueryData<{ rows: { solver_seed: unknown }[] }>(["rows", 1])!.rows[0].solver_seed).toBe("9007199254740993");
+    stop();
+  });
+
   it("loads the server's job list again after a resync, which may have dropped a numbering restart", () => {
     const stop = startLiveConnection(new QueryClient());
     const first = FakeSocket.opened[0];

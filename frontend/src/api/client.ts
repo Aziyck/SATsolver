@@ -95,8 +95,8 @@ export const api = {
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
   rowCnf: (id: number, index: number) => send(urls.rowCnf(id, index)).then((response) => response.blob()),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
-  /** Read a manifest and clean its benchmarks; starts no job. It takes the file's JSON text, so no number is rounded on the way. */
-  importManifest: (text: string) => request<ManifestImport>("/api/benchmarks/manifest", { method: "POST", body: text }),
+  /** Read a manifest (already parsed) and clean its benchmarks; starts no job. */
+  importManifest: (manifest: unknown) => post<ManifestImport>("/api/benchmarks/manifest", manifest),
   exportEstimate: (body: ExportRequest) => post<ExportEstimate>("/api/exports/estimate", body),
 };
 

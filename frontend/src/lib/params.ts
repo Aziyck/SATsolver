@@ -77,14 +77,14 @@ export function parseNumberList(text: string, integer: boolean): (number | strin
       if ([start, stop, step].some((n) => Number.isNaN(n))) return `invalid range "${item}"`;
       if (integer && ![start, stop, step].every(Number.isInteger)) return `"${item}" needs whole numbers`;
       // BigInt reads digits only, so a range with an end like 1e3 stays with numbers.
-      const large = integer && isLargeInteger(range[2]) && /^-?\d+$/.test(range[1]);
+      const large = integer && isLargeInteger(range[2]) && [range[1], range[3] ?? "1"].every((text) => /^-?\d+$/.test(text));
       if (step <= 0) return `range "${item}" needs a positive step`;
       const span = large ? Number(BigInt(range[2]) - BigInt(range[1])) : stop - start;
       if (span < 0) return `range "${item}" ends before it starts`;
       const count = Math.floor(span / step + 1e-9) + 1;
       if (values.length + count > MAX_SWEEP_VALUES) return `too many values (limit ${MAX_SWEEP_VALUES})`;
       for (let index = 0; index < count; index += 1) {
-        if (large) values.push(String(BigInt(range[1]) + BigInt(index) * BigInt(step)));
+        if (large) values.push(String(BigInt(range[1]) + BigInt(index) * BigInt(range[3] ?? 1)));
         else values.push(integer ? start + index * step : Math.round((start + index * step) * 1e10) / 1e10);
       }
     } else {

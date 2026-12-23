@@ -43,6 +43,11 @@ describe("stats", () => {
     expect(varyingParams(rows).map((item) => item.name)).toEqual(["ratio"]);
   });
 
+  it("treats a parameter with a large seed as text, because a number axis would round it (#649)", () => {
+    const seeds = [9007199254740991, "9007199254740993"].map((seed) => row({ params: { seed } }));
+    expect(varyingParams(seeds)).toEqual([{ name: "seed", numeric: false, values: [9007199254740991, "9007199254740993"] }]);
+  });
+
   it("groups series by x and ignores unmeasured runs", () => {
     const data = seriesByX(rows, (item) => item.params.ratio, (item) => item.solver_label, "elapsed", "median");
     expect(data.series).toEqual(["CDCL", "DPLL"]);

@@ -16,6 +16,9 @@ describe("parseJson", () => {
   it("reads everything else as JSON.parse does", () => {
     const text = '{"elapsed": 0.12345678901234567, "big": 1e300, "n": 12345678901234567.5, "s": "a, 9007199254740993, \\"b", "x": [null, true, 7]}';
     expect(parseJson(text)).toEqual(JSON.parse(text));
+    expect(parseJson(String.raw`{"a\\": 1, "s": "\\\", 9007199254740993, ", "t": "\\", "seed": 9007199254740993}`)).toEqual({
+      "a\\": 1, s: '\\", 9007199254740993, ', t: "\\", seed: "9007199254740993",
+    });
     expect(() => parseJson("{not json")).toThrow(SyntaxError);
   });
 });

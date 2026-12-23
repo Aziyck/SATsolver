@@ -28,3 +28,11 @@ describe("api.jobRequest", () => {
     expect(request.problems).toEqual(["n_queens"]);
   });
 });
+
+describe("a reply with a seed too large for a JavaScript number", () => {
+  it("keeps all its digits (#649)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"job_id": 1, "label": "J1", "rows": [{"index": 0, "solver_seed": 9007199254740993}]}')));
+
+    expect((await api.rows(1)).rows[0].solver_seed).toBe("9007199254740993");
+  });
+});

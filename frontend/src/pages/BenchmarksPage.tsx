@@ -10,6 +10,7 @@ import type { ManifestBenchmark, ManifestImport } from "../api/types";
 import { JobCard } from "../components/JobsDrawer";
 import { formatCount } from "../lib/format";
 import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
+import { parseJson } from "../lib/json";
 
 // FileReader, not File.text(): jsdom (the component tests) has no File.text().
 function readText(file: File) {
@@ -24,12 +25,13 @@ function readText(file: File) {
 /** Read a manifest file in the browser and post its JSON; the server never receives the file itself. */
 async function importFile(file: File) {
   const text = await readText(file);
+  let manifest: unknown;
   try {
-    JSON.parse(text);
+    manifest = parseJson(text);
   } catch {
     throw new Error(`${file.name} is not valid JSON, so it is not a manifest.`);
   }
-  return api.importManifest(text);
+  return api.importManifest(manifest);
 }
 
 /**

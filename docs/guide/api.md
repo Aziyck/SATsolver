@@ -492,7 +492,7 @@ when the case's encoding failed or its features failed, and absent on rows
 stored before the features. `solver_seed` is the random seed the run used. It
 is `null` for a solver without the `random_seed` option and for a skipped run,
 and absent on rows stored before the key existed. A seed is sent as an exact
-JSON number, however large. A client whose numbers cannot hold it, such as
+JSON number, however large ([ADR 0022](../adr/0022-a-large-seed-is-text-only-in-the-frontend.md)). A client whose numbers cannot hold it, such as
 JavaScript above 2^53 - 1, must read its digits as text (`parseJson` in
 `frontend/src/lib/json.ts` does). A request may give any seed as that text. A run of a benchmark whose `measure_memory` is
 `true` goes through the solver child and has `baseline_memory_mb` and

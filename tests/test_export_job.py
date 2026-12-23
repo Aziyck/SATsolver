@@ -168,6 +168,7 @@ class ExportJobTests(SnapshotCase):
         self.assertEqual(len(progress), CASES + 1)
         [result] = [event.payload for event in events if event.type == EVENT_RESULT]
         self.assertEqual(result["fingerprint"], fingerprint)
+        self.assertEqual(result["format_version"], manifest["format_version"])
         self.assertEqual(result["mismatched_cases"], 0)
         self.assertEqual((result["cases"], result["runs"]), (CASES, len(ROWS)))
 

@@ -208,7 +208,7 @@ function ExportChoices({ jobIds, estimate, job, reused, onStarted }: { jobIds: n
                 {item.label}
               </Anchor>
               {item.outdated ? (
-                <Tooltip label="Its benchmarks or their CNF features changed after it was made">
+                <Tooltip label="Its benchmarks, their CNF features or the export format changed after it was made">
                   <Badge color="yellow" variant="light" size="sm" ml={4}>
                     outdated
                   </Badge>

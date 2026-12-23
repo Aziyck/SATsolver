@@ -248,19 +248,21 @@ in the zip. A source that is not a benchmark, has not finished, or has no CNF
 features is refused with a 422 on `jobs`. The server writes a snapshot of the
 source rows into the job's folder before it answers, so a source deleted later
 does not stop the export. Its progress counts cases, and its `result` is
-`{"fingerprint", "files", "cases", "runs", "mismatched_cases"}` (the last one
-a count). A snapshot the disk has no room for gives a 507; another write
-error gives a 500. The message names the file and the reason, not the
-file's folder: the data folder's path names the user. The server's console
-gets the full message.
+`{"fingerprint", "format_version", "files", "cases", "runs",
+"mismatched_cases"}` (the last one a count). `format_version` is the one in the
+zip's manifest; an export made before the field existed has none. A snapshot
+the disk has no room for gives a 507; another write error gives a 500. The
+message names the file and the reason, not the file's folder: the data folder's
+path names the user. The server's console gets the full message.
 
 The same export twice gives one job. When a `done` export job has the same
-`jobs`, the same `files` and the same fingerprint, and its zip is still in its
-folder, the reply is that job, with its own title, and no job starts. A new
-job is never `done` in the reply, so the status tells the two apart. A done
-export of the same `jobs` and `files` whose fingerprint differs gets
-`"outdated": true` in its `result`, and a new job starts. Deleting a source
-benchmark also marks its exports outdated. The mark is set at these two
+`jobs`, the same `files`, the same fingerprint and the server's current
+`format_version`, and its zip is still in its folder, the reply is that job,
+with its own title, and no job starts. A new job is never `done` in the reply,
+so the status tells the two apart. A done export of the same `jobs` and `files`
+whose fingerprint or `format_version` differs, or that has no `format_version`,
+gets `"outdated": true` in its `result`, and a new job starts. Deleting a
+source benchmark also marks its exports outdated. The mark is set at these two
 moments only: a feature entry that changes later marks nothing until the same
 export is started again. Queued and running exports are never matched: two
 identical exports started together both run. Rerun

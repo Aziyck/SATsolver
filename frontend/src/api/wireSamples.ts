@@ -711,6 +711,7 @@ export const exportJobDetail = {
   "instance": null,
   "result": {
     "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "format_version": 2,
     "files": [
       "runs.csv",
       "manifest.json",

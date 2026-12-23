@@ -507,7 +507,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here) |
 | `progress` | the last progress report: current step, total, message |
 | `instance` | the encoded formula's summary: size, facts, the picture to draw (`InstanceSummary` in `sat_core/models.py`) |
-| `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`); a benchmark's `cnf_features_version`; an export's `fingerprint`, files, counts and, once its sources changed, the `outdated` mark |
+| `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`); a benchmark's `cnf_features_version`; an export's `fingerprint`, `format_version`, files, counts and, once its sources or the export format changed, the `outdated` mark |
 | `error`, `errors` | why a job failed, and the per-field messages of a request that was refused in the job |
 | `logs` | the last 1000 log lines, written when the job ends |
 | `workdir` | the job's folder, `output/jobs/<id>/` |

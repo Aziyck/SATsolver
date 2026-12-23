@@ -33,7 +33,16 @@ from typing import Any, Callable, Iterator
 from problems import get_problem
 from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
-from sat_core.export import PARTIAL_ZIP, SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces, estimate_export, write_snapshot
+from sat_core.export import (
+    EXPORT_FORMAT_VERSION,
+    PARTIAL_ZIP,
+    SNAPSHOT_FILE,
+    ZIP_FILE,
+    csv_columns,
+    csv_pieces,
+    estimate_export,
+    write_snapshot,
+)
 from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -702,21 +711,23 @@ class JobManager:
     def _same_export(self, request: dict[str, Any], fingerprint: str) -> Job | None:
         """The done export of the same sources, files and data, if its zip is there (MUST 14). Call it under the lock.
 
-        A done export of the same sources and files whose data has changed since is marked outdated.
+        A done export of the same sources and files is marked outdated when its data has changed since,
+        or when its zip has another format version. The fingerprint covers the data only, and an export
+        made before #647 has no version in its result.
         Exports still queued or running are not matched: two identical ones may both run.
         """
 
         for job in self.jobs.values():
             if job.kind != "export" or job.status != "done" or job.request != request or not job.result:
                 continue
-            if job.result.get("fingerprint") != fingerprint:
+            if job.result.get("fingerprint") != fingerprint or job.result.get("format_version") != EXPORT_FORMAT_VERSION:
                 self._mark_outdated(job)
             elif not job.result.get("outdated") and (job.workdir / ZIP_FILE).is_file():
                 return job
         return None
 
     def _mark_outdated(self, job: Job) -> None:
-        """Store that `job`'s export no longer matches its sources. Call it under the lock."""
+        """Store that `job`'s export no longer matches its sources or the export format. Call it under the lock."""
 
         if job.result is not None and not job.result.get("outdated"):
             job.result = {**job.result, "outdated": True}

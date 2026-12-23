@@ -196,7 +196,7 @@ export interface JobSummary {
   error: string | null;
   /** An export job's request (which benchmarks, which files); null for the other kinds. */
   export: ExportRequest | null;
-  /** An export whose sources changed after it was made (plan benchmark-export, MUST 14); false for the other kinds. */
+  /** An export whose sources or format changed after it was made (plan benchmark-export, MUST 14); false for the other kinds. */
   outdated: boolean;
 }
 
@@ -209,6 +209,8 @@ export interface ExportRequest {
 /** An export job's result. `files` names the files of the zip; `mismatched_cases` counts the cases that did not match the stored formula or could not be rebuilt. */
 export interface ExportResult {
   fingerprint: string;
+  /** The format of the zip (EXPORT_FORMAT_VERSION in sat_core/export.py); missing on an export made before #647. */
+  format_version?: number;
   files: string[];
   cases: number;
   runs: number;

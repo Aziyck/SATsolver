@@ -570,9 +570,11 @@ are always in) and the fingerprint of the snapshot.
 - **The same export twice.** The fingerprint is the SHA-256 of the snapshot:
   the source benchmarks, their rows and their feature entries.
   `write_snapshot()` returns it, and "Start export" compares it with the done
-  exports of the same benchmarks and files. An equal fingerprint gives the done
-  job back, so its zip downloads again. A different fingerprint marks the done
-  job outdated, and a new export starts. Data changes, for example, when a
+  exports of the same benchmarks and files. The fingerprint does not hold the
+  export format, so the format version of the zip is compared too. When both are
+  equal, the server gives the done job back, so its zip downloads again. When one
+  differs, or the done job has no format version, the server marks that job
+  outdated, and a new export starts. Data changes, for example, when a
   feature entry that held an error is replaced by a successful one.
 
 - **The size estimate.** `estimate_export()` in `sat_core/export.py` gives the

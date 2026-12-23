@@ -561,9 +561,11 @@ Random 3-SAT phase transition [3sat_phase_transition]
   Rules: cap DPLL at 10 s when variables >= 200
 
 CDCL branching heuristics [cdcl_heuristics]
-  10 cases | 40 runs | CDCL VSIDS, CDCL MOMS, CDCL DLIS, CDCL random | 1 repeat
+  50 cases | 200 runs | CDCL VSIDS, CDCL MOMS, CDCL DLIS, CDCL random | 5 repeats
   Each case has four CDCL entries. Compare branching decisions, conflicts and time
-  on matching cases.
+  on matching cases. One random search can be lucky or unlucky, so each repeat
+  gives CDCL random a new solver seed. The other three entries make the same
+  search in every repeat. For them, the repeats only give a steadier time.
   Grid 1: variables = 60 | ratio = 4.26 | mode = random | seed = 1..10
   Rules: cap DPLL at 10 s when variables >= 200
 

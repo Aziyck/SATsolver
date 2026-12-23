@@ -31,6 +31,7 @@ Thumbs.db
 
 # Tools
 .ruff_cache/
+.mypy_cache/
 .env
 
 # Claude Code: personal settings and skill-creator eval workspaces

@@ -31,13 +31,14 @@ noisier; keep workers at 1 when the timings themselves are the result.
 
 from __future__ import annotations
 
-from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 import multiprocessing
 import os
 import threading
 from typing import Any, Callable
 
-from sat_core.runtime import EVENT_CNF_FEATURES, EVENT_LOG, RunToken, cancel_requested, emit, skip_requested
+from sat_core.models import BenchmarkRow
+from sat_core.runtime import EVENT_CNF_FEATURES, EVENT_LOG, RunEvent, RunToken, cancel_requested, emit, skip_requested
 
 
 # Cases queued per worker. Keeping the queue short means a cancel does not
@@ -106,11 +107,12 @@ def _solve_case(case_index: int, label: str):
     """Worker task: run one case, return (finished, rows, the log and CNF features events in order)."""
     from sat_core.benchmark import run_case
 
+    assert _PLAN is not None  # _init_worker runs before any case
     case = _PLAN.cases[case_index]
     if case.label != label:
         raise RuntimeError(f"worker plan differs from the job's plan at case {case_index + 1}")
-    rows = []
-    events = []
+    rows: list[BenchmarkRow] = []
+    events: list[RunEvent] = []
     finished = run_case(_PLAN, case, rows.append, events.append, CaseToken(_CANCEL, _SKIP_GENERATION))
     forwarded = [event for event in events if event.type in (EVENT_LOG, EVENT_CNF_FEATURES)]
     return finished, rows, forwarded
@@ -135,7 +137,7 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
         while not stop_mirror.wait(0.1):
             if cancel_requested(cancel_token):
                 cancel_event.set()
-            if skip_requested(cancel_token):
+            if cancel_token is not None and skip_requested(cancel_token):
                 with skip_generation.get_lock():
                     skip_generation.value += 1
                 cancel_token.clear_skip()
@@ -155,7 +157,7 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
             initializer=_init_worker,
             initargs=(plan.normalized, cancel_event, skip_generation),
         ) as pool:
-            pending = set()
+            pending: set[Future] = set()
 
             def submit_more() -> None:
                 nonlocal next_case

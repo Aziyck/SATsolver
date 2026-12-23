@@ -624,7 +624,7 @@ if len(_STAT_SPEC_KEYS) != len(set(_STAT_SPEC_KEYS)):
 def public_stats(stats: dict[str, Any]) -> dict[str, Any]:
     """Keep only small scalar statistics (drops best assignments, hit maps, ...)."""
 
-    clean = {}
+    clean: dict[str, Any] = {}
     for key, value in stats.items():
         if key.startswith("_") or key == "status":
             continue

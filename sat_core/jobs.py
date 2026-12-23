@@ -254,6 +254,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     verdict = judge_answer(spec, instance, result)
     model_file = None
     if verdict.verified is not None:
+        assert result.solution is not None  # judge_answer gives a verdict only on a model
         model_file = write_model(workdir, result.solution)
         emit_event(
             RunEvent(

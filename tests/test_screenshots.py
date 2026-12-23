@@ -33,6 +33,8 @@ def setUpModule():
     for name in list(os.environ):
         if name.startswith("GIT_"):
             del os.environ[name]
+    # A developer may sign every commit, or run their own hooks in every repository.
+    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
 
 
 def load():
@@ -57,11 +59,9 @@ class TempRepo(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
-        # The script commits with plain `git`: a CI runner has no global identity,
-        # and a developer may sign every commit, with no key for this address.
+        # The script commits with plain `git`, which has no global identity here.
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "user.email", "t@example.com")
-        git(self.repo, "config", "commit.gpgsign", "false")
         git(self.repo, "remote", "add", "origin", "https://github.com/OWNER/REPO.git")
         (self.repo / "README").write_text("x")
         git(self.repo, "add", ".")
@@ -154,9 +154,17 @@ class SectionTests(TempRepo):
 class GitEnvironmentTests(TempRepo):
     def test_the_tests_leave_the_repository_of_a_git_hook_alone(self):
         # #679: a git hook exports GIT_DIR, and a developer may sign every commit.
+        # #693: or run their own hooks in every repository.
         home = Path(self.tmp.name) / "home"
         home.mkdir()
-        (home / ".gitconfig").write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n")
+        hook = home / "hooks" / "pre-commit"
+        hook.parent.mkdir()
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        (home / ".gitconfig").write_text(
+            "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n"
+            f"[core]\n\thooksPath = {hook.parent.as_posix()}\n"
+        )
 
         def state():
             folder = self.repo / ".git"

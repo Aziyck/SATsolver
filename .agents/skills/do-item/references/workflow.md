@@ -14,7 +14,7 @@ An item starts when it is open, its blockers are closed, and it has no `needs-de
 
 Compare the intended files against the hard triggers. Respect a valid `Not hard:` line. When the item needs re-rating, update its GitHub difficulty label and record the trigger when authorized. On `$do-item`, hand a hard item over with `$do-item-hard <ID>` before editing.
 
-**Claim it** as soon as the hand-over check lets you go on, as "Claims" in `docs/plans/README.md` says. Claim a bug report's issue as soon as it is filed. The item stays claimed while you wait for the owner.
+**Claim it** as soon as the hand-over check lets you go on, as "Claims" in `docs/plans/README.md` says. Claim a bug report's issue as soon as it is filed. The item stays claimed while you wait for the owner. When you continue after a wait, check that the claim is still yours: it expires after 2 days without activity.
 
 On `$do-item-hard`, check for any unsettled choice that needs an ADR. Give the owner two or three options and their costs before proceeding. For process or message flow decisions, include a small Mermaid diagram.
 

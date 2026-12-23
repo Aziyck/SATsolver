@@ -271,7 +271,8 @@ without before and after screenshots (or a line `No visible change: <reason>`
 in the `## Screenshots` section), or whose title leaves out the issue's ID.
 The top of `scripts/check_pull_request.py` gives the rules. The "Pull request conflicts" workflow comments
 on an open pull request that a push to `main` made unmergeable, so a session
-that watches it wakes.
+that watches it wakes. The "Expire claims" workflow frees an item whose session
+stopped working on it.
 
 Besides CI, two workflows run Claude Code. They use the repository secret
 `CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes. A fork needs its

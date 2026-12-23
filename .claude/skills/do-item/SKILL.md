@@ -95,6 +95,8 @@ again, stop when another session claimed it meanwhile, add the `in progress`
 label, and post the comment with your session link and branch. "Claims" in
 `docs/plans/README.md` has the calls, and says when to keep and when to
 release the claim. The item stays claimed while you wait for the owner.
+When you continue after a wait, check that the claim is still yours: it
+expires after 2 days without activity.
 
 **The fork.** A hard item gets one more read, of the item and for a plan
 task its Design: is a choice left open that would need an ADR (hard to

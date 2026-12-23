@@ -605,7 +605,7 @@ function SettingsCard({
           <NumberInput label="Time limit (s)" description="Per run; blank = none" min={0} value={draft.timeout} onChange={(timeout) => onChange({ timeout })} error={errors.timeout} />
         </Grid.Col>
         <Grid.Col span={{ base: 6, sm: 3 }}>
-          <NumberInput label="Seed" description="Used where a grid has no seed" min={0} allowDecimal={false} value={draft.seed} onChange={(seed) => onChange({ seed })} error={errors.seed} />
+          <NumberInput label="Seed" description="For grids and solvers without a seed" min={0} allowDecimal={false} value={draft.seed} onChange={(seed) => onChange({ seed })} error={errors.seed} />
         </Grid.Col>
         <Grid.Col span={{ base: 6, sm: 3 }}>
           <Select
@@ -623,7 +623,7 @@ function SettingsCard({
         </Grid.Col>
       </Grid>
       <Text size="xs" c="dimmed" mt="xs">
-        Repeat 1 uses each case's own seed, so any row can be reproduced on the Solve page; later repeats derive fresh seeds.
+        A repeat runs the same instance with a new solver seed. DPLL, and CDCL with its default options, search the same way each time. For more instances, use a wider seed range in the grid.
       </Text>
 
       <Divider my="md" />

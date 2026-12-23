@@ -1,8 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ElementDefinition } from "cytoscape";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api/client";
 import type { BenchmarkRequest, BenchmarkRow, ProblemSpec, ResultView, RowCase } from "../api/types";
+import * as files from "../lib/download";
 import { CATEGORICAL } from "../lib/palette";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
@@ -70,6 +71,7 @@ const edgeData = () => drawn.elements.filter((element) => "source" in element.da
 
 describe("the details of a benchmark run", () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -180,6 +182,28 @@ describe("the details of a benchmark run", () => {
     expect(await screen.findByText(/This row was made under the old repeat rule\./)).toBeTruthy();
     expect(rowCase).toHaveBeenCalledWith(JOB, run.index);
     expect(screen.getByRole("button", { name: "Open in Solve" })).toHaveProperty("disabled", true);
+  });
+
+  it("saves the CNF of a run under the name the server gives it", async () => {
+    vi.stubGlobal("fetch", async () => new Response("p cnf 1 1\n1 0\n"));
+    const saved = vi.spyOn(files, "downloadBlob").mockImplementation(() => {});
+    open(row({ problem: "n_queens", index: 3 }), "queens", { size: 4 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Download CNF" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.anything(), "J7_case4.cnf"));
+    expect(await saved.mock.calls[0][0].text()).toBe("p cnf 1 1\n1 0\n");
+  });
+
+  it("shows why the server refuses the CNF, also when the case was rebuilt before", async () => {
+    const fetched = vi.fn(async () => new Response(JSON.stringify({ detail: "The formula file is missing." }), { status: 409 }));
+    vi.stubGlobal("fetch", fetched);
+    const saved = vi.spyOn(files, "downloadBlob").mockImplementation(() => {});
+    open(row({ problem: "n_queens", index: 3 }), "queens", { size: 4 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Download CNF" }));
+    expect(await screen.findByText("The formula file is missing.")).toBeTruthy();
+    expect(fetched).toHaveBeenCalledWith("/api/jobs/7/rows/3/cnf", expect.anything());
+    expect(saved).not.toHaveBeenCalled();
   });
 
   it("marks the chosen vertices of an Independent Set answer", () => {

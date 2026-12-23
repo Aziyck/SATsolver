@@ -364,7 +364,7 @@ EXPORT_FILES: tuple[ExportFile, ...] = (
     ExportFile(
         "manifest.json",
         "How the data was made: the export time, the app's commit, each benchmark with the request that started it, "
-        "which run used which formula, and the cases whose rebuilt formula did not match.",
+        "which run used which formula, and the cases that did not match the stored formula or could not be rebuilt.",
         None,
         "always",
     ),
@@ -441,7 +441,7 @@ _OWN_COLUMNS: tuple[Column, ...] = (
     Column("wizsat_commit", "text", "", _MACHINE, "Git commit of WizSAT; -dirty is added when the working tree had uncommitted changes."),
     Column("cnf_features_version", "integer", "", _BOOKKEEPING, "Version of the CNF feature catalogue that computed the features; empty when the benchmark has none."),
     Column("cnf_features_error", "text", "", _BOOKKEEPING, "Why the feature cells are empty: the error of the computation, the encoding error, or no stored features; empty when they are filled."),
-    Column("cnf_match", "boolean", "", _BOOKKEEPING, "Whether the formula rebuilt for the export has the hash of the run; empty when no CNF files were asked for."),
+    Column("cnf_match", "boolean", "", _BOOKKEEPING, "True when the formula rebuilt for the export has the hash of every run of the case; False when a run of the case has another hash or none, or the case could not be rebuilt; empty when no CNF files were asked for."),
 )
 
 _PARAMETER_TYPES = {"int": "integer", "seed": "integer", "float": "number", "bool": "boolean"}

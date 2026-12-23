@@ -56,16 +56,16 @@ class ScreenshotSkillTests(unittest.TestCase):
             for needle in ("scripts/screenshots.py shoot main", "--setup", "--script"):
                 self.assertIn(needle, text(path), path)
 
-    def test_do_item_states_the_pull_request_check_rule(self):
-        # The wrap differs between the copies, so compare the words.
+    def test_do_item_points_to_the_visible_change_rule(self):
+        # #656: only scripts/check_pull_request.py writes out the paths.
         for path in DO_ITEM:
             body = " ".join(text(path).split())
             for needle in (
-                "has no `## Screenshots` section",
-                "plain `.ts` logic (`frontend/src/lib/`, `frontend/src/api/`)",
-                "narration text is in `.ts` files",
+                "visible change",
+                "the rule at the top of `scripts/check_pull_request.py`",
             ):
                 self.assertIn(needle, body, f"{path} lacks {needle!r}")
+            self.assertNotIn("`.tsx`", body, f"{path} copies the paths of the rule")
 
 
 if __name__ == "__main__":

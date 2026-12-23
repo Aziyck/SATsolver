@@ -1087,8 +1087,9 @@ cnf_features_error
   error, or no stored features; empty when they are filled.
 
 cnf_match
-  Whether the formula rebuilt for the export has the hash of the run; empty when
-  no CNF files were asked for.
+  True when the formula rebuilt for the export has the hash of every run of the
+  case; False when a run of the case has another hash or none, or the case could
+  not be rebuilt; empty when no CNF files were asked for.
 
 Plain CSV begins with benchmark, case, problem and case_label, followed by the
 parameter columns used by those rows. Solver, outcome, timing, size, limits,
@@ -1338,8 +1339,9 @@ entered a point.
 
 Extended export is unavailable. Check every compared job for an active status or a
 missing feature version. A completed older job can still use ordinary CSV. For CNF
-mismatches, inspect the manifest's mismatched_cases and the commit used to rebuild
-the inputs.
+mismatches, inspect the manifest's mismatched_cases. A case with an error could not
+be rebuilt, and the error says why. For a case without one, compare the commit that
+made the runs with the commit that rebuilt the inputs.
 
 My manifest will not open. Extract manifest.json from the ZIP and choose that
 file. Check that it contains valid JSON with format_version and a benchmarks

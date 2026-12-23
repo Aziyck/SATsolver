@@ -159,6 +159,7 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 | review | A check of a change before it merges: the `reviewer` agent's on a diff, the owner's on a design doc pull request. |
 | audit | A deliberate pass over the whole repository; it produces issues (`docs/reviews/` keeps the 2026-10-16 one). |
 | done when | The observable behaviour that proves an item is finished. The agent turns it into a test first. |
+| visible change | A change to a file that draws the app's pages, by the rule at the top of `scripts/check_pull_request.py`. Changed text counts: a label, a hint or a narration line. Its pull request needs before and after screenshots, or a `No visible change: <reason>` line when the page shows nothing different. |
 | difficulty | easy, medium or hard: how much can go wrong, which decides the model and the review an item gets. |
 | blocked | An issue with an open `blocked by` dependency. |
 | needs decision | An issue with the `needs-decision` label: an open choice only the owner can make. Work on the item stops there. |

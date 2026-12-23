@@ -15,8 +15,8 @@ say what it risks.
 - The item. An issue: `gh api repos/{owner}/{repo}/issues/N`, and for a
   plan task the plan section its body links (the plan's problem statement
   or Goal).
-- `git diff --stat` against the intended base, including the scoped new files. Every file in it belongs to
-  this item; delete or leave out a stray file (scratch output, a log).
+- `git diff --stat` against `git merge-base origin/main HEAD`, including the
+  scoped new files. Every file in it belongs to an item of this branch; delete or leave out a stray file (scratch output, a log).
 - From this session: each check run after the last edit with its result
   line; the failure each new test showed before the change; rulings; review
   findings fixed and left; new findings filed; measurements.
@@ -34,22 +34,24 @@ ruling; measurements; one line of checks.
 
 ## 3. Pull request
 
-Title: the commit subject. Style: `AGENTS.md`, "Conventions".
+Title: the commit subject; with several items, the subject form of the first
+item and a few words that cover them all. Style: `AGENTS.md`, "Conventions".
 Omit a section that would be empty.
 
-An **easy** item gets the opening line, `## Screenshots` when a user sees
-the change, and `## Evidence`, nothing else.
+An **easy** item gets the opening line, `## Screenshots` for a visible
+change, and `## Evidence`, nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
-   line (GitHub closes the issue when the pull request merges; a second
+   line, one such line for each item of the branch (GitHub closes the issue
+   when the pull request merges; a further
    `Fixes #<parent>` line when the issue is a plan's closing task);
    then one or two lines: what was wrong or missing, what is true now.
-2. `## Screenshots` (a change a user sees, at any difficulty), the first
+2. `## Screenshots` (a visible change, at any difficulty), the first
    section after the opening line. Take before and after at the addresses
    of `$do-item` step 2 with
    `python scripts/screenshots.py pair <N> <what>=<address>... [--setup <file.json>] [--script <file.mjs>]`
    (`--setup` makes the data a page needs, `--script` clicks first;
-   `frontend/AGENTS.md` gives the options). It shoots `main` and this
+   `python scripts/screenshots.py --help` gives the options). It shoots `main` and this
    branch, commits `docs/images/<N>-<what>-before.png` and
    `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
    the commit, then paste the section as printed: one address line and one

@@ -1,6 +1,6 @@
 """Check a pull request's title and body (.github/workflows/pr-check.yml).
 
-Two rules, both from `.claude/skills/do-item/SKILL.md` and `write-pr`:
+Two rules. This is their one description; the skills and GLOSSARY.md point here:
 
 1. A pull request that changes what a user sees needs a `## Screenshots`
    section with a Before image and an After image. A change is visible when

@@ -178,11 +178,11 @@ export function ExportProgressLine({
   );
 }
 
-/** The warning of an export that left out the CNF files of cases whose stored formula did not match. */
+/** The warning of an export that left out the CNF files of cases that did not match the stored formula or were not rebuilt. */
 export function MismatchedCases({ count, mt }: { count: number; mt?: number }) {
   return (
     <Text size="sm" mt={mt}>
-      {formatCount(count)} {count === 1 ? "case" : "cases"} did not match the stored formula; the manifest lists them, and their CNF files are left out.
+      {formatCount(count)} {count === 1 ? "case" : "cases"} did not match the stored formula or could not be rebuilt; the manifest lists them, and their CNF files are left out.
     </Text>
   );
 }

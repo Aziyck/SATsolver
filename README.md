@@ -269,7 +269,7 @@ python scripts/benchmark_cdcl.py
 The "Pull request check" workflow fails a pull request that changes the UI
 without before and after screenshots (or a line `No visible change: <reason>`
 in the `## Screenshots` section), or whose title leaves out the issue's ID.
-`AGENTS.md` gives the rules. The "Pull request conflicts" workflow comments
+The top of `scripts/check_pull_request.py` gives the rules. The "Pull request conflicts" workflow comments
 on an open pull request that a push to `main` made unmergeable, so a session
 that watches it wakes.
 
@@ -277,7 +277,7 @@ Besides CI, two workflows run Claude Code. They use the repository secret
 `CLAUDE_CODE_OAUTH_TOKEN`, which `claude setup-token` makes. A fork needs its
 own secret. "Plan issues" makes the issues of a plan when its design doc
 reaches `main`. "Claude Code" answers an `@claude` mention from a user with
-write access. `AGENTS.md` describes both workflows.
+write access. [GitHub](docs/guide/github.md) describes every workflow.
 
 ## Project layout
 
@@ -307,6 +307,7 @@ legacy/         the original Tkinter app and Romanian documents, kept for refere
 | [How it works](docs/guide/how-it-works.md) | the long explanation: one solve step by step, processes, locks, live events, serving, safety |
 | [HTTP API](docs/guide/api.md) | endpoints and WebSocket messages |
 | [Adding a problem or solver](docs/guide/adding-a-problem.md) | step-by-step extension guide |
+| [GitHub](docs/guide/github.md) | what each workflow does, and the `gh` calls that work from a cloud session |
 | [Encodings](docs/algorithms/encodings.md) | how each problem becomes CNF, with sizes |
 | [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md), [WalkSAT](docs/algorithms/walksat.md) | the solver algorithms |
 | [CNF features](docs/algorithms/cnf-features.md) | the CNF hash and every structural measure of a formula |

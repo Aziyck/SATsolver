@@ -10,7 +10,12 @@ export function download(href: string, filename = "") {
 
 /** Downloads `data` as a JSON file. */
 export function downloadJson(data: unknown, filename: string) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), filename);
+}
+
+/** Downloads `blob` as a file. */
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   download(url, filename);
   // Some browsers fail the download when the URL is revoked in the same task as the click.
   setTimeout(() => URL.revokeObjectURL(url), 1000);

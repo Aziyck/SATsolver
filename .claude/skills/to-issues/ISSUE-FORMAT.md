@@ -69,7 +69,7 @@ The area is the folder the fix touches most; when two tie, the one that holds
 the behaviour change. The difficulty is copied from the item and re-rated
 against the hard triggers: a task whose fix matches a trigger (a file,
 Pattern-setting: later tasks of the plan copy its output, or Plan closing:
-the closing task of a plan, which is always hard) and has no
+the closing task of a plan or an audit, which is always hard) and has no
 `Not hard` line gets `difficulty: hard`, and the body says why.
 
 GitHub's nine default labels (`bug`, `enhancement`, ...) were deleted in
@@ -103,11 +103,11 @@ and it has no `needs-decision` or `in progress` label.
   from the file. Its title is `Plan: <name>` or `Audit: <date>`. It carries
   no difficulty or type label; it has the `plan` label, and `area:` only
   when all its children share one.
-- A plan's **closing task** is blocked by every other task of the plan; no
-  other task is blocked by it.
+- The **closing task** of a plan or an audit is blocked by every other
+  sub-issue of the parent; no other one is blocked by it.
 - A finding met while working is a standalone `type: fix` issue with
-  `Found while #N`. It becomes a sub-issue of a plan only when the plan
-  cannot finish without it, and then it also blocks the task it holds up.
+  `Found while #N`. It becomes a sub-issue of a plan or an audit only when
+  that cannot finish without it, and then it also blocks the task it holds up.
 
 ## Idea issues
 

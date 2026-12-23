@@ -431,10 +431,10 @@ stateDiagram-v2
     queued --> failed: no job folder, queue or flags
     running --> cancelling: Stop
     running --> done: done event, process exited
-    running --> failed: error event, or the process died or could not start
+    running --> failed: error event, an event could not be recorded, or the process died or could not start
     cancelling --> cancelled: process exited
     cancelling --> done: the work was already finished
-    cancelling --> failed: error event
+    cancelling --> failed: error event, or an event could not be recorded
     queued --> interrupted: server stopped
     running --> interrupted: server stopped
     cancelling --> interrupted: server stopped

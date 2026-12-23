@@ -1,7 +1,7 @@
-"""Every plan ends with a closing task; an ordinary task never closes a plan (#489).
+"""Every plan and every audit ends with a closing task (#489, #738); an ordinary task never closes either.
 
 The Codex copies in .agents/skills/ may lag behind, so only the Claude copies
-are pinned here.
+are pinned here, and the Codex copy of to-issues.
 """
 
 import unittest
@@ -74,6 +74,39 @@ class ClosingTaskTests(unittest.TestCase):
                 "`difficulty: hard`",
             ):
                 self.assertIn(needle, body, path)
+
+    def test_to_issues_makes_a_closing_task_for_an_audit(self):
+        # #738: three audits in a row got none, because step 2 was for a design doc only.
+        for path in (".claude/skills/to-issues/SKILL.md", ".agents/skills/to-issues/SKILL.md"):
+            body = text(path)
+            pick = body[body.index("## 1. Pick the source"):body.index("## 2. ")]
+            slice_step = body[body.index("## 2. "):body.index("## 3. ")]
+            self.assertIn("each `- [ ]` item, and the audit's closing task (step 2)", pick, path)
+            for needle in (
+                "`A<n>. Close the audit`",
+                "`blocked_by` lists every other issue of the audit",
+                "make no second one",
+            ):
+                self.assertIn(needle, slice_step, path)
+            # /do-item without an argument lists only the `type: fix` issues.
+            self.assertIn("an audit's closing task or a finding is `type: fix`", body, path)
+            self.assertNotIn("(new design doc only)", body, path)
+
+    def test_the_queue_rules_say_how_closing_an_audit_differs(self):
+        body = text("docs/plans/README.md")
+        section = body[body.index("### Closing an audit"):body.index("## Rules for writing one")]
+        for needle in (
+            "issues/<parent>/sub_issues",
+            "`docs/reviews/`",
+            "Closed on <date> with",
+            "each of its findings is fixed",
+            "`Fixes #<parent>`",
+        ):
+            self.assertIn(needle, section)
+        # The draft links to the rules instead of a second copy of them.
+        skill = text(".claude/skills/to-issues/SKILL.md")
+        self.assertIn('"Closing an audit"', skill)
+        self.assertNotIn("Closed on <date> with", skill)
 
     def test_an_ordinary_task_does_not_close_the_plan(self):
         for path in (

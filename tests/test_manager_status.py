@@ -12,18 +12,23 @@ import io
 import json
 import multiprocessing as mp
 import os
+import queue
 import re
+import sqlite3
 import sys
 import tempfile
 import threading
+import time
+import tracemalloc
 import unittest
 import weakref
 from pathlib import Path
 from unittest import mock
 
+from sat_core.export import write_snapshot
 from sat_core.models import BenchmarkRow
 from sat_core.params import ParamError
-from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ERROR, EVENT_LOG, EVENT_ROW, RunEvent
+from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ENVIRONMENT, EVENT_ERROR, EVENT_INSTANCE, EVENT_LOG, EVENT_RESULT, EVENT_ROW, RunEvent
 from sat_web.config import Settings
 from sat_web.manager import START_RETRY_SECONDS, JobManager
 from sat_web.store import ROW_BATCH, Store, stored_params
@@ -282,6 +287,19 @@ class ActionTests(ManagerCase):
         self.assertEqual(len(job.logs), lines)
         terminate.assert_not_called()
 
+    def test_a_stop_whose_timer_cannot_start_ends_the_worker_at_once(self):
+        # #726: the error left cancel, and nothing ended a worker that ignores the flag.
+        process = self.worker(exited=False)
+        job = self.job_in("running", cancel_event=mock.Mock(), process=process)
+        self.timer.return_value.start.side_effect = RuntimeError("can't start new thread")
+
+        self.manager.cancel(job.id)
+
+        self.assertEqual(job.status, "cancelling")
+        job.cancel_event.set.assert_called_once_with()
+        process.terminate.assert_called_once_with()
+        self.assertEqual(job.logs[-1][1], "The worker gets no time to stop by itself (RuntimeError: can't start new thread); terminating it.")
+
     def test_stop_on_a_job_that_is_not_active_changes_nothing(self):
         for status in ("cancelling", "done", "failed", "cancelled", "interrupted"):
             with self.subTest(status=status):
@@ -378,6 +396,37 @@ class ActionTests(ManagerCase):
         self.assertEqual(second.status, "running")
         self.assertFalse(manager._retry_armed)
 
+    def test_a_retry_whose_timer_cannot_start_waits_on_the_event_loop(self):
+        # Review of #709: a shortage of threads stops the retry timer too, and the queue then waited for the next submit.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        self.timer.return_value.start.side_effect = RuntimeError("can't start new thread")
+        manager.loop = mock.Mock()
+        with mock.patch("threading.Thread") as thread:
+            thread.return_value.start.side_effect = [RuntimeError("can't start new thread"), None]
+            manager._schedule()
+            self.assertEqual([first.status, second.status], ["failed", "queued"])
+
+            retries = [call.args for call in manager.loop.call_soon_threadsafe.call_args_list if call.args[0] is manager.loop.call_later]
+            self.assertEqual([args[1] for args in retries], [START_RETRY_SECONDS])
+            retries[0][2]()
+
+        self.assertEqual(second.status, "running")
+
+    def test_an_export_that_cannot_start_leaves_no_snapshot(self):
+        job = self.manager._create("export", {"jobs": [], "files": []}, "t", lambda workdir: (workdir / "snapshot.jsonl").write_text("x"))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        manager.context.Process.return_value.start.side_effect = OSError("no memory")
+
+        manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(list(job.workdir.iterdir()), [])
+
     def test_no_retry_timer_while_one_waits_or_the_server_stops(self):
         manager = self.manager
         manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
@@ -458,6 +507,158 @@ class ActionTests(ManagerCase):
         self.assertEqual(job.status, "failed")
         self.assertIsNone(job.process)
 
+    def test_a_reader_thread_that_cannot_start_fails_the_job_and_ends_its_worker(self):
+        # A48 (#709): the error left _start while the worker ran, so the job kept its slot for good.
+        request = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl", "options": {}}
+        first, second = (self.manager.submit("solve", request, "t") for _ in range(2))
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        context, workers = manager.context, []
+
+        def process(**kwargs):
+            workers.append(context.Process(**kwargs))
+            return workers[-1]
+
+        def end_workers():
+            for worker in workers:
+                if worker.is_alive():
+                    worker.kill()
+                worker.join()
+
+        self.addCleanup(end_workers)
+        manager.context = mock.Mock(wraps=context)
+        manager.context.Process.side_effect = process
+        start = threading.Thread.start
+
+        def no_thread_for_the_first_job(thread):
+            if thread.name == f"job-{first.id}":
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        with mock.patch.object(threading.Thread, "start", no_thread_for_the_first_job), self.assertLogs("sat_web.manager", "ERROR"):
+            manager._schedule()
+
+        self.assertEqual([first.status, second.status], ["failed", "queued"])
+        self.assertIn("can't start new thread", first.error)
+        workers[0].join(10)  # terminated, not waited for: _start runs under the lock
+        self.assertFalse(workers[0].is_alive())
+
+        self.timer.call_args.args[1]()  # the retry timer fires
+        self.assertEqual(second.status, "running")
+        manager.shutdown()
+        self.assertEqual([first.status, first.process, second.process], ["failed", None, None])
+
+
+class FailedWriteTests(ManagerCase):
+    """A47 (#708): one failed database write ended the reader thread, and the queue stopped for good."""
+
+    FULL = sqlite3.OperationalError("database or disk is full")
+
+    def test_a_failed_row_write_fails_the_job_ends_its_worker_and_starts_the_next(self):
+        # The second case runs for minutes: the worker ends only when the manager ends it.
+        slow = [{"variables": 20, "ratio": 3, "seed": 1}, {"variables": 300, "ratio": 4.26, "seed": 1}]
+        first = self.manager.submit("benchmark", {"problems": ["random_3sat"], "segments": slow, "solvers": ["dpll"], "timeout": None}, "t")
+        second = self.manager.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl", "options": {}}, "t")
+        manager = self.manager
+        self.addCleanup(manager.shutdown)
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+
+        with mock.patch.object(manager.store, "add_row", side_effect=self.FULL) as add_row, self.assertLogs("sat_web.manager", "ERROR"):
+            manager._schedule()
+            worker = first.process
+            first.reader.join(30)
+
+        add_row.assert_called_once()
+        self.assertEqual(first.status, "failed")
+        self.assertIn("OperationalError: database or disk is full", first.error)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNotNone(second.started_at)
+        second.reader.join(30)
+        self.assertEqual(second.status, "done")
+
+    def test_an_error_while_the_last_events_are_drained_is_not_lost(self):
+        # An OSError from a write looked like a closed queue there: the job blamed its worker ("stopped unexpectedly").
+        job = self.job_in("running", process=mock.Mock())
+        job.process.is_alive.return_value = False
+        events = mock.Mock()
+        events.get.side_effect = [queue.Empty, RunEvent(EVENT_ROW, payload={"row": {"index": 0}}), RunEvent(EVENT_DONE, "finished"), queue.Empty]
+
+        with mock.patch.object(self.manager.store, "add_row", side_effect=OSError("disk full")), self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager._reader(job, events)
+
+        self.assertEqual(job.status, "failed")
+        self.assertIn("OSError: disk full", job.error)
+
+    def test_a_disk_that_stays_full_does_not_stop_the_queue(self):
+        # The end of the job is a write too.
+        job = self.job_in("running", process=mock.Mock(), terminal_seen=True)
+        with (
+            mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL),
+            mock.patch.object(self.manager, "_schedule") as schedule,
+            self.assertLogs("sat_web.manager", "ERROR"),
+        ):
+            self.manager._finalize(job, 0)
+
+        self.assertEqual((job.status, job.process), ("done", None))
+        self.assertIn("could not be saved", job.logs[-1][1])
+        schedule.assert_called_once()
+
+    def test_a_result_that_cannot_be_saved_is_not_shown(self):
+        # A failed job must not show "SAT, verified" until the next restart.
+        for kind, name in ((EVENT_RESULT, "result"), (EVENT_INSTANCE, "instance"), (EVENT_ENVIRONMENT, "environment")):
+            with self.subTest(event=kind):
+                job = self.job_in("running")
+                with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertRaises(sqlite3.OperationalError):
+                    self.manager._apply(job, RunEvent(kind, payload={"status": "SAT"}))
+                self.assertIsNone(getattr(job, name))
+
+    def test_shutdown_saves_an_end_that_could_not_be_saved(self):
+        job = self.job_in("running", terminal_seen=True)
+        with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager._finalize(job, 0)
+
+        self.manager.shutdown()
+
+        self.assertEqual([record["status"] for record in self.manager.store.load_jobs()], ["done"])
+
+    def test_shutdown_stops_the_running_jobs_before_it_saves_the_queued_ones(self):
+        # With a locked database, each save can wait for seconds.
+        running = self.job_in("running", cancel_event=mock.Mock(), process=mock.Mock())
+        self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        stopped_first = []
+        with mock.patch.object(self.manager.store, "update_job", side_effect=lambda *_, **__: stopped_first.append(running.cancel_event.set.called)):
+            self.manager.shutdown()
+        self.assertEqual(stopped_first, [True])
+
+    def test_shutdown_on_a_full_disk_still_ends_the_running_jobs(self):
+        # #727: the failed write of a queued job left shutdown before it reached the running ones.
+        process = mp.get_context("spawn").Process(target=time.sleep, args=(60,))
+        process.start()
+        self.addCleanup(process.join)
+        self.addCleanup(process.kill)
+        running = self.job_in("running", cancel_event=mock.Mock(), process=process)
+        queued = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager.shutdown()
+
+        self.assertEqual(queued.status, "interrupted")
+        running.cancel_event.set.assert_called_once_with()
+        process.join(10)
+        self.assertFalse(process.is_alive())
+
+    def test_a_failed_start_on_a_full_disk_leaves_the_scheduling_pass(self):
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        manager.context = mock.Mock()
+        with mock.patch.object(manager.store, "update_job", side_effect=self.FULL), self.assertLogs("sat_web.manager", "ERROR"):
+            manager._schedule()
+
+        self.assertEqual(job.status, "failed")
+        self.assertIn("database or disk is full", job.error)
+        self.assertTrue(manager._retry_armed)
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):
@@ -503,7 +704,7 @@ class RowMemoryTests(ManagerCase):
         for index in range(3):
             self.manager._apply(job, RunEvent(EVENT_ROW, payload={"row": {"index": index, "status": "SAT"}}))
 
-        with mock.patch.object(self.manager.store, "load_rows", side_effect=AssertionError("read every row")):
+        with mock.patch.object(self.manager.store, "row_texts", side_effect=AssertionError("read every row")):
             self.assertEqual(self.manager.row(job, 1), {"index": 1, "status": "SAT"})  # still running
             self.manager._apply(job, RunEvent(EVENT_DONE, "finished"))
             self.manager._finalize(job, 0)
@@ -689,6 +890,64 @@ class ExportEstimateTests(ManagerCase):
 
     def test_a_new_job_under_the_same_number_does_not_lend_its_rows_to_the_sample(self):
         self.refused_when_deleted_before("row", renumbered=True)
+
+
+class SnapshotTests(ManagerCase):
+    """A49 (#710): "Start export" writes the rows to the snapshot one by one."""
+
+    ROWS, ROW_BYTES = 20_000, 868
+
+    def setUp(self):
+        super().setUp()
+        self.job = self.manager.submit("benchmark", {"problems": ["n_queens"]}, "t")
+        self.job.status, self.job.result = "done", {"cnf_features_version": 1}
+
+    def store_rows(self, count):
+        row = BenchmarkRow(0, 0, "n_queens", "n = 4", {"size": 4}, 1, "cdcl", "CDCL", "SAT", 0.5, 16, 80).to_dict()
+        rows = []
+        for n in range(count):
+            data = {**row, "index": n, "case_index": n // 4, "cnf_sha256": f"{n // 4:064x}", "note": ""}
+            data["note"] = "x" * (self.ROW_BYTES - len(json.dumps(data)))
+            rows.append((self.job.id, n, json.dumps(data)))
+        self.assertEqual({len(text) for _, _, text in rows}, {self.ROW_BYTES})
+        self.manager.store._db.executemany("INSERT INTO rows (job_id, idx, data) VALUES (?, ?, ?)", rows)
+
+    def test_a_large_benchmark_needs_little_memory_and_gives_the_same_bytes(self):
+        self.store_rows(self.ROWS)
+        sources = self.manager.export_sources({"jobs": [self.job.id]})
+
+        tracemalloc.start()
+        try:
+            path, fingerprint = self.manager._write_snapshot(sources)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+        self.assertLess(peak, 10 * 2**20)
+        # The bytes of a snapshot written from a list of all rows, in index order, as before #710.
+        records = self.manager.store._db.execute("SELECT data FROM rows ORDER BY idx").fetchall()
+        rows = [json.loads(record["data"]) for record in records]
+        expected = Path(self.folder) / "expected.jsonl"
+        self.assertEqual(fingerprint, write_snapshot(expected, sources, lambda job_id: rows, self.manager.cnf_features))
+        self.assertEqual(path.read_bytes(), expected.read_bytes())
+
+    def test_a_benchmark_deleted_between_two_batches_is_refused_and_leaves_no_file(self):
+        self.store_rows(5)
+        sources = self.manager.export_sources({"jobs": [self.job.id]})
+        read = self.manager.store.row_texts
+
+        def delete_after_the_first_batch(job_id):
+            batches = read(job_id)
+            yield next(batches)
+            self.manager.delete(job_id)
+            yield from batches
+
+        with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(self.manager.store, "row_texts", delete_after_the_first_batch):
+            with self.assertRaises(ParamError) as caught:
+                self.manager._write_snapshot(sources)
+
+        self.assertIn("was deleted while the export was being created", caught.exception.errors["jobs"])
+        self.assertEqual([path for path in self.manager.settings.jobs_dir.iterdir() if path.is_file()], [])
 
 
 class StoredParamsTests(unittest.TestCase):

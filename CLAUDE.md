@@ -20,6 +20,11 @@
   with `WIZSAT_TEST_SOLVER_PYTHON=$(command -v pypy3)`. Run that job's
   PyPy check first: with no `pypy3`, the variable is empty and the API test
   passes on CPython without PyPy.
+- A Stop hook, `.claude/hooks/stop-checks.py`, runs `ruff` and
+  `tests/test_layers.py` at the end of a turn. It runs them only when a Python
+  file outside `legacy/` differs from the merge base with `origin/main`. A
+  failure sends the turn back once. The full test run of "Before you finish"
+  is still yours.
 - When you start the server in the background, pass `--no-browser`, and
   `--strict-port` if something else will connect to a fixed port. Stop it by
   PID. Do not `pkill -f` a pattern that also appears in your own command line.

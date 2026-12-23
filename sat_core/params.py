@@ -31,11 +31,16 @@ MAX_CASES = 100_000
 
 
 class ParamError(ValueError):
-    """Validation error with one message per field name."""
+    """Validation error with one message per field name; the name "" means the whole object."""
 
     def __init__(self, errors: dict[str, str]):
         self.errors = dict(errors)
-        super().__init__("; ".join(f"{name}: {message}" for name, message in self.errors.items()))
+        super().__init__("; ".join(f"{name}: {message}" if name else message for name, message in self.errors.items()))
+
+    def under(self, prefix: str) -> ParamError:
+        """The same errors, their field names below `prefix`."""
+
+        return ParamError({f"{prefix}.{name}" if name else prefix: message for name, message in self.errors.items()})
 
 
 @dataclass(frozen=True)
@@ -446,6 +451,8 @@ def expand_params(
     """
 
     fields = tuple(fields)
+    if raw and not isinstance(raw, dict):
+        raise ParamError({"": "must be an object"})
     raw = dict(raw or {})
     known = {field.name for field in fields}
     unknown = [name for name in raw if name not in known]

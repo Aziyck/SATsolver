@@ -1803,6 +1803,27 @@ class ManifestImportTests(ApiTestCase):
     def read(self, manifest):
         return self.client.post("/api/benchmarks/manifest", json=manifest)
 
+    def test_solver_options_that_are_not_an_object_get_a_message_at_the_options(self):
+        solve = {"problem": "n_queens", "solver": "cdcl"}
+        bench = {"problems": ["n_queens"], "segments": [{"size": 4}]}
+        for options in (["vsids"], 3, "vsids"):
+            with self.subTest(options=options):
+                wrong = {**bench, "solvers": [{"solver": "cdcl", "options": options}]}
+                for response, key in (
+                    (self.client.post("/api/jobs", json={"kind": "solve", "request": {**solve, "options": options}}), "options"),
+                    (self.client.post("/api/jobs", json={"kind": "benchmark", "request": wrong}), "solvers.0.options"),
+                    (self.client.post("/api/benchmarks/plan", json={"request": wrong}), "solvers.0.options"),
+                ):
+                    self.assertEqual(response.status_code, 422, response.text)
+                    self.assertEqual(response.json()["errors"], {key: "must be an object"})
+
+                good = {**bench, "solvers": [{"solver": "cdcl"}]}
+                entries = [{"label": "good", "request": good}, {"label": "wrong", "request": wrong}]
+                answer = self.client.post("/api/benchmarks/manifest", json={"format_version": 1, "benchmarks": entries})
+                self.assertEqual(answer.status_code, 200, answer.text)
+                blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
+                self.assertEqual(blocked, [None, "solvers.0.options: must be an object"])
+
     def test_the_minimal_manifest_is_accepted(self):
         answer = self.read({"format_version": 1, "benchmarks": [{"label": "Queens", "request": self.REQUEST}]})
         self.assertEqual(answer.status_code, 200, answer.text)

@@ -250,6 +250,8 @@ class Job:
     skip_event: Any = None
     terminal_seen: bool = False
     dirty: bool = False
+    # The write of its end failed; shutdown() tries it once more.
+    end_unsaved: bool = False
     # Bumped every time a summary is published, so clients can drop stale copies
     # (an HTTP response can arrive after newer WebSocket events).
     rev: int = 0
@@ -393,6 +395,21 @@ class JobManager:
         values.update(extra)
         self.store.update_job(job.id, **values)
 
+    def _persist_end(self, job: Job) -> None:
+        """Save a finished job with the tail of its log. Call it under the lock.
+
+        It never raises: an error here kept the queue from going on (#708). shutdown() tries a failed write
+        again; when that fails too, or after a crash, the next start of the server shows the job as interrupted.
+        """
+
+        job.end_unsaved = False
+        try:
+            self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+        except Exception as exc:  # noqa: BLE001
+            job.end_unsaved = True
+            log.error("%s: the end of the job could not be saved: %s", job.label, exc)
+            self._log(job, f"The end of this job could not be saved: {error_text(exc)}")
+
     def _transition(self, job: Job, happening: Happening, **kwargs: Any) -> bool:
         """Move `job` to the status the lifecycle gives for `happening`; True when it changed.
 
@@ -514,7 +531,7 @@ class JobManager:
         """The rows as stored, parsed one by one; KeyError once the job is deleted."""
 
         # _apply stores each row as it arrives. Read on each request and not kept: a 10,000-run
-        # benchmark holds about 55 MB of rows (#104, #578). Outside the lock, like export's load_rows.
+        # benchmark holds about 55 MB of rows (#104, #578). Outside the lock: parsing many rows must not hold up every other job.
         for batch in self._listed_texts(job):
             for text in batch:
                 yield json.loads(text)
@@ -755,14 +772,13 @@ class JobManager:
         It holds the rows as stored and their features table entries.
         """
 
-        def load_rows(job_id: int) -> list[dict[str, Any]]:
-            # Outside self.lock, like full_request: parsing many rows must not hold up every other job.
-            rows = self.store.load_rows(job_id)
-            with self.lock:
-                if job_id not in self.jobs:
-                    # Deleted since export_sources checked it: its rows may be gone already.
-                    raise ParamError({"jobs": f"J{job_id} was deleted while the export was being created"})
-            return rows
+        def load_rows(job_id: int) -> Iterator[dict[str, Any]]:
+            # One by one: a list of the rows of a very large benchmark takes hundreds of MB (#710).
+            try:
+                yield from self.rows(self.get(job_id))
+            except KeyError:
+                # Deleted since export_sources checked it: a part of its rows may be gone already.
+                raise ParamError({"jobs": f"J{job_id} was deleted while the export was being created"}) from None
 
         def load_entry(sha256: str, version: int) -> dict[str, Any] | None:
             with self.lock:
@@ -811,11 +827,17 @@ class JobManager:
         try:
             timer.start()
         except RuntimeError:
-            return  # no thread to spare either: the next submit or _finalize tries again
+            # No thread to spare either: the event loop waits instead.
+            if self.loop is None:
+                return
+            try:
+                self.loop.call_soon_threadsafe(self.loop.call_later, START_RETRY_SECONDS, self._retry_start)
+            except RuntimeError:
+                return  # the loop is closed: the server ends
         self._retry_armed = True
 
     def _retry_start(self) -> None:
-        # Runs on the timer's thread. After shutdown no job is queued, so _schedule would start nothing.
+        # Runs on the timer's thread, or on the event loop when the timer could not start. After shutdown no job is queued, so _schedule would start nothing.
         with self.lock:
             self._retry_armed = False
             if not self.closing:
@@ -850,9 +872,15 @@ class JobManager:
             self._persist(job)
             self.publish_job(job)
             job.process.start()
+            job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
+            job.reader.start()
         except Exception as exc:  # noqa: BLE001
-            # Drop the unstarted Process: shutdown() joins every job that has one.
-            job.process = None
+            # The worker runs when only its reader could not start (no thread to spare, #709): end it, nothing would
+            # read its events. Only a started Process has a pid. No join: this runs under the lock.
+            if job.process is not None and job.process.pid is not None:
+                job.process.terminate()
+            # Drop the Process and the reader: shutdown() joins every job that has a Process, and joining an unstarted one raises.
+            job.process = job.reader = None
             job.launch_request = None
             # No reader will drain the queue: close its pipe now, on a machine that may be out of resources.
             if event_queue is not None:
@@ -865,35 +893,40 @@ class JobManager:
             # Logged and saved as _record_end does, or the log ends at "Starting..." and is empty after a restart (#137).
             self._log(job, job.error)
             self._log(job, f"Job {job.status}.")
-            self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+            self._persist_end(job)
             self.publish_job(job)
+            self._drop_export_leftovers(job)
             return False
-        job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
-        job.reader.start()
         return True
 
     def _reader(self, job: Job, event_queue) -> None:
         process = job.process
-        while True:
-            try:
-                event = event_queue.get(timeout=0.25)
-            except queue_module.Empty:
-                if process.is_alive():
-                    continue
-                # The process is gone: drain what it flushed before exiting.
-                while True:
-                    try:
-                        self._apply(job, event_queue.get(timeout=0.1))
-                    except queue_module.Empty:
-                        break
-                    except (EOFError, OSError):
-                        break
-                break
-            except (EOFError, OSError):
-                break
-            self._apply(job, event)
+        try:
+            self._read_events(job, event_queue, process)
+        except Exception as exc:  # noqa: BLE001 - always reach _finalize, or the job keeps its slot for good (#708)
+            # Usually a failed write (a full disk, a locked database): the results have a gap, so the job fails.
+            log.exception("%s: an event of the job could not be recorded", job.label)
+            self._apply(job, RunEvent(EVENT_ERROR, f"The server could not record an event of this job: {error_text(exc)}"))
+            process.terminate()  # nothing reads its events any more
         process.join(timeout=2)
         self._finalize(job, process.exitcode)
+
+    def _read_events(self, job: Job, event_queue, process) -> None:
+        """Apply the worker's events until its process has ended and the queue is empty."""
+
+        draining = False
+        while True:
+            try:
+                event = event_queue.get(timeout=0.1 if draining else 0.25)
+            except queue_module.Empty:
+                if draining:
+                    return
+                # Once the process is gone: drain what it flushed before exiting.
+                draining = not process.is_alive()
+                continue
+            except (EOFError, OSError):
+                return
+            self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
 
     def log_snapshot(self, job: Job) -> tuple[int, list[list[str]]]:
         """The number of the first kept line, and every kept line."""
@@ -941,8 +974,9 @@ class JobManager:
                 # Part of the detail, not of the summary. It is published as its own
                 # event: a page opened while the job was queued never fetches the
                 # detail again (A38).
+                # Saved first, here and below: a failed write fails the job, which must not show what a restart loses.
+                self.store.update_job(job.id, environment=event.payload)
                 job.environment = event.payload
-                self.store.update_job(job.id, environment=job.environment)
                 self.publish({"type": "environment", "job_id": job.id, "environment": job.environment})
                 return
             if kind == EVENT_CNF_FEATURES:
@@ -952,20 +986,22 @@ class JobManager:
                 # The live event carries the features for an open Solve page; the job keeps
                 # only the hash, and the features live once per formula (ADR 0011).
                 features = event.payload.get("cnf_features")
-                job.instance = {key: value for key, value in event.payload.items() if key != "cnf_features"}
+                instance = {key: value for key, value in event.payload.items() if key != "cnf_features"}
                 if features is not None:
                     self._store_cnf_features(job, features)
                     # The hash is the job's only way back to its features.
-                    job.instance.setdefault("cnf_sha256", features.get("cnf_sha256"))
-                self.store.update_job(job.id, instance=job.instance)
+                    instance.setdefault("cnf_sha256", features.get("cnf_sha256"))
+                self.store.update_job(job.id, instance=instance)
+                job.instance = instance
                 self.publish({"type": "instance", "job_id": job.id, "instance": event.payload})
                 return
             if kind == EVENT_RESULT:
-                job.result = event.payload
+                result = event.payload
                 if job.kind == "export" and any(source not in self.jobs for source in job.request["jobs"]):
                     # A source was deleted while the export ran: delete() found no result to mark.
-                    job.result = {**job.result, "outdated": True}
-                self.store.update_job(job.id, result=job.result)
+                    result = {**result, "outdated": True}
+                self.store.update_job(job.id, result=result)
+                job.result = result
                 self.publish({"type": "result", "job_id": job.id, "result": job.result})
                 job.dirty = True
                 return
@@ -1038,7 +1074,7 @@ class JobManager:
         # A new window now publishes their notice and the final line.
         job.log_window = 0.0
         self._log(job, f"Job {job.status}.")
-        self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
+        self._persist_end(job)
         job.process = None
         self.publish_job(job)
 
@@ -1062,7 +1098,7 @@ class JobManager:
             self.publish_job(job)
             process = job.process
 
-        def force_stop() -> None:
+        def force_stop(reason: str = "The worker did not stop in time") -> None:
             # Runs on the timer's thread: _log changes the log counters the
             # reader thread changes under the same lock (A40).
             with self.lock:
@@ -1073,12 +1109,16 @@ class JobManager:
                 # Once _record_end has run (the reader's join timed out), the log is saved and a
                 # line now would show live but not after a reload; the worker is still ended (#138).
                 if job.process is process:
-                    self._log(job, "The worker did not stop in time; terminating it.")
+                    self._log(job, f"{reason}; terminating it.")
             process.terminate()
 
         timer = threading.Timer(CANCEL_GRACE_SECONDS, force_stop)
         timer.daemon = True
-        timer.start()
+        try:
+            timer.start()
+        except RuntimeError as exc:
+            # No thread to spare, and a wait here would block the event loop: end the worker now (#726).
+            force_stop(f"The worker gets no time to stop by itself ({error_text(exc)})")
         return job
 
     def skip(self, job_id: int) -> Job:
@@ -1153,15 +1193,18 @@ class JobManager:
 
         self.closing = True
         with self.lock:
+            # The flags first: on a locked database, each save below can wait for seconds.
+            running = [job for job in self.jobs.values() if job.process is not None]
+            for job in running:
+                if job.cancel_event is not None:
+                    job.cancel_event.set()
             for job in self.jobs.values():
                 if job.status == "queued":
                     self._transition(job, "server_stopping")
                     job.error = "The server stopped before this job started."
-                    self._persist(job)
-            running = [job for job in self.jobs.values() if job.process is not None]
-        for job in running:
-            if job.cancel_event is not None:
-                job.cancel_event.set()
+                    self._persist_end(job)  # never raises: the running jobs must still be stopped (#727)
+                elif job.end_unsaved:
+                    self._persist_end(job)
         deadline = time.monotonic() + 2
         for job in running:
             process = job.process

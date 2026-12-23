@@ -1081,7 +1081,7 @@ def _snapshot_line(item: dict[str, Any]) -> str:
 def write_snapshot(
     path: str | Path,
     sources: Iterable[dict[str, Any]],
-    load_rows: Callable[[int], list[dict[str, Any]]],
+    load_rows: Callable[[int], Iterable[dict[str, Any]]],
     load_entry: Callable[[str, int], dict[str, Any] | None],
 ) -> str:
     """
@@ -1090,7 +1090,8 @@ def write_snapshot(
     JSON lines: one per source benchmark, one per stored row, then one per distinct hash.
 
     Each source is {label, id, request (with its formula texts), cnf_features_version, environment}.
-    `load_rows(id)` gives a benchmark's stored rows, read one benchmark at a time; `load_entry(sha256,
+    `load_rows(id)` gives a benchmark's stored rows. They are written one by one and not kept, so it should be an
+    iterator that reads them in batches: a list of all of them took 88 MB for 20,000 runs (#710). `load_entry(sha256,
     version)` gives a features table entry, or None, which is written as a line with "entry": null.
     A failed write deletes the file and raises.
     """

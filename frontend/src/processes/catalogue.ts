@@ -134,8 +134,8 @@ addProcess(
     ["endpoint-pool", "endpoint thread pool", "helper", "Threads that do the slow part of a request (database reads, file reads, deletes) while the event loop stays free (run_in_threadpool).", "pool"],
     ["reader", "job event reader", "helper", "One thread per running job: it reads the job's events from the event queue and records them in the job list (the thread job-N).", "daemon"],
     ["stop-timer", "Stop timer", "helper", "Started by Stop: it waits a grace period and ends the job process by force if the job has not stopped by itself.", "daemon"],
-    // At most one waits at a time; it exists only after a worker process could not start (#424).
-    ["start-retry-timer", "Start retry timer", "helper", "Started when a worker process could not start: after START_RETRY_SECONDS it tries the jobs still waiting in the queue again. At most one waits at a time.", "daemon"],
+    // At most one waits at a time; it exists only after a worker process or its reader thread could not start (#424, #709).
+    ["start-retry-timer", "Start retry timer", "helper", "Started when a worker process or its job event reader could not start: after START_RETRY_SECONDS it tries the jobs still waiting in the queue again. At most one waits at a time.", "daemon"],
     // The part id stays "lock": scenarios light it when a thread holds JobManager.lock.
     [
       "lock",
@@ -300,6 +300,8 @@ channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
 // The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
 channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4, labelDy: -5 });
 channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6, labelDy: 5 });
+// Drawn for the usual case. The reader also ends a job whose events it cannot record (_reader), and _start ends one whose
+// reader could not start. A Stop whose timer cannot start ends the job on the event loop (JobManager.cancel).
 channel("terminate", "flag", ["stop-timer", "r"], ["job", "l"], { label: "terminate", lane: 0.2 });
 channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "event queue", lane: 0.6 });
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });

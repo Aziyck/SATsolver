@@ -48,6 +48,11 @@
 - What a session posts on GitHub shows under the owner's account. So every
   comment and review reply starts with `**Claude:** `, and ends with the footer
   when the session's instructions give one.
+- In a cloud session, every commit message ends with the line
+  `Claude-Session: https://claude.ai/code/session_<id>`, with the ID that the
+  session's instructions give. `/retro` finds the session through it. It is
+  the only attribution line: leave out `Co-Authored-By` and "Generated with
+  Claude Code", in commits and in pull requests.
 
 ## Difficulty and models
 

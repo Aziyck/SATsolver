@@ -35,7 +35,8 @@ starts with `#` as a comment when the message goes through an editor:
 commit with `-F`, and amend or reword such a commit with
 `--cleanup=whitespace`, or the subject is dropped. Body wrapped at 72: the cause or reason in one or two
 lines; one `Ruling: <what> - <why> - <what it costs if wrong>` per
-ruling; measurements; one line of checks.
+ruling; measurements; one line of checks. In a cloud session, the last line is
+`Claude-Session: ...` (`CLAUDE.md`).
 
 ## 3. Pull request
 

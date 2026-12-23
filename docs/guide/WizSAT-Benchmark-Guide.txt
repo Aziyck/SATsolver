@@ -11,7 +11,7 @@ measurement, search this file for its screen label or its API/CSV key.
 03  Build a plan: grids, seeds, repeats, limits and execution settings
 04  Choose a problem, generator and encoding
 05  Choose a solver and set its options
-06  Use one of the eight built-in presets
+06  Use one of the built-in presets
 07  Monitor a job and inspect a problem-specific answer
 08  Read charts and compare benchmarks
 09  Interpret all run statuses and solver statistics
@@ -517,15 +517,15 @@ Random seed [random_seed]
   Makes the local search reproducible.
   Default blank | nonnegative integer | advanced
 
-06  Use one of the eight built-in presets
-========================================
+06  Use one of the built-in presets
+===================================
 These are the shipped requests at this revision. Counts include rule-skipped runs
 planned for processed cases. A saved job can use a preset title after its settings
-have been edited. Every preset below uses benchmark seed 1, one repeat, and a
-30-second global deadline.
+have been edited. Every preset below uses benchmark seed 1 and a 30-second global
+deadline. The line with the counts gives the repeats of each preset.
 
 Random 3-SAT A: Planted SAT [3sat_planted]
-  350 cases | 1,400 runs | CDCL, DPLL, WalkSAT, ProbSAT
+  350 cases | 1,400 runs | CDCL, DPLL, WalkSAT, ProbSAT | 1 repeat
   Use this to compare model-finding on guaranteed satisfiable instances. Verify
   the answers and count unresolved runs.
   Grid 1: variables = 50, 100, 150, 200 | ratio = 2.5, 3.5, 4.25, 5.5 | mode =
@@ -534,7 +534,7 @@ Random 3-SAT A: Planted SAT [3sat_planted]
   Rules: skip DPLL when variables >= 200 / cap DPLL at 10 s when variables >= 200
 
 Random 3-SAT B: Forced UNSAT [3sat_forced_unsat]
-  100 cases | 200 runs | CDCL, DPLL
+  100 cases | 200 runs | CDCL, DPLL | 1 repeat
   Compare the complete solvers on a hidden contradictory core. Include DPLL's
   skips and caps in any coverage statement.
   Grid 1: variables = 50, 100 | ratio = 3.5, 4.25, 5.5 | mode = forced_unsat |
@@ -545,7 +545,7 @@ Random 3-SAT B: Forced UNSAT [3sat_forced_unsat]
   / cap DPLL at 10 s when variables >= 200
 
 Random 3-SAT C: Mixed SAT/UNSAT [3sat_mixed]
-  270 cases | 1,080 runs | CDCL, DPLL, WalkSAT, ProbSAT
+  270 cases | 1,080 runs | CDCL, DPLL, WalkSAT, ProbSAT | 1 repeat
   The SAT share is the generator's probability, so a finite sample can differ from
   the requested percentage. Split the export by expected status.
   Grid 1: variables = 100, 150, 200 | ratio = 4.25 | mode = mixed | sat_percent =
@@ -554,21 +554,21 @@ Random 3-SAT C: Mixed SAT/UNSAT [3sat_mixed]
   >= 200
 
 Random 3-SAT phase transition [3sat_phase_transition]
-  260 cases | 260 runs | CDCL
+  260 cases | 260 runs | CDCL | 1 repeat
   Plot ratio on X and separate the two sizes. Compare status share and effort near
   the transition for uniform random inputs.
   Grid 1: variables = 30, 50 | ratio = 3..6:0.25 | mode = random | seed = 1..10
   Rules: cap DPLL at 10 s when variables >= 200
 
 CDCL branching heuristics [cdcl_heuristics]
-  10 cases | 40 runs | CDCL VSIDS, CDCL MOMS, CDCL DLIS, CDCL random
+  10 cases | 40 runs | CDCL VSIDS, CDCL MOMS, CDCL DLIS, CDCL random | 1 repeat
   Each case has four CDCL entries. Compare branching decisions, conflicts and time
   on matching cases.
   Grid 1: variables = 60 | ratio = 4.26 | mode = random | seed = 1..10
   Rules: cap DPLL at 10 s when variables >= 200
 
 Graph suite: Clique vs Independent Set [graph_suite]
-  120 cases | 120 runs | CDCL
+  120 cases | 120 runs | CDCL | 1 repeat
   Compare the two questions on matching graphs and target sizes. Their CNFs
   generally differ even when the input graph is identical.
   Grid 1: graph_mode = gnp | nodes = 10, 20, 30 | probability = 0.3, 0.5 | target
@@ -576,7 +576,7 @@ Graph suite: Clique vs Independent Set [graph_suite]
   Rules: cap DPLL at 10 s when variables >= 200
 
 3-coloring threshold [coloring_threshold]
-  90 cases | 90 runs | CDCL
+  90 cases | 90 runs | CDCL | 1 repeat
   Choose average_degree on X. Observe how often a graph can be colored with three
   colors at each size.
   Grid 1: graph_mode = gnd | nodes = 20, 40 | average_degree = 2..6:0.5 | colors =
@@ -584,10 +584,73 @@ Graph suite: Clique vs Independent Set [graph_suite]
   Rules: cap DPLL at 10 s when variables >= 200
 
 Sudoku sizes [sudoku_sizes]
-  18 cases | 36 runs | CDCL, DPLL
+  18 cases | 36 runs | CDCL, DPLL | 1 repeat
   Separate board size and givens. Compare successful answers and time on the same
   puzzles.
   Grid 1: source = generated | size = 4, 9, 16 | givens = 30, 50 | seed = 1..3
+  Rules: cap DPLL at 10 s when variables >= 200
+
+The eight encoding presets make four comparisons of encodings. Each comparison
+has a preset for the complete solvers and a preset for local search.
+The local-search presets use 5 repeats, each with a new solver seed. Local search
+cannot prove UNSAT, so read its UNKNOWN runs as unresolved.
+
+Encodings, N-Queens: CDCL and DPLL [encodings_queens_complete]
+  20 cases | 40 runs | CDCL, DPLL | 1 repeat
+  Compare the five at-most-one encodings. Every board has a solution.
+  Grid 1: size = 16, 24, 32, 48 | amo_encoding = pairwise, sequential, commander,
+  product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, N-Queens: WalkSAT and ProbSAT, 5 repeats [encodings_queens_local]
+  100 cases | 200 runs | WalkSAT, ProbSAT | 5 repeats
+  The boards are smaller than in the complete preset.
+  Grid 1: size = 12, 16, 20, 24 | amo_encoding = pairwise, sequential, commander,
+  product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Sudoku: CDCL and DPLL [encodings_sudoku_complete]
+  50 cases | 100 runs | CDCL, DPLL | 1 repeat
+  Compare the at-most-one encodings on generated puzzles with 40% givens.
+  Grid 1: source = generated | size = 9, 16 | givens = 40 | seed = 1..5 |
+  amo_encoding = pairwise, sequential, commander, product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Sudoku: WalkSAT and ProbSAT, 5 repeats [encodings_sudoku_local]
+  250 cases | 500 runs | WalkSAT, ProbSAT | 5 repeats
+  The instances are those of the complete preset.
+  Grid 1: source = generated | size = 9, 16 | givens = 40 | seed = 1..5 |
+  amo_encoding = pairwise, sequential, commander, product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Hamiltonian Path: CDCL and DPLL [encodings_hamiltonian_complete]
+  100 cases | 200 runs | CDCL, DPLL | 1 repeat
+  Compare the at-most-one encodings on G(n,p) graphs. Answers are SAT and UNSAT.
+  Grid 1: graph_mode = gnp | nodes = 12, 16, 20, 24 | probability = 0.3 | seed =
+  1..5 | amo_encoding = pairwise, sequential, commander, product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Hamiltonian Path: WalkSAT and ProbSAT, 5 repeats
+[encodings_hamiltonian_local]
+  500 cases | 1,000 runs | WalkSAT, ProbSAT | 5 repeats
+  The instances are those of the complete preset.
+  Grid 1: graph_mode = gnp | nodes = 12, 16, 20, 24 | probability = 0.3 | seed =
+  1..5 | amo_encoding = pairwise, sequential, commander, product, binary
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Clique and Independent Set: CDCL and DPLL [encodings_graphs_complete]
+  120 cases | 240 runs | CDCL, DPLL | 1 repeat
+  Compare the slots and counter encodings. Answers are SAT and UNSAT.
+  Grid 1: graph_mode = gnp | nodes = 20, 30, 40 | probability = 0.5 | target = 5,
+  7 | seed = 1..5 | set_encoding = slots, counter
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Clique and Independent Set: WalkSAT and ProbSAT, 5 repeats
+[encodings_graphs_local]
+  600 cases | 1,200 runs | WalkSAT, ProbSAT | 5 repeats
+  The instances are those of the complete preset.
+  Grid 1: graph_mode = gnp | nodes = 20, 30, 40 | probability = 0.5 | target = 5,
+  7 | seed = 1..5 | set_encoding = slots, counter
   Rules: cap DPLL at 10 s when variables >= 200
 
 07  Monitor a job and inspect a problem-specific answer

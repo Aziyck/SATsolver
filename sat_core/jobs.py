@@ -109,7 +109,7 @@ def _parse_solve(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, Any], Solv
     try:
         options = solver.parse_options(raw.get("options"))
     except ParamError as exc:
-        raise ParamError({f"options.{name}": message for name, message in exc.errors.items()}) from None
+        raise exc.under("options") from None
     log_level = raw.get("log_level") or "normal"
     if log_level not in LOG_LEVELS:
         raise ParamError({"log_level": f"must be one of {', '.join(LOG_LEVELS)}"})
@@ -254,6 +254,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     verdict = judge_answer(spec, instance, result)
     model_file = None
     if verdict.verified is not None:
+        assert result.solution is not None  # judge_answer gives a verdict only on a model
         model_file = write_model(workdir, result.solution)
         emit_event(
             RunEvent(

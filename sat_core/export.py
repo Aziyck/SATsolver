@@ -618,7 +618,7 @@ class ExportSource:
     id: int
     request: dict[str, Any]
     cnf_features_version: int | None
-    rows: Sequence[dict[str, Any]]
+    rows: list[dict[str, Any]]
     environment: dict[str, Any] | None = None
 
 
@@ -713,7 +713,7 @@ def _write_cnf_files(
                 rebuilt = _canonical_sha256(clauses)
         except Exception as exc:  # noqa: BLE001 - one bad case must not stop the export
             error = _error_text(exc)
-        if error is None and set(stored) == {rebuilt}:
+        if error is None and rebuilt is not None and set(stored) == {rebuilt}:
             if rebuilt not in written:
                 written.add(rebuilt)
                 # Two passes (hash, then write) so a case that does not match leaves no file in the zip.
@@ -731,7 +731,7 @@ def _write_cnf_files(
                     "error": error,
                 }
             )
-        clauses = None  # the next case is built with no earlier formula alive
+        clauses = []  # the next case is built with no earlier formula alive
         if progress is not None:
             progress(done, len(jobs))
     return mismatches
@@ -900,7 +900,8 @@ def _cnf_size(entry: dict[str, Any]) -> int | None:
     taken as spread over 1..largest variable. Each clause adds "0\n", and the header "p cnf V C\n".
     """
 
-    top, clauses, literals, positive = (entry.get(key) for key in ("cnf_max_variable", "cnf_clauses", "cnf_literals", "cnf_positive_share"))
+    counts: Iterator[Any] = (entry.get(key) for key in ("cnf_max_variable", "cnf_clauses", "cnf_literals", "cnf_positive_share"))
+    top, clauses, literals, positive = counts
     if entry.get("error") is not None or not all(isinstance(n, (int, float)) for n in (top, clauses, literals)):
         return None
     negative = 0.5 if positive is None else 1 - positive
@@ -981,11 +982,11 @@ def estimate_export(
             source = source_of[source_id]
             version = source["cnf_features_version"]
             rows.append({**row, "benchmark_label": source["label"], "environment": source["environment"], "cnf_features_version": version})
-            pair = (row.get("cnf_sha256"), version)
-            if pair[0] and version is not None and pair not in features:
-                entry = load_entry(*pair)
+            sha256 = row.get("cnf_sha256")
+            if sha256 and version is not None and (sha256, version) not in features:
+                entry = load_entry(sha256, version)
                 if entry is not None:
-                    features[pair] = entry
+                    features[(sha256, version)] = entry
         return _csv_size(lambda out, part: write(out, part, features), rows, param_names, count)
 
     def read(sampled: Sequence[tuple[int, int]]) -> list[tuple[int, dict[str, Any]]]:

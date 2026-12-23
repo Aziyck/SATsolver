@@ -168,7 +168,7 @@ def _without_unknown_settings(request: dict[str, Any], *, reset_choices: bool = 
     for key in problem_keys if isinstance(problem_keys, list) else []:
         try:
             problem_fields.update((spec_field.name, spec_field) for spec_field in get_problem(key).fields)
-            field_names.update(problem_fields)
+            field_names = set(problem_fields)
         except (ValueError, TypeError):
             blocked.append(f"Unknown problem: {key}")
             field_names = None
@@ -290,7 +290,7 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
     if not isinstance(manifest.get("benchmarks"), list):
         raise ManifestError("This file is not a WizSAT manifest: it has no benchmarks list.")
 
-    benchmarks = []
+    benchmarks: list[dict[str, Any]] = []
     for index, item in enumerate(manifest["benchmarks"]):
         item = item if isinstance(item, dict) else {}
         label = item.get("label") if isinstance(item.get("label"), str) and item["label"].strip() else f"Benchmark {index + 1}"

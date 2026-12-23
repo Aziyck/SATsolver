@@ -60,7 +60,7 @@ from sat_core.runtime import (
     RunEvent,
 )
 from sat_web.config import Settings
-from sat_web.lifecycle import ACTIVE, FINISHED, Happening, next_status
+from sat_web.lifecycle import ACTIVE, FINISHED, Happening, Status, next_status
 from sat_web.store import Store, stored_params
 
 log = logging.getLogger(__name__)
@@ -220,7 +220,7 @@ class Job:
     id: int
     kind: str
     title: str
-    status: str
+    status: Status
     request: dict[str, Any]
     created_at: str
     workdir: Path
@@ -612,7 +612,7 @@ class JobManager:
             with self.lock:
                 self.exports_in_submit -= 1
 
-    def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], None] | None = None) -> Job:
+    def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None) -> Job:
         """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed."""
 
         created = now_iso()
@@ -715,6 +715,7 @@ class JobManager:
                 self._require_listed(jobs[job_id])  # after the read: a delete takes the job off the list first
             except KeyError:
                 raise deleted(job_id) from None
+            assert row is not None  # rows are deleted only with their job, which is still listed
             return row
 
         # Each formula's entry at its benchmark's version, as the export's snapshot reads it.

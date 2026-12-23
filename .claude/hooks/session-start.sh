@@ -11,7 +11,7 @@ fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}"
 
-# Python: FastAPI, httpx and ruff go into the system Python, which has no
+# Python: FastAPI, httpx, mypy and ruff go into the system Python, which has no
 # git-ignored folder to keep a marker in, so this runs every time (a few
 # seconds when everything is already installed).
 python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt

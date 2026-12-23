@@ -31,11 +31,16 @@ MAX_CASES = 100_000
 
 
 class ParamError(ValueError):
-    """Validation error with one message per field name."""
+    """Validation error with one message per field name; the name "" means the whole object."""
 
     def __init__(self, errors: dict[str, str]):
         self.errors = dict(errors)
-        super().__init__("; ".join(f"{name}: {message}" for name, message in self.errors.items()))
+        super().__init__("; ".join(f"{name}: {message}" if name else message for name, message in self.errors.items()))
+
+    def under(self, prefix: str) -> ParamError:
+        """The same errors, their field names below `prefix`."""
+
+        return ParamError({f"{prefix}.{name}" if name else prefix: message for name, message in self.errors.items()})
 
 
 BROKEN_CHARACTER = "broken character (half of a two-part Unicode character)"
@@ -318,6 +323,7 @@ def coerce(field: ParamField, value: Any) -> Any:
         raise ValueError("is required")
 
     kind = field.kind
+    number: float
     if kind == "int":
         number = _to_int(value)
         _check_range(field, number)
@@ -375,6 +381,9 @@ def parse_number_list(text: str, integer: bool) -> list[float | int]:
         match = _RANGE_RE.match(item)
         if match:
             start_text, stop_text, step_text = match.groups()
+            start: float
+            stop: float
+            step: float
             if integer:
                 start, stop = _to_int(start_text), _to_int(stop_text)
                 step = _to_int(step_text) if step_text else 1
@@ -458,6 +467,8 @@ def expand_params(
     """
 
     fields = tuple(fields)
+    if raw and not isinstance(raw, dict):
+        raise ParamError({"": "must be an object"})
     raw = dict(raw or {})
     known = {field.name for field in fields}
     unknown = [name for name in raw if name not in known]

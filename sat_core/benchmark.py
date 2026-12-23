@@ -176,10 +176,6 @@ def estimate_case(case: BenchmarkCase) -> dict[str, int] | None:
 # Request parsing
 # ---------------------------------------------------------------------------
 
-def _prefixed(prefix: str, error: ParamError) -> ParamError:
-    return ParamError({f"{prefix}.{name}": message for name, message in error.errors.items()})
-
-
 def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
     if not isinstance(raw_solvers, list) or not raw_solvers:
         raise ParamError({"solvers": "select at least one solver"})
@@ -196,7 +192,7 @@ def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
         try:
             options = spec.parse_options(raw.get("options"))
         except ParamError as exc:
-            raise _prefixed(f"solvers.{index}.options", exc) from None
+            raise exc.under(f"solvers.{index}.options") from None
         label = str(raw.get("label") or "").strip()
         refuse_broken_character(f"solvers.{index}.label", label)
         runs.append(SolverRun(spec.key, options, label))
@@ -246,7 +242,7 @@ def _parse_rules(raw_rules: Any) -> list[LimitRule]:
             raise ParamError({f"{prefix}.min_variables": "must be a whole number"}) from None
         if min_variables < 0:
             raise ParamError({f"{prefix}.min_variables": "must not be negative"})
-        seconds = raw.get("seconds")
+        seconds: Any = raw.get("seconds")
         if action == "cap":
             try:
                 seconds = float(seconds)
@@ -389,7 +385,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
             try:
                 expanded.append(spec.expand(own, validate))
             except ParamError as exc:
-                raise _prefixed(f"segments.{segment_index}", exc) from None
+                raise exc.under(f"segments.{segment_index}") from None
 
         def with_seed(spec: ProblemSpec, params: dict[str, Any]) -> dict[str, Any]:
             if spec.has_visible_seed(params) and params.get("seed") is None:
@@ -563,6 +559,7 @@ def limits_for(plan: BenchmarkPlan, solver: str, size_variables: int) -> tuple[b
             continue
         if rule.action == "skip":
             return True, timeout, rule.describe()
+        assert rule.seconds is not None  # parsing refuses a cap without a time
         if timeout is None or rule.seconds < timeout:
             timeout = rule.seconds
             applied.append(rule.describe())

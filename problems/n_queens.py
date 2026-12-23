@@ -47,8 +47,8 @@ def n_queens_clauses(size: int, amo_encoding: str = "pairwise") -> list[list[int
         clauses += at_most_one(cells, amo_encoding, helpers)
     for col in range(1, size + 1):
         clauses += at_most_one([n_queens_var(row, col, size) for row in range(1, size + 1)], amo_encoding, helpers)
-    for cells in diagonals(size):
-        clauses += at_most_one([n_queens_var(row, col, size) for row, col in cells], amo_encoding, helpers)
+    for diagonal in diagonals(size):
+        clauses += at_most_one([n_queens_var(row, col, size) for row, col in diagonal], amo_encoding, helpers)
     return clauses
 
 

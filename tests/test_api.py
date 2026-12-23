@@ -2509,6 +2509,81 @@ class StoredFormulaTests(ApiTestCase):
         rerun = self.client.post(f"/api/jobs/{job['id']}/rerun")
         self.assertEqual((rerun.status_code, list(rerun.json()["errors"])), (422, ["segments.0.cnf"]))
 
+    def test_every_reply_of_an_old_job_with_a_broken_character_works(self):
+        # #729: UTF-8 cannot encode a lone surrogate, so a reply sends it as the JSON escape \ud800.
+        cnf = {"name": "old.cnf", "text": "p cnf 1 1\n1 0\n"}
+        for broken in ({"text": "c \ud800\n" + cnf["text"]}, {"name": "old\ud800.cnf"}):
+            with self.subTest(broken=list(broken)):
+                job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": cnf}], "solvers": ["cdcl"]})
+                self.wait(job["id"])
+                manager = self.client.app.state.manager
+                deadline = time.monotonic() + 30
+                while manager.store.load_jobs()[-1]["status"] != "done" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                old = manager.store.load_request(job["id"])
+                old["segments"][0]["cnf"] = {**cnf, **broken}
+                manager.store.update_job(job["id"], request=old)
+                row = manager.row(manager.get(job["id"]), 0)
+                manager.store.add_row(job["id"], 0, {**row, "case_label": {**cnf, **broken}["name"]})
+                manager._load()
+
+                for path in ("", "/rows", "/rows/0/case", "/rows/0/cnf", "/export.csv"):
+                    response = self.client.get(f"/api/jobs/{job['id']}{path}")
+                    self.assertEqual(response.status_code, 200, path + response.text)
+                self.assertEqual(self.full_request(job["id"])["segments"][0]["cnf"], {**cnf, **broken})
+
+                body = {"jobs": [job["id"]], "files": list(export.EXPORT_CHOICES)}
+                estimate = self.client.post("/api/exports/estimate", json=body)
+                self.assertEqual(estimate.status_code, 200, estimate.text)
+                export_job = self.wait(self.submit("export", body)["id"])
+                self.assertEqual((export_job["status"], export_job["error"]), ("done", None))
+                archive = self.client.get(f"/api/jobs/{export_job['id']}/files/export.zip").content
+                with zipfile.ZipFile(io.BytesIO(archive)) as unpacked:
+                    [source] = json.loads(unpacked.read("manifest.json"))["benchmarks"]
+                self.assertEqual(source["request"]["segments"][0]["cnf"], {**cnf, **broken})
+
+    def test_a_manifest_import_blocks_only_the_benchmark_with_a_broken_character(self):
+        def entry(text):
+            request = {"problems": ["dimacs"], "segments": [{"cnf": {"name": "a.cnf", "text": text}}], "solvers": ["cdcl"]}
+            return {"label": "J1", "request": request}
+
+        manifest = {"format_version": EXPORT_FORMAT_VERSION, "benchmarks": [entry("c \ud800\np cnf 1 1\n1 0\n"), entry("p cnf 1 1\n1 0\n")]}
+        response = self.client.post("/api/benchmarks/manifest", content=json.dumps(manifest), headers={"content-type": "application/json"})
+        self.assertEqual(response.status_code, 200, response.text)
+        broken, good = response.json()["benchmarks"]
+        self.assertIn("line 1: broken character", broken["blocked"])
+        self.assertIsNone(good["blocked"])
+
+    def test_a_validation_message_that_quotes_a_broken_character_is_a_422(self):
+        for request, field in (({"problem": "dimacs", "solver": "\ud800"}, "solver"), ({"problem": "dimacs", "params": {"\ud800": 1}}, "\ud800")):
+            with self.subTest(field=ascii(field)):
+                body = json.dumps({"kind": "solve", "request": request})
+                response = self.client.post("/api/jobs", content=body, headers={"content-type": "application/json"})
+                self.assertEqual((response.status_code, list(response.json()["errors"])), (422, [field]))
+
+    def test_an_error_reply_that_quotes_a_broken_character_keeps_its_status(self):
+        response = self.client.post("/api/jobs", content=json.dumps({"kind": "\ud800"}), headers={"content-type": "application/json"})
+        self.assertEqual((response.status_code, response.json()["detail"][0]["loc"]), (422, ["body", "kind"]))
+        # An old job with such a file name, whose formula file is gone.
+        cnf = {"name": "old\ud800.cnf", "text_length": 9, "file": "0.cnf"}
+        manager = self.client.app.state.manager
+        job_id = manager.store.insert_job(
+            {"kind": "solve", "title": "old", "status": "done", "request": {"problem": "dimacs", "params": {"cnf": cnf}, "solver": "cdcl"}}
+        )
+        manager._load()
+        response = self.client.get(f"/api/jobs/{job_id}/request")
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("old\ud800.cnf", response.json()["detail"])
+        self.assertEqual(self.client.get("/api/jobs/999").json(), {"detail": "Job 999 not found"})
+        self.assertEqual(self.client.put("/api/jobs").headers["allow"], "GET")
+
+    def test_a_number_json_cannot_hold_is_null_in_a_reply(self):
+        job_id = self.client.app.state.manager.store.insert_job(
+            {"kind": "solve", "title": "old", "status": "done", "request": {"problem": "dimacs", "x": float("inf"), "y": "\ud800"}}
+        )
+        self.client.app.state.manager._load()
+        self.assertEqual(self.full_request(job_id), {"problem": "dimacs", "x": None, "y": "\ud800"})
+
     def test_a_job_saved_with_its_text_in_the_database_still_edits_and_reruns(self):
         # Jobs saved before #255 keep their text in the request; nothing moves them.
         text = "c old layout\np cnf 2 1\n1 2 0\n"

@@ -737,9 +737,17 @@ def _write_cnf_files(
     return mismatches
 
 
+def _utf8(text: str) -> bytes:
+    """UTF-8 with a lone surrogate, which an old job's formula can hold (#729), as \\ud800: in JSON, its escape."""
+
+    return text.encode("utf-8", "backslashreplace")
+
+
 def _write_text(archive: zipfile.ZipFile, name: str, write: Callable[[TextIO], None]) -> None:
     # The size of an entry is not known before it is written; without zip64 one over 2 GiB fails at close.
-    with archive.open(name, "w", force_zip64=True) as entry, io.TextIOWrapper(entry, encoding="utf-8", newline="") as out:
+    with archive.open(name, "w", force_zip64=True) as entry, io.TextIOWrapper(
+        entry, encoding="utf-8", errors="backslashreplace", newline=""
+    ) as out:
         write(out)
 
 
@@ -833,7 +841,7 @@ def write_export_zip(
                 ],
                 "mismatched_cases": mismatches,
             }
-            archive.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            archive.writestr("manifest.json", _utf8(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"))
         return manifest
     except _Stopped:
         path.unlink(missing_ok=True)
@@ -874,8 +882,8 @@ def _csv_size(
     out = io.StringIO(newline="")
     write(out, [{**row, "params": {name: row.get("params", {}).get(name, "") for name in names}} for row in sample])
     text = out.getvalue()
-    header = len(text.split("\n", 1)[0].encode("utf-8")) + 1
-    return header + round((len(text.encode("utf-8")) - header) / len(sample) * count)
+    header = len(_utf8(text.split("\n", 1)[0])) + 1
+    return header + round((len(_utf8(text)) - header) / len(sample) * count)
 
 
 def _snapshot_size(kind: str, **fields: Any) -> int:
@@ -1005,7 +1013,7 @@ def estimate_export(
     }
 
     def pretty(value: Any) -> int:
-        return len((json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        return len(_utf8(json.dumps(value, indent=2, ensure_ascii=False) + "\n"))
 
     shell = {
         "format_version": EXPORT_FORMAT_VERSION,

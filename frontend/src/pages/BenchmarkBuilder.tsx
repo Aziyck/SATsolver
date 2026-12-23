@@ -143,7 +143,10 @@ export default function BenchmarkBuilder() {
             </Menu.Target>
             <Menu.Dropdown>
               {catalog.presets.map((preset) => (
-                <Menu.Item key={preset.key} onClick={() => setDraft({ ...draftFromRequest(catalog, preset.request), title: preset.title })}>
+                <Menu.Item key={preset.key} onClick={() => {
+                    setSubmitErrors({});
+                    setDraft({ ...draftFromRequest(catalog, preset.request), title: preset.title });
+                  }}>
                   <Text size="sm" fw={600}>
                     {preset.title}
                   </Text>
@@ -240,7 +243,7 @@ export default function BenchmarkBuilder() {
           <Stack gap="md">
             <Card>
               <Stack gap="sm">
-                <TextInput label="Name" placeholder="Optional, e.g. 'Phase transition, n=50'" value={draft.title} onChange={(event) => update({ title: event.currentTarget.value })} />
+                <TextInput label="Name" placeholder="Optional, e.g. 'Phase transition, n=50'" value={draft.title} onChange={(event) => update({ title: event.currentTarget.value })} error={errors.title} />
                 <ProblemChooser catalog={catalog} draft={draft} onChange={update} error={errors.problems} />
               </Stack>
             </Card>
@@ -534,6 +537,7 @@ function SolversCard({
                     value={entry.label}
                     onChange={(event) => setEntry({ label: event.currentTarget.value })}
                     aria-label="Solver label"
+                    error={errors[`solvers.${index}.label`]}
                   />
                 </Group>
                 <Group gap={4} wrap="nowrap">

@@ -28,3 +28,12 @@ it("says in a solver entry that a blank random seed comes from the benchmark see
   renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], seeded]] });
   expect(screen.getByRole("textbox", { name: "Random seed" })).toHaveProperty("placeholder", "from the benchmark seed");
 });
+
+it("marks the name and the solver label that the server refused (#731)", async () => {
+  const errors = { title: "broken character in the name", "solvers.0.label": "broken character in the label" };
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ message: "refused", errors }), { status: 422 }));
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]] });
+  expect(await screen.findByText("broken character in the label")).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Solver label" }).getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("textbox", { name: "Name" }).getAttribute("aria-invalid")).toBe("true");
+});

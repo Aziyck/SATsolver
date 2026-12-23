@@ -44,6 +44,9 @@ class ClaimRuleTests(unittest.TestCase):
     def test_the_next_item_comes_from_a_fresh_list(self):
         for path in WRITE_PR:
             self.assertIn("Read the open issues again just before you name it", words(path), path)
+        # A list without labels cannot show a claim.
+        for path in (RULE, "docs/guide/github.md", ".claude/skills/do-item/SKILL.md"):
+            self.assertIn('\\(.title) [\\([.labels[].name] | join(", "))]', words(path), path)
 
 
 if __name__ == "__main__":

@@ -49,7 +49,8 @@ by where it ran. Never read a transcript whole.
   body has it only sometimes. Take the IDs from the commits:
   `gh api "repos/{owner}/{repo}/pulls/<n>/commits?per_page=100" --jq '[.[].commit.message | scan("session_[A-Za-z0-9]+")] | unique | .[]'`.
   When the commits lack the line, take the ID from the claim comment on the
-  item's issue: it starts `**Claude:** Working on this:`.
+  item's issue (`**Claude:** Working on this:`) that names the pull request's
+  branch. `local session` there means a local transcript.
   One page of `list_events` is far too large for this session: do not call
   it yourself. Start one background `Agent` per session ID, up to seven at
   once, with `model: "haiku"` and this prompt (fill in the ID):

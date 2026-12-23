@@ -145,8 +145,9 @@ in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
 - **Stop at `needs-decision`** and at anything the item does not settle that
   the owner would want a say in; ask instead of choosing silently.
 - **Claims.** Claim an item before you work on it, also outside the skills
-  ([how](docs/plans/README.md#claims)). An item with the `in progress` label
-  belongs to another session: do not start it, and do not suggest it.
+  ([how](docs/plans/README.md#claims)). An item that another
+  session claimed (`in progress` label) is not free: do not start it, and do
+  not suggest it.
 - **Branches.** A change that touches code, tests, CI or dependencies is made
   on a branch (in a Claude Code cloud session: the branch the session was
   given), one item or a few small related items per branch, and reaches

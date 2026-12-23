@@ -74,33 +74,41 @@ commits the header change. When that run fails (its log says why),
 `/write-plan issues <name>` does the same by hand.
 
 To list the open issues:
-`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'`.
+`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'`.
 
 ## Claims
 
 A session **claims** its item, so that no other session picks it or suggests
-it to the owner. An item with the `in progress` label is claimed.
+it to the owner. An item with the `in progress` label is claimed. The newest
+claim comment says by whom.
 
-- **Claim** the item after the pick and before any work. Add the label, then
-  post the comment. A session without a link writes `local session`.
+- **Claim** the item after the pick and before any work. Read its labels again
+  first: another session may have claimed it since the pick. Then add the
+  label and post the comment, with the footer when the session's instructions
+  give one. A session without a link writes `local session`. Codex starts the
+  comment with `**Codex:**`.
 
   ```bash
   gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=in progress"
   gh api repos/{owner}/{repo}/issues/N/comments -f body='**Claude:** Working on this: <session link>, branch `<branch>`.'
   ```
 
-- **An item another session claimed** stays with that session. When the owner
-  names such an item, show the claim comment and its date, and ask whether to
-  take the item over. After a yes, post your own claim comment.
-- **Keep** the claim while you wait for the owner, for CI or for the merge.
-  The merge closes the issue, so a finished item needs no release.
-- **Release** the item when you stop and no pull request of yours is left to
-  merge: the owner drops the item, you hand it over, or its pull request is
-  closed without a merge.
+- **Your own claim** names your session link or your branch. Go on with the
+  item.
+- **Another session's claim** stays with that session. When the owner names
+  such an item, show the claim comment and its date, and ask whether to take
+  the item over. After a yes, post your own claim comment.
+- **Keep** the claim while you wait for the owner, for CI or for the merge,
+  and when you name `/do-item-hard` with the work still in your tree. The
+  merge closes the issue, so a finished item needs no release.
+- **Release** the item when the work ends without a merge: the owner drops it,
+  its pull request is closed unmerged, three attempts failed, or no red loop
+  can be built. Do it only when the newest claim is your own.
   `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/in%20progress"`
 
 A claim does not expire. A session that died keeps its claim until the owner
-lets another session take the item over.
+lets another session take the item over. A claim from before the issue was
+last closed does not count: remove the label from a reopened issue.
 
 ## Closing a plan
 
@@ -248,7 +256,7 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   costs more than an open issue. Keep the work in the tree; in a cloud session,
   commit it and push the branch. Write each attempt, how it failed and the
   branch in a signed comment on the issue, because the next session reads only
-  the issue. Report the same to the owner. What comes next depends on the
+  the issue. Release the claim ("Claims"). Report the same to the owner. What comes next depends on the
   difficulty:
   - easy or medium: it was rated too low. Swap the label to hard, start the
     comment with `Re-rated <date>: three failed attempts`, and name

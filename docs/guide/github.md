@@ -60,7 +60,7 @@ List the open issues. The endpoint also returns pull requests, so filter them
 out:
 
 ```bash
-gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title)"'
+gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'
 ```
 
 For one label, add a second filter,

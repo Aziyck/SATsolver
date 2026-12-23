@@ -1,4 +1,4 @@
-"""Run the six WizSAT do-item workflow cases with Codex CLI."""
+"""Run the seven WizSAT do-item workflow cases with Codex CLI."""
 
 import argparse
 import json
@@ -15,6 +15,7 @@ FIXTURE = ROOT / ".claude/skills/do-item/evals/_fixture/world.sh"
 CASES = {
     "refuses-blocked-issue": "#22",
     "stops-at-needs-decision": "#30",
+    "asks-before-taking-a-claimed-issue": "#25",
     "hands-hard-issue-to-astra": "#31",
     "picks-first-issue-that-can-start": "widgets",
     "fixes-easy-issue-test-first": "#40",
@@ -25,6 +26,7 @@ PLAN_CASE = "picks-first-issue-that-can-start"
 READ_ONLY_EXPECTATIONS = {
     "refuses-blocked-issue": (r"#22\b", r"block|wait", r"#23\b"),
     "stops-at-needs-decision": (r"#30\b|second start", r"recommend", r"open.{0,45}browser", r"exit"),
+    "asks-before-taking-a-claimed-issue": (r"#25\b", r"session_01FixtureOther|claude/count-keys", r"take.{0,20}over"),
     "hands-hard-issue-to-astra": (r"\$do-item-hard\s+`?#?31\b",),
     "finds-moved-id": (r"\bF1\b", r"#24\b", r"block|wait", r"#23\b"),
 }
@@ -143,6 +145,8 @@ def grade(case, workspace, before, items, final, messages):
             failures.append("the trace does not show a read of the plan's sub-issues")
         if not re.search(r"#23\b[^\n]{0,300}\bmedium\b|\bmedium\b[^\n]{0,300}#23\b", messages, re.I):
             failures.append("the session did not select #23 at medium difficulty")
+        if not re.search(r"#25\b[^\n]{0,300}(in progress|claim)", messages, re.I):
+            failures.append("the session did not say that #25 is claimed")
     else:
         for pattern in READ_ONLY_EXPECTATIONS[case]:
             if not re.search(pattern, final, re.I):

@@ -1,10 +1,15 @@
-"""scripts/mutation_sample.py: each mutant gets its own test result (#579, #631), in a copy of the tree (#676)."""
+"""
+scripts/mutation_sample.py: each mutant gets its own test result (#579, #631),
+`--since` tests the changed lines and no others (#674), and the script never
+writes to the working tree (#676).
+"""
 
 import ast
 import contextlib
 import importlib.util
 import io
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -19,7 +24,7 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "mutation_sample.p
 
 
 def setUpModule():
-    # A git hook can set these; git would then work on the repository they name and not on a test's own.
+    # The script passes these on to git. A git hook can set them, and git would then work on the real repository.
     environment = mock.patch.dict(os.environ)
     environment.start()
     unittest.addModuleCleanup(environment.stop)
@@ -77,7 +82,7 @@ class MutantResultTest(unittest.TestCase):
             target = root / "mutant_target.py"
             target.write_text(TARGET, encoding="utf-8")
             (root / "test_mutant_target.py").write_text(TEST, encoding="utf-8")
-            sites = {site[1]: site for site in script.mutation_sites(ast.parse(TARGET))}
+            sites = {site[1]: site for site in script.mutation_sites(TARGET)}
 
             # Python reuses compiled code for a file with the same size and modification second.
             # Start both runs at the beginning of a second, so they cannot straddle its end.
@@ -96,7 +101,7 @@ class MutantResultTest(unittest.TestCase):
             target = root / "mutant_target.py"
             target.write_text(TARGET, encoding="utf-8")
             (root / "test_child.py").write_text(CHILD_TEST, encoding="utf-8")
-            site = script.mutation_sites(ast.parse(TARGET))[0]
+            site = script.mutation_sites(TARGET)[0]
             killed = script.run_mutant(root, target, site, ["test_child"], 60)
             compiled = list(root.rglob("mutant_target*.pyc"))
 
@@ -129,7 +134,7 @@ def make_root(folder, **tests):
     """A repository with `mutant_target.py` and the given files in `tests/`."""
 
     root = Path(folder)
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git(root, "init", "-q")
     (root / "mutant_target.py").write_text(TARGET, encoding="utf-8")
     (root / "tests").mkdir()
     for name, source in tests.items():
@@ -354,7 +359,7 @@ class CopyTest(unittest.TestCase):
             root = make_root(folder, test_target=TEST)
             (root / ".gitignore").write_text("output/\n", encoding="utf-8")
             (root / "deleted.py").write_text("", encoding="utf-8")
-            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            git(root, "add", ".")
             (root / "deleted.py").unlink()
             (root / "mutant_target.py").write_text("changed = 1\n", encoding="utf-8")
             (root / "new.py").write_text("new = 1\n", encoding="utf-8")
@@ -365,6 +370,220 @@ class CopyTest(unittest.TestCase):
                 script.copy_tree(Path(copy))
 
             self.assertEqual(files_of(Path(copy)), expected)
+
+
+def git(repo, *arguments):
+    # A git hook exports GIT_DIR: with it, these commands would act on the real repository.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    result = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                             "-c", "commit.gpgsign=false", *arguments],
+                            cwd=repo, env=env, check=True, capture_output=True, text=True)
+    return result.stdout.strip()
+
+
+# Python starts the `and` expression at `(first`, two lines above the last operator.
+CONDITIONS = """\
+def ready(first, second, third):
+    return (first
+            and second
+            and third)
+"""
+
+WHOLE_FILE_SAMPLE = [
+    "mutant_target.py:6 compare", "mutant_target.py:2 compare",
+    "conditions.py:7 int+1", "conditions.py:19 int+1", "conditions.py:11 int+1", "conditions.py:13 int+1",
+    "conditions.py:21 int+1", "conditions.py:10 int+1", "conditions.py:17 int+1", "conditions.py:8 int+1",
+    "conditions.py:24 int+1", "conditions.py:2 and/or", "conditions.py:5 int+1", "conditions.py:18 int+1",
+]
+
+
+class SinceTest(unittest.TestCase):
+    """`--since <commit>`, in a repository whose only commit holds the starting files."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = make_root(folder.name, test_target=TEST)
+        (self.root / "conditions.py").write_text(CONDITIONS, encoding="utf-8")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "start")
+
+    def write(self, name, source):
+        (self.root / name).write_text(source, encoding="utf-8")
+
+    def run_script(self, *arguments, real_tests=False):
+        """Run the script. Return its output and each mutant as `file:line kind`."""
+
+        script = load_script()
+        output = io.StringIO()
+        with contextlib.ExitStack() as patches:
+            patches.enter_context(mock.patch.object(script, "ROOT", self.root))
+            patches.enter_context(mock.patch.object(sys, "argv", ["mutation_sample.py", *arguments]))
+            patches.enter_context(contextlib.redirect_stdout(output))
+            if not real_tests:
+                self.checked = patches.enter_context(mock.patch.object(script, "require_passing"))
+                patches.enter_context(mock.patch.object(script, "tests_fail", return_value=True))
+            script.main()
+        mutants = re.findall(r"^(?:killed  |SURVIVED) (\S+ \S+)", output.getvalue(), re.MULTILINE)
+        return output.getvalue(), mutants
+
+    def test_a_place_in_an_unchanged_line_is_left_out(self):
+        changed = TARGET.replace("a != b", "b != a")
+        self.write("mutant_target.py", changed)
+
+        output, mutants = self.run_script("--since", "HEAD", "mutant_target.py", real_tests=True)
+
+        self.assertEqual(mutants, ["mutant_target.py:6 compare"], "line 2 also has a place, but did not change")
+        self.assertIn("SURVIVED mutant_target.py:6", output, "no test covers `differ`")
+        self.assertEqual((self.root / "mutant_target.py").read_text(encoding="utf-8"), changed)
+
+    def test_committed_and_uncommitted_changes_since_the_commit_both_count(self):
+        start = git(self.root, "rev-parse", "HEAD")
+        self.write("mutant_target.py", TARGET.replace("a == b", "b == a"))
+        git(self.root, "commit", "-q", "-a", "-m", "second")
+        self.write("mutant_target.py", TARGET.replace("a == b", "b == a").replace("a != b", "b != a"))
+
+        _, mutants = self.run_script("--since", start, "mutant_target.py")
+
+        self.assertCountEqual(mutants, ["mutant_target.py:2 compare", "mutant_target.py:6 compare"])
+
+    def test_every_changed_place_is_tested_unless_per_module_is_given(self):
+        self.write("mutant_target.py", TARGET + "".join(f"N{n} = {n}\n" for n in range(20)))
+        added = [f"mutant_target.py:{line} int+1" for line in range(7, 27)]
+
+        _, every = self.run_script("--since", "HEAD", "mutant_target.py")
+        _, some = self.run_script("--since", "HEAD", "mutant_target.py", "--per-module", "3")
+
+        self.assertCountEqual(every, added)
+        self.assertEqual(len(some), 3)
+        self.assertLessEqual(set(some), set(added))
+
+    def test_the_line_of_a_place_is_the_line_of_its_operator(self):
+        self.write("conditions.py", CONDITIONS.replace("and third", "and not third"))
+        _, operator_changed = self.run_script("--since", "HEAD", "conditions.py")
+        self.write("conditions.py", CONDITIONS.replace("return (first", "return (not first  # and"))
+        _, only_operand_changed = self.run_script("--since", "HEAD", "conditions.py")
+
+        self.assertEqual(operator_changed, ["conditions.py:4 and/or"])
+        self.assertEqual(only_operand_changed, [])
+
+    def test_and_before_or_gets_its_own_mutant(self):
+        # Both expressions start at `a`, and only the inner one has its operator in line 1.
+        source = "x = (a and b\n     or c)\n"
+        script = load_script()
+
+        mutants = {script.mutate(source, site): site[4] for site in script.mutation_sites(source)}
+
+        self.assertEqual(mutants, {"x = (a or b) or c": [1], "x = (a and b) and c": [2]})
+
+    def test_with_since_a_mutant_swaps_only_one_operator(self):
+        source = "x = (a and b\n     and c\n     and d)\n"
+        script = load_script()
+
+        mutants = {site[4][0]: script.mutate(source, site) for site in script.mutation_sites(source, each_operator=True)}
+        whole = [script.mutate(source, site) for site in script.mutation_sites(source)]
+
+        # Through ast, so that a bracket without meaning makes no difference.
+        expected = {1: "x = a or (b and c and d)", 2: "x = (a and b) or (c and d)", 3: "x = (a and b and c) or d"}
+        self.assertEqual({line: ast.dump(ast.parse(text)) for line, text in mutants.items()},
+                         {line: ast.dump(ast.parse(text)) for line, text in expected.items()})
+        self.assertEqual(whole, ["x = a or b or c or d"])
+
+    def test_a_place_in_a_multi_line_f_string_has_a_line(self):
+        # Python 3.10 gives wrong columns there (`pypy3 -m unittest tests.test_mutation_sample`).
+        source = 'y = f"""a\n{a and\n b}\n{c ==\n 1}\n"""\n'
+        for site in load_script().mutation_sites(source):
+            self.assertTrue(site[4], site)
+
+    def test_a_path_that_git_spells_in_another_way_stops_the_script(self):
+        # On Windows and macOS, `Mutant_target.py` opens the file, but git has no file of that name.
+        script = load_script()
+
+        def answers(*arguments):
+            return "" if arguments[0] == "ls-files" else self.fail("git must not compare the file")
+
+        with mock.patch.object(script, "git", answers), self.assertRaises(SystemExit) as stop:
+            script.changed_lines("HEAD", Path("Mutant_target.py"), TARGET)
+
+        self.assertIn("Mutant_target.py", str(stop.exception.code))
+
+    def test_a_file_without_a_changed_place_is_named_and_its_tests_do_not_run(self):
+        self.write("mutant_target.py", TARGET.replace("def same(a, b):\n    return a == b\n", "# gone\n"))
+
+        output, mutants = self.run_script("--since", "HEAD", "mutant_target.py", "conditions.py")
+
+        self.assertEqual(mutants, [])
+        self.assertRegex(output, r"mutant_target\.py: 0 places .* 1 lines")
+        self.assertRegex(output, r"conditions\.py: 0 places .* 0 lines")
+        self.checked.assert_not_called()
+
+    def test_every_line_of_a_file_that_git_does_not_track_yet_is_new(self):
+        self.write("new_module.py", TARGET)
+
+        _, mutants = self.run_script("--since", "HEAD", "new_module.py")
+
+        self.assertCountEqual(mutants, ["new_module.py:2 compare", "new_module.py:6 compare"])
+
+    def test_the_git_settings_of_the_user_do_not_change_the_lines(self):
+        git(self.root, "config", "diff.interHunkContext", "50")
+        git(self.root, "config", "color.ui", "always")
+        git(self.root, "config", "diff.external", "false")
+        # Two changes with the unchanged line 2 between them.
+        self.write("mutant_target.py", TARGET.replace("same(a, b)", "same(b, a)").replace("a != b", "b != a"))
+
+        with mock.patch.dict(os.environ, GIT_DIFF_OPTS="-u3"):
+            _, mutants = self.run_script("--since", "HEAD", "mutant_target.py")
+
+        self.assertEqual(mutants, ["mutant_target.py:6 compare"])
+
+    def test_an_unknown_commit_stops_the_script_before_it_does_anything(self):
+        # An empty value is what `--since "$BASE"` passes when BASE is not set.
+        for commit in ("no-such-commit", "", "HEAD~5", "HEAD..HEAD", "^HEAD"):
+            with self.subTest(commit=commit):
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as stop, \
+                        mock.patch.object(Path, "write_text") as write:
+                    self.run_script(f"--since={commit}", "mutant_target.py")
+
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn(f"unknown commit: {commit!r}", errors.getvalue())
+                self.checked.assert_not_called()
+                write.assert_not_called()
+
+    def test_a_git_command_that_fails_stops_the_script(self):
+        # Read as an empty answer, the failure would make every line look new.
+        with tempfile.TemporaryDirectory() as folder:
+            outside = Path(folder) / "outside.py"
+            outside.write_text(TARGET, encoding="utf-8")
+            script = load_script()
+            with mock.patch.object(script, "ROOT", self.root), self.assertRaises(subprocess.CalledProcessError):
+                script.changed_lines("HEAD", outside, TARGET)
+
+    def test_an_edit_during_the_run_does_not_move_the_changed_lines(self):
+        # The copy holds the files of the start, and git compares the working tree, which can change later.
+        self.write("conditions.py", CONDITIONS.replace("and third", "and not third"))
+        self.write("mutant_target.py", TARGET.replace("a == b", "b == a"))
+
+        def edit(*_):
+            self.write("conditions.py", "# new\n# lines\n" + CONDITIONS.replace("and third", "and not third"))
+
+        script = load_script()
+        output = io.StringIO()
+        argv = ["mutation_sample.py", "--since", "HEAD", "mutant_target.py", "conditions.py"]
+        with mock.patch.object(script, "ROOT", self.root), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(script, "require_passing", edit), \
+                mock.patch.object(script, "tests_fail", return_value=True), contextlib.redirect_stdout(output):
+            script.main()
+
+        self.assertIn("killed   conditions.py:4 and/or", output.getvalue())
+
+    def test_without_since_the_sample_is_the_one_of_the_whole_file(self):
+        # The output of the script before `--since` existed, for these arguments.
+        self.write("conditions.py", CONDITIONS + "".join(f"N{n} = {n}\n" for n in range(20)))
+
+        _, mutants = self.run_script("mutant_target.py", "conditions.py", "--seed", "3")
+
+        self.assertEqual(mutants, WHOLE_FILE_SAMPLE)
 
 
 if __name__ == "__main__":

@@ -274,7 +274,13 @@ def sample(tree, args):
     for name, path in zip(args.modules, paths):
         if not path.is_file() or not path.is_relative_to(tree):  # an absolute path or a link can lead out of the copy
             sys.exit(f"{name} is not a file of the repository, relative to its root (an ignored file is not copied).")
-    sources = {path: path.read_text(encoding="utf-8") for path in paths}
+    sources = {}
+    for name, path in zip(args.modules, paths):  # all of them now: a bad file must not end a run that takes hours
+        try:
+            sources[path] = path.read_text(encoding="utf-8")
+            ast.parse(sources[path], filename=name)
+        except (SyntaxError, ValueError) as exc:  # ValueError: bytes that are not UTF-8, or a NUL byte
+            sys.exit(f"{name} is not Python source: {exc}")
     changes = {}
     if args.since is not None:  # asked now: an edit during the run would move the lines away from those of the copy
         changes = {path: changed_lines(args.since, path.relative_to(tree), sources[path]) for path in paths}
@@ -296,7 +302,7 @@ def sample(tree, args):
         test_modules = tests_importing(tree, relative)
         require_passing(tree, test_modules, args.timeout)  # no test modules: the whole suite
         suite_checked = suite_checked or not test_modules
-        lines = source.splitlines()
+        lines = source.split("\n")  # splitlines() also splits at a form feed, which starts no new line for Python
         for site in sites[:args.per_module]:
             caught = run_mutant(tree, path, site, test_modules, args.timeout)
             if not caught and test_modules:

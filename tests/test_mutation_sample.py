@@ -351,6 +351,28 @@ class WorkingTreeTest(unittest.TestCase):
                 self.assertEqual(output, "", "a wrong name must stop the script before any mutant runs")
         self.assertEqual(files_of(root), before)
 
+    def test_a_file_that_is_not_python_stops_the_script_before_any_test(self):
+        root = self.make_root(test_target=TEST)
+        # Text, a NUL byte (ValueError on Python 3.10) and bytes that are not UTF-8.
+        for name, data in {"notes.md": b"# Some notes\n\nNot code.\n", "nul.py": b"x = 1\0\n", "latin.py": b"x = '\xe9'\n"}.items():
+            (root / name).write_bytes(data)
+            with self.subTest(name):
+                process = self.start(root, "mutant_target.py", name)
+                output, errors = process.communicate(timeout=60)
+                self.assertEqual(process.returncode, 1)
+                self.assertIn(f"{name} is not Python source", errors)
+                self.assertNotIn("Traceback", errors)
+                self.assertEqual(output, "", "a file that is not Python must stop the script before any mutant runs")
+
+    def test_a_mutant_after_a_form_feed_is_printed_with_its_own_line(self):
+        # str.splitlines() also ends a line at a form feed; Python and git do not.
+        root = self.make_root(test_target=TEST)
+        (root / "mutant_target.py").write_text("\f\n" + TARGET, encoding="utf-8")
+
+        output = self.run_to_end(root)
+
+        self.assertRegex(output, r"killed +mutant_target\.py:3 compare +return a == b\n")
+
 
 class CopyTest(unittest.TestCase):
     def test_the_copy_holds_uncommitted_and_untracked_files_but_no_ignored_ones(self):

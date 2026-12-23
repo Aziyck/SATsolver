@@ -27,8 +27,8 @@ head. The comment reaches a subscribed session as a pull request event. The
 close step of `do-item` says what to do with it.
 
 **Expire claims.** `scripts/expire_claims.py` decides by the last activity: the
-newest claim, the last commit on the claim's branch, and an open pull request
-from it. `LIMIT` in the script is the time without activity, 2 days. The log
+newest claim, the last pushed commit on the claim's branch, and an open pull
+request from that branch or with `Fixes #N` for the item. `LIMIT` in the script is the time without activity, 2 days. The log
 names each claim that it kept, with the reason, or removed. GitHub stops the
 schedule of a public repository after 60 days without activity in it; the
 Actions tab switches it on again.

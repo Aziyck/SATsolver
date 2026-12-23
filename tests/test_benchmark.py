@@ -266,6 +266,23 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(limits_for(plan, "dpll", 200)[:2], (False, 10))
         self.assertEqual(limits_for(plan, "walksat", 100)[:2], (False, 1))
 
+    def test_the_heuristics_preset_repeats_its_random_entry_with_new_seeds(self):
+        preset = get_preset("cdcl_heuristics")
+        plan = parse_request(preset.request)
+        self.assertEqual((len(plan.cases), plan.total_runs), (50, 200))
+        self.assertEqual(
+            {(case.params["seed"], case.repeat) for case in plan.cases},
+            {(seed, repeat) for seed in range(1, 11) for repeat in range(1, 6)},
+        )
+
+        # One of its formulas is enough to see the seeds.
+        rows = run_benchmark(parse_request({**preset.request, "segments": [{**preset.request["segments"][0], "seed": 1}]}))
+        random_rows = [row for row in rows if row.solver_label == "CDCL random"]
+        self.assertEqual([row.repeat for row in random_rows], [1, 2, 3, 4, 5])
+        self.assertEqual(random_rows[0].solver_seed, 1)
+        self.assertEqual(len({row.solver_seed for row in random_rows}), 5)
+        self.assertEqual(len({row.cnf_sha256 for row in random_rows}), 1)
+
     def test_encoding_presets_compare_every_encoding_with_every_solver(self):
         keys = [
             f"encodings_{name}_{kind}"

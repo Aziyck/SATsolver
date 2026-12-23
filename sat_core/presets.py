@@ -150,7 +150,8 @@ PRESETS: list[BenchmarkPreset] = [
                 {"solver": "cdcl", "options": {"branching": "dlis"}, "label": "CDCL DLIS"},
                 {"solver": "cdcl", "options": {"branching": "random", "random_seed": 1}, "label": "CDCL random"},
             ],
-            "repeats": 1,
+            # One random search can be lucky or unlucky; each repeat gives CDCL random a new solver seed.
+            "repeats": 5,
             "timeout": 30,
             "rules": [DPLL_FALLBACK_RULE],
             "seed": 1,

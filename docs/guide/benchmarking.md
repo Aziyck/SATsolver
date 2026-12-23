@@ -250,12 +250,17 @@ ratio** to see the SAT share fall from almost 100% to almost 0% around 4.26,
 and the median time (or conflicts) to see the easy-hard-easy peak at the same
 place.
 
-### CDCL branching heuristics (10 cases, 40 runs)
+### CDCL branching heuristics (50 cases, 200 runs)
 
 Ten random formulas with n = 60 at ratio 4.26, each solved by CDCL with VSIDS,
 MOMS, DLIS and random branching, labelled `CDCL VSIDS`, `CDCL MOMS`, ... so
 charts show one line per heuristic. (Entries without a label are named after
 their options, such as `CDCL (branching=DLIS)`.)
+
+This preset runs 5 repeats, because one random search can be lucky or unlucky.
+`CDCL random` uses solver seed 1 for repeat 1 and a derived seed for each later
+repeat. The other three entries make the same search in every repeat, so for
+them the repeats only give a steadier time.
 
 ### Graph suite: Clique vs Independent Set (120 cases)
 

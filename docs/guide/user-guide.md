@@ -258,7 +258,7 @@ builder, where you can change anything before starting.
 | Random 3-SAT B: Forced UNSAT | CDCL vs DPLL proving UNSAT (100 cases) |
 | Random 3-SAT C: Mixed SAT/UNSAT | ratio 4.25, 30%/50%/70% satisfiable, seeds 1..30 (270 cases) |
 | Random 3-SAT phase transition | SAT share and time against the ratio, 3 to 6 |
-| CDCL branching heuristics | VSIDS, most frequent, MOMS and DLIS on the same formulas |
+| CDCL branching heuristics | VSIDS, MOMS, DLIS and random on the same formulas, 5 repeats (50 cases) |
 | Graph suite: Clique vs Independent Set | both problems on the same random graphs |
 | 3-coloring threshold | 3-colorability of G(n,d) graphs as the average degree grows |
 | Sudoku sizes | generated puzzles of growing size, CDCL vs DPLL |

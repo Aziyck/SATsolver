@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Drawer, Group, Loader, Paper, Stack, Text } from 
 import { IconDownload, IconInfoCircle, IconWand } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
 import { entryForRow } from "../lib/benchmark";
 import { downloadBlob } from "../lib/download";
@@ -24,10 +24,13 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
     queryFn: () => api.rowCase(sourceJob, row!.index),
     enabled: row !== null,
     staleTime: Infinity,
-    retry: false, // a refused row stays refused: show the reason at once
+    // A refused row stays refused: show the reason at once. Any other failure gets the app's one retry.
+    retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
   });
   const problem = catalog.problems.find((item) => item.key === row?.problem);
   const solverSpec = catalog.solvers.find((item) => item.key === row?.solver);
+  // The run's own seed, under the name that the solver gives its seed option.
+  const usedSeed = Object.fromEntries((solverSpec?.fields ?? []).filter((field) => field.kind === "seed").map((field) => [field.name, row?.solver_seed]));
   const entry = row && own ? entryForRow(request, row.index) : undefined;
 
   return (
@@ -91,7 +94,7 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
                   // A row without the key is from before runs had a solver seed (ADR 0019): a blank seed was random then.
                   spec={row.solver_seed === undefined ? solverSpec : { ...solverSpec, fields: benchmarkFields(solverSpec.fields) }}
                   options={entry.options}
-                  used={{ random_seed: row.solver_seed }}
+                  used={usedSeed}
                 />
               ) : (
                 <Text size="sm" c="dimmed">

@@ -135,6 +135,26 @@ class SizeEstimateCase(unittest.TestCase):
         self.assertGreater(by_name(two)["runs.csv"]["bytes"], 1.5 * by_name(one)["runs.csv"]["bytes"])
         self.assertEqual(by_name(two)["instances.csv"]["bytes"], by_name(one)["instances.csv"]["bytes"])
 
+    def test_a_row_made_under_the_old_repeat_rule_adds_no_cnf_file(self):
+        # The zip does not rebuild the case of such a row, so it has no file for it.
+        old = source(1)
+        for row in old.rows:
+            if row["case_index"] > 0:
+                row["repeat"] = 2
+                del row["solver_seed"]
+        result = estimate([old], ["cnf"])
+        infos, _ = self.real_sizes([old], ["cnf"])
+        files = [size for name, size in infos.items() if name.startswith("cnf/")]
+        self.assertEqual(len(files), 1)
+        self.assertEqual(result["formulas"], len(ENTRIES))  # the runs still have them all
+        self.assert_close(by_name(result)["cnf/<cnf_sha256>.cnf"]["bytes"], sum(files), "the CNF files")
+        # A newer benchmark with the same formulas brings their files back, whichever comes first.
+        every_file = by_name(estimate([source(2)], ["cnf"]))["cnf/<cnf_sha256>.cnf"]["bytes"]
+        for sources in ([old, source(2)], [source(2), old]):
+            self.assertEqual(by_name(estimate(sources, ["cnf"]))["cnf/<cnf_sha256>.cnf"]["bytes"], every_file)
+        # A formula without a file has no size to miss.
+        self.assertEqual(estimate([old], ["cnf"], {})["unknown_formulas"], 1)
+
     def test_a_formula_without_an_entry_is_counted_and_adds_no_cnf_bytes(self):
         kept = dict(list(ENTRIES.items())[:-1])
         result = estimate([source()], ["cnf"], kept)

@@ -152,6 +152,7 @@ export function displayValue(field: Field, value: unknown): string {
   if (isBlank(value)) return field.placeholder || "none";
   if (field.kind === "bool") return value ? "On" : "Off";
   if (field.kind === "choice" || field.choices.length) return choiceLabel(field, value);
+  if (field.kind === "seed") return String(value); // as it is typed, without thousands separators
   const number = typeof value === "string" && isNumericKind(field) ? (isLargeInteger(value) ? BigInt(value) : Number(value)) : value;
   const text = typeof number === "bigint" || Number.isInteger(number) ? (number as number | bigint).toLocaleString("en-US") : formatValue(number);
   return field.unit ? `${text} ${field.unit}` : text;

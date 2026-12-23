@@ -287,6 +287,7 @@ class PresetTests(unittest.TestCase):
                 else:
                     self.assertEqual(solvers, [("cdcl", None), ("dpll", None)])
                 self.assertEqual(request["repeats"], 5 if local else 1)
+                self.assertEqual(request["seed"], 1)  # the solver seeds of the runs derive from it
                 self.assertIn(DPLL_FALLBACK_RULE, request["rules"])
                 plan = parse_request(request)
                 field = "set_encoding" if "graphs" in key else "amo_encoding"
@@ -459,6 +460,14 @@ class SolverSeedTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 self.assertEqual(len({solver_run_seed(seed, 1, {}, repeat) for repeat in range(1, 1001)}), 1000)
         self.assertEqual(len({solver_run_seed(None, 1, {"size": 4}, repeat) for repeat in range(1, 1001)}), 1000)
+
+    def test_the_first_repeat_keeps_a_typed_seed_above_the_derived_range(self):
+        self.assertEqual(solver_run_seed(10**12, 1, {}, 1), 10**12)
+
+    def test_the_derived_seeds_stay_the_same_between_versions(self):
+        # A changed value here means that a rerun of a stored benchmark no longer repeats its local-search runs.
+        self.assertEqual([solver_run_seed(3, 1, {"size": 4}, repeat) for repeat in (1, 2, 3)], [3, 1090680730, 33877809])
+        self.assertEqual([solver_run_seed(None, 1, {"size": 4}, repeat) for repeat in (1, 2, 3)], [368379083, 1690841136, 865819541])
 
     def test_an_entry_without_a_seed_derives_one_from_the_case(self):
         seeds = [row.solver_seed for row in run_benchmark(parse_request(self.seeded_request()))]

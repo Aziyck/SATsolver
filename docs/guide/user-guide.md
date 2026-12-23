@@ -323,10 +323,14 @@ Loading another file, or reloading the page, clears the list.
    same reset buttons as on the Solve page put options back to their
    defaults.
 4. **Run settings**:
-   - **Repeats**: runs per case. Repeat 1 uses the case's own seed, so any row
-     can be reproduced on the Solve page; later repeats derive new seeds.
+   - **Repeats**: runs per case. A repeat runs the same instance with a new
+     solver seed (CDCL, WalkSAT, ProbSAT). DPLL, and CDCL with its default
+     options, search the same way each time. For more instances, use a wider
+     seed range in the grid.
    - **Time limit (s)**: per run; blank means none.
-   - **Seed**: used for cases whose grid has no seed.
+   - **Seed**: used for cases whose grid has no seed, and to derive the solver
+     seed of each CDCL, WalkSAT or ProbSAT entry whose **Random seed** is
+     blank.
    - **Log detail**: as on the Solve page.
    - **Run with**: *Python* or *PyPy*, as on the Solve page, for the whole
      benchmark: one interpreter for every solver, so the comparison stays about

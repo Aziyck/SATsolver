@@ -181,6 +181,7 @@ WAITING_TEST = """\
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -211,8 +212,9 @@ class WaitingTest(unittest.TestCase):
                 time.sleep(0.02)
             self.fail("leaves its child running")
         deadline = time.monotonic() + 60
-        while marker.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
+        with tempfile.TemporaryDirectory():
+            while marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
 """
 
 # Needs the repository on the path of a child interpreter that starts in another folder.
@@ -280,6 +282,7 @@ class WorkingTreeTest(unittest.TestCase):
         """Stop the script while a test and its child run on a mutant; return the files before, during and after."""
 
         root = self.make_root(test_target=WAITING_TEST)
+        self.addCleanup(self.marker.unlink, missing_ok=True)  # ends the processes that a stopped script leaves
         before = files_of(root)
         process = self.start(root)
         deadline = time.monotonic() + 60
@@ -290,7 +293,6 @@ class WorkingTreeTest(unittest.TestCase):
         during = files_of(root)
         stop(process)
         process.wait(timeout=30)
-        self.addCleanup(self.marker.unlink)  # ends the processes that a stopped script leaves
         return before, during, files_of(root)
 
     def assert_leaves_the_working_tree_as_it_was(self, stop):
@@ -305,17 +307,44 @@ class WorkingTreeTest(unittest.TestCase):
         self.assert_leaves_the_working_tree_as_it_was(subprocess.Popen.kill)
 
     @unittest.skipIf(os.name == "nt", "Windows: these signals cannot be sent to one process")
-    def test_ctrl_c_a_closed_terminal_and_sigterm_stop_the_tests_and_remove_the_copy(self):
-        for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+    def test_each_stop_signal_stops_the_tests_and_removes_the_copy(self):
+        # Ctrl+C, a closed terminal, `kill` or `timeout`, and Ctrl+\.
+        for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGQUIT):
             with self.subTest(number.name):
                 self.setUp()
                 # A shell starts `command &` with SIGINT ignored, and a child inherits that but not a handler.
-                self.addCleanup(signal.signal, number, signal.signal(number, signal.default_int_handler))
-                before, _, after = self.stop_during_a_mutant(lambda process, number=number: process.send_signal(number))
+                for name in {signal.SIGINT, number}:
+                    self.addCleanup(signal.signal, name, signal.signal(name, signal.default_int_handler))
+
+                def stop(process, number=number):
+                    process.send_signal(number)
+                    time.sleep(0.005)
+                    process.send_signal(number)  # a second one must not break off the clean-up
+
+                before, _, after = self.stop_during_a_mutant(stop)
 
                 self.assert_no_child_runs()
                 self.assertEqual(after, before)
-                self.assertEqual(list(self.temp.iterdir()), [])
+                self.assertEqual(list(self.temp.iterdir()), [], "the copy or a folder of the test is still there")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no process groups")
+    def test_a_signal_while_the_tests_start_stops_them(self):
+        script = load_script()
+        started = []
+
+        def start_and_signal(*arguments, **options):
+            started.append(subprocess_popen(*arguments, **options))
+            script.note_signal(signal.SIGTERM, None)
+            return started[0]
+
+        subprocess_popen = subprocess.Popen
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, test_slow="import time\ntime.sleep(60)\n")
+            with mock.patch.object(script.subprocess, "Popen", start_and_signal), self.assertRaises(SystemExit) as stop:
+                script.tests_fail(root, ["tests.test_slow"], 60)
+
+        self.assertEqual(stop.exception.code, 128 + signal.SIGTERM)
+        self.assertIsNotNone(started[0].returncode, "the tests still run")
 
     @unittest.skipIf(os.name == "nt", "Windows has no SIGHUP")
     @unittest.skipIf(sys.implementation.name == "pypy", "PyPy does not tell a program that it inherited an ignored signal")
@@ -332,7 +361,7 @@ class WorkingTreeTest(unittest.TestCase):
 
     def test_a_mutant_that_times_out_leaves_no_child_of_its_test(self):
         root = self.make_root(test_target=WAITING_TEST)
-        self.addCleanup(self.marker.unlink)
+        self.addCleanup(self.marker.unlink, missing_ok=True)
 
         output = self.run_to_end(root, "mutant_target.py", "--timeout", "5")
 
@@ -342,7 +371,7 @@ class WorkingTreeTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "Windows: the children of a process that has ended cannot be found")
     def test_a_mutant_that_fails_a_test_leaves_no_child_of_it(self):
         root = self.make_root(test_target=WAITING_TEST)
-        self.addCleanup(self.marker.unlink)
+        self.addCleanup(self.marker.unlink, missing_ok=True)
 
         output = self.run_to_end(root, "mutant_target.py", FAIL_AT_ONCE="1")
 
@@ -423,7 +452,7 @@ class WorkingTreeTest(unittest.TestCase):
                 process = self.start(root, "mutant_target.py", name)
                 output, errors = process.communicate(timeout=60)
                 self.assertEqual(process.returncode, 1)
-                self.assertIn(f"{name} is not Python source", errors)
+                self.assertIn(f"{name} cannot be read as UTF-8 Python source", errors)
                 self.assertNotIn("Traceback", errors)
                 self.assertEqual(output, "", "a file that is not Python must stop the script before any mutant runs")
 
@@ -581,7 +610,7 @@ class SinceTest(unittest.TestCase):
 
         self.assertCountEqual(mutants, ["conditions.py:4 and/or", "conditions.py:4 drop"])
         self.assertIn("killed   conditions.py:4 and/or", output)
-        self.assertIn("SURVIVED conditions.py:4 drop", output)
+        self.assertIn("SURVIVED conditions.py:4 drop     `third` from: and third)", output)
 
     def dropped(self, source, changed):
         """The source after each `drop` mutant for these changed lines, as ast.unparse writes it."""
@@ -597,6 +626,9 @@ class SinceTest(unittest.TestCase):
         self.assertEqual(self.dropped(source, {3}), ["x = a or b"])
         self.assertEqual(self.dropped("x = (a and\n     b)\n", {2}), ["x = a"])
         self.assertEqual(self.dropped("x = not (a or f(b,\n               c))\n", {2}), ["x = not a"])
+        # An `or` inside a call does not make the call a group of conditions.
+        source = "x = (a and any(\n     b or c\n     for b in d))\n"
+        self.assertEqual(self.dropped(source, {3}), ["x = a"])
 
     def test_a_group_of_conditions_is_dropped_only_when_all_of_it_changed(self):
         source = "x = (a\n     and not (b\n              or c))\n"
@@ -665,6 +697,13 @@ class SinceTest(unittest.TestCase):
         _, mutants = self.run_script("--since", "HEAD", "new_module.py")
 
         self.assertCountEqual(mutants, ["new_module.py:2 compare", "new_module.py:6 compare"])
+
+    def test_a_form_feed_does_not_add_a_changed_line(self):
+        self.write("new_module.py", "\f\nx = 1\n")
+
+        output, _ = self.run_script("--since", "HEAD", "new_module.py")
+
+        self.assertIn("in the 2 lines changed", output)
 
     def test_the_git_settings_of_the_user_do_not_change_the_lines(self):
         git(self.root, "config", "diff.interHunkContext", "50")

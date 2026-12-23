@@ -41,9 +41,10 @@ uncommitted and the untracked files, but not the ignored ones and not the git
 history. At the end, also on Ctrl+C and SIGTERM, the script stops the tests with
 every process that they started, and removes the copy. After SIGKILL, or when
 Windows ends the script, both can stay: the tests that run, and a
-`wizsat-mutants-*` folder in the temp folder. On Windows, a child also stays when
-the test process that started it ends before the timeout. Run the script alone:
-it starts many test processes.
+`wizsat-mutants-*` folder in the temp folder. A process that a test starts in a
+session of its own is not stopped. On Windows, a child also stays when the test
+process that started it ends before the timeout. Run the script alone: it starts
+many test processes.
 """
 
 import argparse
@@ -57,6 +58,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,9 +113,12 @@ def mutation_sites(source, each_operator=False):
                 sites += [("and/or", node.lineno, node.col_offset, (is_and, number), lines)
                           for number, lines in enumerate(operators)]
                 for number, value in enumerate(node.values):
-                    is_group = any(isinstance(part, ast.BoolOp) for part in ast.walk(value))
+                    inner = value
+                    while isinstance(inner, ast.UnaryOp) and isinstance(inner.op, ast.Not):
+                        inner = inner.operand
+                    is_group = isinstance(inner, ast.BoolOp)
                     lines = list(range(value.lineno, value.end_lineno + 1)) or [value.lineno]  # 3.10, as above
-                    sites.append(("drop", node.lineno, node.col_offset, (is_and, number, is_group), lines))
+                    sites.append(("drop", node.lineno, node.col_offset, (is_and, number, is_group, ast.unparse(value)), lines))
             else:
                 sites.append(("and/or", node.lineno, node.col_offset, (is_and, None), sum(operators, [])))
         elif isinstance(node, ast.Constant) and type(node.value) is int:
@@ -157,7 +162,7 @@ def changed_lines(commit, relative, source):
 
     file = relative.as_posix()
     if git("ls-files", "--others", "--", file):  # `git diff` says nothing about a file that git does not track
-        return set(range(1, len(source.splitlines()) + 1))
+        return set(range(1, len(source.encode().splitlines()) + 1))  # of bytes: a form feed ends no line
     if not git("ls-files", "--", file):  # Windows and macOS also open `Sat_core/seeds.py`
         sys.exit(f"git does not know the file {file}: write its path as git does, with the same capitals.")
     # The options switch off the user's git settings that change the shape of the output.
@@ -249,32 +254,50 @@ def tests_fail(tree, test_modules, timeout):
     # child that outlives its test cannot hold the run until the timeout, which would count as killed.
     process = subprocess.Popen(command, cwd=tree, env=env, start_new_session=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + timeout
+    failed = None
     try:
-        return process.wait(timeout) != 0
-    except subprocess.TimeoutExpired:
-        return True
-    finally:  # also on Ctrl+C, which the terminal does not send to another session
+        while failed is None and not stop_signals:
+            try:
+                failed = process.wait(0.1) != 0
+            except subprocess.TimeoutExpired:
+                failed = True if time.monotonic() > deadline else None
+    finally:
         stop_all(process)
+    if stop_signals:
+        sys.exit(128 + stop_signals[0])
+    return failed
 
 
 def stop_all(process):
     """Stop a test process and every process that it started."""
 
-    if os.name == "nt":
-        # taskkill finds the children through their parent, so only while that one runs.
-        if process.poll() is None:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-            process.kill()  # does nothing after a taskkill that worked
-    else:
-        with contextlib.suppress(ProcessLookupError):  # the usual case: the tests ended and left no process
-            os.killpg(process.pid, signal.SIGKILL)
+    if stop_signals:  # the user waits, but give the tests a moment to remove their temporary files
+        if os.name != "nt":  # on Windows, Ctrl+C reaches the tests too
+            kill_group(process, signal.SIGINT)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(3)
+    if os.name != "nt":
+        kill_group(process, signal.SIGKILL)
+    elif process.poll() is None:  # taskkill finds the children through their parent, so only while that one runs
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+        process.kill()  # does nothing after a taskkill that worked
     process.wait()
 
 
-def stop_on_signal(number, _frame):
-    """End the script through its `finally` blocks, which stop the tests and remove the copy."""
+def kill_group(process, number):
+    # Mostly the tests ended and left no process. macOS answers PermissionError when only ended ones are left.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, number)
 
-    sys.exit(128 + number)
+
+# The stop signals that came. A handler that raised could break off `Popen`, or the clean-up after an earlier
+# signal, and leave the tests running. So it only takes a note, which `tests_fail` reads.
+stop_signals = []
+
+
+def note_signal(number, _frame):
+    stop_signals.append(number)
 
 
 def require_passing(tree, test_modules, timeout):
@@ -328,7 +351,7 @@ def sample(tree, args):
             sources[path] = path.read_text(encoding="utf-8")
             ast.parse(sources[path], filename=name)
         except (SyntaxError, ValueError) as exc:  # ValueError: bytes that are not UTF-8, or a NUL byte
-            sys.exit(f"{name} is not Python source: {exc}")
+            sys.exit(f"{name} cannot be read as UTF-8 Python source: {exc}")
     changes = {}
     if args.since is not None:  # asked now: an edit during the run would move the lines away from those of the copy
         changes = {path: changed_lines(args.since, path.relative_to(tree), sources[path]) for path in paths}
@@ -362,7 +385,10 @@ def sample(tree, args):
             survived += not caught
             label = "killed  " if caught else "SURVIVED"
             line = site[1] if args.since is None else min(changed.intersection(site[4]))
-            print(f"{label} {relative}:{line} {site[0]:8} {lines[line - 1].strip()[:90]}", flush=True)
+            text = lines[line - 1].strip()[:90]
+            if site[0] == "drop":  # a line can hold several conditions
+                text = f"`{site[3][3][:60]}` from: {text}"
+            print(f"{label} {relative}:{line} {site[0]:8} {text}", flush=True)
 
     total = killed + survived
     if total:
@@ -370,9 +396,9 @@ def sample(tree, args):
 
 
 if __name__ == "__main__":
-    # The tests run in a session of their own, so a closed terminal or a `timeout` command no longer reaches them.
-    for signal_name in ("SIGTERM", "SIGHUP"):
-        number = getattr(signal, signal_name, None)  # Windows has no SIGHUP
+    # The tests run in a session of their own, so no key press, closed terminal or `timeout` command reaches them.
+    for signal_name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):
+        number = getattr(signal, signal_name, None)  # Windows has only the first two
         if number is not None and signal.getsignal(number) != signal.SIG_IGN:  # `nohup` makes the script ignore it
-            signal.signal(number, stop_on_signal)
+            signal.signal(number, note_signal)
     main()

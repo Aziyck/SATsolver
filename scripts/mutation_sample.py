@@ -370,6 +370,9 @@ def sample(tree, args):
             ast.parse(sources[path], filename=name)
         except (SyntaxError, ValueError) as exc:  # ValueError: bytes that are not UTF-8, or a NUL byte
             sys.exit(f"{name} cannot be read as UTF-8 Python source: {exc}")
+    paths = list(sources)  # each file once
+    if args.part[1] > 1:  # the parts depend on the order; without them, it stays as given, as in older samples
+        paths.sort()
     changes = {}
     if args.since is not None:  # asked now: an edit during the run would move the lines away from those of the copy
         changes = {path: changed_lines(args.since, path.relative_to(tree), sources[path]) for path in paths}
@@ -414,6 +417,8 @@ def sample(tree, args):
             print(f"{label} {relative}:{line} {site[0]:8} {text}", flush=True)
 
     total = killed + survived
+    if parts > 1:
+        print(f"\npart {part}/{parts}: {total} of {earlier} places")
     if total:
         print(f"\n{killed} of {total} mutants killed ({100 * killed // total}%), {survived} survived")
 

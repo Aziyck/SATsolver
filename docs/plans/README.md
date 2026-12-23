@@ -165,6 +165,9 @@ The closing task, in this order:
      the same files, and do not change the files until the last part ends.
    - Run the parts one after the other, with no other heavy job.
    - Give each run the 2-hour limit, because the default limit is shorter.
+   - A mutant that survives takes longer, because the whole suite also runs.
+     When a run is killed before its last line, split that part in two: part
+     `2/3` becomes `2/6` and `5/6`.
 
    The pull request of the closing task gives the number of killed and
    surviving mutants, and how many survivors showed a missing test.

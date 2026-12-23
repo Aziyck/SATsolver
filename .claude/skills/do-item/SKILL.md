@@ -176,6 +176,9 @@ task skips this step.
   hard trigger, do not design around it. In `/do-item`, stop before building
   it and name `/do-item-hard <ID>`, as step 5 does; the work done so far
   stays in the tree. In `/do-item-hard`, build the right fix.
+- **Three failed attempts** to turn the loop green end the build. Stop, and
+  follow the rule of that name in `docs/plans/README.md` ("Statuses and
+  closing an item"): it re-rates the item and says who takes it over.
 - Stop and ask only for: a `Needs decision`; a choice that no ruling may
   settle (above); an action that can lose data or cannot be undone; anything
   security-sensitive; something a plan's Non-goals exclude; or a design that
@@ -227,9 +230,6 @@ baseline, the tests pass and the conflicts column matches it.
    that changes an agent in `.claude/agents/` or the steps of a skill also
    needs one run of that agent or skill on a test branch or fixture; keep
    its output for `write-pr`. A wording test does not replace the run.
-
-If the loop will not go green after three different attempts, stop: leave
-the item open, and report what was tried and where it failed.
 
 ## 6. Close
 

@@ -13,6 +13,7 @@ import asyncio
 import errno
 import json
 import logging
+import sqlite3
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -749,7 +750,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def formula_missing(request: Request, job: Job, exc: MissingFormula) -> HTTPException:
         # A delete that ran meanwhile removed the folder: that is a 404, not a hand-edited folder.
         job_or_404(request, job.id)
-        return HTTPException(409, f"This job's formula file is missing ({exc}): its folder was changed by hand.")
+        return HTTPException(409, f"This job's formula file is missing ({exc}): its folder was changed by hand, or a delete on a full disk removed it.")
 
     async def saved_request(request: Request, job: Job, read_files: bool = True) -> dict[str, Any]:
         """The job's request, its CNF texts read from the job's folder (#255) unless `read_files` is False."""
@@ -810,11 +811,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, f"Job {job_id} not found") from None
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from None
+        except sqlite3.Error as exc:
+            log.error("J%s could not be deleted: %s", job_id, exc)
+            raise HTTPException(500, f"J{job_id} could not be deleted: {error_text(exc)}") from None
         return Response(status_code=204)
 
     @app.post("/api/jobs/clear")
     async def clear_jobs(request: Request, body: ClearBody) -> dict[str, Any]:
-        deleted = await run_in_threadpool(manager_of(request).clear_finished, body.kinds, body.ids)
+        try:
+            deleted = await run_in_threadpool(manager_of(request).clear_finished, body.kinds, body.ids)
+        except RuntimeError as exc:
+            log.error("Delete finished: %s", exc)
+            raise HTTPException(500, str(exc)) from None
         return {"deleted": deleted}
 
     @app.post("/api/jobs/reset-numbering", status_code=204)

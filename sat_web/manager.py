@@ -24,6 +24,7 @@ from multiprocessing import connection
 import os
 import queue as queue_module
 import shutil
+import sqlite3
 import tempfile
 import threading
 import time
@@ -87,6 +88,13 @@ SNAPSHOT_PREFIX = ".export-snapshot-"
 
 class MissingFormula(Exception):
     """A job's formula file is gone (its folder was deleted by hand)."""
+
+
+def disk_full(exc: Exception | None) -> bool:
+    """SQLite found no room. It says "disk I/O error" when a quota is used up, or when it cannot make its
+    own files. The text is compared because Python 3.10 gives no error code."""
+
+    return isinstance(exc, sqlite3.OperationalError) and any(text in str(exc) for text in ("disk is full", "disk I/O error"))
 
 
 def _cnf_fields(request: dict[str, Any]) -> set[str]:
@@ -339,21 +347,28 @@ class JobManager:
         self.closing = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
-        # Exports whose snapshot is being written: their folder exists before the job is listed.
-        self.exports_in_submit = 0
+        # Submits whose files are being written: their folder or snapshot exists before the job is listed.
+        self.unlisted_submits = 0
         self._load()
 
     # -- persistence ---------------------------------------------------------
 
     def _load(self) -> None:
         counts = self.store.row_counts()
+        writable = True
         for record in self.store.load_jobs():
             status = record["status"]
             error = record.get("error")
             if status in ACTIVE:
                 status = next_status(status, "found_at_startup")
                 error = "The server stopped while this job was running."
-                self.store.update_job(record["id"], status=status, error=error)
+                try:
+                    if writable:
+                        self.store.update_job(record["id"], status=status, error=error)
+                except Exception as exc:  # noqa: BLE001 - the server must start, or nobody can delete jobs to free space (#735)
+                    # The next start marks the job again. No more tries: on a locked database, each one waits for seconds.
+                    writable = False
+                    log.error("J%s: the interrupted status could not be saved: %s", record["id"], exc)
             job = Job(
                 id=record["id"],
                 kind=record["kind"],
@@ -610,9 +625,9 @@ class JobManager:
         if kind != "export":
             return self._create(kind, request, title)
         sources = self.export_sources(request)
-        # Until the job is listed, reset_numbering must not delete its folder: exports_in_submit stops it.
+        # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
-            self.exports_in_submit += 1
+            self.unlisted_submits += 1
         try:
             # Written before the job exists, so an export that matches a done one uses up no job number.
             snapshot, fingerprint = self._write_snapshot(sources)
@@ -627,47 +642,60 @@ class JobManager:
                 snapshot.unlink(missing_ok=True)
         finally:
             with self.lock:
-                self.exports_in_submit -= 1
+                self.unlisted_submits -= 1
 
     def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None) -> Job:
-        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed."""
+        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed.
+
+        A failed write raises, and the job is not listed. When its record cannot be deleted either,
+        the next start shows it as interrupted.
+        """
 
         created = now_iso()
         stored, files = split_cnf_text(request)
-        job_id = self.store.insert_job(
-            {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
-        )
-        workdir = self.settings.jobs_dir / str(job_id)
-        self.store.update_job(job_id, workdir=str(workdir))
-        if prepare is not None:
+        with self.lock:
+            self.unlisted_submits += 1
+        try:
+            job_id = self.store.insert_job(
+                {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
+            )
+            workdir = self.settings.jobs_dir / str(job_id)
+            # Filled before the job is listed: another thread's _schedule could start a listed job, and then
+            # a failed write could not take it back (#736). Outside the lock, so a large text holds up nobody.
             try:
-                workdir.mkdir(parents=True, exist_ok=True)
-                prepare(workdir)
+                self.store.update_job(job_id, workdir=str(workdir))
+                if prepare is not None:
+                    workdir.mkdir(parents=True, exist_ok=True)
+                    prepare(workdir)
+                if files:
+                    try:
+                        write_inputs(workdir, files)
+                    except OSError:
+                        # Disk full: keep the text in the database rather than lose it; full_request reads it there.
+                        self.store.update_job(job_id, request=request)
             except BaseException:
                 shutil.rmtree(workdir, ignore_errors=True)
-                self.store.delete_job(job_id)
+                try:
+                    self.store.delete_job(job_id)
+                except Exception as exc:  # noqa: BLE001 - the first error says why the submit failed
+                    log.error("J%s: the record of a failed submit could not be deleted: %s", job_id, exc)
                 raise
-        job = Job(
-            id=job_id,
-            kind=kind,
-            title=title,
-            status="queued",
-            request=without_cnf_text(request),
-            launch_request=request,
-            created_at=created,
-            workdir=workdir,
-        )
-        job.logs = deque(maxlen=self.settings.log_lines_per_job)
-        with self.lock:
-            self.jobs[job_id] = job
-        # After the job is listed: reset_numbering deletes every folder while the list is empty.
-        # Outside the lock, so a large text does not hold up the other threads while it is written.
-        if files:
-            try:
-                write_inputs(workdir, files)
-            except OSError:
-                # Disk full: keep the text in the database rather than lose it; full_request reads it there.
-                self.store.update_job(job_id, request=request)
+            job = Job(
+                id=job_id,
+                kind=kind,
+                title=title,
+                status="queued",
+                request=without_cnf_text(request),
+                launch_request=request,
+                created_at=created,
+                workdir=workdir,
+            )
+            job.logs = deque(maxlen=self.settings.log_lines_per_job)
+            with self.lock:
+                self.jobs[job_id] = job
+        finally:
+            with self.lock:
+                self.unlisted_submits -= 1
         self.publish_job(job)
         self._schedule()
         return job
@@ -729,7 +757,7 @@ class JobManager:
         def load_row(job_id: int, index: int) -> dict[str, Any]:
             row = self.row(jobs[job_id], index)
             try:
-                self._require_listed(jobs[job_id])  # after the read: a delete takes the job off the list first
+                self._require_listed(jobs[job_id])  # after the read: a delete holds the lock until the rows and the job are gone
             except KeyError:
                 raise deleted(job_id) from None
             assert row is not None  # rows are deleted only with their job, which is still listed
@@ -759,11 +787,15 @@ class JobManager:
         """Store that `job`'s export no longer matches its sources. Call it under the lock."""
 
         if job.result is not None and not job.result.get("outdated"):
-            job.result = {**job.result, "outdated": True}
-            self.store.update_job(job.id, result=job.result)
-            self.publish({"type": "result", "job_id": job.id, "result": job.result})
-            # The summary carries the mark too (EXP-7): the job list updates live.
-            self.publish_job(job)
+            result = {**job.result, "outdated": True}
+            self.store.update_job(job.id, result=result)
+            self._show_result(job, result)
+
+    def _show_result(self, job: Job, result: dict[str, Any]) -> None:
+        job.result = result
+        self.publish({"type": "result", "job_id": job.id, "result": result})
+        # The summary carries the outdated mark too (EXP-7): the job list updates live.
+        self.publish_job(job)
 
     def _write_snapshot(self, sources: list[dict[str, Any]]) -> tuple[Path, str]:
         """The export job's snapshot, in a temporary file, and its fingerprint (ADR 0010).
@@ -871,6 +903,9 @@ class JobManager:
             self._persist(job)
             self.publish_job(job)
             job.process.start()
+            # The worker has its own copy of the write end. While this one stays open, the pipe never ends, and the
+            # reader waits for good on the rest of an event whose worker was terminated (#734).
+            event_queue._writer.close()  # type: ignore[attr-defined]  # Queue has no public way to close one end
             job.reader = threading.Thread(target=self._reader, args=(job, event_queue), daemon=True, name=f"job-{job.id}")
             job.reader.start()
         except Exception as exc:  # noqa: BLE001
@@ -923,7 +958,11 @@ class JobManager:
                 # Once the process is gone: drain what it flushed before exiting.
                 draining = not process.is_alive()
                 continue
-            except (EOFError, OSError):
+            except (EOFError, BrokenPipeError):  # Windows raises the second when the pipe had already ended
+                # The worker has closed its end, which it does shortly before it exits. It keeps its slot until then.
+                connection.wait([process.sentinel])
+                return
+            except OSError:  # also an event that was cut off
                 return
             self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
 
@@ -1088,7 +1127,7 @@ class JobManager:
                 job.launch_request = None  # never started: drop its CNF texts from memory too
                 job.finished_at = now_iso()
                 self._log(job, "Cancelled before it started.")
-                self._persist(job)
+                self._persist_end(job)  # never raises: open pages must still see the end (#732)
                 self.publish_job(job)
                 self._drop_export_leftovers(job)
                 return job
@@ -1136,12 +1175,23 @@ class JobManager:
                 raise KeyError(job_id)
             if job.status in ("running", "cancelling"):
                 raise RuntimeError("Cancel the job before deleting it.")
+            outdated = {
+                export.id: {**export.result, "outdated": True}
+                for export in self.jobs.values()
+                if export.kind == "export" and job_id in export.request["jobs"] and export.result and not export.result.get("outdated")
+            }
+            # First, and under the lock: when it fails, the job stays listed and the user can try again (#733).
+            try:
+                self.store.delete_job(job_id, outdated)
+            except Exception as exc:
+                if job.status not in FINISHED or not disk_full(exc):
+                    raise
+                # SQLite needs free space to delete too: the files of the job, which go anyway, can make it.
+                shutil.rmtree(job.workdir, ignore_errors=True)
+                self.store.delete_job(job_id, outdated)
             del self.jobs[job_id]
-            if job.kind == "benchmark":
-                for export in self.jobs.values():
-                    if export.kind == "export" and job_id in export.request["jobs"]:
-                        self._mark_outdated(export)
-        self.store.delete_job(job_id)
+            for export_id, result in outdated.items():
+                self._show_result(self.jobs[export_id], result)
         shutil.rmtree(job.workdir, ignore_errors=True)
         self.publish({"type": "deleted", "job_id": job_id})
 
@@ -1149,7 +1199,7 @@ class JobManager:
         """Start job numbers from J1 again; refused while any job exists."""
 
         with self.lock:
-            if self.jobs or self.exports_in_submit:
+            if self.jobs or self.unlisted_submits:
                 raise RuntimeError("Delete every job first: numbers restart only when the job list is empty.")
             # Leftover folders (a delete that could not remove its folder)
             # would otherwise end up inside the new J1, J2, ...
@@ -1169,7 +1219,9 @@ class JobManager:
     def clear_finished(self, kinds: list[str] | None = None, ids: list[int] | None = None) -> list[int]:
         """Delete the finished jobs of `kinds`, only those in `ids` when given; return the deleted ids.
 
-        An id that is active, unknown or already deleted is skipped (#367).
+        An id that is active, unknown or already deleted is skipped (#367). On a full disk, a job that
+        cannot be deleted does not stop the others: they can free space. RuntimeError at the end names
+        the jobs that stayed (#733).
         """
         wanted = None if ids is None else set(ids)
         with self.lock:
@@ -1178,13 +1230,32 @@ class JobManager:
                 for job in self.jobs.values()
                 if job.status in FINISHED and (not kinds or job.kind in kinds) and (wanted is None or job.id in wanted)
             ]
-        deleted = []
-        for job_id in chosen:
-            try:
-                self.delete(job_id)
-            except KeyError:
-                continue  # another request deleted it meanwhile
-            deleted.append(job_id)
+        deleted: list[int] = []
+        failure: Exception | None = None
+        pending = chosen
+        while pending:
+            before = len(deleted)
+            stayed = []
+            for position, job_id in enumerate(pending):
+                try:
+                    self.delete(job_id)
+                except KeyError:
+                    continue  # another request deleted it meanwhile
+                except Exception as exc:  # noqa: BLE001 - the reply says why
+                    failure = exc
+                    if not disk_full(exc):
+                        stayed += pending[position:]  # on a locked database, each try waits for seconds under the lock
+                        break
+                    stayed.append(job_id)
+                else:
+                    deleted.append(job_id)
+            pending = stayed
+            # Only the space that a deleted job freed makes another round worth it.
+            if len(deleted) == before or not disk_full(failure):
+                break
+        if failure is not None and pending:
+            names = ", ".join(f"J{job_id}" for job_id in pending)
+            raise RuntimeError(f"{len(deleted)} jobs deleted; {names} could not be deleted: {error_text(failure)}") from failure
         return deleted
 
     def shutdown(self) -> None:

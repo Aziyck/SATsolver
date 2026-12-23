@@ -29,9 +29,11 @@ The reader thread does three things:
 
 - It waits on the queue (`get` with a timeout of 0.25 s). It does not poll
   the job: the job puts an event on the queue when it has one, and the `get`
-  returns at once. The timeout lets the reader notice that the process has
-  exited. After a normal end or a crash, the `get` times out, and the process
-  is no longer alive. The reader then drains the events that are left.
+  returns at once. After a normal end or a crash, the pipe ends: the reader
+  gets the events that are left, and the next `get` raises an error. The
+  reader then waits until the process has exited. The timeout is a second way
+  to notice the exit: the `get` finds nothing, and the process is no longer
+  alive.
 - It gives each event to `JobManager._apply`. This method updates the job
   while it holds the lock, saves what must survive a restart, and publishes
   the change. The rules are in this manager code, and the reader thread only
@@ -107,11 +109,14 @@ sequenceDiagram
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
    The stored request keeps the name, the length and the file name of any
-   pasted formula. Then `submit()` creates the in-memory `Job` and lists it
-   in `JobManager.jobs`. Only after that does it write the pasted formula to
-   `inputs/` in the job folder. `reset_numbering` deletes every job folder
-   while the job list is empty, so it could delete a folder written earlier.
-   At the end, `submit()` publishes the job and calls `_schedule()`.
+   pasted formula. Then `submit()` writes the pasted formula to `inputs/` in
+   the job folder, or to the database when the folder has no room. When both
+   writes fail, it deletes the record and the folder, and no job is made.
+   Only after that does it create the in-memory `Job` and list it in
+   `JobManager.jobs`, so no other thread can start the job too early.
+   `reset_numbering` deletes every job folder, so it refuses while a submit
+   is on its way (`unlisted_submits`). At the end, `submit()` publishes the
+   job and calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, and spawns the job process. It sets the status to
    `running` and starts the reader thread, which waits on the queue.
@@ -139,8 +144,8 @@ After this step, the page does not ask the server again while the job runs.
    size appears, the badge changes to **done**, and the solved board
    appears.
 
-**Phase 3: the end.** The process exits. The reader thread notices this,
-drains the events that are left in the queue, and calls `_finalize()`.
+**Phase 3: the end.** The process exits, and its pipe ends. The reader thread
+reads the events that are left, up to that end, and calls `_finalize()`.
 `_finalize()` records the final status and the end time, saves the log tail,
 and publishes the job one more time. Then `_schedule()` runs again, so a
 waiting job can take the free slot.
@@ -436,7 +441,9 @@ a hidden feeder thread on the sending side, which pickles each event and
 pushes it into the pipe.
 
 The code of the job only calls `put()`. On the server side, the `job-N`
-thread of that job reads the queue. `JobManager.lock` never crosses into
+thread of that job reads the queue. The server closes its own copy of the
+pipe's write end as soon as the job process runs. So the pipe ends when the
+job process ends, even in the middle of an event. `JobManager.lock` never crosses into
 another process: it lives in the server. The only things that processes
 share are pipes and the two flags of
 [Talking to a running job](#talking-to-a-running-job).
@@ -761,7 +768,7 @@ To add a status or an arrow, change the table, the diagram and
   console say so, and the queue goes on (`JobManager._persist_end`). A normal
   shutdown tries the write once more. When that fails too, or after a crash,
   the database still has the job as active, so the next start of the server
-  shows it as `interrupted`.
+  shows it as `interrupted`. A Stop on a queued job ends it the same way.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.
@@ -950,7 +957,16 @@ again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as
-`running`.
+`running`. When that write fails (a full disk), the server logs the error and
+starts all the same, so the user can delete jobs to free space.
+
+A delete removes the job, its rows and the outdated marks it causes in one
+transaction, before the job leaves the list. When the transaction fails, the
+job stays listed, and the user can delete it again. SQLite needs some free
+space to delete. So when the disk is full, the server removes the folder of
+the finished job first, and tries the transaction once more. The transaction
+runs under the manager's lock. So when another program locks the database,
+every request waits with it, for up to 5 s.
 
 The store makes the tables with `CREATE TABLE IF NOT EXISTS`, which leaves a
 table from an older version as it is. A column added later is listed only

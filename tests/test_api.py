@@ -831,7 +831,8 @@ class JobTests(ApiTestCase):
             # Every published summary is newer than the last, so clients can drop stale copies.
             self.assertEqual(revs, sorted(set(revs)))
             self.assertIn(job["rev"], revs)
-            self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], revs[-1])
+            # The exit of the worker publishes the job once more, and it can come just after the done summary (#734).
+            self.assertIn(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], (revs[-1], revs[-1] + 1))
 
 
 def by_file(estimate):
@@ -1057,6 +1058,10 @@ class ExportJobTests(ApiTestCase):
         self.assertIs(listed[source["id"]]["outdated"], False)
 
         manager = self.client.app.state.manager
+        # The export is published once more when its worker has exited, shortly after its done event (#734).
+        reader = manager.get(export["id"]).reader
+        reader.join(10)
+        self.assertFalse(reader.is_alive())
         published = []
         manager.publish = published.append
         self.assertEqual(self.client.delete(f"/api/jobs/{source['id']}").status_code, 204)
@@ -2413,6 +2418,17 @@ class StoredFormulaTests(ApiTestCase):
         # The job itself still opens, and a row endpoint refuses a solve job before it looks for files.
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").status_code, 200)
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 400)
+
+    def test_a_delete_the_database_refuses_says_why(self):
+        # #733: the page said only "Internal Server Error".
+        job = self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"})
+        self.wait(job["id"])
+        locked = mock.patch.object(self.client.app.state.manager.store, "delete_job", side_effect=sqlite3.OperationalError("database is locked"))
+        with locked, self.assertLogs("sat_web.api", "ERROR"):
+            replies = [self.client.delete(f"/api/jobs/{job['id']}"), self.client.post("/api/jobs/clear", json={})]
+        reason = f"J{job['id']} could not be deleted: OperationalError: database is locked"
+        self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(500, reason), (500, f"0 jobs deleted; {reason}")])
+        self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
 
     def test_when_the_folder_cannot_be_written_the_text_stays_in_the_database(self):
         text = "p cnf 1 1\n1 0\n"

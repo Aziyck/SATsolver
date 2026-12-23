@@ -293,9 +293,23 @@ class Store:
             records = self._db.execute("SELECT job_id, COUNT(*) AS n FROM rows GROUP BY job_id").fetchall()
         return {record["job_id"]: record["n"] for record in records}
 
-    def delete_job(self, job_id: int) -> None:
-        self._execute("DELETE FROM rows WHERE job_id = ?", (job_id,))
-        self._execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+    def delete_job(self, job_id: int, results: dict[int, dict[str, Any]] | None = None) -> None:
+        """Delete a job with its rows, and save the new `results` of other jobs (its exports): all of it or nothing."""
+
+        with self._lock:
+            if self._closed:
+                return
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute("DELETE FROM rows WHERE job_id = ?", (job_id,))
+                self._db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+                for other_id, result in (results or {}).items():
+                    self._db.execute("UPDATE jobs SET result = ? WHERE id = ?", (json.dumps(result), other_id))
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def reset_numbering(self) -> bool:
         """

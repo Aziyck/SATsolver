@@ -659,6 +659,257 @@ class FailedWriteTests(ManagerCase):
         self.assertIn("database or disk is full", job.error)
         self.assertTrue(manager._retry_armed)
 
+    def test_stop_on_a_queued_job_on_a_full_disk_still_ends_it(self):
+        # #732: the failed write left cancel before the publish, so pages kept showing the job as queued.
+        job = self.manager._create("export", {"jobs": [], "files": []}, "t", lambda workdir: (workdir / "snapshot.jsonl").write_text("x"))
+        messages = []
+        self.manager.publish = messages.append
+
+        with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertLogs("sat_web.manager", "ERROR"):
+            self.manager.cancel(job.id)
+
+        self.assertEqual([m["job"]["status"] for m in messages if m["type"] == "job"], ["cancelled"])
+        self.assertEqual(list(job.workdir.iterdir()), [])
+        self.assertTrue(job.end_unsaved)
+
+    LOCKED = sqlite3.OperationalError("database is locked")
+
+    def test_a_delete_that_fails_keeps_the_job_and_can_be_repeated(self):
+        # #733: the job left the list first, so a second delete found nothing, and a restart brought the job back.
+        job = self.job_in("done")
+        job.workdir.mkdir(parents=True)
+        self.manager.store.add_row(job.id, 0, {"index": 0})
+        messages = []
+        self.manager.publish = messages.append
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED), self.assertRaises(sqlite3.OperationalError):
+            self.manager.delete(job.id)
+        self.assertIs(self.manager.get(job.id), job)
+        self.assertTrue(job.workdir.is_dir())
+        self.assertEqual(messages, [])
+
+        self.manager.delete(job.id)
+
+        self.assertEqual(self.manager.jobs, {})
+        self.assertEqual((self.manager.store.load_jobs(), self.manager.store.row_counts()), ([], {}))
+        self.assertFalse(job.workdir.exists())
+        self.assertEqual(messages, [{"type": "deleted", "job_id": job.id}])
+
+    def test_a_delete_on_a_full_disk_frees_the_files_first_and_tries_again(self):
+        # SQLite cannot delete on a disk with no free space at all: the files of the job make it.
+        job = self.job_in("done")
+        job.workdir.mkdir(parents=True)
+        delete_job = self.manager.store.delete_job
+
+        def full_while_the_files_are_there(*args):
+            if job.workdir.exists():
+                raise self.FULL
+            delete_job(*args)
+
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=full_while_the_files_are_there):
+            self.manager.delete(job.id)
+
+        self.assertEqual((self.manager.jobs, self.manager.store.load_jobs()), ({}, []))
+
+        # A queued job that stays listed can still run, so it keeps its files.
+        queued = self.job_in("queued")
+        queued.workdir.mkdir(parents=True)
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.FULL), self.assertRaises(sqlite3.OperationalError):
+            self.manager.delete(queued.id)
+        self.assertTrue(queued.workdir.is_dir())
+
+    def test_a_delete_that_fails_halfway_changes_nothing(self):
+        # One transaction: a job that stays listed keeps its rows, and its export is not marked outdated.
+        job = self.job_in("done")
+        self.manager.store.add_row(job.id, 0, {"index": 0})
+        job.kind = "benchmark"
+        export = self.manager._create("export", {"jobs": [job.id], "files": []}, "t")
+        export.status, export.result = "done", {"fingerprint": "f"}
+        self.manager.store.update_job(export.id, result=export.result)
+
+        def stored_results():
+            return {record["id"]: record["result"] for record in self.manager.store.load_jobs()}
+
+        for statement in ("DELETE ON jobs", "UPDATE ON jobs"):
+            with self.subTest(fails=statement):
+                self.manager.store._execute(f"CREATE TRIGGER full BEFORE {statement} BEGIN SELECT RAISE(ABORT, 'full'); END")
+                with self.assertRaises(sqlite3.DatabaseError):
+                    self.manager.delete(job.id)
+                self.manager.store._execute("DROP TRIGGER full")
+
+                self.assertEqual([row["index"] for row in self.manager.rows(job)], [0])
+                self.assertEqual(export.result, {"fingerprint": "f"})
+                self.assertEqual(stored_results(), {job.id: None, export.id: {"fingerprint": "f"}})
+
+        self.manager.delete(job.id)
+        self.assertEqual(export.result, {"fingerprint": "f", "outdated": True})
+        self.assertEqual(stored_results(), {export.id: export.result})
+
+    def test_delete_finished_on_a_full_disk_goes_on_and_names_the_job_that_stayed(self):
+        # #733: it stopped at the first such job, and the ones after it can free space.
+        first, second, third = (self.job_in("done") for _ in range(3))
+        delete_job = self.manager.store.delete_job
+
+        def fail_for_the_second(job_id, *args):
+            if job_id == second.id:
+                raise self.FULL
+            delete_job(job_id, *args)
+
+        message = "2 jobs deleted; J2 could not be deleted: OperationalError: database or disk is full"
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=fail_for_the_second), self.assertRaisesRegex(RuntimeError, message):
+            self.manager.clear_finished()
+
+        self.assertEqual(list(self.manager.jobs), [second.id])
+        self.assertEqual(self.manager.clear_finished(), [second.id])
+
+    def test_delete_finished_tries_again_when_a_later_job_freed_space(self):
+        # A quota that is used up reads as an I/O error.
+        first, second = (self.job_in("done") for _ in range(2))
+        delete_job = self.manager.store.delete_job
+
+        def no_room_until_the_second_is_gone(job_id, *args):
+            if job_id == first.id and second.id in self.manager.jobs:
+                raise sqlite3.OperationalError("disk I/O error")
+            delete_job(job_id, *args)
+
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=no_room_until_the_second_is_gone):
+            self.assertEqual(self.manager.clear_finished(), [second.id, first.id])
+
+    def test_delete_finished_stops_at_a_locked_database(self):
+        # Each try waits for seconds while it holds the lock that every request needs.
+        for _ in range(3):
+            self.job_in("done")
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED) as delete_job, self.assertRaisesRegex(RuntimeError, "0 jobs deleted; J1, J2, J3 could not be deleted: .*locked"):
+            self.manager.clear_finished()
+        delete_job.assert_called_once()
+
+    def test_the_server_starts_on_a_full_disk_when_a_job_was_still_active(self):
+        # #735: the failed write left the constructor, so the user could not delete jobs to free space.
+        job, queued = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        self.manager.store.update_job(job.id, status="running")
+
+        with mock.patch.object(Store, "update_job", side_effect=self.FULL) as update_job, self.assertLogs("sat_web.manager", "ERROR"):
+            manager = self.new_manager()
+        self.addCleanup(manager.store.close)
+
+        update_job.assert_called_once()  # on a locked database, each try waits for seconds
+        self.assertEqual([(s["id"], s["status"]) for s in manager.summaries()], [(job.id, "interrupted"), (queued.id, "interrupted")])
+        self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
+
+    PASTED = {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}, "solver": "cdcl", "options": {}}
+
+    def test_a_submit_whose_formula_cannot_be_saved_leaves_no_job(self):
+        # #736: the user got an error, but the job stayed queued and ran later.
+        manager = self.manager
+        update_job = manager.store.update_job
+
+        def full_for_the_formula(job_id, **values):
+            if "request" in values:
+                raise self.FULL
+            update_job(job_id, **values)
+
+        def write_a_part(workdir, files):
+            workdir.mkdir(parents=True)
+            (workdir / "part").write_text("x")
+            raise OSError("disk full")
+
+        with mock.patch("sat_web.manager.write_inputs", side_effect=write_a_part):
+            for name, failure in (("update_job", full_for_the_formula), ("delete_job", self.FULL)):
+                # In the second round the record cannot be deleted either: the error is still the first one.
+                with self.subTest(also_fails=name), mock.patch.object(manager.store, "update_job", side_effect=full_for_the_formula):
+                    with mock.patch.object(manager.store, name, side_effect=failure), self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                        manager.submit("solve", self.PASTED, "t")
+                self.assertEqual(manager.jobs, {})
+                self.assertEqual(manager.unlisted_submits, 0)
+                self.assertEqual(list(manager.settings.jobs_dir.glob("*/*")), [])
+                if name == "update_job":
+                    self.assertEqual(manager.store.load_jobs(), [])
+
+    def test_no_other_thread_can_start_or_renumber_a_job_while_its_formula_is_written(self):
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+
+        def another_job_ends_and_the_numbering_restarts(workdir, files):
+            with mock.patch.object(manager, "_start") as start:
+                manager._schedule()
+            start.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "Delete every job first"):
+                manager.reset_numbering()
+
+        with mock.patch("sat_web.manager.write_inputs", side_effect=another_job_ends_and_the_numbering_restarts) as write, mock.patch.object(manager, "_start") as start:
+            job = manager.submit("solve", self.PASTED, "t")
+        write.assert_called_once()
+        start.assert_called_once_with(job)
+
+
+def send_a_large_event(_kind, _request, _workdir, event_queue, *_):
+    """A worker whose event is larger than the pipe's buffer, so that it blocks until the server reads it."""
+
+    event_queue.put(RunEvent(EVENT_LOG, "x" * 10_000_000))
+    time.sleep(60)
+
+
+def close_the_queue_and_exit_late(_kind, _request, _workdir, event_queue, *_):
+    event_queue.put(RunEvent(EVENT_LOG, "last line"))
+    event_queue.close()
+    event_queue.join_thread()
+    time.sleep(2.5)  # longer than the reader's join
+    os._exit(7)
+
+
+class EventPipeTests(ManagerCase):
+    """#734: the server kept the write end of a job's event pipe open, so the pipe never ended."""
+
+    def start(self, worker):
+        manager = self.manager
+        self.addCleanup(manager.shutdown)
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        # Only the first job gets `worker`: its reader needs the lock to start the next job.
+        with manager.lock, mock.patch("sat_web.manager.run_job", worker):
+            manager._schedule()
+
+    def test_a_worker_terminated_in_the_middle_of_an_event_ends_its_job(self):
+        first = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+        second = self.manager.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl", "options": {}}, "t")
+        read_events = self.manager._read_events
+
+        def terminate_then_read(job, event_queue, process):
+            if job is first:
+                while event_queue.empty():  # until the start of the event is in the pipe
+                    time.sleep(0.01)
+                self.manager.cancel(job.id)
+                self.timer.call_args.args[1]()  # the Stop timer fires
+                process.join()
+            read_events(job, event_queue, process)
+
+        self.manager._read_events = terminate_then_read
+        self.start(send_a_large_event)
+        first.reader.join(30)
+
+        self.assertFalse(first.reader.is_alive(), "the reader still waits for the rest of the event")
+        self.assertEqual(first.status, "cancelled")
+        second.reader.join(30)
+        self.assertEqual(second.status, "done")
+
+    def test_a_pipe_found_ended_on_windows_waits_for_the_worker_too(self):
+        # There, get() raises BrokenPipeError instead of EOFError when the worker closed its end between two reads.
+        events = mock.Mock()
+        events.get.side_effect = BrokenPipeError
+        process = mock.Mock()
+        with mock.patch("sat_web.manager.connection.wait") as wait:
+            self.manager._read_events(self.job_in("running"), events, process)
+        wait.assert_called_once_with([process.sentinel])
+
+    def test_a_worker_that_closes_its_queue_before_it_exits_keeps_its_slot_and_its_exit_code(self):
+        # The end of the pipe is not the end of the process.
+        job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+
+        self.start(close_the_queue_and_exit_late)
+        job.reader.join(30)
+
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(job.error, "The worker process stopped unexpectedly (exit code 7).")
+
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):

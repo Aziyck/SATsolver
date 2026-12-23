@@ -213,7 +213,7 @@ def run_mutant(path, source, site, test_modules, timeout):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sample mutants of the given modules and run the tests against each.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("modules", nargs="+", help="source files, relative to the repository root")
     parser.add_argument("--since", type=commit_id, metavar="COMMIT",
                         help="test only the lines that differ between this commit and the working tree "

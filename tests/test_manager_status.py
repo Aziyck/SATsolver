@@ -795,6 +795,51 @@ class FailedWriteTests(ManagerCase):
         self.assertEqual([(s["id"], s["status"]) for s in manager.summaries()], [(job.id, "interrupted"), (queued.id, "interrupted")])
         self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
 
+    PASTED = {"problem": "dimacs", "params": {"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}, "solver": "cdcl", "options": {}}
+
+    def test_a_submit_whose_formula_cannot_be_saved_leaves_no_job(self):
+        # #736: the user got an error, but the job stayed queued and ran later.
+        manager = self.manager
+        update_job = manager.store.update_job
+
+        def full_for_the_formula(job_id, **values):
+            if "request" in values:
+                raise self.FULL
+            update_job(job_id, **values)
+
+        def write_a_part(workdir, files):
+            workdir.mkdir(parents=True)
+            (workdir / "part").write_text("x")
+            raise OSError("disk full")
+
+        with mock.patch("sat_web.manager.write_inputs", side_effect=write_a_part):
+            for name, failure in (("update_job", full_for_the_formula), ("delete_job", self.FULL)):
+                # In the second round the record cannot be deleted either: the error is still the first one.
+                with self.subTest(also_fails=name), mock.patch.object(manager.store, "update_job", side_effect=full_for_the_formula):
+                    with mock.patch.object(manager.store, name, side_effect=failure), self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                        manager.submit("solve", self.PASTED, "t")
+                self.assertEqual(manager.jobs, {})
+                self.assertEqual(manager.unlisted_submits, 0)
+                self.assertEqual(list(manager.settings.jobs_dir.glob("*/*")), [])
+                if name == "update_job":
+                    self.assertEqual(manager.store.load_jobs(), [])
+
+    def test_no_other_thread_can_start_or_renumber_a_job_while_its_formula_is_written(self):
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+
+        def another_job_ends_and_the_numbering_restarts(workdir, files):
+            with mock.patch.object(manager, "_start") as start:
+                manager._schedule()
+            start.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "Delete every job first"):
+                manager.reset_numbering()
+
+        with mock.patch("sat_web.manager.write_inputs", side_effect=another_job_ends_and_the_numbering_restarts) as write, mock.patch.object(manager, "_start") as start:
+            job = manager.submit("solve", self.PASTED, "t")
+        write.assert_called_once()
+        start.assert_called_once_with(job)
+
 
 def send_a_large_event(_kind, _request, _workdir, event_queue, *_):
     """A worker whose event is larger than the pipe's buffer, so that it blocks until the server reads it."""

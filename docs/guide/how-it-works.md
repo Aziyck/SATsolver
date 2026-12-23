@@ -109,11 +109,14 @@ sequenceDiagram
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
    The stored request keeps the name, the length and the file name of any
-   pasted formula. Then `submit()` creates the in-memory `Job` and lists it
-   in `JobManager.jobs`. Only after that does it write the pasted formula to
-   `inputs/` in the job folder. `reset_numbering` deletes every job folder
-   while the job list is empty, so it could delete a folder written earlier.
-   At the end, `submit()` publishes the job and calls `_schedule()`.
+   pasted formula. Then `submit()` writes the pasted formula to `inputs/` in
+   the job folder, or to the database when the folder has no room. When both
+   writes fail, it deletes the record and the folder, and no job is made.
+   Only after that does it create the in-memory `Job` and list it in
+   `JobManager.jobs`, so no other thread can start the job too early.
+   `reset_numbering` deletes every job folder, so it refuses while a submit
+   is on its way (`unlisted_submits`). At the end, `submit()` publishes the
+   job and calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, and spawns the job process. It sets the status to
    `running` and starts the reader thread, which waits on the queue.

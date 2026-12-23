@@ -347,8 +347,8 @@ class JobManager:
         self.closing = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
-        # Exports whose snapshot is being written: their folder exists before the job is listed.
-        self.exports_in_submit = 0
+        # Submits whose files are being written: their folder or snapshot exists before the job is listed.
+        self.unlisted_submits = 0
         self._load()
 
     # -- persistence ---------------------------------------------------------
@@ -625,9 +625,9 @@ class JobManager:
         if kind != "export":
             return self._create(kind, request, title)
         sources = self.export_sources(request)
-        # Until the job is listed, reset_numbering must not delete its folder: exports_in_submit stops it.
+        # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
-            self.exports_in_submit += 1
+            self.unlisted_submits += 1
         try:
             # Written before the job exists, so an export that matches a done one uses up no job number.
             snapshot, fingerprint = self._write_snapshot(sources)
@@ -642,47 +642,60 @@ class JobManager:
                 snapshot.unlink(missing_ok=True)
         finally:
             with self.lock:
-                self.exports_in_submit -= 1
+                self.unlisted_submits -= 1
 
     def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None) -> Job:
-        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed."""
+        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed.
+
+        A failed write raises, and the job is not listed. When its record cannot be deleted either,
+        the next start shows it as interrupted.
+        """
 
         created = now_iso()
         stored, files = split_cnf_text(request)
-        job_id = self.store.insert_job(
-            {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
-        )
-        workdir = self.settings.jobs_dir / str(job_id)
-        self.store.update_job(job_id, workdir=str(workdir))
-        if prepare is not None:
+        with self.lock:
+            self.unlisted_submits += 1
+        try:
+            job_id = self.store.insert_job(
+                {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
+            )
+            workdir = self.settings.jobs_dir / str(job_id)
+            # Filled before the job is listed: another thread's _schedule could start a listed job, and then
+            # a failed write could not take it back (#736). Outside the lock, so a large text holds up nobody.
             try:
-                workdir.mkdir(parents=True, exist_ok=True)
-                prepare(workdir)
+                self.store.update_job(job_id, workdir=str(workdir))
+                if prepare is not None:
+                    workdir.mkdir(parents=True, exist_ok=True)
+                    prepare(workdir)
+                if files:
+                    try:
+                        write_inputs(workdir, files)
+                    except OSError:
+                        # Disk full: keep the text in the database rather than lose it; full_request reads it there.
+                        self.store.update_job(job_id, request=request)
             except BaseException:
                 shutil.rmtree(workdir, ignore_errors=True)
-                self.store.delete_job(job_id)
+                try:
+                    self.store.delete_job(job_id)
+                except Exception as exc:  # noqa: BLE001 - the first error says why the submit failed
+                    log.error("J%s: the record of a failed submit could not be deleted: %s", job_id, exc)
                 raise
-        job = Job(
-            id=job_id,
-            kind=kind,
-            title=title,
-            status="queued",
-            request=without_cnf_text(request),
-            launch_request=request,
-            created_at=created,
-            workdir=workdir,
-        )
-        job.logs = deque(maxlen=self.settings.log_lines_per_job)
-        with self.lock:
-            self.jobs[job_id] = job
-        # After the job is listed: reset_numbering deletes every folder while the list is empty.
-        # Outside the lock, so a large text does not hold up the other threads while it is written.
-        if files:
-            try:
-                write_inputs(workdir, files)
-            except OSError:
-                # Disk full: keep the text in the database rather than lose it; full_request reads it there.
-                self.store.update_job(job_id, request=request)
+            job = Job(
+                id=job_id,
+                kind=kind,
+                title=title,
+                status="queued",
+                request=without_cnf_text(request),
+                launch_request=request,
+                created_at=created,
+                workdir=workdir,
+            )
+            job.logs = deque(maxlen=self.settings.log_lines_per_job)
+            with self.lock:
+                self.jobs[job_id] = job
+        finally:
+            with self.lock:
+                self.unlisted_submits -= 1
         self.publish_job(job)
         self._schedule()
         return job
@@ -1186,7 +1199,7 @@ class JobManager:
         """Start job numbers from J1 again; refused while any job exists."""
 
         with self.lock:
-            if self.jobs or self.exports_in_submit:
+            if self.jobs or self.unlisted_submits:
                 raise RuntimeError("Delete every job first: numbers restart only when the job list is empty.")
             # Leftover folders (a delete that could not remove its folder)
             # would otherwise end up inside the new J1, J2, ...

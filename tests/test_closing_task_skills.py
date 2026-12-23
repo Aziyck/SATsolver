@@ -49,7 +49,7 @@ class ClosingTaskTests(unittest.TestCase):
             "`python scripts/mutation_sample.py --since <base commit> <those files>`",
             "at most 40 mutants in one run",
             "`--per-module 0`",
-            "`--per-module 40`",
+            "`--part 1/3`",
             "Give each run the 2-hour limit",
             "the number of killed and surviving mutants",
             "A plan that changed only the frontend skips this step.",

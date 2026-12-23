@@ -159,11 +159,11 @@ The closing task, in this order:
    and a mutant takes about 2 minutes. So plan for at most 40 mutants in one
    run:
    - Count first: with `--per-module 0`, the command prints the number of
-     places for a mutant in each file, and tests none of them.
-   - Split the files over several runs, one after the other, with no other
-     heavy job.
-   - Run a file with more than 40 places alone, with `--per-module 40`. This
-     tests a sample of them, so the pull request says so.
+     places for a mutant in each file, and runs no test.
+   - Divide the total by 40 and round up. For 3 parts, run the command three
+     times, with `--part 1/3`, `--part 2/3` and `--part 3/3`. Give each part
+     the same files, and do not change the files until the last part ends.
+   - Run the parts one after the other, with no other heavy job.
    - Give each run the 2-hour limit, because the default limit is shorter.
 
    The pull request of the closing task gives the number of killed and

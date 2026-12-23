@@ -28,19 +28,24 @@ export class ApiError extends Error {
   }
 }
 
+const unreachable = () => new ApiError(0, "Cannot reach the WizSAT server. Is it still running?");
+
+/** A connection cut before or during a reply rejects with the browser's own text: say what happened instead. */
+const reach = <T>(reply: Promise<T>): Promise<T> =>
+  reply.catch(() => {
+    throw unreachable();
+  });
+
 /** The reply of a request that succeeded; a failure throws an ApiError with the server's message. */
 async function send(path: string, init?: RequestInit): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
+  const response = await reach(
+    fetch(path, {
       ...init,
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
-    });
-  } catch {
-    throw new ApiError(0, "Cannot reach the WizSAT server. Is it still running?");
-  }
+    }),
+  );
   if (!response.ok) {
-    const text = await response.text();
+    const text = await reach(response.text());
     const record = ((text ? safeJson(text) : null) ?? {}) as { message?: string; errors?: Record<string, string>; detail?: unknown };
     const message =
       record.message ?? (typeof record.detail === "string" ? record.detail : `Request failed (${response.status})`);
@@ -54,7 +59,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
-  const text = await response.text();
+  const text = await reach(response.text());
   return (text ? safeJson(text) : null) as T;
 }
 
@@ -93,7 +98,7 @@ export const api = {
   cnf: (id: number, offset: number, limit: number) =>
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
-  rowCnf: (id: number, index: number) => send(urls.rowCnf(id, index)).then((response) => response.blob()),
+  rowCnf: (id: number, index: number) => send(urls.rowCnf(id, index)).then((response) => reach(response.blob())),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
   /** Read a manifest (already parsed) and clean its benchmarks; starts no job. */
   importManifest: (manifest: unknown) => post<ManifestImport>("/api/benchmarks/manifest", manifest),

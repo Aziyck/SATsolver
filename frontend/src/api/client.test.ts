@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "./client";
+import { api, ApiError } from "./client";
 import { benchmarkJobDetail, jobDetail } from "./wireSamples";
 import type { BenchmarkRequest } from "./types";
 
@@ -34,5 +34,23 @@ describe("a reply with a seed too large for a JavaScript number", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"job_id": 1, "label": "J1", "rows": [{"index": 0, "solver_seed": 9007199254740993}]}')));
 
     expect((await api.rows(1)).rows[0].solver_seed).toBe("9007199254740993");
+  });
+});
+
+describe("a reply cut in the middle of its body", () => {
+  const cut = (status: number) =>
+    new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError("terminated")) }), { status });
+
+  it.each([
+    ["a reply", () => cut(200), () => api.jobs()],
+    ["an error reply", () => cut(500), () => api.jobs()],
+    ["a file", () => cut(200), () => api.rowCnf(1, 0)],
+  ])("says that the server cannot be reached, for %s", async (_name, reply, call) => {
+    vi.stubGlobal("fetch", vi.fn(async () => reply()));
+
+    const error = await call().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Cannot reach the WizSAT server. Is it still running?");
   });
 });

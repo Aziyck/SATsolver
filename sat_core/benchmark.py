@@ -176,10 +176,6 @@ def estimate_case(case: BenchmarkCase) -> dict[str, int] | None:
 # Request parsing
 # ---------------------------------------------------------------------------
 
-def _prefixed(prefix: str, error: ParamError) -> ParamError:
-    return ParamError({f"{prefix}.{name}": message for name, message in error.errors.items()})
-
-
 def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
     if not isinstance(raw_solvers, list) or not raw_solvers:
         raise ParamError({"solvers": "select at least one solver"})
@@ -196,7 +192,7 @@ def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
         try:
             options = spec.parse_options(raw.get("options"))
         except ParamError as exc:
-            raise _prefixed(f"solvers.{index}.options", exc) from None
+            raise exc.under(f"solvers.{index}.options") from None
         runs.append(SolverRun(spec.key, options, str(raw.get("label") or "").strip()))
 
     # Give every entry a distinct label: "CDCL", or "CDCL (branching=MOMS)"
@@ -387,7 +383,7 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
             try:
                 expanded.append(spec.expand(own, validate))
             except ParamError as exc:
-                raise _prefixed(f"segments.{segment_index}", exc) from None
+                raise exc.under(f"segments.{segment_index}") from None
 
         def with_seed(spec: ProblemSpec, params: dict[str, Any]) -> dict[str, Any]:
             if spec.has_visible_seed(params) and params.get("seed") is None:

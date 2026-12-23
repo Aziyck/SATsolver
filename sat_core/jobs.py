@@ -109,7 +109,7 @@ def _parse_solve(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, Any], Solv
     try:
         options = solver.parse_options(raw.get("options"))
     except ParamError as exc:
-        raise ParamError({f"options.{name}": message for name, message in exc.errors.items()}) from None
+        raise exc.under("options") from None
     log_level = raw.get("log_level") or "normal"
     if log_level not in LOG_LEVELS:
         raise ParamError({"log_level": f"must be one of {', '.join(LOG_LEVELS)}"})

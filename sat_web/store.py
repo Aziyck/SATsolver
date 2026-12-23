@@ -280,9 +280,6 @@ class Store:
             last = records[-1]["idx"]
             yield [record["data"] for record in records]
 
-    def load_rows(self, job_id: int) -> list[dict[str, Any]]:
-        return [json.loads(text) for batch in self.row_texts(job_id) for text in batch]
-
     def load_row(self, job_id: int, index: int) -> dict[str, Any] | None:
         """One row by its index, through the (job_id, idx) key: no other row is read."""
 

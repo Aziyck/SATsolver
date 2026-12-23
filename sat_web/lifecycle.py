@@ -18,7 +18,7 @@ Happening = Literal[
     "start_failed",      # the worker process could not be started
     "stop",              # the user pressed Stop
     "done_event",        # the job sent its `done` event
-    "error_event",       # the job sent its `error` event
+    "error_event",       # the job sent its `error` event, or the server could not record one of its events
     "cancelled_event",   # the job sent its `cancelled` event
     "process_exited",    # the worker process ended
     "server_stopping",   # the server is shutting down

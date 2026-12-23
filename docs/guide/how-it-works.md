@@ -308,7 +308,9 @@ fingerprint. When a done export of the same benchmarks, files, fingerprint and
 export format version exists, the server deletes the file and answers with that
 job. Otherwise it creates the job and moves the file into the job's folder. A
 matched export so uses up no job number. The next start deletes a temporary
-file that a crash left.
+file that a crash left. The server reads the rows in batches and writes them
+one by one, so a very large benchmark does not fill its memory
+(`JobManager._write_snapshot`).
 
 Before the body runs, `execute_job` sends one environment event. This event
 records the machine and the software that the job process runs on
@@ -559,7 +561,8 @@ background service.) A benchmark job must be able to start a pool, so job
 processes are not daemons. Thus they lose the automatic "die with the
 parent". Three things replace it:
 
-- On a normal shutdown, `JobManager.shutdown()` stops the jobs.
+- On a normal shutdown, `JobManager.shutdown()` stops the jobs, also when a
+  write to the database fails.
 - After a crash, nothing runs `shutdown()`. So every job process and every
   pool worker runs a small watchdog thread (`exit_when_parent_dies` in
   `sat_core/parallel.py`). The child watches its own parent. The thread
@@ -692,14 +695,17 @@ Several threads in the server use the same `Job` objects:
     then ends while its worker runs. The timer still terminates that worker,
     but it writes no log line: the log is saved, so a later line would show
     live but not after a reload.
+  - When the timer thread cannot start (no thread to spare), Stop ends the
+    process at once.
   - The timer reads the process sentinel and does not call `is_alive()`. The
     sentinel shows that the process exited, and it does not reap the process.
     `is_alive()` reaps it, and two threads that reap the same process at once
     can make it report a dead process as alive.
-- At most one start retry timer, after a worker process could not start. It
-  calls `_schedule()` under the lock after `START_RETRY_SECONDS`, because
-  with no job running, no job end would start the queued jobs. It is not
-  started while the server stops.
+- At most one start retry timer, after a worker process or its reader thread
+  could not start. It calls `_schedule()` under the lock after
+  `START_RETRY_SECONDS`, because with no job running, no job end would start
+  the queued jobs. When the timer thread cannot start either, the event loop
+  waits and makes the call. No retry is planned while the server stops.
 
 `JobManager.lock` makes these threads take turns. A thread takes the lock,
 reads or changes the jobs, and releases the lock. On this page, "under the
@@ -736,15 +742,26 @@ To add a status or an arrow, change the table, the diagram and
 `next_status` together. The tests find a table that differs from
 `next_status`. Nothing checks the diagram, so keep it in step by hand.
 
-- `running -> failed` has three causes: the job sent an error event, the
-  process ended without a final event, or the manager could not start the
-  process. When the start fails, the job log gets the error and "Job
-  failed.", and the store keeps that log. The failed job takes no slot. The
-  scheduling pass stops after it, so a short shortage (no free file
-  descriptors) fails one job, not every queued job. The next queued job
-  starts when another job ends, when a new job is submitted, or when the
-  start retry timer fires (`START_RETRY_SECONDS`, 5 s). During a long
+- `running -> failed` has four causes: the job sent an error event, the
+  process ended without a final event, the server could not record an event
+  of the job (see below), or the manager could not start the process or its
+  reader thread. When only the reader thread fails, the manager ends the
+  process that already runs. When the start fails, the job log gets the error
+  and "Job failed.", and the store keeps that log. The failed job takes no
+  slot. The scheduling pass stops after it, so a short shortage (no free file
+  descriptors or threads) fails one job, not every queued job. The next
+  queued job starts when another job ends, when a new job is submitted, or
+  when the start retry timer fires (`START_RETRY_SECONDS`, 5 s). During a long
   shortage, one more job fails at each retry.
+- When the reader thread cannot record an event, usually because a write to
+  the database fails (a full disk), the results have a gap. So the reader
+  applies an error event with the reason, ends the job process, and finishes
+  the job as usual. The next queued job starts.
+- When the write of a job's end fails too, the job's log and the server's
+  console say so, and the queue goes on (`JobManager._persist_end`). A normal
+  shutdown tries the write once more. When that fails too, or after a crash,
+  the database still has the job as active, so the next start of the server
+  shows it as `interrupted`.
 - `queued -> failed`: the manager could not make the job folder, the queue
   or the flags, so the job never ran. It is logged and saved as a failed
   start.

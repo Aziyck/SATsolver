@@ -564,7 +564,7 @@ class JobTests(ApiTestCase):
                 stored = [{"index": index, "case_label": 'n = 4, "\u015f"'} for index in range(count)]
                 for row in stored:
                     manager.store.add_row(job["id"], row["index"], row)
-                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(manager.store, "load_rows", side_effect=AssertionError("parsed the rows")):
+                with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(manager, "rows", side_effect=AssertionError("parsed the rows")):
                     reply = self.client.get(url)
                 self.assertEqual(reply.headers["content-type"], "application/json")
                 self.assertEqual(reply.json(), {"job_id": job["id"], "label": job["label"], "rows": stored})
@@ -1194,18 +1194,18 @@ class ExportJobTests(ApiTestCase):
     def test_a_source_deleted_while_the_snapshot_is_written_refuses_the_export_and_numbering_cannot_restart(self):
         source = self.benchmark()
         manager = self.client.app.state.manager
-        load_rows = manager.store.load_rows
+        rows = manager.rows
         refused = []
 
-        def delete_then_load(job_id):
-            manager.delete(job_id)
+        def delete_then_load(job):
+            manager.delete(job.id)
             try:
                 manager.reset_numbering()  # the job list is empty now, but the export's folder exists
             except RuntimeError as exc:
                 refused.append(str(exc))
-            return load_rows(job_id)
+            return rows(job)
 
-        with mock.patch.object(manager.store, "load_rows", side_effect=delete_then_load):
+        with mock.patch.object(manager, "rows", side_effect=delete_then_load):
             errors = self.submit("export", {"jobs": [source["id"]]}, status=422)["errors"]
         self.assertIn("deleted", errors["jobs"])
         self.assertEqual(len(refused), 1)

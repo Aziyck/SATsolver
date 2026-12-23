@@ -128,7 +128,10 @@ still open, so only a task that waits for all of them can close the plan.
 The closing task, in this order:
 
 1. **Review the whole plan.** Run the `reviewer` agent at level `high` on
-   the plan's whole change, not on one task. The plan's commits carry the
+   the plan's whole change, not on one task. A cloud session can have a
+   shallow clone, which leaves out older commits without a warning. So when
+   `git rev-parse --is-shallow-repository` prints `true`, run
+   `git fetch --unshallow origin` first. The plan's commits carry the
    subject `<PREFIX>-<n> (#N): ...`; list them with
    `git log --format=%h --grep '^<PREFIX>-[0-9]* (#' origin/main`.
    Send the reviewer two things:

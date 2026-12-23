@@ -32,6 +32,14 @@ class ClosingTaskTests(unittest.TestCase):
         # #658: the tip of main also holds what other pull requests merged meanwhile.
         self.assertNotIn("git diff --name-only origin/main", body)
 
+    def test_the_closing_task_fetches_the_history_before_it_lists_the_commits(self):
+        # #699: a shallow clone leaves out older plan commits without a warning.
+        body = text("docs/plans/README.md")
+        step = body[body.index("**Review the whole plan.**"):body.index("**Test the tests.**")]
+        listing = step.index("`git log --format=%h --grep")
+        for needle in ("`git rev-parse --is-shallow-repository`", "`git fetch --unshallow origin`"):
+            self.assertIn(needle, step[:listing])
+
     def test_the_closing_task_tests_the_tests(self):
         body = text("docs/plans/README.md")
         review, file = body.index("**Review the whole plan.**"), body.index("**File what it finds.**")

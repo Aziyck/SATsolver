@@ -1163,9 +1163,9 @@ the benchmark column "run". The extended runs file adds structural fields and th
 three bookkeeping columns. Use its dictionary to interpret a file from a different
 revision.
 
-Reusing results. A finished export with the same selected benchmarks, file choices
-and data can be reused. A change to the source data can mark a previous ZIP
-outdated. Use the export job's Rerun for a fresh export. On a benchmark job, Rerun
+Reusing results. A finished export with the same selected benchmarks, file choices,
+data and export format can be reused. A change to the source data or to the export
+format can mark a previous ZIP outdated. Use the export job's Rerun for a fresh export. On a benchmark job, Rerun
 instead submits the saved benchmark request as a new experiment. Edit as new
 opens a copy of the settings in the builder for modification.
 

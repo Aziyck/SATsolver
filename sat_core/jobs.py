@@ -342,7 +342,14 @@ def export_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, t
     emit_event(
         RunEvent(
             EVENT_RESULT,
-            payload={"fingerprint": fingerprint, "files": manifest["files"], "cases": cases, "runs": runs, "mismatched_cases": mismatched},
+            payload={
+                "fingerprint": fingerprint,
+                "format_version": manifest["format_version"],
+                "files": manifest["files"],
+                "cases": cases,
+                "runs": runs,
+                "mismatched_cases": mismatched,
+            },
         )
     )
     return True

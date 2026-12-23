@@ -43,7 +43,7 @@ from test_data_lock import hold_in_another_process
 from sat_core.cnf_features import CNF_FEATURE_SPECS, CNF_FEATURES_VERSION, cnf_features
 from sat_core.environment import VERSION
 from sat_core import export
-from sat_core.export import EXPORT_FILES
+from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import ParamError
 from sat_web.api import CnfLineIndex, create_app
@@ -972,6 +972,28 @@ class ExportJobTests(ApiTestCase):
         stored = {record["id"]: record for record in manager.store.load_jobs()}
         self.assertTrue(stored[first["id"]]["result"]["outdated"])
         self.assertEqual(self.submit("export", request)["id"], second["id"])
+
+    def test_a_done_export_of_another_format_version_is_outdated_and_a_new_one_is_made(self):
+        # #647: the fingerprint covers the source data only, so a zip of an older format matched it.
+        source = self.benchmark()
+        manager = self.client.app.state.manager
+        request = {"jobs": [source["id"]], "files": []}
+        for case, version in (("older", EXPORT_FORMAT_VERSION - 1), ("not stored", None)):
+            with self.subTest(case):
+                made = self.submit("export", request)
+                self.assertEqual(self.wait(made["id"])["status"], "done")
+                old = manager.get(made["id"])
+                old.result = {key: value for key, value in old.result.items() if key != "format_version"}
+                if version is not None:
+                    old.result["format_version"] = version
+
+                new = self.submit("export", request)
+                self.assertNotEqual(new["id"], made["id"])
+                self.assertEqual(self.wait(new["id"])["status"], "done")
+                self.assertTrue(self.client.get(f"/api/jobs/{made['id']}").json()["result"]["outdated"])
+                self.assertNotIn("outdated", self.client.get(f"/api/jobs/{new['id']}").json()["result"])
+                # The new zip has the current format, so the same request gives it back.
+                self.assertEqual(self.submit("export", request)["id"], new["id"])
 
     def test_rerun_makes_the_same_export_again(self):
         source = self.benchmark()

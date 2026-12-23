@@ -497,12 +497,13 @@ formula did not match the stored one, or the case could not be rebuilt. The
 dialog shows how many cases, and the manifest lists them, with the error of
 each case that could not be rebuilt.
 
-When a done export has the same benchmarks, the same files and the same
-data, **Start export** downloads its zip and starts no job: the dialog says
-which job it was. The line **Earlier exports of this choice** lists these jobs,
-each with an *outdated* badge when the benchmarks' rows or CNF features
-changed after the export was made. An outdated export is not reused: **Start
-export** makes a new one.
+When a done export has the same benchmarks, the same files, the same data and
+the current export format, **Start export** downloads its zip and starts no
+job: the dialog says which job it was. The line **Earlier exports of this
+choice** lists these jobs. When the benchmarks' rows, their CNF features or the
+export format changed after the export was made, **Start export** does not reuse
+it: it makes a new one, and the old one gets an *outdated* badge. The export
+format changes when a new version of WizSAT adds or changes a column or a file.
 
 ## Jobs
 
@@ -516,19 +517,18 @@ shows, and their files. The number on the button counts them: with
 **Exports** chosen and a search that leaves one finished export, it removes
 that export and its zip, and no other. Running jobs can be cancelled from the Jobs drawer.
 
-The page of an export job shows the benchmarks it came from, as links to
-their results. A benchmark deleted since then shows as *deleted*, and the
-export is then *outdated*. The page also shows the files chosen (the files
-in the zip, once it is done), the runs and cases it holds, its progress and
-its log. **Download zip** downloads the zip of a done export. An *outdated*
-badge means that the benchmarks' rows or their CNF features changed after the
-export was made. The server sets it when a source benchmark is deleted, or
-when the same export is started again and finds changed data. **Rerun** makes
-the same export again, from the same benchmarks and files, and opens it.
-Rerun is greyed out when a source benchmark was deleted. Delete removes the
-job and its zip. The
-export runs on the server, so you can close the browser while it runs and
-find the zip on its page later.
+The page of an export job shows the benchmarks it came from, as links to their
+results. A benchmark deleted since then shows as *deleted*, and the export is
+then *outdated*. The page also shows the files chosen (the files in the zip,
+once it is done), the runs and cases it holds, its progress and its log.
+**Download zip** downloads the zip of a done export. An *outdated* badge means
+that the benchmarks' rows, their CNF features or the export format changed
+after the export was made. The server sets it when a source benchmark is
+deleted, or when the same export is started again and finds changed data or
+another export format. **Rerun** makes the same export again, from the same
+benchmarks and files, and opens it. Rerun is greyed out when a source benchmark
+was deleted. Delete removes the job and its zip. The export runs on the server,
+so you can close the browser while it runs and find the zip on its page later.
 
 Job numbers are never reused while jobs exist: delete J12, and the next job
 is still J13. That way a link, a CSV export or a note that says "J12" can

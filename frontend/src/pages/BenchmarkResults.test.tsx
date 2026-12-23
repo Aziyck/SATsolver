@@ -21,7 +21,7 @@ function rowsOf(id: number, rows: BenchmarkRow[]) {
 }
 
 /** The results page of benchmark 1, with benchmark 2 in the live list; fetches of rows answer `serverRows`. */
-function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}) {
+function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] = [row({ index: 0 })]) {
   const fetched: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     fetched.push(url);
@@ -39,7 +39,7 @@ function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}) {
       queryData: [
         [["catalog"], catalog()],
         [["job", 1], job],
-        [["rows", 1], rowsOf(1, [row({ index: 0 })])],
+        [["rows", 1], rowsOf(1, ownRows)],
       ],
     },
   );
@@ -63,6 +63,26 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("the Runs table", () => {
+  it("numbers the cases 1 to 4 and names the repeat apart from the number (#662)", async () => {
+    // jsdom has no layout: without a height, the virtualised table renders no rows.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(520);
+    const cases = [["seed=1", 1], ["seed=1", 2], ["seed=2", 1], ["seed=2", 2]] as const;
+    renderPage({}, cases.map(([case_label, repeat], index) => row({ index, case_index: index, case_label, repeat })));
+    fireEvent.click(runsTab());
+
+    const rows = await screen.findAllByRole("row", { name: /^Run / });
+    const cells = rows.map((element) => within(element).getAllByRole("cell").slice(0, 2).map((cell) => cell.textContent));
+    expect(cells).toEqual([
+      ["1", "seed=1"],
+      ["2 (repeat 2)", "seed=1"],
+      ["3", "seed=2"],
+      ["4 (repeat 2)", "seed=2"],
+    ]);
+    expect(rows[1].getAttribute("aria-label")).toMatch(/^Run 2 \(repeat 2\): seed=1, CDCL/);
+  });
 });
 
 describe("comparing benchmarks", () => {

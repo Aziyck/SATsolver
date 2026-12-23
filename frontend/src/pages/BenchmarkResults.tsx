@@ -416,9 +416,10 @@ function RunsTable({
   const problemTitle = (key: string) => catalog.problems.find((problem) => problem.key === key)?.title ?? key;
   const statColumns = useMemo(() => catalog.stats.filter((spec) => spec.chart), [catalog.stats]);
 
+  const hasRepeats = useMemo(() => rows.some((row) => row.repeat > 1), [rows]);
   const columnDefs = useMemo<ColumnDef[]>(
     () => [
-      { id: "index", track: "60px", width: 60 },
+      hasRepeats ? { id: "index", track: "110px", width: 110 } : { id: "index", track: "60px", width: 60 },
       ...(showBenchmark ? [{ id: "benchmark", track: "90px", width: 90 }] : []),
       ...(showProblem ? [{ id: "problem", track: "130px", width: 130 }] : []),
       { id: "case_label", track: "minmax(180px, 2fr)", width: 240 },
@@ -427,7 +428,7 @@ function RunsTable({
       { id: "elapsed", track: "90px", width: 90 },
       ...statColumns.map((spec) => ({ id: spec.key, track: "minmax(72px, 100px)", width: 100 })),
     ],
-    [showBenchmark, showProblem, statColumns],
+    [hasRepeats, showBenchmark, showProblem, statColumns],
   );
   const [storedWidths, setStoredWidths] = usePersistentState<unknown>(COLUMN_WIDTHS_KEY, () => ({}));
   const widths = parseWidths(storedWidths);
@@ -535,6 +536,7 @@ function RunsTable({
               const row = filtered[item.index];
               const flag = suspicious.has(row);
               const missing = incomplete.get(row);
+              const repeat = row.repeat > 1 ? ` (repeat ${row.repeat})` : "";
               return (
                 <div
                   key={item.key}
@@ -542,7 +544,7 @@ function RunsTable({
                   onClick={() => onSelect(row)}
                   role="row"
                   aria-rowindex={item.index + 2}
-                  aria-label={`Run ${row.case_index + 1}: ${row.case_label}, ${row.solver_label}, ${row.status}. Press Enter for details.`}
+                  aria-label={`Run ${row.case_index + 1}${repeat}: ${row.case_label}, ${row.solver_label}, ${row.status}. Press Enter for details.`}
                   tabIndex={0}
                   onKeyDown={(event) => event.key === "Enter" && onSelect(row)}
                   style={{
@@ -563,7 +565,7 @@ function RunsTable({
                 >
                   <Cell>
                     {row.case_index + 1}
-                    {row.repeat > 1 ? `.${row.repeat}` : ""}
+                    {repeat}
                   </Cell>
                   {showBenchmark ? <Cell>{row.benchmark_label}</Cell> : null}
                   {showProblem ? (

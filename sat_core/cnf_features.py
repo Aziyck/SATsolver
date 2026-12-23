@@ -23,6 +23,7 @@ how it is written: a clause is its set of literals, so `(1 1)` is a unit and
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain, compress
@@ -216,10 +217,8 @@ def _compute(instance: ProblemInstance, token: RunToken | None) -> dict[str, Any
         down = literal_counts.get(-v, 0)
         balances.append(min(up, down) / max(up, down))
         degrees.append(up + down)
-    balance_mean = sum(balances) / n if n else None
-    balance_std = math.sqrt(sum((b - balance_mean) ** 2 for b in balances) / n) if n else None
-    degree_mean = total / n if n else None
-    degree_std = math.sqrt(sum((d - degree_mean) ** 2 for d in degrees) / n) if n else None
+    balance_mean, balance_std = _mean_and_std(balances)
+    degree_mean, degree_std = _mean_and_std(degrees)
     degree_gini = _gini(degrees, total)
 
     if _cancelled(token):
@@ -311,6 +310,16 @@ class _Formula:
             for lit in clause if size == len(clause) else set(clause):
                 table[lit].append(index)
         return table
+
+
+def _mean_and_std(values: Sequence[float]) -> tuple[float | None, float | None]:
+    """Mean and population standard deviation; None for both without values."""
+
+    n = len(values)
+    if not n:
+        return None, None
+    mean = sum(values) / n
+    return mean, math.sqrt(sum((value - mean) ** 2 for value in values) / n)
 
 
 def _gini(degrees: list[int], total: int) -> float | None:

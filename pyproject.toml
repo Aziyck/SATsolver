@@ -16,3 +16,9 @@ ignore = [
     "E402",  # scripts/ put the repo root on sys.path before importing
     "B905",  # zip() pairs lists built side by side; strict= would add a check in solver hot loops
 ]
+
+[tool.mypy]
+# `python -m mypy` checks the code that ships; tests, scripts and legacy/ are left out.
+# No python_version or platform here: each CI job checks for its own.
+files = ["sat_core", "sat_web", "solvers", "problems"]
+explicit_package_bases = true  # solvers/ has no __init__.py

@@ -61,6 +61,7 @@ from __future__ import annotations
 
 from collections import deque
 import contextlib
+import io
 import json
 import logging
 import os
@@ -161,7 +162,8 @@ def run_in_child(
     lines: queue.Queue[str | None] = queue.Queue()
     stderr_tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
     result = None
-    stop_status = killed_by = broken = None
+    stopped: tuple[str, str] | None = None  # _stop_reason, when the child was killed for it
+    broken = None
     first_line_at = None
     started = time.perf_counter()
 
@@ -207,6 +209,7 @@ def run_in_child(
         )
     except OSError as exc:
         raise SolverProcessError(_start_failure(python, exc)) from exc
+    assert child.stdin is not None  # a pipe, as asked for above
     with child:
         # Both pipes are read on threads from the start: a child that fills
         # either pipe while nobody reads it would block. The request is
@@ -243,7 +246,7 @@ def run_in_child(
                         # Killed anyway: the stop the user asked for is the answer.
                         result = None
                     if result is None:
-                        stop_status, killed_by = stop
+                        stopped = stop
                     break
         except BrokenLine as exc:
             broken = exc.line
@@ -272,7 +275,8 @@ def run_in_child(
         if len(quoted) > QUOTED_CHARACTERS:
             quoted = quoted[:QUOTED_CHARACTERS] + "..."
         raise SolverProcessError(_failure(python, "sent a line that is not part of the protocol: {quoted!r}.", quoted, stderr))
-    if stop_status is not None:
+    if stopped is not None:
+        stop_status, killed_by = stopped
         return stopped_result(stop_status, time.perf_counter() - (first_line_at or started), killed_by)
     if result is None:
         raise SolverProcessError(_failure(python, "ended without a result.", None, stderr))
@@ -426,5 +430,6 @@ if __name__ == "__main__":
     # The parent leaves the setting out already; dropping it here as well means
     # a child started any other way cannot start a chain of children.
     os.environ.pop(SOLVER_PYTHON_ENV, None)
+    assert isinstance(sys.stdin, io.TextIOWrapper)  # the real stdin of a process; TextIO has no reconfigure
     sys.stdin.reconfigure(encoding="utf-8")
     sys.exit(main(lifeline=True))

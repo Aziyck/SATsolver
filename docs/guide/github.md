@@ -10,7 +10,7 @@ The files are in `.github/workflows/`.
 
 | Workflow | Runs on | Does |
 |---|---|---|
-| CI (`ci.yml`) | a push to `main`, a pull request | Lint and Python tests on Ubuntu and Windows, the solvers under PyPy, the frontend checks, then the end-to-end tests. |
+| CI (`ci.yml`) | a push to `main`, a pull request | Lint, type check and Python tests on Ubuntu and Windows, the solvers under PyPy, the frontend checks, then the end-to-end tests. |
 | Pull request check (`pr-check.yml`) | a pull request, also when its text is edited | Runs `scripts/check_pull_request.py`: the title carries the issue's ID, and a visible change has its screenshots. The top of the script gives both rules. |
 | Pull request conflicts (`pr-conflicts.yml`) | a push to `main` | Comments on each open pull request that conflicts with `main`. |
 | Expire claims (`expire-claims.yml`) | every 6 hours, or by hand | Removes the `in progress` label from closed issues and from items that no session works on any more. |

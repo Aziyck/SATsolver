@@ -244,7 +244,7 @@ def _parse_rules(raw_rules: Any) -> list[LimitRule]:
             raise ParamError({f"{prefix}.min_variables": "must be a whole number"}) from None
         if min_variables < 0:
             raise ParamError({f"{prefix}.min_variables": "must not be negative"})
-        seconds = raw.get("seconds")
+        seconds: Any = raw.get("seconds")
         if action == "cap":
             try:
                 seconds = float(seconds)
@@ -559,6 +559,7 @@ def limits_for(plan: BenchmarkPlan, solver: str, size_variables: int) -> tuple[b
             continue
         if rule.action == "skip":
             return True, timeout, rule.describe()
+        assert rule.seconds is not None  # parsing refuses a cap without a time
         if timeout is None or rule.seconds < timeout:
             timeout = rule.seconds
             applied.append(rule.describe())

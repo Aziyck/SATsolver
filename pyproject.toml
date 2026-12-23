@@ -19,6 +19,9 @@ ignore = [
 
 [tool.mypy]
 # `python -m mypy` checks the code that ships; tests, scripts and legacy/ are left out.
+# It skips the body of a function without annotations, so most of the solver code
+# is not checked (check_untyped_defs is off, #717).
 # No python_version or platform here: each CI job checks for its own.
 files = ["sat_core", "sat_web", "solvers", "problems"]
 explicit_package_bases = true  # solvers/ has no __init__.py
+enable_error_code = ["ignore-without-code"]

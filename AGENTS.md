@@ -21,7 +21,7 @@ cd frontend && npm run dev               # UI with hot reload on :5173 (proxies 
 
 python -m pip install -r requirements-dev.txt   # FastAPI, httpx (API tests), mypy, ruff
 python -m ruff check .                   # lint (settings in pyproject.toml)
-python -m mypy                           # check the types of sat_core, sat_web, solvers and problems (settings in pyproject.toml)
+python -m mypy                           # check the types of the annotated functions (settings in pyproject.toml)
 python -m unittest discover -s tests     # Python tests
 python scripts/benchmark_cdcl.py         # smoke-run every solver
 python scripts/solver_timings.py         # time the solvers on a fixed set (docs/guide/performance.md)

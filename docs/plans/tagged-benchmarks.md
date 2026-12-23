@@ -3,7 +3,7 @@
 - **Written:** 2026-12-21
 - **Related:** idea #595,
   [ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md) (the decision of
-  this plan), [repeat-rule](repeat-rule.md) (comes first),
+  this plan), [repeat-rule](done/repeat-rule.md) (came first),
   [benchmark-export](done/benchmark-export.md) and
   [benchmark-import-manifest](done/benchmark-import-manifest.md) (the export
   and the import this plan reuses),

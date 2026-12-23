@@ -1,9 +1,10 @@
 # Plan: a repeat keeps its instance
 
 - **Written:** 2026-12-21
-- **Related:** [ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)
+- **Status:** done (2026-12-23; RPT-1 to RPT-8)
+- **Related:** [ADR 0019](../../adr/0019-a-repeat-keeps-its-instance.md)
   (the decision of this plan),
-  [Benchmarking](../guide/benchmarking.md) (the request format, the
+  [Benchmarking](../../guide/benchmarking.md) (the request format, the
   CSV, the extended export), issue #588 and its pull request #594 (the
   encoding presets, merged with seeded solver entries), #595 (the next plan: run
   tagged benchmarks one after another)
@@ -173,7 +174,7 @@ an old benchmark with repeats, kept by mistake, loses the run details and
 **Download CNF** of its rows from repeat 2 on.
 
 The decision is recorded in
-[ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md): it changes what a
+[ADR 0019](../../adr/0019-a-repeat-keeps-its-instance.md): it changes what a
 stored request means, so it is hard to reverse.
 
 ## Considered and rejected

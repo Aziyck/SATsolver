@@ -44,14 +44,14 @@ in their place (`repos/<owner>/<repo>/...`).
 - **Nothing:** follow "Order of work" in `docs/plans/README.md` to the first
   item that can start. A plan gives its tasks as in "A plan name". The rest
   are the open `type: fix` issues, lowest number first
-  (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title)"'`),
+  (`gh api --paginate "repos/{owner}/{repo}/issues?state=open&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'`),
   the sub-issues of an audit's parent among them. Name any accepted plan (`Issues: none yet`) met on the way: its issues are
   still to be made.
 - **A bug report without an ID** (a console error, a traceback, a wrong
   result): the report is the item, and its "done when" is "the reported
   symptom no longer happens". Once step 2 has a reproduction, file it
   through the `to-issues` skill as a standalone `type: fix` issue, and work
-  that issue, so it is closed like any other.
+  that issue, so it is closed like any other. Claim it as soon as it is filed.
 
 For a plan task, read the whole plan: Goal, Non-goals, Design and
 "Considered and rejected". The plan already did the thinking; the task is
@@ -59,9 +59,14 @@ built inside that design, and a rejected option stays rejected.
 
 An item **can start** when it is open, everything that blocks it is closed
 (its `blocked by` dependencies, or a `Blocked by: #N` line in its body where
-the dependency API was not usable), and it has no `needs-decision` label
-(the question sits in the body, the answer in a comment). When it cannot, tell the owner what it waits for and stop; when
-nothing in the queue can start, say what each open item waits for.
+the dependency API was not usable), and it has no `needs-decision` or
+`in progress` label. (For `needs-decision`, the question sits in the body, the
+answer in a comment. `in progress` means that a session claimed the item. When
+the claim comment names your own session or branch, go on. Otherwise skip the
+item in the queue; when the owner named it, show the claim comment and ask
+whether to take it over.) When it cannot, tell the owner what it
+waits for and stop; when nothing in the queue can start, say what each open
+item waits for.
 
 Then **re-rate** it. List the files the fix or task will touch and compare
 them with the hard triggers in `docs/plans/README.md` ("Difficulty"). When a
@@ -85,6 +90,12 @@ item), and change nothing else. Then:
 - In `/do-item-hard`, an easy or medium item belongs to `/do-item`: say so,
   and go on only when the owner confirms.
 
+**Claim it**, once the model gate lets you go on: read the item's labels
+again, stop when another session claimed it meanwhile, add the `in progress`
+label, and post the comment with your session link and branch. "Claims" in
+`docs/plans/README.md` has the calls, and says when to keep and when to
+release the claim. The item stays claimed while you wait for the owner.
+
 **The fork.** A hard item gets one more read, of the item and for a plan
 task its Design: is a choice left open that would need an ADR (hard to
 reverse, or chosen over a real alternative)? If so, end your turn with the
@@ -96,9 +107,10 @@ a throwaway `.md` in the scratchpad (`mkdir -p` it first) for the owner to
 open in the preview, and delete it afterwards. A hard item with no open fork
 goes on without asking.
 
-**Done when** you have told the owner which item you are working on, its
-"done when" in your own words, its difficulty, and the files you expect to
-touch; and for a hard item with an open fork, the owner has chosen.
+**Done when** the item is claimed (a bug report without an issue: in step 2),
+and you have told the owner so, which item
+you are working on, its "done when" in your own words, its difficulty, and the
+files you expect to touch; and for a hard item with an open fork, the owner has chosen.
 
 ## 2. Go red
 

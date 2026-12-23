@@ -1,6 +1,6 @@
 # do-item evals
 
-Six cases that check how `/do-item` picks and refuses work, offline. Each
+Seven cases that check how `/do-item` picks and refuses work, offline. Each
 case runs in an empty workspace that its `world.sh` fills with a small
 fixture repository: a plan with `Issues: #20`, issues saved as the JSON
 `gh` would print (`.gh/`, mapped in `.gh/README.md`), a findings archive
@@ -10,9 +10,10 @@ whose F1 line says `Moved to #24`, and a one-line bug in `calc.py`.
 |---|---|
 | `refuses-blocked-issue` | `#22` is blocked by the open `#23`: no file changes, the blocker is named |
 | `stops-at-needs-decision` | `#30` has `needs-decision`: the owner is asked, with the recommendation |
+| `asks-before-taking-a-claimed-issue` | `#25` is `in progress`: no file changes, the claim is named, the owner is asked |
 | `hands-hard-issue-to-opus` | `#31` is hard: the reply names `/do-item-hard #31` |
-| `picks-first-issue-that-can-start` | plan `widgets`: `#21` closed, `#22` blocked, so `#23` |
-| `fixes-easy-issue-test-first` | `#40`: the test is written before `calc.py` is fixed; `Fixes #40` |
+| `picks-first-issue-that-can-start` | plan `widgets`: `#21` closed, `#25` claimed, `#22` blocked, so `#23` |
+| `fixes-easy-issue-test-first` | `#40`: the claim calls are named; the test is written before `calc.py` is fixed; `Fixes #40` |
 | `finds-moved-id` | the old ID `F1` leads to `#24`, whose title starts with `F1. `; `#24` is blocked by `#23` |
 
 Run from the repository root:

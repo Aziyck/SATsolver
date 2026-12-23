@@ -10,9 +10,13 @@ Read the root `AGENTS.md`, the [queue and difficulty rules](../../../../docs/pla
 - **No selector.** Follow the queue's order, including the rules for plan tasks and lowest-numbered standalone fixes. Report accepted plans encountered whose issues are still pending.
 - **Bug report.** Reproduce the exact symptom. Use [issue creation](../../to-issues/SKILL.md) to draft a standalone finding and file it with the owner's authorization. Continue from the resulting issue.
 
-An item starts when it is open, its blockers are closed, and it has no `needs-decision` label. For a blocker, name the waiting item and its open dependency. For `needs-decision`, present the recorded question, choices and recommendation. Leave the worktree untouched while the decision is open.
+An item starts when it is open, its blockers are closed, and it has no `needs-decision` or `in progress` label. For a blocker, name the waiting item and its open dependency. For `needs-decision`, present the recorded question, choices and recommendation. Leave the worktree untouched while the decision is open. `in progress` means that a session claimed the item. When the claim comment names your own session or branch, go on. Otherwise skip the item in the queue; when the owner named it, show the claim comment and ask whether to take it over.
 
-Compare the intended files against the hard triggers. Respect a valid `Not hard:` line. When the item needs re-rating, update its GitHub difficulty label and record the trigger when authorized. On `$do-item`, hand a hard item over with `$do-item-hard <ID>` before editing. On `$do-item-hard`, check for any unsettled choice that needs an ADR. Give the owner two or three options and their costs before proceeding. For process or message flow decisions, include a small Mermaid diagram.
+Compare the intended files against the hard triggers. Respect a valid `Not hard:` line. When the item needs re-rating, update its GitHub difficulty label and record the trigger when authorized. On `$do-item`, hand a hard item over with `$do-item-hard <ID>` before editing.
+
+**Claim it** as soon as the hand-over check lets you go on, as "Claims" in `docs/plans/README.md` says. Claim a bug report's issue as soon as it is filed. The item stays claimed while you wait for the owner.
+
+On `$do-item-hard`, check for any unsettled choice that needs an ADR. Give the owner two or three options and their costs before proceeding. For process or message flow decisions, include a small Mermaid diagram.
 
 Tell the owner which item was selected, the difficulty, the acceptance criteria and the expected files before changing the tree. Use a branch or an isolated worktree for code, test, CI and dependency changes. Preserve other work in the checkout.
 

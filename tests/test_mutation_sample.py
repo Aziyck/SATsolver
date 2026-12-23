@@ -363,6 +363,8 @@ class CopyTest(unittest.TestCase):
             (root / "deleted.py").unlink()
             (root / "mutant_target.py").write_text("changed = 1\n", encoding="utf-8")
             (root / "new.py").write_text("new = 1\n", encoding="utf-8")
+            (root / "deep" / "folder").mkdir(parents=True)
+            (root / "deep" / "folder" / "file.txt").write_text("deep", encoding="utf-8")
             (root / "output").mkdir()
             (root / "output" / "wizsat.db").write_text("", encoding="utf-8")
             expected = {name: data for name, data in files_of(root).items() if not name.startswith((".git/", "output/"))}
@@ -370,6 +372,18 @@ class CopyTest(unittest.TestCase):
                 script.copy_tree(Path(copy))
 
             self.assertEqual(files_of(Path(copy)), expected)
+
+    @unittest.skipIf(os.name == "nt", "Windows needs a privilege to make a link")
+    def test_a_link_to_a_folder_is_copied_as_a_link(self):
+        # A linked frontend/node_modules is such a link, and git lists it as one untracked file.
+        script = load_script()
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as copy:
+            root = make_root(folder)
+            (root / "link").symlink_to("tests", target_is_directory=True)
+            with mock.patch.object(script, "ROOT", root):
+                script.copy_tree(Path(copy))
+
+            self.assertEqual(os.readlink(Path(copy) / "link"), "tests")
 
 
 def git(repo, *arguments):

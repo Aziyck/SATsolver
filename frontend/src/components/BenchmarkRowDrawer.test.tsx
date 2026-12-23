@@ -155,6 +155,28 @@ describe("the details of a benchmark run", () => {
   });
 
   it.each([
+    ["a skipped run", { solver_seed: null }, "from the benchmark seed"],
+    ["a run stored before runs had a seed", {}, "random"],
+  ])("says for %s what its blank random seed means (#668)", (_what, seed, shown) => {
+    const random_seed = field({ name: "random_seed", label: "Random seed", kind: "seed", optional: true, placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+    const solver = { key: "walksat", title: "WalkSAT", complete: false, summary: "", description: "", fields: [random_seed] };
+    const run = row({ problem: "n_queens", solver: "walksat", ...seed });
+    renderWithApp(
+      <RowDrawer
+        row={run}
+        missing={[]}
+        jobId={JOB}
+        request={{ ...REQUEST, solvers: [{ solver: "walksat" }] }}
+        catalog={catalog({ problems: [problem("n_queens", "queens")], solvers: [solver] })}
+        onClose={() => {}}
+      />,
+      { queryData: [[["case", JOB, run.index], null]] },
+    );
+
+    expect([...screen.getByText("Random seed").closest("tr")!.querySelectorAll("td")].slice(1).map((cell) => cell.textContent)).toEqual([shown, shown]);
+  });
+
+  it.each([
     [1734528811, "1734528811"], // as it is typed on the Solve page, without thousands separators
     [0, "0"],
     ["9007199254740993", "9007199254740993"], // a large seed comes as text (#649)

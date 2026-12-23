@@ -174,6 +174,19 @@ class CatalogTests(ApiTestCase):
         graph_fields = next(p for p in data["problems"] if p["key"] == "clique")["fields"]
         self.assertEqual(graph_fields[2]["show_if"], {"graph_mode": ["manual"]})
 
+    def test_catalog_says_what_a_blank_solver_seed_means(self):
+        # A Solve run draws a random seed; a benchmark run derives its seed from the benchmark seed (ADR 0019, #668).
+        solvers = self.client.get("/api/catalog").json()["solvers"]
+        blank = {
+            solver["key"]: (field["placeholder"], field["benchmark_placeholder"])
+            for solver in solvers
+            for field in solver["fields"]
+            if field["kind"] == "seed"
+        }
+        self.assertLessEqual({"cdcl", "walksat", "probsat"}, set(blank))
+        # Every solver with a seed option, a new one too: run_options derives the seed for all of them.
+        self.assertEqual(set(blank.values()), {("random", "from the benchmark seed")})
+
     def catalog_with_solver_python(self, implementation, version):
         """The catalog of a server started with a stand-in interpreter as WIZSAT_SOLVER_PYTHON, and the stand-in's folder."""
 

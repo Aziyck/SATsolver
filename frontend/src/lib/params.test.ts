@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import numberListCases from "../../../tests/fixtures/number_list_cases.json";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
-import { changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
+import { benchmarkFields, changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
 
 // The same cases run on the server in tests/test_number_list_agreement.py: both sides must agree.
 type NumberListCase = { text: string; integer: boolean; values?: number[]; texts?: string[]; count?: number; error?: string };
@@ -110,4 +110,11 @@ describe("compact form rows", () => {
     expect(isShortField(withChoices)).toBe(false);
     expect(isShortField(choice)).toBe(false);
   });
+});
+
+it("benchmarkFields shows the benchmark's text for a blank, and keeps the field's own when it has none", () => {
+  const seed = field({ name: "random_seed", kind: "seed", placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+  const cb = field({ name: "cb", kind: "float", placeholder: "automatic" });
+  expect(benchmarkFields([seed, cb]).map((item) => displayValue(item, null))).toEqual(["from the benchmark seed", "automatic"]);
+  expect(displayValue(seed, null)).toBe("random");
 });

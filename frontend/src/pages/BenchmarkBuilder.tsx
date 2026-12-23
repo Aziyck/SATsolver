@@ -45,7 +45,7 @@ import {
 import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
 import { effectiveInterpreter, interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
-import { defaultValues, errorsUnder } from "../lib/params";
+import { benchmarkFields, defaultValues, errorsUnder } from "../lib/params";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
 import { InterpreterSwitch } from "../components/InterpreterSwitch";
@@ -556,7 +556,7 @@ function SolversCard({
               </Group>
               {spec.fields.length ? (
                 <ParamForm
-                  fields={spec.fields}
+                  fields={benchmarkFields(spec.fields)}
                   values={{ ...defaultValues(spec.fields), ...entry.options }}
                   resettable
                   errors={errorsUnder(errors, `solvers.${index}.options`)}

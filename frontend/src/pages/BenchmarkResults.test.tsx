@@ -5,6 +5,7 @@ import { applyEvents, useLive } from "../api/live";
 import type { BenchmarkRow, JobDetail, JobSummary } from "../api/types";
 import { benchmarkJobDetail, jobSummary } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
+import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { row } from "../test/rows";
 import BenchmarkResults from "./BenchmarkResults";
@@ -21,7 +22,7 @@ function rowsOf(id: number, rows: BenchmarkRow[]) {
 }
 
 /** The results page of benchmark 1, with benchmark 2 in the live list; fetches of rows answer `serverRows`. */
-function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] = [row({ index: 0 })], repeats = 1) {
+function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] | null = [row({ index: 0 })], repeats = 1, shownCatalog = catalog()) {
   const fetched: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     fetched.push(url);
@@ -37,9 +38,9 @@ function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: Be
     {
       initialEntries: ["/benchmarks/1"],
       queryData: [
-        [["catalog"], catalog()],
+        [["catalog"], shownCatalog],
         [["job", 1], job],
-        [["rows", 1], rowsOf(1, ownRows)],
+        ...(ownRows ? [[["rows", 1], rowsOf(1, ownRows)] as [unknown[], unknown]] : []),
       ],
     },
   );
@@ -157,5 +158,28 @@ describe("comparing benchmarks", () => {
 
     await waitFor(() => expect(runsTab().textContent).toContain("Runs (1)"));
     expect(fetched.slice(before).filter((url) => url.startsWith("/api/jobs/2"))).toEqual([]);
+  });
+});
+
+describe("a blank random seed on the Setup tab (#668)", () => {
+  const { solvers } = benchmarkJobDetail.request as { solvers: { solver: string }[] };
+  const random_seed = field({ name: "random_seed", label: "Random seed", kind: "seed", optional: true, placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+  const seeded = catalog({ solvers: [{ key: solvers[0].solver, title: "Solver", complete: true, summary: "", description: "", fields: [random_seed] }] });
+  const used = (cell: HTMLElement) => cell.closest("tr")!.querySelectorAll("td")[1].textContent;
+
+  it.each([
+    ["whose runs have a solver seed", { solver_seed: 7 }, "from the benchmark seed"],
+    ["from before runs had a solver seed", {}, "random"],
+  ])("says what it means in a benchmark %s", (_what, seed, shown) => {
+    renderPage({}, [row({ index: 0, ...seed })], 1, seeded);
+    fireEvent.click(screen.getByRole("tab", { name: "Setup" }));
+    expect(used(screen.getAllByText("Random seed")[0])).toBe(shown);
+  });
+
+  it("is not shown before the rows say which of the two it is", async () => {
+    renderPage({ 1: [row({ index: 0 })] }, null, 1, seeded);
+    fireEvent.click(screen.getByRole("tab", { name: "Setup" }));
+    expect(screen.queryByText("Random seed")).toBeNull();
+    expect(used((await screen.findAllByText("Random seed"))[0])).toBe("random");
   });
 });

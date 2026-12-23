@@ -7,7 +7,7 @@ import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
 import { entryForRow } from "../lib/benchmark";
 import { downloadBlob } from "../lib/download";
 import { formatSeconds } from "../lib/format";
-import { formatValue } from "../lib/params";
+import { benchmarkFields, formatValue } from "../lib/params";
 import { RunStatusBadge } from "../lib/status";
 import { CnfFeaturesSection } from "./CnfFeaturesSection";
 import { FactsList } from "./Display";
@@ -90,7 +90,12 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
                 Solver settings
               </Text>
               {entry && entry.solver === row.solver ? (
-                <SolverSettingsTable spec={solverSpec} options={entry.options} used={usedSeed} />
+                <SolverSettingsTable
+                  // A row without the key is from before runs had a solver seed (ADR 0019): a blank seed was random then.
+                  spec={row.solver_seed === undefined ? solverSpec : { ...solverSpec, fields: benchmarkFields(solverSpec.fields) }}
+                  options={entry.options}
+                  used={usedSeed}
+                />
               ) : (
                 <Text size="sm" c="dimmed">
                   This run belongs to {row.benchmark_label}; open that benchmark's Setup tab for its settings.

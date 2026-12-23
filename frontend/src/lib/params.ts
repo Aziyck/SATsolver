@@ -125,7 +125,7 @@ export function errorsUnder(errors: Record<string, string>, prefix: string): Rec
   return result;
 }
 
-function isBlank(value: unknown): boolean {
+export function isBlank(value: unknown): boolean {
   return value === null || value === undefined || value === "";
 }
 
@@ -140,6 +140,11 @@ export function isDefaultValue(field: Field, value: unknown): boolean {
 /** Visible fields whose value differs from the default. */
 export function changedFields(fields: Field[], values: Values): Field[] {
   return visibleFields(fields, values).filter((field) => !isDefaultValue(field, values[field.name]));
+}
+
+/** The fields as a benchmark shows them: a blank says what it means there. */
+export function benchmarkFields(fields: Field[]): Field[] {
+  return fields.map((field) => ({ ...field, placeholder: field.benchmark_placeholder || field.placeholder }));
 }
 
 /** A value as a person would say it: choice labels, On/Off, the placeholder for blanks ("automatic"). */

@@ -78,6 +78,18 @@ describe("BenchmarkSetup", () => {
     expect(screen.getByText("This solver is no longer available.")).toBeTruthy();
   });
 
+  it("says where a blank solver seed comes from, but not for a benchmark from before such seeds (#668)", () => {
+    const seed = field({ name: "random_seed", label: "Random seed", kind: "seed", optional: true, placeholder: "random", benchmark_placeholder: "from the benchmark seed" });
+    const seeded = { ...CATALOG, solvers: [{ ...CDCL, fields: [seed] }] };
+    const used = () => screen.getByText("Random seed").closest("tr")!.querySelectorAll("td")[1].textContent;
+    const { unmount } = renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={seeded} environment={null} />);
+    expect(used()).toBe("from the benchmark seed");
+    unmount();
+
+    renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={seeded} environment={null} hasSolverSeeds={false} />);
+    expect(used()).toBe("random");
+  });
+
   it("says whether memory was measured: no for a benchmark that does not say", () => {
     const { unmount } = renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={CATALOG} environment={null} />);
     expect(screen.getByText("Measure memory").nextElementSibling?.textContent).toBe("no");

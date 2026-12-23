@@ -157,6 +157,7 @@ Python is enough.
 |---|---|
 | kind | `int`, `float`, `bool`, `choice`, `text`, `seed`, `edges`, `sudoku_grid`, `cnf` |
 | `default`, `minimum`, `maximum`, `step`, `unit`, `placeholder`, `optional` | validation and how the input looks |
+| `benchmark_placeholder` | what a blank value means in a benchmark, when that is not `placeholder`: the solver seed is `random` on the Solve page and `from the benchmark seed` in a benchmark |
 | `help` | shown next to the input and in the Settings/Setup tables, so say what the option does, not just its name |
 | `sweepable=True` | benchmarks may pass a list or a range (`"1..30"`, `"0.1..0.5:0.1"`) |
 | `show_if=(("graph_mode", ("manual",)),)` | the field exists only while another field has one of those values; a hidden field keeps its default |
@@ -333,7 +334,8 @@ them to your function's arguments:
 ```python
 MY_FIELDS = (
     ParamField("max_steps", "Max steps", "int", default=100_000, minimum=1, help="Give up after this many steps."),
-    ParamField("random_seed", "Random seed", "seed", default=None, optional=True, advanced=True),
+    ParamField("random_seed", "Random seed", "seed", default=None, optional=True, advanced=True,
+               placeholder="random", benchmark_placeholder="from the benchmark seed"),
 )
 
 

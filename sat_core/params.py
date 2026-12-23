@@ -28,6 +28,8 @@ KINDS = SCALAR_KINDS | STRUCTURED_KINDS
 
 MAX_SWEEP_VALUES = 10_000
 MAX_CASES = 100_000
+# Number.MAX_SAFE_INTEGER: the browser rounds a larger integer in the JSON, so it would show another seed.
+MAX_SEED = 2**53 - 1
 
 
 class ParamError(ValueError):
@@ -313,6 +315,8 @@ def coerce(field: ParamField, value: Any) -> Any:
         number = _to_int(value)
         if number < 0:
             raise ValueError("must be a non-negative integer")
+        if number > MAX_SEED:
+            raise ValueError(f"must be at most {MAX_SEED}")
         return number
     if kind == "float":
         number = _to_float(value)
@@ -505,6 +509,7 @@ def format_value(value: Any) -> str:
 
 __all__ = [
     "Choice",
+    "MAX_SEED",
     "ParamError",
     "ParamField",
     "check_field_order",

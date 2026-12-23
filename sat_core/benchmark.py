@@ -52,7 +52,7 @@ from sat_core.models import (
     STATUS_SKIPPED,
     BenchmarkRow,
 )
-from sat_core.params import ParamError
+from sat_core.params import MAX_SEED, ParamError
 from sat_core.runtime import (
     EVENT_CANCELLED,
     EVENT_CNF_FEATURES,
@@ -368,6 +368,8 @@ def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = T
         base_seed = int(base_seed)
     except (TypeError, ValueError, OverflowError):
         raise ParamError({"seed": "must be a whole number"}) from None
+    if abs(base_seed) > MAX_SEED:
+        raise ParamError({"seed": f"must be between -{MAX_SEED} and {MAX_SEED}"})
 
     cases: list[BenchmarkCase] = []
     for segment_index, segment in enumerate(segments):

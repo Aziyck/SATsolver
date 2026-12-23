@@ -99,6 +99,9 @@ solutions, so the cases differ only in their CNF.
 
   A request without a benchmark seed gets a random one when the benchmark
   starts. The job stores that seed, so a rerun gives the same solver seeds.
+  No seed may be above 9007199254740991, because the browser would round it.
+  A job stored with a larger seed still shows its results. Rerun, the case
+  view and the CNF export refuse it with a message that names the limit.
   CDCL uses its seed only with *Random* branching or *Random* phase: with the
   default options, every repeat makes the same search.
 - **Checked answers.** Every SAT model is checked against the clauses, the

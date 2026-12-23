@@ -108,6 +108,25 @@ class PlanTests(unittest.TestCase):
 
         self.assertEqual([solver.label for solver in plan.solvers], ["CDCL (branching=MOMS)", "CDCL (defaults)", "CDCL (defaults) #2"])
 
+    def test_a_seed_the_browser_would_round_is_refused(self):
+        # The browser reads JSON numbers as doubles: 2**53 + 1 would show as 2**53 (#649).
+        limit = 2**53 - 1
+        blank = {"variables": 20, "seed": ""}
+        checks = [
+            (request(problems=["random_3sat"], segments=[blank], seed=limit + 1), "seed"),
+            (request(problems=["random_3sat"], segments=[blank], seed=-limit - 1), "seed"),
+            (request(problems=["random_3sat"], segments=[{"variables": 20, "seed": limit + 2}]), "segments.0.seed"),
+            (request(solvers=[{"solver": "walksat", "options": {"random_seed": str(limit + 2)}}]), "solvers.0.options.random_seed"),
+        ]
+        for raw, field in checks:
+            with self.subTest(field=field):
+                with self.assertRaises(ParamError) as caught:
+                    parse_request(raw)
+                self.assertIn(str(limit), caught.exception.errors[field])
+        plan = parse_request(request(problems=["random_3sat"], segments=[blank], seed=limit,
+                                     solvers=[{"solver": "walksat", "options": {"random_seed": limit}}]))
+        self.assertEqual((plan.cases[0].params["seed"], plan.solvers[0].options["random_seed"]), (limit, limit))
+
     def test_invalid_requests_name_the_field(self):
         checks = [
             (request(problems=[]), "problems"),

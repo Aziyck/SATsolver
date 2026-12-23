@@ -96,7 +96,8 @@ The closing task, in this order:
      (`git rev-parse <oldest>^`);
    - the paths: every file those commits changed
      (`git show --name-only --format= <commit>` for each), and the files of
-     the closing branch (`git diff --name-only origin/main`).
+     the closing branch (`git merge-base origin/main HEAD`, then
+     `git diff --name-only <that ID>`).
 
    The diff from that base also holds other work merged into the same files
    meanwhile. A finding in a line that no plan commit changed is filed, not

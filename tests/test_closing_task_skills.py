@@ -26,9 +26,11 @@ class ClosingTaskTests(unittest.TestCase):
             "**Plan closing:**",
             "a `Not hard:` line does not apply to it",
             "--grep '^<PREFIX>-[0-9]* (#'",
-            "git diff --name-only origin/main",
+            "`git merge-base origin/main HEAD`, then `git diff --name-only <that ID>`",
         ):
             self.assertIn(needle, body)
+        # #658: the tip of main also holds what other pull requests merged meanwhile.
+        self.assertNotIn("git diff --name-only origin/main", body)
 
     def test_write_plan_and_the_design_doc_format_name_it(self):
         for path in (

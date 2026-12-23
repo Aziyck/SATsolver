@@ -3,8 +3,9 @@ Measure how well the tests catch bugs: break the code on purpose, one small
 change at a time, and see whether a test fails.
 
 Each mutant flips one comparison (== and !=, < and <=, in and not in, ...),
-swaps `and` and `or`, adds 1 to an integer or flips True and False. A mutant
-is "killed" when the tests fail and "survives" when they all pass. A
+swaps `and` and `or`, adds 1 to an integer or flips True and False. With
+`--since`, a mutant can also drop one condition of an `and` or an `or`. A
+mutant is "killed" when the tests fail and "survives" when they all pass. A
 survivor is either a missing test or an equivalent change (one that cannot
 alter behaviour, such as `n > 1` to `n >= 1` in `n * (n - 1) // 2`): read
 each one before acting on it.
@@ -23,6 +24,9 @@ new, so all its lines are tested.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
+The `drop` mutants of `--since` show such a condition; the default mode does not
+make them, so that its samples stay comparable with older ones. A condition that
+is itself a group, such as `(b or c)`, is dropped when all its lines changed.
 
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
@@ -34,21 +38,27 @@ even when no test checks its answer.
 The mutants are made in a temporary copy of the working tree, and the tests
 run there, so the script never writes to your files. The copy holds the
 uncommitted and the untracked files, but not the ignored ones and not the git
-history. It is removed at the end, also on Ctrl+C. A run that is stopped from
-outside leaves its `wizsat-mutants-*` folder in the temp folder, and so can, on
-Windows, a test process that is still running. Run the script alone: it starts
+history. At the end, also on Ctrl+C and SIGTERM, the script stops the tests with
+every process that they started, and removes the copy. After SIGKILL, or when
+Windows ends the script, both can stay: the tests that run, and a
+`wizsat-mutants-*` folder in the temp folder. A process that a test starts in a
+session of its own is not stopped. On Windows, a child also stays when the test
+process that started it ends before the timeout. Run the script alone: it starts
 many test processes.
 """
 
 import argparse
 import ast
+import contextlib
 import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +92,8 @@ def mutation_sites(source, each_operator=False):
     `line` and `column` are where Python says the expression starts. In an expression
     over several lines, the mutant can alter other lines: those of its operators.
     The mutant of `a and b and c` swaps both operators. With `each_operator`, each
-    operator is a place of its own, so a mutant never alters an unchanged one.
+    operator is a place of its own, so a mutant never alters an unchanged one, and each
+    condition is one too: its `drop` mutant removes it.
     """
 
     source_lines = source.encode("utf-8").split(b"\n")  # ast counts columns in UTF-8 bytes
@@ -101,6 +112,13 @@ def mutation_sites(source, each_operator=False):
             if each_operator:
                 sites += [("and/or", node.lineno, node.col_offset, (is_and, number), lines)
                           for number, lines in enumerate(operators)]
+                for number, value in enumerate(node.values):
+                    inner = value
+                    while isinstance(inner, ast.UnaryOp) and isinstance(inner.op, ast.Not):
+                        inner = inner.operand
+                    is_group = isinstance(inner, ast.BoolOp)
+                    lines = list(range(value.lineno, value.end_lineno + 1)) or [value.lineno]  # 3.10, as above
+                    sites.append(("drop", node.lineno, node.col_offset, (is_and, number, is_group, ast.unparse(value)), lines))
             else:
                 sites.append(("and/or", node.lineno, node.col_offset, (is_and, None), sum(operators, [])))
         elif isinstance(node, ast.Constant) and type(node.value) is int:
@@ -108,6 +126,14 @@ def mutation_sites(source, each_operator=False):
         elif isinstance(node, ast.Constant) and type(node.value) is bool:
             sites.append(("bool", node.lineno, node.col_offset, 0, [node.lineno]))
     return sites
+
+
+def is_changed(site, changed):
+    """Whether `--since` tests this place: a changed line holds part of what its mutant alters."""
+
+    if site[0] == "drop" and site[3][2]:  # a group of conditions: dropping it must not remove an unchanged one
+        return changed.issuperset(site[4])
+    return not changed.isdisjoint(site[4])
 
 
 def git(*arguments):
@@ -136,7 +162,7 @@ def changed_lines(commit, relative, source):
 
     file = relative.as_posix()
     if git("ls-files", "--others", "--", file):  # `git diff` says nothing about a file that git does not track
-        return set(range(1, len(source.splitlines()) + 1))
+        return set(range(1, len(source.encode().splitlines()) + 1))  # of bytes: a form feed ends no line
     if not git("ls-files", "--", file):  # Windows and macOS also open `Sat_core/seeds.py`
         sys.exit(f"git does not know the file {file}: write its path as git does, with the same capitals.")
     # The options switch off the user's git settings that change the shape of the output.
@@ -163,6 +189,8 @@ def mutate(source, site):
                 parts = node.values[:index[1] + 1], node.values[index[1] + 1:]
                 node.values = [part[0] if len(part) == 1 else ast.BoolOp(node.op, part) for part in parts]
             node.op = ast.Or() if index[0] else ast.And()
+        elif kind == "drop" and isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And) == index[0]:
+            del node.values[index[1]]  # one value may be left: ast.unparse writes it without an operator
         elif kind == "int+1" and isinstance(node, ast.Constant) and type(node.value) is int:
             node.value += 1
         elif kind == "bool" and isinstance(node, ast.Constant) and type(node.value) is bool:
@@ -222,11 +250,54 @@ def tests_fail(tree, test_modules, timeout):
     env["PYTHONPATH"] = os.pathsep.join([str(tree / "tests"), *(path_in_copy(tree, entry) for entry in inherited)])
     command = [sys.executable, "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
+    # A session of their own puts the tests and all their children in one process group. Without pipes, a
+    # child that outlives its test cannot hold the run until the timeout, which would count as killed.
+    process = subprocess.Popen(command, cwd=tree, env=env, start_new_session=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + timeout
+    failed = None
     try:
-        result = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return True
-    return result.returncode != 0
+        while failed is None and not stop_signals:
+            try:
+                failed = process.wait(0.1) != 0
+            except subprocess.TimeoutExpired:
+                failed = True if time.monotonic() > deadline else None
+    finally:
+        stop_all(process)
+    if stop_signals:
+        sys.exit(128 + stop_signals[0])
+    return failed
+
+
+def stop_all(process):
+    """Stop a test process and every process that it started."""
+
+    if stop_signals:  # the user waits, but give the tests a moment to remove their temporary files
+        if os.name != "nt":  # on Windows, Ctrl+C reaches the tests too
+            kill_group(process, signal.SIGINT)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(3)
+    if os.name != "nt":
+        kill_group(process, signal.SIGKILL)
+    elif process.poll() is None:  # taskkill finds the children through their parent, so only while that one runs
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+        process.kill()  # does nothing after a taskkill that worked
+    process.wait()
+
+
+def kill_group(process, number):
+    # Mostly the tests ended and left no process. macOS answers PermissionError when only ended ones are left.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, number)
+
+
+# The stop signals that came. A handler that raised could break off `Popen`, or the clean-up after an earlier
+# signal, and leave the tests running. So it only takes a note, which `tests_fail` reads.
+stop_signals = []
+
+
+def note_signal(number, _frame):
+    stop_signals.append(number)
 
 
 def require_passing(tree, test_modules, timeout):
@@ -274,7 +345,13 @@ def sample(tree, args):
     for name, path in zip(args.modules, paths):
         if not path.is_file() or not path.is_relative_to(tree):  # an absolute path or a link can lead out of the copy
             sys.exit(f"{name} is not a file of the repository, relative to its root (an ignored file is not copied).")
-    sources = {path: path.read_text(encoding="utf-8") for path in paths}
+    sources = {}
+    for name, path in zip(args.modules, paths):  # all of them now: a bad file must not end a run that takes hours
+        try:
+            sources[path] = path.read_text(encoding="utf-8")
+            ast.parse(sources[path], filename=name)
+        except (SyntaxError, ValueError) as exc:  # ValueError: bytes that are not UTF-8, or a NUL byte
+            sys.exit(f"{name} cannot be read as UTF-8 Python source: {exc}")
     changes = {}
     if args.since is not None:  # asked now: an edit during the run would move the lines away from those of the copy
         changes = {path: changed_lines(args.since, path.relative_to(tree), sources[path]) for path in paths}
@@ -287,7 +364,7 @@ def sample(tree, args):
         sites = mutation_sites(source, each_operator=args.since is not None)
         if args.since is not None:
             changed = changes[path]
-            sites = [site for site in sites if changed.intersection(site[4])]
+            sites = [site for site in sites if is_changed(site, changed)]
             print(f"{relative}: {len(sites)} places for a mutant in the {len(changed)} lines "
                   f"changed since {args.since[:10]}", flush=True)
             if not sites:
@@ -296,7 +373,7 @@ def sample(tree, args):
         test_modules = tests_importing(tree, relative)
         require_passing(tree, test_modules, args.timeout)  # no test modules: the whole suite
         suite_checked = suite_checked or not test_modules
-        lines = source.splitlines()
+        lines = source.split("\n")  # splitlines() also splits at a form feed, which starts no new line for Python
         for site in sites[:args.per_module]:
             caught = run_mutant(tree, path, site, test_modules, args.timeout)
             if not caught and test_modules:
@@ -308,7 +385,10 @@ def sample(tree, args):
             survived += not caught
             label = "killed  " if caught else "SURVIVED"
             line = site[1] if args.since is None else min(changed.intersection(site[4]))
-            print(f"{label} {relative}:{line} {site[0]:8} {lines[line - 1].strip()[:90]}", flush=True)
+            text = lines[line - 1].strip()[:90]
+            if site[0] == "drop":  # a line can hold several conditions
+                text = f"`{site[3][3][:60]}` from: {text}"
+            print(f"{label} {relative}:{line} {site[0]:8} {text}", flush=True)
 
     total = killed + survived
     if total:
@@ -316,4 +396,9 @@ def sample(tree, args):
 
 
 if __name__ == "__main__":
+    # The tests run in a session of their own, so no key press, closed terminal or `timeout` command reaches them.
+    for signal_name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"):
+        number = getattr(signal, signal_name, None)  # Windows has only the first two
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:  # `nohup` makes the script ignore it
+            signal.signal(number, note_signal)
     main()

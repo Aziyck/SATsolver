@@ -13,6 +13,7 @@ The files are in `.github/workflows/`.
 | CI (`ci.yml`) | a push to `main`, a pull request | Lint and Python tests on Ubuntu and Windows, the solvers under PyPy, the frontend checks, then the end-to-end tests. |
 | Pull request check (`pr-check.yml`) | a pull request, also when its text is edited | Runs `scripts/check_pull_request.py`: the title carries the issue's ID, and a visible change has its screenshots. The top of the script gives both rules. |
 | Pull request conflicts (`pr-conflicts.yml`) | a push to `main` | Comments on each open pull request that conflicts with `main`. |
+| Expire claims (`expire-claims.yml`) | every 6 hours, or by hand | Removes the `in progress` label from closed issues and from items that no session works on any more. |
 | Plan issues (`plan-issues.yml`) | a push to `main` that changes `docs/plans/*.md`, or by hand | Makes the issues of an accepted plan. |
 | Claude Code (`claude.yml`) | an `@claude` mention by a user with write access | Answers in the issue or pull request. |
 
@@ -24,6 +25,13 @@ unmergeable. So `scripts/conflicting_pull_requests.py` comments on each open
 pull request into `main` whose `mergeable` is `false`, once for each branch
 head. The comment reaches a subscribed session as a pull request event. The
 close step of `do-item` says what to do with it.
+
+**Expire claims.** `scripts/expire_claims.py` decides by the last activity: the
+newest claim, the last pushed commit on the claim's branch, and an open pull
+request from that branch or with `Fixes #N` for the item. `LIMIT` in the script is the time without activity, 2 days. The log
+names each claim that it kept, with the reason, or removed. GitHub stops the
+schedule of a public repository after 60 days without activity in it; the
+Actions tab switches it on again.
 
 **Plan issues.** `scripts/plans_without_issues.py` names each plan whose header
 says `Issues: none yet`. When there is one, the workflow starts itself again

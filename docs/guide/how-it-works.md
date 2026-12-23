@@ -950,7 +950,14 @@ again on its next page.
 
 On startup, the manager marks the jobs saved as `queued` or `running` as
 `interrupted` (see [Statuses](#statuses)). A `cancelling` job is saved as
-`running`.
+
+A delete removes the job, its rows and the outdated marks it causes in one
+transaction, before the job leaves the list. When the transaction fails, the
+job stays listed, and the user can delete it again. SQLite needs some free
+space to delete. So when the disk is full, the server removes the folder of
+the finished job first, and tries the transaction once more. The transaction
+runs under the manager's lock. So when another program locks the database,
+every request waits with it, for up to 5 s.
 
 The store makes the tables with `CREATE TABLE IF NOT EXISTS`, which leaves a
 table from an older version as it is. A column added later is listed only

@@ -672,6 +672,116 @@ class FailedWriteTests(ManagerCase):
         self.assertEqual(list(job.workdir.iterdir()), [])
         self.assertTrue(job.end_unsaved)
 
+    LOCKED = sqlite3.OperationalError("database is locked")
+
+    def test_a_delete_that_fails_keeps_the_job_and_can_be_repeated(self):
+        # #733: the job left the list first, so a second delete found nothing, and a restart brought the job back.
+        job = self.job_in("done")
+        job.workdir.mkdir(parents=True)
+        self.manager.store.add_row(job.id, 0, {"index": 0})
+        messages = []
+        self.manager.publish = messages.append
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED), self.assertRaises(sqlite3.OperationalError):
+            self.manager.delete(job.id)
+        self.assertIs(self.manager.get(job.id), job)
+        self.assertTrue(job.workdir.is_dir())
+        self.assertEqual(messages, [])
+
+        self.manager.delete(job.id)
+
+        self.assertEqual(self.manager.jobs, {})
+        self.assertEqual((self.manager.store.load_jobs(), self.manager.store.row_counts()), ([], {}))
+        self.assertFalse(job.workdir.exists())
+        self.assertEqual(messages, [{"type": "deleted", "job_id": job.id}])
+
+    def test_a_delete_on_a_full_disk_frees_the_files_first_and_tries_again(self):
+        # SQLite cannot delete on a disk with no free space at all: the files of the job make it.
+        job = self.job_in("done")
+        job.workdir.mkdir(parents=True)
+        delete_job = self.manager.store.delete_job
+
+        def full_while_the_files_are_there(*args):
+            if job.workdir.exists():
+                raise self.FULL
+            delete_job(*args)
+
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=full_while_the_files_are_there):
+            self.manager.delete(job.id)
+
+        self.assertEqual((self.manager.jobs, self.manager.store.load_jobs()), ({}, []))
+
+        # A queued job that stays listed can still run, so it keeps its files.
+        queued = self.job_in("queued")
+        queued.workdir.mkdir(parents=True)
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.FULL), self.assertRaises(sqlite3.OperationalError):
+            self.manager.delete(queued.id)
+        self.assertTrue(queued.workdir.is_dir())
+
+    def test_a_delete_that_fails_halfway_changes_nothing(self):
+        # One transaction: a job that stays listed keeps its rows, and its export is not marked outdated.
+        job = self.job_in("done")
+        self.manager.store.add_row(job.id, 0, {"index": 0})
+        job.kind = "benchmark"
+        export = self.manager._create("export", {"jobs": [job.id], "files": []}, "t")
+        export.status, export.result = "done", {"fingerprint": "f"}
+        self.manager.store.update_job(export.id, result=export.result)
+
+        def stored_results():
+            return {record["id"]: record["result"] for record in self.manager.store.load_jobs()}
+
+        for statement in ("DELETE ON jobs", "UPDATE ON jobs"):
+            with self.subTest(fails=statement):
+                self.manager.store._execute(f"CREATE TRIGGER full BEFORE {statement} BEGIN SELECT RAISE(ABORT, 'full'); END")
+                with self.assertRaises(sqlite3.DatabaseError):
+                    self.manager.delete(job.id)
+                self.manager.store._execute("DROP TRIGGER full")
+
+                self.assertEqual([row["index"] for row in self.manager.rows(job)], [0])
+                self.assertEqual(export.result, {"fingerprint": "f"})
+                self.assertEqual(stored_results(), {job.id: None, export.id: {"fingerprint": "f"}})
+
+        self.manager.delete(job.id)
+        self.assertEqual(export.result, {"fingerprint": "f", "outdated": True})
+        self.assertEqual(stored_results(), {export.id: export.result})
+
+    def test_delete_finished_on_a_full_disk_goes_on_and_names_the_job_that_stayed(self):
+        # #733: it stopped at the first such job, and the ones after it can free space.
+        first, second, third = (self.job_in("done") for _ in range(3))
+        delete_job = self.manager.store.delete_job
+
+        def fail_for_the_second(job_id, *args):
+            if job_id == second.id:
+                raise self.FULL
+            delete_job(job_id, *args)
+
+        message = "2 jobs deleted; J2 could not be deleted: OperationalError: database or disk is full"
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=fail_for_the_second), self.assertRaisesRegex(RuntimeError, message):
+            self.manager.clear_finished()
+
+        self.assertEqual(list(self.manager.jobs), [second.id])
+        self.assertEqual(self.manager.clear_finished(), [second.id])
+
+    def test_delete_finished_tries_again_when_a_later_job_freed_space(self):
+        # A quota that is used up reads as an I/O error.
+        first, second = (self.job_in("done") for _ in range(2))
+        delete_job = self.manager.store.delete_job
+
+        def no_room_until_the_second_is_gone(job_id, *args):
+            if job_id == first.id and second.id in self.manager.jobs:
+                raise sqlite3.OperationalError("disk I/O error")
+            delete_job(job_id, *args)
+
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=no_room_until_the_second_is_gone):
+            self.assertEqual(self.manager.clear_finished(), [second.id, first.id])
+
+    def test_delete_finished_stops_at_a_locked_database(self):
+        # Each try waits for seconds while it holds the lock that every request needs.
+        for _ in range(3):
+            self.job_in("done")
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED) as delete_job, self.assertRaisesRegex(RuntimeError, "0 jobs deleted; J1, J2, J3 could not be deleted: .*locked"):
+            self.manager.clear_finished()
+        delete_job.assert_called_once()
+
 
 class LogLimitTests(ManagerCase):
     def test_the_last_lines_of_a_chatty_job_always_stream(self):

@@ -2414,6 +2414,17 @@ class StoredFormulaTests(ApiTestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").status_code, 200)
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 400)
 
+    def test_a_delete_the_database_refuses_says_why(self):
+        # #733: the page said only "Internal Server Error".
+        job = self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"})
+        self.wait(job["id"])
+        locked = mock.patch.object(self.client.app.state.manager.store, "delete_job", side_effect=sqlite3.OperationalError("database is locked"))
+        with locked, self.assertLogs("sat_web.api", "ERROR"):
+            replies = [self.client.delete(f"/api/jobs/{job['id']}"), self.client.post("/api/jobs/clear", json={})]
+        reason = f"J{job['id']} could not be deleted: OperationalError: database is locked"
+        self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(500, reason), (500, f"0 jobs deleted; {reason}")])
+        self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
+
     def test_when_the_folder_cannot_be_written_the_text_stays_in_the_database(self):
         text = "p cnf 1 1\n1 0\n"
         with mock.patch("sat_web.manager.write_inputs", side_effect=OSError("disk full")):

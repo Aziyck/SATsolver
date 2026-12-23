@@ -24,6 +24,7 @@ from multiprocessing import connection
 import os
 import queue as queue_module
 import shutil
+import sqlite3
 import tempfile
 import threading
 import time
@@ -87,6 +88,13 @@ SNAPSHOT_PREFIX = ".export-snapshot-"
 
 class MissingFormula(Exception):
     """A job's formula file is gone (its folder was deleted by hand)."""
+
+
+def disk_full(exc: Exception | None) -> bool:
+    """SQLite found no room. It says "disk I/O error" when a quota is used up, or when it cannot make its
+    own files. The text is compared because Python 3.10 gives no error code."""
+
+    return isinstance(exc, sqlite3.OperationalError) and any(text in str(exc) for text in ("disk is full", "disk I/O error"))
 
 
 def _cnf_fields(request: dict[str, Any]) -> set[str]:
@@ -729,7 +737,7 @@ class JobManager:
         def load_row(job_id: int, index: int) -> dict[str, Any]:
             row = self.row(jobs[job_id], index)
             try:
-                self._require_listed(jobs[job_id])  # after the read: a delete takes the job off the list first
+                self._require_listed(jobs[job_id])  # after the read: a delete holds the lock until the rows and the job are gone
             except KeyError:
                 raise deleted(job_id) from None
             assert row is not None  # rows are deleted only with their job, which is still listed
@@ -759,11 +767,15 @@ class JobManager:
         """Store that `job`'s export no longer matches its sources. Call it under the lock."""
 
         if job.result is not None and not job.result.get("outdated"):
-            job.result = {**job.result, "outdated": True}
-            self.store.update_job(job.id, result=job.result)
-            self.publish({"type": "result", "job_id": job.id, "result": job.result})
-            # The summary carries the mark too (EXP-7): the job list updates live.
-            self.publish_job(job)
+            result = {**job.result, "outdated": True}
+            self.store.update_job(job.id, result=result)
+            self._show_result(job, result)
+
+    def _show_result(self, job: Job, result: dict[str, Any]) -> None:
+        job.result = result
+        self.publish({"type": "result", "job_id": job.id, "result": result})
+        # The summary carries the outdated mark too (EXP-7): the job list updates live.
+        self.publish_job(job)
 
     def _write_snapshot(self, sources: list[dict[str, Any]]) -> tuple[Path, str]:
         """The export job's snapshot, in a temporary file, and its fingerprint (ADR 0010).
@@ -1136,12 +1148,23 @@ class JobManager:
                 raise KeyError(job_id)
             if job.status in ("running", "cancelling"):
                 raise RuntimeError("Cancel the job before deleting it.")
+            outdated = {
+                export.id: {**export.result, "outdated": True}
+                for export in self.jobs.values()
+                if export.kind == "export" and job_id in export.request["jobs"] and export.result and not export.result.get("outdated")
+            }
+            # First, and under the lock: when it fails, the job stays listed and the user can try again (#733).
+            try:
+                self.store.delete_job(job_id, outdated)
+            except Exception as exc:
+                if job.status not in FINISHED or not disk_full(exc):
+                    raise
+                # SQLite needs free space to delete too: the files of the job, which go anyway, can make it.
+                shutil.rmtree(job.workdir, ignore_errors=True)
+                self.store.delete_job(job_id, outdated)
             del self.jobs[job_id]
-            if job.kind == "benchmark":
-                for export in self.jobs.values():
-                    if export.kind == "export" and job_id in export.request["jobs"]:
-                        self._mark_outdated(export)
-        self.store.delete_job(job_id)
+            for export_id, result in outdated.items():
+                self._show_result(self.jobs[export_id], result)
         shutil.rmtree(job.workdir, ignore_errors=True)
         self.publish({"type": "deleted", "job_id": job_id})
 
@@ -1169,7 +1192,9 @@ class JobManager:
     def clear_finished(self, kinds: list[str] | None = None, ids: list[int] | None = None) -> list[int]:
         """Delete the finished jobs of `kinds`, only those in `ids` when given; return the deleted ids.
 
-        An id that is active, unknown or already deleted is skipped (#367).
+        An id that is active, unknown or already deleted is skipped (#367). On a full disk, a job that
+        cannot be deleted does not stop the others: they can free space. RuntimeError at the end names
+        the jobs that stayed (#733).
         """
         wanted = None if ids is None else set(ids)
         with self.lock:
@@ -1178,13 +1203,32 @@ class JobManager:
                 for job in self.jobs.values()
                 if job.status in FINISHED and (not kinds or job.kind in kinds) and (wanted is None or job.id in wanted)
             ]
-        deleted = []
-        for job_id in chosen:
-            try:
-                self.delete(job_id)
-            except KeyError:
-                continue  # another request deleted it meanwhile
-            deleted.append(job_id)
+        deleted: list[int] = []
+        failure: Exception | None = None
+        pending = chosen
+        while pending:
+            before = len(deleted)
+            stayed = []
+            for position, job_id in enumerate(pending):
+                try:
+                    self.delete(job_id)
+                except KeyError:
+                    continue  # another request deleted it meanwhile
+                except Exception as exc:  # noqa: BLE001 - the reply says why
+                    failure = exc
+                    if not disk_full(exc):
+                        stayed += pending[position:]  # on a locked database, each try waits for seconds under the lock
+                        break
+                    stayed.append(job_id)
+                else:
+                    deleted.append(job_id)
+            pending = stayed
+            # Only the space that a deleted job freed makes another round worth it.
+            if len(deleted) == before or not disk_full(failure):
+                break
+        if failure is not None and pending:
+            names = ", ".join(f"J{job_id}" for job_id in pending)
+            raise RuntimeError(f"{len(deleted)} jobs deleted; {names} could not be deleted: {error_text(failure)}") from failure
         return deleted
 
     def shutdown(self) -> None:

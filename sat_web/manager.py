@@ -69,6 +69,9 @@ log = logging.getLogger(__name__)
 CANCEL_GRACE_SECONDS = 3.0
 # After a failed worker start, the queue is tried again this much later (#424).
 START_RETRY_SECONDS = 5.0
+# A failed save that took longer waited for a locked database (SQLite waits 5 s).
+SLOW_SAVE_SECONDS = 1.0
+NEVER_STARTED = "The server stopped before this job started."
 LOG_LINES_PER_SECOND = 60
 LOG_TAIL_STORED = 1000
 SUMMARY_INTERVAL = 0.2
@@ -337,6 +340,8 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
+        # A save failed slowly while the server stops: the other ends are not saved, or each would wait too (#737).
+        self._skip_saves = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
         # Exports whose snapshot is being written: their folder exists before the job is listed.
@@ -351,8 +356,8 @@ class JobManager:
             status = record["status"]
             error = record.get("error")
             if status in ACTIVE:
+                error = NEVER_STARTED if status == "queued" else "The server stopped while this job was running."
                 status = next_status(status, "found_at_startup")
-                error = "The server stopped while this job was running."
                 self.store.update_job(record["id"], status=status, error=error)
             job = Job(
                 id=record["id"],
@@ -402,11 +407,17 @@ class JobManager:
         again; when that fails too, or after a crash, the next start of the server shows the job as interrupted.
         """
 
+        if self._skip_saves:
+            job.end_unsaved = True
+            log.error("%s: the end of the job was not saved: the database does not answer", job.label)
+            return
         job.end_unsaved = False
+        started = time.monotonic()
         try:
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         except Exception as exc:  # noqa: BLE001
             job.end_unsaved = True
+            self._skip_saves = self.closing and time.monotonic() - started > SLOW_SAVE_SECONDS
             log.error("%s: the end of the job could not be saved: %s", job.label, exc)
             self._log(job, f"The end of this job could not be saved: {error_text(exc)}")
 
@@ -1197,18 +1208,14 @@ class JobManager:
             for job in running:
                 if job.cancel_event is not None:
                     job.cancel_event.set()
-            saving = True
             for job in self.jobs.values():
                 if job.status == "queued":
                     self._transition(job, "server_stopping")
-                    job.error = "The server stopped before this job started."
-                elif not job.end_unsaved:
-                    continue
-                if saving:
-                    # Never raises: the running jobs must still be stopped (#727). After one failure the others
-                    # stay active in the database (each could wait again), and the next start interrupts them.
+                    job.error = NEVER_STARTED
+                    self._persist_end(job)  # never raises: the running jobs must still be stopped (#727)
+                elif job.end_unsaved:
+                    self._log(job, "The server tries again to save the end of this job.")
                     self._persist_end(job)
-                    saving = not job.end_unsaved
         deadline = time.monotonic() + 2
         for job in running:
             process = job.process

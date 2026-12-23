@@ -8,15 +8,15 @@ the buttons and screens, see the [user guide](user-guide.md#benchmarks).
 
 | Term | Meaning |
 |---|---|
-| **case** | one parameter combination, such as `n=100 r=4.25 Planted SAT seed=7` |
+| **case** | one parameter combination and a repeat number, such as `n=100 r=4.25 Planted SAT seed=7`, repeat 1 |
 | **grid** (segment) | a set of parameter values; its cases are all combinations of them |
 | **run** | one solver on one case (one row in the results and the CSV) |
 | **repeat** | running the same instance again with a new solver seed |
 | **solver seed** | the random seed that one run of a solver used (`solver_seed` on its row) |
 | **limit rule** | "cap solver X at S seconds" or "skip solver X" once a formula reaches N variables |
 
-The number of runs is `cases x repeats x solvers`. The plan panel shows it
-before you start; a single benchmark is limited to 200,000 runs.
+The number of runs is `cases x solvers`. Each repeat counts as its own case.
+The plan panel shows the number before you start; a single benchmark is limited to 200,000 runs.
 
 ## Writing parameter values
 
@@ -278,22 +278,20 @@ CDCL against DPLL.
 These presets compare the encodings of one problem with each solver on the
 same instances (thesis research question RQ2). Each problem has two presets:
 CDCL and DPLL, which run once (a second run gives a deterministic solver
-nothing new), and WalkSAT and ProbSAT, each listed five times with the solver
-seeds 1 to 5 (local search needs several seeds). The entries are named
-`WalkSAT seed 1` to `ProbSAT seed 5`; group them by solver to compare the two
-algorithms. All eight use 1 repeat, a 30 s limit and the DPLL cap of the
-other presets.
+nothing new), and WalkSAT and ProbSAT, which run 5 repeats (local search needs
+several seeds). The complete presets use 1 repeat. All eight use a 30 s limit
+and the DPLL cap of the other presets.
 
 | Preset | Problem and encoding field | Sizes | Cases | Runs |
 |---|---|---|---|---|
 | `encodings_queens_complete` | N-Queens, `amo_encoding` (5 choices) | n = 16, 24, 32, 48 | 20 | 40 |
-| `encodings_queens_local` | N-Queens, `amo_encoding` | n = 12, 16, 20, 24 | 20 | 200 |
+| `encodings_queens_local` | N-Queens, `amo_encoding` | n = 12, 16, 20, 24 | 100 | 200 |
 | `encodings_sudoku_complete` | Sudoku, `amo_encoding` | generated 9x9 and 16x16, 40% givens, seeds 1..5 | 50 | 100 |
-| `encodings_sudoku_local` | Sudoku, `amo_encoding` | the same | 50 | 500 |
+| `encodings_sudoku_local` | Sudoku, `amo_encoding` | the same | 250 | 500 |
 | `encodings_hamiltonian_complete` | Hamiltonian Path, `amo_encoding` | G(n,p), n = 12, 16, 20, 24, p = 0.3, seeds 1..5 | 100 | 200 |
-| `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 100 | 1,000 |
+| `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 500 | 1,000 |
 | `encodings_graphs_complete` | Clique and Independent Set, `set_encoding` (`slots`, `counter`) | G(n,p), n = 20, 30, 40, p = 0.5, k = 5, 7, seeds 1..5 | 120 | 240 |
-| `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 120 | 1,200 |
+| `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 600 | 1,200 |
 
 The five `amo_encoding` choices are `pairwise`, `sequential`, `commander`,
 `product` and `binary`. Clique and Independent Set run on exactly the same
@@ -302,9 +300,11 @@ graphs, as in the graph suite.
 - N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Clique and
   Independent Set on random graphs give SAT and UNSAT cases. Local search can
   never finish an UNSAT case: it ends with UNKNOWN. Report the two apart.
-- The local-search presets list each solver once per solver seed. Every run
-  can be reproduced, and every encoding of one instance sees the same graph or
-  puzzle. Except for N-Queens, whose sizes differ, the local-search preset
+- In the local-search presets, each repeat of a case runs the same instance
+  with a new solver seed. The benchmark seed fixes these seeds, so every run
+  can be reproduced. Every encoding of one instance sees the same graph or
+  puzzle, but its runs get other solver seeds, because the encoding is one of
+  the case parameters. Except for N-Queens, whose sizes differ, the local-search preset
   uses the same instances as the complete-solver preset.
 - Generated Sudoku puzzles can have many solutions, which hides the effect of
   the encoding. The 16x16 size shows it best.

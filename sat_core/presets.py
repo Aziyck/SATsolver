@@ -223,13 +223,15 @@ def _encoding_presets(
     The two presets of one encoding comparison: complete solvers, then local search.
 
     A deterministic solver gains nothing from a second run, so CDCL and DPLL
-    run once. Local search is random, so WalkSAT and ProbSAT each run with
-    solver seeds 1 to 5, on the instances of the complete solvers.
+    run once. Local search is random, so WalkSAT and ProbSAT run 5 repeats,
+    each with a new solver seed, on the instances of the complete solvers.
     Local search gets its own N-Queens sizes: it ends in seconds, with SAT
     or UNKNOWN, on boards that cost the complete solvers far more.
     """
 
-    def preset(kind: str, segments: list[dict[str, Any]], solvers: list[dict[str, Any]], about: str) -> BenchmarkPreset:
+    def preset(
+        kind: str, segments: list[dict[str, Any]], solvers: list[dict[str, Any]], repeats: int, about: str
+    ) -> BenchmarkPreset:
         return BenchmarkPreset(
             key=f"encodings_{name}_{kind}",
             title=f"Encodings, {title}: {about}",
@@ -239,7 +241,7 @@ def _encoding_presets(
                 "problems": problems,
                 "segments": segments,
                 "solvers": solvers,
-                "repeats": 1,
+                "repeats": repeats,
                 "timeout": 30,
                 "rules": [DPLL_FALLBACK_RULE],
                 "seed": 1,
@@ -247,17 +249,8 @@ def _encoding_presets(
         )
 
     return [
-        preset("complete", complete_segments, [{"solver": "cdcl"}, {"solver": "dpll"}], "CDCL and DPLL"),
-        preset(
-            "local",
-            local_segments,
-            [
-                {"solver": solver, "options": {"random_seed": seed}, "label": f"{label} seed {seed}"}
-                for solver, label in (("walksat", "WalkSAT"), ("probsat", "ProbSAT"))
-                for seed in range(1, 6)
-            ],
-            "WalkSAT and ProbSAT, solver seeds 1 to 5",
-        ),
+        preset("complete", complete_segments, [{"solver": "cdcl"}, {"solver": "dpll"}], 1, "CDCL and DPLL"),
+        preset("local", local_segments, [{"solver": "walksat"}, {"solver": "probsat"}], 5, "WalkSAT and ProbSAT, 5 repeats"),
     ]
 
 

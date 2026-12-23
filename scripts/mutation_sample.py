@@ -34,18 +34,22 @@ even when no test checks its answer.
 The mutants are made in a temporary copy of the working tree, and the tests
 run there, so the script never writes to your files. The copy holds the
 uncommitted and the untracked files, but not the ignored ones and not the git
-history. It is removed at the end, also on Ctrl+C. A run that is stopped from
-outside leaves its `wizsat-mutants-*` folder in the temp folder, and so can, on
-Windows, a test process that is still running. Run the script alone: it starts
-many test processes.
+history. At the end, also on Ctrl+C and SIGTERM, the script stops the tests with
+every process that they started, and removes the copy. After SIGKILL, or when
+Windows ends the script, both can stay: the tests that run, and a
+`wizsat-mutants-*` folder in the temp folder. On Windows, a child also stays when
+the test process that started it ends before the timeout. Run the script alone:
+it starts many test processes.
 """
 
 import argparse
 import ast
+import contextlib
 import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -222,11 +226,36 @@ def tests_fail(tree, test_modules, timeout):
     env["PYTHONPATH"] = os.pathsep.join([str(tree / "tests"), *(path_in_copy(tree, entry) for entry in inherited)])
     command = [sys.executable, "-m", "unittest"]
     command += test_modules if test_modules else ["discover", "-s", "tests"]
+    # A session of their own puts the tests and all their children in one process group. Without pipes, a
+    # child that outlives its test cannot hold the run until the timeout, which would count as killed.
+    process = subprocess.Popen(command, cwd=tree, env=env, start_new_session=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        result = subprocess.run(command, cwd=tree, env=env, capture_output=True, text=True, timeout=timeout)
+        return process.wait(timeout) != 0
     except subprocess.TimeoutExpired:
         return True
-    return result.returncode != 0
+    finally:  # also on Ctrl+C, which the terminal does not send to another session
+        stop_all(process)
+
+
+def stop_all(process):
+    """Stop a test process and every process that it started."""
+
+    if os.name == "nt":
+        # taskkill finds the children through their parent, so only while that one runs.
+        if process.poll() is None:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            process.kill()  # does nothing after a taskkill that worked
+    else:
+        with contextlib.suppress(ProcessLookupError):  # the usual case: the tests ended and left no process
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def stop_on_signal(number, _frame):
+    """End the script through its `finally` blocks, which stop the tests and remove the copy."""
+
+    sys.exit(128 + number)
 
 
 def require_passing(tree, test_modules, timeout):
@@ -322,4 +351,9 @@ def sample(tree, args):
 
 
 if __name__ == "__main__":
+    # The tests run in a session of their own, so a closed terminal or a `timeout` command no longer reaches them.
+    for signal_name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, signal_name, None)  # Windows has no SIGHUP
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:  # `nohup` makes the script ignore it
+            signal.signal(number, stop_on_signal)
     main()

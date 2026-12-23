@@ -175,14 +175,28 @@ class UnchangedSourceTest(unittest.TestCase):
             test_other=FAILING_TEST)
 
 
-# On a mutant of `same`, writes the marker file and waits until the marker is gone.
+# On a mutant of `same`, writes the marker file and waits until the marker is gone. Its child
+# makes the file `beats` longer for as long as it runs, and also ends when the marker is gone.
 WAITING_TEST = """\
 import os
+import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
 
 import mutant_target
+
+CHILD = '''
+import sys, time
+from pathlib import Path
+marker = Path(sys.argv[1])
+end = time.monotonic() + 60
+while marker.exists() and time.monotonic() < end:
+    with open(marker.with_name("beats"), "a") as beats:
+        beats.write(".")
+    time.sleep(0.02)
+'''
 
 
 class WaitingTest(unittest.TestCase):
@@ -191,6 +205,11 @@ class WaitingTest(unittest.TestCase):
             return
         marker = Path(os.environ["MUTANT_MARKER"])
         marker.touch()
+        subprocess.Popen([sys.executable, "-c", CHILD, str(marker)])
+        if "FAIL_AT_ONCE" in os.environ:
+            while not marker.with_name("beats").exists():
+                time.sleep(0.02)
+            self.fail("leaves its child running")
         deadline = time.monotonic() + 60
         while marker.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -245,25 +264,33 @@ class WorkingTreeTest(unittest.TestCase):
         self.addCleanup(process.kill)
         return process
 
-    def run_to_end(self, root, **env):
-        output, errors = self.start(root, **env).communicate(timeout=60)
+    def run_to_end(self, root, *arguments, **env):
+        output, errors = self.start(root, *arguments, **env).communicate(timeout=60)
         return output + errors
 
+    def assert_no_child_runs(self):
+        """The child of WAITING_TEST ran, and does not run any more."""
+
+        beats = self.folder / "beats"
+        size = beats.stat().st_size
+        time.sleep(0.5)
+        self.assertEqual(beats.stat().st_size, size, "the child of the test still runs")
+
     def stop_during_a_mutant(self, stop):
-        """Stop the script while a test runs on a mutant; return the files before, during and after."""
+        """Stop the script while a test and its child run on a mutant; return the files before, during and after."""
 
         root = self.make_root(test_target=WAITING_TEST)
         before = files_of(root)
         process = self.start(root)
         deadline = time.monotonic() + 60
-        while not self.marker.exists():
+        while not (self.folder / "beats").exists():
             self.assertIsNone(process.poll(), "the script ended before the test ran on a mutant")
             self.assertLess(time.monotonic(), deadline, "no test ran on a mutant")
             time.sleep(0.02)
         during = files_of(root)
         stop(process)
         process.wait(timeout=30)
-        self.marker.unlink()  # ends the test process that a stopped script leaves
+        self.addCleanup(self.marker.unlink)  # ends the processes that a stopped script leaves
         return before, during, files_of(root)
 
     def assert_leaves_the_working_tree_as_it_was(self, stop):
@@ -277,14 +304,50 @@ class WorkingTreeTest(unittest.TestCase):
     def test_sigkill_leaves_the_working_tree_as_it_was(self):
         self.assert_leaves_the_working_tree_as_it_was(subprocess.Popen.kill)
 
-    @unittest.skipIf(os.name == "nt", "Windows: Ctrl+C cannot be sent to one process")
-    def test_ctrl_c_removes_the_copy(self):
-        # A shell starts `command &` with SIGINT ignored, and a child inherits that but not a handler.
-        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
-        before, _, after = self.stop_during_a_mutant(lambda process: process.send_signal(signal.SIGINT))
+    @unittest.skipIf(os.name == "nt", "Windows: these signals cannot be sent to one process")
+    def test_ctrl_c_a_closed_terminal_and_sigterm_stop_the_tests_and_remove_the_copy(self):
+        for number in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+            with self.subTest(number.name):
+                self.setUp()
+                # A shell starts `command &` with SIGINT ignored, and a child inherits that but not a handler.
+                self.addCleanup(signal.signal, number, signal.signal(number, signal.default_int_handler))
+                before, _, after = self.stop_during_a_mutant(lambda process, number=number: process.send_signal(number))
 
-        self.assertEqual(after, before)
-        self.assertEqual(list(self.temp.iterdir()), [])
+                self.assert_no_child_runs()
+                self.assertEqual(after, before)
+                self.assertEqual(list(self.temp.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGHUP")
+    @unittest.skipIf(sys.implementation.name == "pypy", "PyPy does not tell a program that it inherited an ignored signal")
+    def test_a_run_under_nohup_goes_on_when_the_terminal_closes(self):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_IGN))
+
+        def close_terminal(process):
+            process.send_signal(signal.SIGHUP)
+            time.sleep(0.5)
+            self.assertIsNone(process.poll(), "nohup makes the script ignore a closed terminal")
+            process.kill()
+
+        self.stop_during_a_mutant(close_terminal)
+
+    def test_a_mutant_that_times_out_leaves_no_child_of_its_test(self):
+        root = self.make_root(test_target=WAITING_TEST)
+        self.addCleanup(self.marker.unlink)
+
+        output = self.run_to_end(root, "mutant_target.py", "--timeout", "5")
+
+        self.assertRegex(output, r"killed +mutant_target\.py:2 ")
+        self.assert_no_child_runs()
+
+    @unittest.skipIf(os.name == "nt", "Windows: the children of a process that has ended cannot be found")
+    def test_a_mutant_that_fails_a_test_leaves_no_child_of_it(self):
+        root = self.make_root(test_target=WAITING_TEST)
+        self.addCleanup(self.marker.unlink)
+
+        output = self.run_to_end(root, "mutant_target.py", FAIL_AT_ONCE="1")
+
+        self.assertRegex(output, r"killed +mutant_target\.py:2 ")
+        self.assert_no_child_runs()
 
     def test_a_full_run_kills_in_the_copy_and_leaves_a_crlf_file_as_it_was(self):
         root = self.make_root(test_target=TEST)

@@ -259,7 +259,9 @@ Good tests for any encoder:
   problem to `WRONG_ANSWERS` in `tests/test_problems.py` (a test fails for a
   problem with its own `check()` that is missing there);
 - `estimate()` equals the real counts on a manual input;
-- for generators: the same seed gives the same instance.
+- for generators: the same seed gives the same instance;
+- for a graph problem: CDCL agrees with an answer found without SAT, on small
+  random graphs. Add the problem to `tests/test_graph_encodings.py`.
 
 Then run `python -m unittest discover -s tests`.
 

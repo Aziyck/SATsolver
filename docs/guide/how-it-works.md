@@ -108,6 +108,8 @@ sequenceDiagram
    when the job runs. So a script that runs a job without the API gets the
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
+   It runs on a pool thread, because SQLite waits up to 5 seconds when another
+   program locks the database.
    The stored request keeps the name, the length and the file name of any
    pasted formula. Then `submit()` writes the pasted formula to `inputs/` in
    the job folder, or to the database when the folder has no room. When both
@@ -690,11 +692,13 @@ thread holds the lock while it waits on a process.
 Several threads in the server use the same `Job` objects:
 
 - The event loop, which is the main thread of the server. It runs the job
-  endpoints (create, `GET /api/jobs/7`, cancel, skip), and it publishes the
+  endpoints (`GET /api/jobs/7`, cancel, skip), and it publishes the
   throttled summaries.
-- The pool threads. They run the slow endpoints (validation, reading rows,
-  delete, clear, a tag change) through `run_in_threadpool`, by default up to 40 at the
-  same time.
+- The pool threads. They run the slow endpoints (validation, submit, reading
+  rows, delete, clear, a tag change) through `run_in_threadpool`, by default up
+  to 40 at the same time. A submit can outlive the shutdown of the server.
+  `_schedule()` then starts no worker, and the next start shows the job as
+  interrupted.
 - One reader thread for each running job, which applies the events of that
   job.
 - One timer thread for each Stop. It ends the process if the process is

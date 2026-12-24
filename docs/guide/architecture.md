@@ -103,7 +103,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 
 The server process is one program with several threads. The **event loop**
 (the main thread) runs every endpoint and the WebSocket, and hands slow work
-(validation, reading rows, delete) to a **pool of threads** with
+(validation, submit, reading rows, delete) to a **pool of threads** with
 `run_in_threadpool`; it writes the HTTP reply itself when the result is back.
 Each running job has a **reader thread** that takes the job's events off its
 queue and applies them. A Stop starts a **timer thread** that ends the process
@@ -162,7 +162,7 @@ The boxes:
 | pages and forms | rectangle | the React pages the user clicks |
 | React Query cache | cylinder | the browser's copy of server data; pages read only this |
 | live.ts | rectangle | the browser end of the WebSocket |
-| HTTP handlers (`api.py`) | rounded | the code that answers each request. The job endpoints run on the event-loop thread; slow work (validation, reading rows, delete) is handed to a pool of worker threads |
+| HTTP handlers (`api.py`) | rounded | the code that answers each request. The job endpoints run on the event-loop thread; slow work (validation, submit, reading rows, delete) is handed to a pool of worker threads |
 | JobManager (`manager.py`) | double box | the server's list of all jobs, and the one lock that guards it |
 | event loop | rounded | the server's main thread. It also runs the job endpoints; it is drawn here for the part it plays in path 2, writing messages to open browser tabs |
 | reader thread | rounded | one per running job; takes that job's events and applies them |

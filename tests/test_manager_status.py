@@ -379,6 +379,16 @@ class ActionTests(ManagerCase):
 
         self.assertEqual([first.status, second.status], ["failed", "queued"])
 
+    def test_the_queue_starts_the_lowest_number_first(self):
+        # #751: submits run on parallel threads, so a job with a slow formula write can be listed after a later one.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.jobs = {second.id: second, first.id: first}
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        with mock.patch.object(manager, "_start") as start:
+            manager._schedule()
+        start.assert_called_once_with(first)
+
     def test_a_failed_start_tries_the_queue_again_later(self):
         # #424: with no job running, no _finalize comes, so a timer tries the rest of the queue again.
         first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
@@ -635,6 +645,24 @@ class FailedWriteTests(ManagerCase):
         with mock.patch.object(self.manager.store, "update_job", side_effect=lambda *_, **__: stopped_first.append(running.cancel_event.set.called)):
             self.manager.shutdown()
         self.assertEqual(stopped_first, [True])
+
+    def test_a_submit_that_outlives_the_shutdown_starts_no_worker(self):
+        # #751: a submit runs on a pool thread, and shutdown() does not wait for it. Nothing would stop its worker.
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        insert = manager.store.insert_job
+
+        def the_server_stops_meanwhile(values):
+            job_id = insert(values)
+            manager.shutdown()
+            return job_id
+
+        with mock.patch.object(manager.store, "insert_job", side_effect=the_server_stops_meanwhile), mock.patch.object(manager, "_start") as start:
+            manager.submit("solve", {"problem": "n_queens"}, "t")
+        start.assert_not_called()
+        after = self.new_manager()
+        self.addCleanup(after.store.close)
+        self.assertEqual([job.status for job in after.jobs.values()], ["interrupted"])
 
     def test_shutdown_on_a_full_disk_still_ends_the_running_jobs(self):
         # #727: the failed write of a queued job left shutdown before it reached the running ones.

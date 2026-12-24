@@ -629,8 +629,8 @@ class JobManager:
     def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None) -> Job:
         """Store, list and queue a job.
 
-        Call it off the event loop for an export, which reads its sources' rows and writes its snapshot
-        here. The submit helper in sat_web/api.py calls it on the event loop for every other kind.
+        Call it off the event loop: the database can wait for seconds on another program's lock (#751),
+        and an export reads its sources' rows and writes its snapshot here.
 
         An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
 
@@ -902,8 +902,13 @@ class JobManager:
 
     def _schedule(self) -> None:
         with self.lock:
+            # A submit on a pool thread can outlive shutdown(), and nothing would stop its worker (#751).
+            # The next start marks its job as never started.
+            if self.closing:
+                return
             running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling"))
-            for job in self.jobs.values():
+            # By number: submits run on parallel threads, so a later job can be listed first (#751).
+            for job in sorted(self.jobs.values(), key=lambda job: job.id):
                 if running >= self.settings.max_parallel_jobs:
                     break
                 if job.status != "queued":
@@ -935,11 +940,10 @@ class JobManager:
         self._retry_armed = True
 
     def _retry_start(self) -> None:
-        # Runs on the timer's thread, or on the event loop when the timer could not start. After shutdown no job is queued, so _schedule would start nothing.
+        # Runs on the timer's thread, or on the event loop when the timer could not start.
         with self.lock:
             self._retry_armed = False
-            if not self.closing:
-                self._schedule()
+            self._schedule()
 
     def _start(self, job: Job) -> bool:
         """Start the worker of a queued job; False when it could not start (the job is then failed)."""

@@ -1205,7 +1205,7 @@ steps in order:
    starts, and the page explains how to build the interface.
 3. It picks a free port: 8000, or the next free one up to 8019. It puts
    the address in `WIZSAT_ADDRESS` for the app.
-4. It opens the browser.
+4. It opens the browser after 1.5 s, unless the server has stopped by then.
 5. It runs Uvicorn with the app factory `sat_web.api:create_app`. Uvicorn is
    the program that listens on the port and gives each connection to the
    app. A factory is a function that builds a new app. Tests get a new app

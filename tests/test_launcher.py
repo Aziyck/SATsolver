@@ -199,8 +199,27 @@ class SecondStartTests(unittest.TestCase):
         build, _browser, timer, server = self.start("--no-browser", "--port", str(port))
         self.assertTrue(build.called)
         self.assertTrue(server.called)
-        self.assertFalse(timer.called)
+        self.assertFalse(timer.return_value.start.called)
         self.assertEqual(os.environ["WIZSAT_ADDRESS"], f"http://localhost:{port}")
+
+    def test_only_a_server_that_runs_opens_the_browser(self):
+        # #750: the timer outlives a server that could not start, and opened a dead address.
+        def running(*_args, **_options):
+            timer.return_value.start.assert_called_once_with()
+            timer.return_value.cancel.assert_not_called()
+
+        def failing(*_args, **_options):
+            running()
+            raise SystemExit(3)
+
+        for server in (running, failing):
+            with self.subTest(server.__name__), \
+                    mock.patch.object(launcher.threading, "Timer") as timer, \
+                    mock.patch("uvicorn.run", side_effect=server), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) if server is failing else contextlib.nullcontext():
+                    launcher.main(["--skip-build"])
+                timer.return_value.cancel.assert_called_once_with()
 
     def test_an_ipv6_host_gets_its_address_in_brackets(self):
         # #444: "http://::1:8000" is no web address.

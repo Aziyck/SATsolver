@@ -64,6 +64,10 @@ CNF_INDEX_FILES = 4
 DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
 
 
+# The longest tag of a benchmark (plan tagged-benchmarks, requirement 1).
+MAX_TAG_LENGTH = 60
+
+
 class ApiJSONResponse(JSONResponse):
     """A reply that may hold a lone surrogate, for example from a job stored before submit refused them (#729).
 
@@ -81,6 +85,11 @@ class JobBody(BaseModel):
     kind: Literal["solve", "generate", "benchmark", "export"]
     request: dict[str, Any] = Field(default_factory=dict)
     title: str | None = None
+    tag: str | None = None  # benchmarks only
+
+
+class TagBody(BaseModel):
+    tag: str | None  # no default: a body without it must not remove the tag
 
 
 class ParamsBody(BaseModel):
@@ -366,6 +375,18 @@ def with_recorded_interpreter(job: Job, request: dict[str, Any]) -> dict[str, An
     if interpreter is None or "interpreter" in request:
         return request
     return {**request, "interpreter": interpreter}
+
+
+def parse_tag(tag: str | None) -> str | None:
+    """The tag of a job request or a tag change, trimmed; None means no tag."""
+
+    if tag is None:
+        return None
+    tag = tag.strip()
+    # isprintable refuses a line break, a broken character, and an invisible one, which would make two tags look the same.
+    if not 1 <= len(tag) <= MAX_TAG_LENGTH or not tag.isprintable():
+        raise ParamError({"tag": f"must be one line of 1 to {MAX_TAG_LENGTH} visible characters"})
+    return tag
 
 
 def validate_job(
@@ -726,16 +747,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/jobs", status_code=201)
     async def create_job(request: Request, body: JobBody) -> dict[str, Any]:
+        tag = parse_tag(body.tag)
         normalized, title = await run_in_threadpool(validate_job, body.kind, body.request, body.title, pypy_available())
-        return await submit(request, body.kind, normalized, title)
+        return await submit(request, body.kind, normalized, title, tag=tag)
 
-    async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True) -> dict[str, Any]:
+    async def submit(
+        request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None
+    ) -> dict[str, Any]:
         manager = manager_of(request)
         if kind != "export":
-            return manager.summary(manager.submit(kind, normalized, title))
+            return manager.summary(manager.submit(kind, normalized, title, tag=tag))
         # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
         try:
-            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
+            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
         except OSError as exc:
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             # The reply names the file without its folder (#501); the server's console gets the full text.
@@ -801,6 +825,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         normalized, title = await run_in_threadpool(validate_job, job.kind, saved, job.title, pypy_available())
         # Rerun makes the export again even when a done one of the same data exists (plan MUST 13).
         return await submit(request, job.kind, normalized, title, reuse=False)
+
+    @app.patch("/api/jobs/{job_id}")
+    async def change_tag(request: Request, job_id: int, body: TagBody) -> dict[str, Any]:
+        tag = parse_tag(body.tag)
+        manager = manager_of(request)
+        try:
+            return manager.summary(await run_in_threadpool(manager.set_tag, job_id, tag))
+        except KeyError:
+            raise HTTPException(404, f"Job {job_id} not found") from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except sqlite3.Error as exc:
+            log.error("The tag of J%s could not be saved: %s", job_id, exc)
+            raise HTTPException(500, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:

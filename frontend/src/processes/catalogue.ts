@@ -307,8 +307,8 @@ channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
 
 // Every server thread that reads or changes jobs takes JobManager.lock first
-// (sat_web/manager.py: submit and cancel on the event loop, delete and an
-// export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
+// (sat_web/manager.py: submit and cancel on the event loop, delete, set_tag and
+// an export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
 channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });

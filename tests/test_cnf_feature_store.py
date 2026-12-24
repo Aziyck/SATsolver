@@ -242,7 +242,7 @@ class SchemaTests(StoreCase):
         self.assertEqual(
             [name for name, *_ in self.columns("jobs")],
             ["id", "kind", "title", "status", "created_at", "started_at", "finished_at", "request", "progress",
-             "instance", "result", "error", "errors", "logs", "workdir", "environment"],
+             "instance", "result", "error", "errors", "logs", "workdir", "environment", "tag"],
         )
         self.assertEqual([name for name, *_ in self.columns("rows")], ["job_id", "idx", "data"])
 

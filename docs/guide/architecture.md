@@ -89,6 +89,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 |---|---|---|
 | A job's status | `JobManager._transition`, which asks the pure rule `next_status` (`sat_web/lifecycle.py`), saved to the job's row in the database | the browser's copy; a late event after the job finished; the job process itself |
 | That a solver's answer is right ("verified") | `judge_answer` (`sat_core/answers.py`): the model against every clause, then the decoded solution against the problem | the solver's own claim of SAT |
+| The interpreter of a tag | `JobManager._refuse_mixed_tag`: the interpreter of the listed benchmarks with that tag, checked under `JobManager.lock` | a check made before the lock was taken |
 | A benchmark's rows | The `rows` table, each row at index `case x solvers + position`, so a parallel run gives the same rows as a sequential one | the order in which rows arrive |
 | The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
 | A pasted or dropped formula's text | `inputs/<n>.cnf` in the job's folder ([ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)); the request in the database for a job saved before | `instance.cnf`, rewritten from the parsed clauses |
@@ -480,6 +481,7 @@ erDiagram
         TEXT logs "JSON"
         TEXT workdir
         TEXT environment "JSON, added later"
+        TEXT tag "added later"
     }
     rows {
         INTEGER job_id PK
@@ -512,6 +514,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `logs` | the last 1000 log lines, written when the job ends |
 | `workdir` | the job's folder, `output/jobs/<id>/` |
 | `environment` | the machine and software the job ran on (`run_environment()` in `sat_core/environment.py`) |
+| `tag` | the tag of a benchmark, or `NULL`. It is not in `request`, because it can change after the run ([ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md)) |
 
 **`rows`**: one row per benchmark run, keyed by the job and the row index.
 `data` is the whole `BenchmarkRow` as JSON: case, parameters, solver, status,

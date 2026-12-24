@@ -203,7 +203,7 @@ def register_problem(cls: type[ProblemSpec]) -> type[ProblemSpec]:
 def get_problem(key: str) -> ProblemSpec:
     try:
         return _REGISTRY[key]
-    except KeyError:
+    except (KeyError, TypeError):  # TypeError: a key that is a list or an object
         raise ValueError(f"Unknown problem: {key}") from None
 
 

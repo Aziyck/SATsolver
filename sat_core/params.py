@@ -206,7 +206,10 @@ def _to_float(value: Any) -> float:
     if isinstance(value, bool):
         raise ValueError("must be a number")
     if isinstance(value, (int, float)):
-        number = float(value)
+        try:
+            number = float(value)
+        except OverflowError:  # a whole number of hundreds of digits
+            raise ValueError("is too large") from None
     elif isinstance(value, str):
         try:
             number = float(value.strip())
@@ -394,7 +397,10 @@ def parse_number_list(text: str, integer: bool) -> list[float | int]:
                 raise ValueError(f"range {item!r} needs a positive step")
             if stop < start:
                 raise ValueError(f"range {item!r} ends before it starts")
-            count = int(math.floor((stop - start) / step + 1e-9)) + 1
+            try:
+                count = int(math.floor((stop - start) / step + 1e-9)) + 1
+            except OverflowError:  # the count itself is past a float
+                raise ValueError(f"too many values (limit {MAX_SWEEP_VALUES})") from None
             if len(values) + count > MAX_SWEEP_VALUES:
                 raise ValueError(f"too many values (limit {MAX_SWEEP_VALUES})")
             for index in range(count):

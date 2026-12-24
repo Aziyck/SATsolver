@@ -762,8 +762,9 @@ times:
 - A tagged benchmark counts as running, and keeps its slot, until the server
   has recorded its end in `_finalize()` (`JobManager._tagged`). Its status is
   `done` or `failed` a moment before that, while the job process still exits.
-  So the next one never starts before the end time of the one before it, also
-  when the user removes the tag or deletes the job in that moment.
+  So the next one never starts before the end time of the one before it. This
+  also holds when the user removes the tag or deletes the job in that moment.
+  With all slots taken, an untagged job waits for that recorded end too.
 - A worker that hangs on exit would hold back all the others. So the reader
   thread terminates the worker of a tagged benchmark when it still runs
   `CANCEL_GRACE_SECONDS` (3 s) after its final event. The results are already

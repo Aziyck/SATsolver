@@ -1049,7 +1049,9 @@ class TagTests(ManagerCase):
         self.benchmark("python", "a")
         self.benchmark("python")
 
-        self.assertEqual([job.tag for job in self.new_manager().jobs.values()], ["a", None])
+        restarted = self.new_manager()
+        self.addCleanup(restarted.store.close)
+        self.assertEqual([job.tag for job in restarted.jobs.values()], ["a", None])
 
 
 class EventPipeTests(ManagerCase):

@@ -7,6 +7,8 @@ import fnmatch
 import io
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -197,8 +199,27 @@ class SecondStartTests(unittest.TestCase):
         build, _browser, timer, server = self.start("--no-browser", "--port", str(port))
         self.assertTrue(build.called)
         self.assertTrue(server.called)
-        self.assertFalse(timer.called)
+        self.assertFalse(timer.return_value.start.called)
         self.assertEqual(os.environ["WIZSAT_ADDRESS"], f"http://localhost:{port}")
+
+    def test_only_a_server_that_runs_opens_the_browser(self):
+        # #750: the timer outlives a server that could not start, and opened a dead address.
+        def running(*_args, **_options):
+            timer.return_value.start.assert_called_once_with()
+            timer.return_value.cancel.assert_not_called()
+
+        def failing(*_args, **_options):
+            running()
+            raise SystemExit(3)
+
+        for server in (running, failing):
+            with self.subTest(server.__name__), \
+                    mock.patch.object(launcher.threading, "Timer") as timer, \
+                    mock.patch("uvicorn.run", side_effect=server), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) if server is failing else contextlib.nullcontext():
+                    launcher.main(["--skip-build"])
+                timer.return_value.cancel.assert_called_once_with()
 
     def test_an_ipv6_host_gets_its_address_in_brackets(self):
         # #444: "http://::1:8000" is no web address.
@@ -219,6 +240,49 @@ class SecondStartTests(unittest.TestCase):
                 with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
                     self.start("--port", port)
                 self.assertIn("1 to 65535", errors.getvalue())
+
+
+# The launcher with a database whose first statement fails. A process of its own: Uvicorn sets up logging and signals.
+START_WITH_A_FAILING_DATABASE = """
+import sqlite3, sys
+from unittest import mock
+import sat_web.__main__ as launcher
+
+database = mock.Mock()
+database.execute.side_effect = sqlite3.OperationalError(sys.argv[1])
+with mock.patch("sqlite3.connect", return_value=database):
+    launcher.main(["--skip-build", "--no-browser"])
+"""
+
+
+class FailedStartTests(unittest.TestCase):
+    def start(self, failure: str) -> tuple[Path, subprocess.CompletedProcess]:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        data_dir = Path(folder.name)
+        done = subprocess.run(
+            [sys.executable, "-c", START_WITH_A_FAILING_DATABASE, failure], cwd=Path(launcher.__file__).resolve().parents[1],
+            env={**os.environ, "WIZSAT_DATA_DIR": str(data_dir), "WEB_CONCURRENCY": "1"}, capture_output=True, text=True, timeout=60,
+        )
+        return data_dir, done
+
+    def test_a_full_disk_is_named_without_a_traceback(self):
+        # #741: what SQLite says when its -wal and -shm files get no space, and when the disk takes no new file.
+        for failure in ("disk I/O error", "unable to open database file"):
+            with self.subTest(failure):
+                data_dir, done = self.start(failure)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(str(data_dir), done.stderr)
+                self.assertIn("disk is probably full", done.stderr)
+                # The -wal file can hold the newest results: the user must not delete it for space.
+                self.assertIn("Keep every file whose name starts with wizsat.db", done.stderr)
+                self.assertNotIn("Traceback", done.stdout + done.stderr)
+
+    def test_another_database_error_keeps_its_traceback(self):
+        _data_dir, done = self.start("file is not a database")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Traceback", done.stderr)
+        self.assertNotIn("disk is probably full", done.stderr)
 
 
 class EnvironmentTests(unittest.TestCase):

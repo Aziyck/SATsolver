@@ -902,6 +902,14 @@ class TagTests(ApiTestCase):
         self.assertEqual(self.wait(slow["id"])["tag"], "a")
         self.set_tag(99, {"tag": "b"}, status=404)
 
+    def test_a_tag_that_the_database_cannot_save_says_why(self):
+        job = self.start("a")
+        self.wait(job["id"])
+        for reason, status in (("database or disk is full", 507), ("database is locked", 500)):
+            with mock.patch.object(self.client.app.state.manager.store, "update_job", side_effect=sqlite3.OperationalError(reason)):
+                self.assertIn(reason, self.set_tag(job["id"], {"tag": "b"}, status=status)["detail"])
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["tag"], "a")
+
     def test_a_start_that_would_mix_interpreters_names_the_tag_and_its_interpreter(self):
         self.pretend_pypy_is_available()
         self.wait(self.start("encodings")["id"])
@@ -1039,6 +1047,25 @@ class ExportJobTests(ApiTestCase):
             self.assertNotIn(data_dir, response.text)
             # OSError shows its file with repr(): Windows backslashes are doubled.
             self.assertIn(repr(name), "\n".join(server_log.output))
+
+    def test_a_submit_the_database_refuses_says_why(self):
+        # #742: the page said only "Internal Server Error".
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        job = self.submit("solve", solve)
+        self.wait(job["id"])
+        source = self.benchmark()
+        store = self.client.app.state.manager.store
+        cases = (("insert_job", "database or disk is full", 507), ("insert_job", "disk I/O error", 507), ("insert_job", "database is locked", 500), ("update_job", "database or disk is full", 507))
+        for call, failure, status in cases:
+            refused = mock.patch.object(store, call, side_effect=sqlite3.OperationalError(failure))
+            with self.subTest(call=call, failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):
+                replies = [
+                    self.client.post("/api/jobs", json={"kind": "solve", "request": solve}),
+                    self.client.post("/api/jobs", json={"kind": "export", "request": {"jobs": [source["id"]]}}),
+                    self.client.post(f"/api/jobs/{job['id']}/rerun"),
+                ]
+                reason = f"The job could not be created: OperationalError: {failure}"
+                self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(status, reason)] * 3)
 
     def export_count(self):
         return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")
@@ -1324,6 +1351,8 @@ class ExportJobTests(ApiTestCase):
     def test_stopping_a_queued_export_deletes_its_snapshot(self):
         source = self.benchmark()
         manager = self.client.app.state.manager
+        # The source shows "done" before its reader thread calls _schedule, which would start the export.
+        manager.get(source["id"]).reader.join(timeout=15)
         with mock.patch.object(manager, "_schedule"):  # no slot frees up: the export stays queued
             job = self.submit("export", {"jobs": [source["id"]]})
         workdir = manager.get(job["id"]).workdir

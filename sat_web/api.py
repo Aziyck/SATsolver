@@ -14,6 +14,7 @@ import errno
 import json
 import logging
 import sqlite3
+import sys
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -50,7 +51,7 @@ from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
 from sat_web.data_lock import holding
-from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
+from sat_web.manager import Job, JobManager, MissingFormula, disk_full, with_case_text, with_file_marks
 from sat_web.store import Store
 
 log = logging.getLogger(__name__)
@@ -500,6 +501,27 @@ def origin_host(origin: str) -> str | None:
     return f"[{host}]" if ":" in host else host
 
 
+class StartError(RuntimeError):
+    """The server cannot start, and the message tells the user what to do."""
+
+
+class PlainStartError:
+    """ASGI middleware: a StartError reaches the console as its message, where Starlette sends the traceback."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_plain(message: Message) -> None:
+            # Starlette sends this message while it handles the exception.
+            exc = sys.exc_info()[1]
+            if message["type"] == "lifespan.startup.failed" and isinstance(exc, StartError):
+                message = {**message, "message": f"[wizsat] {exc}"}
+            await send(message)
+
+        await self.app(scope, receive, send_plain if scope["type"] == "lifespan" else send)
+
+
 class LocalOnlyGuard:
     """
     ASGI middleware: only this machine's own pages may use the server.
@@ -615,7 +637,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The catalog runs the PyPy probe (find_pypy, up to a few seconds): once, here, so the
             # first page load does not wait for it and concurrent requests do not each start one.
             catalog_cache.update(await run_in_threadpool(catalog))
-            store = Store(settings.db_path)
+            try:
+                store = Store(settings.db_path)
+            except sqlite3.OperationalError as exc:
+                if disk_full(exc):
+                    cause = "the disk is probably full"
+                elif "unable to open database file" in str(exc):
+                    # No room for a new file, or no permission to make one: SQLite says the same for both.
+                    cause = "the disk is probably full, or you may not write to this folder"
+                else:
+                    raise
+                raise StartError(
+                    f"The database in {settings.data_dir} cannot be opened ({exc}): {cause}.\n"
+                    f"         Free some space on that disk, then start WizSAT again. The folders in {settings.jobs_dir}\n"
+                    "         hold the formula, model and export files of each job: delete those you do not need.\n"
+                    f"         Keep every file whose name starts with {settings.db_path.name}: they hold the jobs and their results."
+                ) from exc
             manager = JobManager(settings, store)
             manager.attach_loop(asyncio.get_running_loop())
             app.state.manager = manager
@@ -630,6 +667,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="WizSAT", version=VERSION, lifespan=lifespan, default_response_class=ApiJSONResponse)
     app.state.settings = settings
     app.add_middleware(LocalOnlyGuard, allowed_hosts=settings.allowed_hosts)
+    app.add_middleware(PlainStartError)
     cnf_index = CnfLineIndex()
     catalog_cache: dict[str, Any] = {}
     app.state.catalog = catalog_cache  # job validation reads which interpreters the server found
@@ -755,12 +793,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None
     ) -> dict[str, Any]:
         manager = manager_of(request)
-        if kind != "export":
-            return manager.summary(manager.submit(kind, normalized, title, tag=tag))
-        # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
         try:
-            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
-        except OSError as exc:
+            if kind != "export":
+                job = manager.submit(kind, normalized, title, tag=tag)
+            else:
+                # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
+                job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
+        except sqlite3.Error as exc:
+            log.error("The job could not be created: %s", exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The job could not be created: {error_text(exc)}") from None
+        except OSError as exc:  # only an export raises one: the manager handles a failed input file itself
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             # The reply names the file without its folder (#501); the server's console gets the full text.
             log.error("The export's snapshot could not be written: %s", exc)
@@ -838,7 +880,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from None
         except sqlite3.Error as exc:
             log.error("The tag of J%s could not be saved: %s", job_id, exc)
-            raise HTTPException(500, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
+            raise HTTPException(507 if disk_full(exc) else 500, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:

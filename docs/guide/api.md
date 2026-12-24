@@ -255,6 +255,10 @@ refused with a 422 on `tag` that names the tag and its interpreter. A tag that
 no benchmark has any more is free again. The tag is changed with
 [`PATCH /api/jobs/{id}`](#actions). Rerun does not copy the tag.
 
+A job that the database cannot store gives a 507 when the disk is full. Another
+database error, such as a locked database, gives a 500. The message names the
+cause. Rerun answers the same way.
+
 An **export** job writes the extended export of finished benchmark jobs
 (`jobs`, in the order of `runs.csv`) into `export.zip`. `files` holds any of
 `instances`, `dictionary` and `cnf`; `runs.csv` and `manifest.json` are always
@@ -542,7 +546,7 @@ number: a live line with a number above the last line of the full log is new.
 | `POST /api/jobs/{id}/cancel` | stop a queued or running job (cooperative first, forced after 3 s) |
 | `POST /api/jobs/{id}/skip` | benchmarks: mark the current run SKIPPED and continue |
 | `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first; for a benchmark, every unknown key is dropped too: top-level keys, segment fields, solver entry keys and limit rule keys (`clean_benchmark_request`, the rule the manifest import uses). Rerun does not reset a choice value that a field no longer offers: such a job is refused with 422, so the search never changes without notice. A new request to `POST /api/jobs` is not cleaned: an unknown setting there is a 422 |
-| `PATCH /api/jobs/{id}` | body `{"tag": "encodings"}` or `{"tag": null}`: set, change or remove the tag of a finished benchmark; returns the job summary. 409 while the benchmark is queued, running or cancelling. 422 on `tag` for a tag that is not valid, for another kind of job, and when the tag's benchmarks run on another interpreter ([the rules](#post-apijobs---201)). A body without `tag` is a 422 too. When the database cannot save the tag, it returns 500 with the reason, and the tag stays as it was |
+| `PATCH /api/jobs/{id}` | body `{"tag": "encodings"}` or `{"tag": null}`: set, change or remove the tag of a finished benchmark; returns the job summary. 409 while the benchmark is queued, running or cancelling. 422 on `tag` for a tag that is not valid, for another kind of job, and when the tag's benchmarks run on another interpreter ([the rules](#post-apijobs---201)). A body without `tag` is a 422 too. When the database cannot save the tag, it returns 507 on a full disk and 500 otherwise, with the reason, and the tag stays as it was |
 | `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs; 404 when it is unknown or another request deleted it first). When the database refuses the delete, it returns 500 with the reason, and the job stays listed. On a full disk, its files are then already gone |
 | `POST /api/jobs/clear` | body `{"kinds": ["solve", ...], "ids": [1, 2, ...]}`, both optional: delete the finished jobs of those kinds, only those in `ids` when it is given; returns `{"deleted": [ids]}`. An id of an active, unknown or already deleted job is skipped. When the disk is too full to delete a job, the others still are deleted. Any other database error stops at that job. In both cases the reply is a 500 that names the jobs that stayed. **Delete finished** on the Jobs page sends the ids of the finished jobs that the list shows |
 | `POST /api/jobs/reset-numbering` -> 204 | make the next job J1 again and compact the database file; 409 while any job exists (ids are otherwise never reused) |

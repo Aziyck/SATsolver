@@ -8,12 +8,16 @@ so a dead server never leaves a stale lock.
 
 from __future__ import annotations
 
+import errno
+import logging
 import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
+
+log = logging.getLogger(__name__)
 
 LOCK_NAME = "wizsat.lock"
 # Windows cannot read a locked byte range, so the lock covers one byte far past
@@ -69,7 +73,8 @@ class DataFolderBusy(RuntimeError):
 
 def _open(data_dir: Path) -> BinaryIO:
     # "a+b" creates the file and keeps the holder's address: a probe must not erase it.
-    return open(data_dir / LOCK_NAME, "a+b")
+    # Unbuffered: a buffer keeps the bytes of a write that failed, and close() would fail on them again (#741).
+    return open(data_dir / LOCK_NAME, "a+b", buffering=0)
 
 
 def _read_address(file: BinaryIO) -> str:
@@ -89,10 +94,20 @@ def holding(data_dir: Path, address: str) -> Iterator[None]:
                 raise DataFolderBusy(data_dir, _read_address(file))
             time.sleep(0.05)
         try:
-            # A previous holder's address may still be there.
-            file.truncate(0)
-            file.write(address.encode("utf-8"))
-            file.flush()
+            try:
+                # A previous holder's address may still be there.
+                file.truncate(0)
+                text = address.encode("utf-8")
+                if file.write(text) < len(text):
+                    # An unbuffered write can store a part only, and a cut address is a wrong one.
+                    file.truncate(0)
+                    raise OSError(errno.ENOSPC, "only a part of it fitted")
+            except OSError as exc:
+                # A full disk. The lock is held, and a second start can do without the address (#741).
+                log.warning(
+                    "The address of this server could not be written to %s, which may still name an earlier one: %s",
+                    data_dir / LOCK_NAME, exc,
+                )
             yield
         finally:
             _unlock(file)

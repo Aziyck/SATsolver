@@ -1069,7 +1069,7 @@ class ExportJobTests(ApiTestCase):
                 self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(status, reason)] * 3)
 
     def test_a_submit_that_waits_for_the_database_does_not_hold_up_other_requests(self):
-        # #751: SQLite waits up to 5 s for another program's lock, and the submit waited on the event loop.
+        # #751: a write that took seconds held up the event loop.
         store = self.client.app.state.manager.store
         insert, waiting, release, released = store.insert_job, threading.Event(), threading.Event(), []
 
@@ -2528,11 +2528,8 @@ class StoredFormulaTests(ApiTestCase):
     """#255: a pasted or dropped formula lives in the job's folder; the database keeps a pointer."""
 
     def stored_request_size(self, job_id):
-        db = sqlite3.connect(str(self.client.app.state.settings.db_path))
-        try:
-            return len(db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
-        finally:
-            db.close()
+        db = self.client.app.state.manager.store._db
+        return len(db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
 
     def full_request(self, job_id):
         response = self.client.get(f"/api/jobs/{job_id}/request")

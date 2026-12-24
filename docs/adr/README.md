@@ -75,3 +75,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0024](0024-the-process-handling-is-our-own.md) | The process handling stays our own code on the standard library: Pebble, psutil and Celery do not replace the watchdog that ends orphans |
 | [0025](0025-plan-headers-are-pushed-with-a-deploy-key.md) | Required checks guard `main`; the owner bypasses them, and a job without AI pushes plan headers with a deploy key |
 | [0026](0026-the-query-cache-owns-the-in-flight-event-stash.md) | The React Query cache decides when live events are stashed and merged into a reply; a query function only fetches |
+| [0027](0027-the-server-alone-opens-the-database.md) | The server alone opens the database while it runs: SQLite's exclusive locking mode refuses every other program |

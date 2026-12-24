@@ -256,7 +256,7 @@ no benchmark has any more is free again. The tag is changed with
 [`PATCH /api/jobs/{id}`](#actions). Rerun does not copy the tag.
 
 A job that the database cannot store gives a 507 when the disk is full. Another
-database error, such as a locked database, gives a 500. The message names the
+database error gives a 500. The message names the
 cause. Rerun answers the same way.
 
 An **export** job writes the extended export of finished benchmark jobs

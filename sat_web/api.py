@@ -506,6 +506,11 @@ def start_failure(exc: BaseException | None, settings: Settings) -> str | None:
 
     if isinstance(exc, DataFolderBusy):
         return str(exc)
+    if isinstance(exc, sqlite3.OperationalError) and "database is locked" in str(exc):
+        return (
+            f"Another program has the database {settings.db_path} open.\n"
+            "         Close that program (a database viewer, a notebook), then start WizSAT again."
+        )
     if isinstance(exc, sqlite3.OperationalError) and "unable to open database file" in str(exc):
         # No room for a new file, or no permission to make one: SQLite says the same for both.
         cause = "the disk is probably full, or you may not write to this folder"
@@ -804,7 +809,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         manager = manager_of(request)
         try:
-            # On the endpoint pool: SQLite can wait for seconds on another program's lock (#751), and an export
+            # On the endpoint pool: a write can wait for a slow disk (#751), and an export
             # reads its sources' rows and writes its snapshot (megabytes).
             job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
         except sqlite3.Error as exc:

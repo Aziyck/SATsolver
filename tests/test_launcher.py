@@ -7,6 +7,7 @@ import fnmatch
 import io
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import sat_web.__main__ as launcher
+from sat_web.store import Store
 from test_data_lock import hold_in_another_process
 
 
@@ -313,6 +315,16 @@ class FailedStartTests(unittest.TestCase):
         # SQLite says "disk I/O error" for a failed read too, in any step that uses the database.
         output = self.start_with("sat_web.store.Store.load_jobs", "sqlite3.OperationalError('disk I/O error')")
         self.assertIn("or it has a fault", output)
+
+    def test_a_database_open_in_another_program_is_named_without_a_traceback(self):
+        # #762: the server is the only program on the file, so one that has read it already stops the start.
+        path = self.data_dir / "wizsat.db"
+        Store(path).close()
+        with contextlib.closing(sqlite3.connect(path)) as viewer:
+            viewer.execute("SELECT COUNT(*) FROM jobs").fetchone()
+            output = self.run_python("-m", "sat_web", "--skip-build", "--no-browser")
+        self.assertIn(f"Another program has the database {path} open", output)
+        self.assertNotIn("Traceback", output)
 
     def test_another_error_keeps_its_traceback(self):
         for target, failure in (

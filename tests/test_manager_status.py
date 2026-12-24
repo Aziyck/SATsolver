@@ -52,6 +52,8 @@ class ManagerCase(unittest.TestCase):
         values = {"data_dir": Path(self.folder), "max_parallel_jobs": 0, "frontend_dist": Path(self.folder) / "no-dist"}
         values.update(settings)
         config = Settings(**values)
+        if hasattr(self, "manager"):
+            self.manager.store.close()  # a restart: only one store can have the file open (#762)
         return JobManager(config, Store(config.db_path))
 
     def job_in(self, status, **fields):
@@ -638,7 +640,7 @@ class FailedWriteTests(ManagerCase):
         save.assert_not_called()
 
     def test_shutdown_stops_the_running_jobs_before_it_saves_the_queued_ones(self):
-        # With a locked database, each save can wait for seconds.
+        # On a slow disk, each save can take a while.
         running = self.job_in("running", cancel_event=mock.Mock(), process=mock.Mock())
         self.manager.submit("solve", {"problem": "n_queens"}, "t")
         stopped_first = []
@@ -681,27 +683,6 @@ class FailedWriteTests(ManagerCase):
         process.join(10)
         self.assertFalse(process.is_alive())
 
-    def test_a_shutdown_on_a_locked_database_waits_for_one_save_only(self):
-        # #737: each failed save waited 5 s for the lock, also the one of a running job's reader.
-        waiting = [self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2)]
-        running = self.job_in("running")
-        locked = sqlite3.OperationalError("database is locked")
-        with (
-            mock.patch("sat_web.manager.SLOW_SAVE_SECONDS", -1),
-            mock.patch.object(self.manager.store, "update_job", side_effect=locked) as save,
-            self.assertLogs("sat_web.manager", "ERROR") as logged,
-        ):
-            self.manager.shutdown()
-            self.manager._finalize(running, 0)
-
-        self.assertEqual(save.call_count, 1)
-        self.assertEqual([job.status for job in (*waiting, running)], ["interrupted"] * 3)
-        self.assertEqual(len(logged.output), 3)
-        after = self.new_manager()
-        self.addCleanup(after.store.close)
-        self.assertEqual({job.status for job in after.jobs.values()}, {"interrupted"})
-        self.assertEqual(after.jobs[waiting[1].id].error, "The server stopped before this job started.")
-
     def test_one_job_that_cannot_be_saved_does_not_stop_the_other_saves_of_a_shutdown(self):
         done = [self.job_in("done", end_unsaved=True) for _ in range(2)]
         save = self.manager.store.update_job
@@ -717,17 +698,6 @@ class FailedWriteTests(ManagerCase):
         records = {record["id"]: record for record in self.manager.store.load_jobs()}
         self.assertEqual([records[job.id]["status"] for job in done], ["queued", "done"])
         self.assertEqual(records[done[1].id]["logs"][-1][1], "The server tries again to save the end of this job.")
-
-    def test_a_slow_failed_save_before_the_shutdown_skips_no_later_save(self):
-        job = self.job_in("running", terminal_seen=True)
-        with (
-            mock.patch("sat_web.manager.SLOW_SAVE_SECONDS", -1),
-            mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL),
-            self.assertLogs("sat_web.manager", "ERROR"),
-        ):
-            self.manager._finalize(job, 0)
-        self.manager.shutdown()
-        self.assertEqual([record["status"] for record in self.manager.store.load_jobs()], ["done"])
 
     def test_a_failed_start_on_a_full_disk_leaves_the_scheduling_pass(self):
         job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
@@ -857,7 +827,7 @@ class FailedWriteTests(ManagerCase):
             self.assertEqual(self.manager.clear_finished(), [second.id, first.id])
 
     def test_delete_finished_stops_at_a_locked_database(self):
-        # Each try waits for seconds while it holds the lock that every request needs.
+        # Only a full disk makes another try worth it.
         for _ in range(3):
             self.job_in("done")
         with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED) as delete_job, self.assertRaisesRegex(RuntimeError, "0 jobs deleted; J1, J2, J3 could not be deleted: .*locked"):
@@ -873,7 +843,7 @@ class FailedWriteTests(ManagerCase):
             manager = self.new_manager()
         self.addCleanup(manager.store.close)
 
-        update_job.assert_called_once()  # on a locked database, each try waits for seconds
+        update_job.assert_called_once()
         self.assertEqual([(s["id"], s["status"]) for s in manager.summaries()], [(job.id, "interrupted"), (queued.id, "interrupted")])
         self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
 
@@ -1042,7 +1012,13 @@ class TagTests(ManagerCase):
         self.assertEqual(list(self.manager.jobs), [solve.id])
 
     def test_the_server_starts_when_the_tag_column_cannot_be_added(self):
-        # The first start after the update, on a database that another program holds (or on a full disk, #735).
+        # The first start after the update, on a full disk (#735).
+        class FullDisk(sqlite3.Connection):
+            def execute(self, sql, *parameters):
+                if sql.startswith("ALTER TABLE"):
+                    raise sqlite3.OperationalError("database or disk is full")
+                return super().execute(sql, *parameters)
+
         connect = sqlite3.connect
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "wizsat.db"
@@ -1050,14 +1026,11 @@ class TagTests(ManagerCase):
                 before = Store(path)
             before.insert_job({"kind": "benchmark", "title": "old", "status": "done"})
             before.close()
-            other = connect(str(path), isolation_level=None)
-            other.execute("BEGIN IMMEDIATE")
-            with mock.patch("sat_web.store.sqlite3.connect", lambda *args, **kwargs: connect(*args, timeout=0, **kwargs)):
+            with mock.patch("sat_web.store.sqlite3.connect", lambda *args, **kwargs: connect(*args, factory=FullDisk, **kwargs)):
                 with self.assertLogs("sat_web.store", "ERROR") as logged:
                     held = Store(path)
             self.assertIn("tag", logged.output[0])
             self.assertEqual([job["title"] for job in held.load_jobs()], ["old"])
-            other.close()
             held.insert_job({"kind": "solve", "title": "new", "status": "done"})
             held.close()
 

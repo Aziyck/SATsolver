@@ -556,6 +556,8 @@ every remaining job, and refuses while the app is running.
 Jobs and benchmark rows are stored in `output/wizsat.db` (SQLite) and job
 files (the CNF and the model) in `output/jobs/<id>/`. They survive restarts;
 jobs that were running when the server stopped are marked *interrupted*.
+Only WizSAT can open the database while it runs. To look at it with another
+program, stop WizSAT first, and close that program before you start WizSAT again.
 
 ## Learn
 

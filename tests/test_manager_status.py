@@ -621,6 +621,12 @@ class FailedWriteTests(ManagerCase):
 
         self.assertEqual([record["status"] for record in self.manager.store.load_jobs()], ["done"])
 
+    def test_shutdown_does_not_save_an_end_again_that_was_saved(self):
+        self.manager._finalize(self.job_in("running", terminal_seen=True), 0)
+        with mock.patch.object(self.manager.store, "update_job") as save:
+            self.manager.shutdown()
+        save.assert_not_called()
+
     def test_shutdown_stops_the_running_jobs_before_it_saves_the_queued_ones(self):
         # With a locked database, each save can wait for seconds.
         running = self.job_in("running", cancel_event=mock.Mock(), process=mock.Mock())

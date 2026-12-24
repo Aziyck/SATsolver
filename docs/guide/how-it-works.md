@@ -774,9 +774,7 @@ To add a status or an arrow, change the table, the diagram and
   the job as usual. The next queued job starts.
 - When the write of a job's end fails too, the job's log and the server's
   console say so, and the queue goes on (`JobManager._persist_end`). A normal
-  shutdown tries the write once more. When a write fails slowly during a
-  shutdown, the database is locked, and the manager skips the writes of the
-  other ends: each one would wait 5 s too. The console names each job that
+  shutdown tries the write once more. The console names each job that
   was not saved. The database still has an unsaved job as active, also after
   a crash. So the next start of the server shows it as `interrupted`. A Stop
   on a queued job ends it the same way.

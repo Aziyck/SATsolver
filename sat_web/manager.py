@@ -70,8 +70,6 @@ log = logging.getLogger(__name__)
 CANCEL_GRACE_SECONDS = 3.0
 # After a failed worker start, the queue is tried again this much later (#424).
 START_RETRY_SECONDS = 5.0
-# A failed save that took longer waited for a locked database (SQLite waits 5 s).
-SLOW_SAVE_SECONDS = 1.0
 NEVER_STARTED = "The server stopped before this job started."
 NO_TAG_KIND = "only a benchmark can have a tag"
 LOG_LINES_PER_SECOND = 60
@@ -352,8 +350,6 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
-        # A save failed slowly while the server stops: the other ends are not saved, or each would wait too (#737).
-        self._skip_saves = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
         # Submits whose files are being written: their folder or snapshot exists before the job is listed.
@@ -427,17 +423,11 @@ class JobManager:
         again; when that fails too, or after a crash, the next start of the server shows the job as interrupted.
         """
 
-        if self._skip_saves:
-            job.end_unsaved = True
-            log.error("%s: the end of the job was not saved: the database does not answer", job.label)
-            return
         job.end_unsaved = False
-        started = time.monotonic()
         try:
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         except Exception as exc:  # noqa: BLE001
             job.end_unsaved = True
-            self._skip_saves = self.closing and time.monotonic() - started > SLOW_SAVE_SECONDS
             log.error("%s: the end of the job could not be saved: %s", job.label, exc)
             self._log(job, f"The end of this job could not be saved: {error_text(exc)}")
 
@@ -1334,7 +1324,7 @@ class JobManager:
 
         self.closing = True
         with self.lock:
-            # The flags first: on a locked database, each save below can wait for seconds.
+            # The flags first: on a slow disk, each save below can take a while.
             running = [job for job in self.jobs.values() if job.process is not None]
             for job in running:
                 if job.cancel_event is not None:

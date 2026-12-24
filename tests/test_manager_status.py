@@ -683,27 +683,6 @@ class FailedWriteTests(ManagerCase):
         process.join(10)
         self.assertFalse(process.is_alive())
 
-    def test_a_shutdown_on_a_locked_database_waits_for_one_save_only(self):
-        # #737: each failed save waited 5 s for the lock, also the one of a running job's reader.
-        waiting = [self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2)]
-        running = self.job_in("running")
-        locked = sqlite3.OperationalError("database is locked")
-        with (
-            mock.patch("sat_web.manager.SLOW_SAVE_SECONDS", -1),
-            mock.patch.object(self.manager.store, "update_job", side_effect=locked) as save,
-            self.assertLogs("sat_web.manager", "ERROR") as logged,
-        ):
-            self.manager.shutdown()
-            self.manager._finalize(running, 0)
-
-        self.assertEqual(save.call_count, 1)
-        self.assertEqual([job.status for job in (*waiting, running)], ["interrupted"] * 3)
-        self.assertEqual(len(logged.output), 3)
-        after = self.new_manager()
-        self.addCleanup(after.store.close)
-        self.assertEqual({job.status for job in after.jobs.values()}, {"interrupted"})
-        self.assertEqual(after.jobs[waiting[1].id].error, "The server stopped before this job started.")
-
     def test_one_job_that_cannot_be_saved_does_not_stop_the_other_saves_of_a_shutdown(self):
         done = [self.job_in("done", end_unsaved=True) for _ in range(2)]
         save = self.manager.store.update_job
@@ -720,10 +699,9 @@ class FailedWriteTests(ManagerCase):
         self.assertEqual([records[job.id]["status"] for job in done], ["queued", "done"])
         self.assertEqual(records[done[1].id]["logs"][-1][1], "The server tries again to save the end of this job.")
 
-    def test_a_slow_failed_save_before_the_shutdown_skips_no_later_save(self):
+    def test_a_shutdown_saves_an_end_whose_first_save_failed(self):
         job = self.job_in("running", terminal_seen=True)
         with (
-            mock.patch("sat_web.manager.SLOW_SAVE_SECONDS", -1),
             mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL),
             self.assertLogs("sat_web.manager", "ERROR"),
         ):

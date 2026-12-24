@@ -194,7 +194,7 @@ describe("live events", () => {
     const client = watchedClient();
     const first = deferred<RowsReply>();
     const load = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(rowsReply(0));
-    // The app's query client retries once (main.tsx).
+    // The app's query client retries once (createQueryClient in queries.ts).
     const fetched = client.fetchQuery({ queryKey: ["rows", 7], queryFn: load, retry: 1, retryDelay: 0 });
     applyEvents([{ type: "row", job_id: 7, row: row(2) }], client);
     first.reject(new Error("no reply"));

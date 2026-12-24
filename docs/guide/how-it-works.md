@@ -1147,10 +1147,14 @@ each job reply to `seedLogs`, which merges them with the live lines by number.
 **The frame.** `main.tsx` wraps the app in providers. Each provider makes
 one thing available to every component inside it: the Mantine theme, the
 notifications, the React Query client and the router. `main.tsx` also
-starts the live connection once. The query client has
+starts the live connection once. `createQueryClient()` in `api/queries.ts`
+makes the query client. It has
 `refetchOnWindowFocus: false`, because the WebSocket already keeps the data
 current. It has `retry: 1`, because on a local server a failed request is
-usually a real error.
+usually a real error. Its queries and mutations have `networkMode: "always"`:
+the server is usually on this machine, so a browser that reports "offline" must
+not pause a request. It keeps `refetchOnReconnect: true`, which `"always"`
+would turn off, for a server on another computer (`--host`).
 
 - **Data**: TanStack Query caches what the page fetches from the server,
   under keys: `["catalog"]`, `["job", id]`, `["rows", id]`, and for single

@@ -195,8 +195,9 @@ def main(argv: list[str] | None = None) -> None:
             "[wizsat] Listening on every interface. Other machines are answered only under the names\n"
             "         listed in WIZSAT_ALLOWED_HOSTS (comma-separated, for example 192.168.1.20,my-pc).\n"
         )
+    browser = threading.Timer(1.5, webbrowser.open, [url])
     if not args.no_browser:
-        threading.Timer(1.5, webbrowser.open, [url]).start()
+        browser.start()
 
     try:
         uvicorn.run(
@@ -211,6 +212,9 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         # Some Uvicorn versions re-raise SIGINT after the lifespan has shut down.
         pass
+    finally:
+        # A server that could not start has no page to open (#750).
+        browser.cancel()
     print("[wizsat] Stopped.")
 
 

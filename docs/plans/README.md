@@ -144,8 +144,8 @@ The closing task, in this order:
      `git diff --name-only <that ID>`).
 
    The diff from that base also holds other work merged into the same files
-   meanwhile. A finding in a line that no plan commit changed is filed, not
-   fixed in the closing task.
+   meanwhile. A finding in a line that no plan commit changed is not
+   fixed in the closing task: step 3 says whether it is filed.
 2. **Test the tests.** When the plan changed Python files in `sat_core/`,
    `sat_web/`, `problems/` or `solvers/`, run
    `python scripts/mutation_sample.py --since <base commit> <those files>`.
@@ -153,7 +153,8 @@ The closing task, in this order:
    The base commit is the one of the review. Leave out the files that no
    longer exist, and give a renamed file its current name. Read each mutant
    that survived, which means that no test failed. One that shows a missing
-   test is a finding of the review. There is no target score. A plan that
+   test is a finding of the review. Write that test in this change; when it is
+   too big for that, file it, whatever the filing bar says. There is no target score. A plan that
    changed only the frontend skips this step.
 
    In a cloud session, a background command is killed after 2 hours at most,
@@ -176,7 +177,7 @@ The closing task, in this order:
    ("Statuses and closing an item") becomes a standalone
    `type: fix` issue that says `Found while #<closing task>`. A finding that
    blocks the plan's goal is fixed in this change. When the fix is too big
-   for it, the issue becomes a sub-issue of the plan's parent and blocks the
+   for it, it is filed, whatever the filing bar says, and the issue becomes a sub-issue of the plan's parent and blocks the
    closing task; the closing task stays open until it is closed.
 4. **Close the plan.** Move the plan to [`done/`](done/) (fix its relative
    links and the links to it), and move decisions worth keeping into an ADR.
@@ -338,7 +339,8 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   - It is a security hole.
 
   A finding below the bar gets one line under `## Known gaps` in the pull
-  request, with the reason, and no issue. Examples: a rare fault that must meet
+  request and in the report to the owner, with the reason, and no issue.
+  Examples: a rare fault that must meet
   a second rare fault, a setup that an ADR calls unsupported, or a better
   message for an error that is already shown. The bar does not cover a fault
   that this change caused: fix that one here. The owner can have any finding

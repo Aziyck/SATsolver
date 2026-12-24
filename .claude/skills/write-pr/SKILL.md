@@ -46,7 +46,7 @@ item and a few words that cover them all. Style: `AGENTS.md`, "Conventions".
 Omit a section that would be empty.
 
 An **easy** item gets the opening line, `## Screenshots` for a visible
-change, and `## Evidence`, nothing else.
+change, `## Evidence`, and `## Known gaps` when a finding stays unfiled. Nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line, one such line for each item of the branch (GitHub closes the issue
@@ -108,7 +108,7 @@ scratchpad, for `git commit -F` and
 unchanged.
 The owner report is short: the pull request link, the door (whether a
 revert of the pull request undoes everything), the choices the
-owner may want to change, review findings left and why, new findings filed
+owner may want to change, review findings left and why, findings below the filing bar, new findings filed
 (`#N`), and which item can start next. Read the open issues again just before
 you name it, with the call in "Order of work" (`docs/plans/README.md`), which
 prints the labels: another session may have claimed an item since you last

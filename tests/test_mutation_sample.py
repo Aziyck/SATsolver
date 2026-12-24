@@ -1,7 +1,7 @@
 """
 scripts/mutation_sample.py: each mutant gets its own test result (#579, #631),
-`--since` tests the changed lines and no others (#674), and the script never
-writes to the working tree (#676).
+`--since` tests the changed lines and no others (#674), the script never
+writes to the working tree (#676), and `--workers` changes no verdict (#746).
 """
 
 import ast
@@ -108,6 +108,33 @@ class MutantResultTest(unittest.TestCase):
         self.assertFalse(killed, "the child must run and import the mutant")
         self.assertEqual(compiled, [], "the next mutant could run this compiled code")
 
+    def test_the_first_failed_test_ends_the_run(self):
+        script = load_script()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, test_first=TEST, test_second=LATER_TEST)
+            target = root / "mutant_target.py"
+            site = script.mutation_sites(TARGET)[0]
+            for tests in (["tests.test_first", "tests.test_second"], []):  # by name, and the whole suite
+                with self.subTest(tests):
+                    outcome = script.run_mutant(root, target, site, tests, 60)
+                    self.assertFalse((root / "later").exists(), "a test ran after the one that failed")
+                    self.assertEqual(outcome, "failed")
+
+            self.assertFalse(script.tests_fail(root, [], 60))
+            self.assertTrue((root / "later").exists(), "without a failure, every test runs")
+
+
+# Leaves a file behind when it runs.
+LATER_TEST = """\
+import unittest
+from pathlib import Path
+
+
+class LaterTest(unittest.TestCase):
+    def test_later(self):
+        Path("later").touch()
+"""
+
 # Imports a helper of its own folder, as tests/test_api.py imports process_table.
 HELPER_TEST = """\
 import unittest
@@ -164,6 +191,15 @@ class UnchangedSourceTest(unittest.TestCase):
         self.assertIn("fail on the unchanged source", str(stop.exception.code))
         self.assertNotIn("killed", output.getvalue())
 
+    def test_a_timeout_on_the_unchanged_source_is_not_called_a_failed_test(self):
+        script = load_script()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, test_slow="import time\ntime.sleep(60)\n")
+            with self.assertRaises(SystemExit) as stop:
+                script.require_passing(root, ["tests.test_slow"], 1)
+
+        self.assertIn("did not end within 1 seconds", str(stop.exception.code))
+
     def test_stops_when_the_tests_of_the_module_already_fail(self):
         self.assert_stops_and_counts_nothing_killed(
             test_target="import mutant_target\n" + FAILING_TEST)
@@ -176,7 +212,7 @@ class UnchangedSourceTest(unittest.TestCase):
 
 
 # On a mutant of `same`, writes the marker file and waits until the marker is gone. Its child
-# makes the file `beats` longer for as long as it runs, and also ends when the marker is gone.
+# makes a `beats-*` file longer for as long as it runs, and also ends when the marker is gone.
 WAITING_TEST = """\
 import os
 import subprocess
@@ -189,12 +225,12 @@ from pathlib import Path
 import mutant_target
 
 CHILD = '''
-import sys, time
+import os, sys, time
 from pathlib import Path
 marker = Path(sys.argv[1])
 end = time.monotonic() + 60
 while marker.exists() and time.monotonic() < end:
-    with open(marker.with_name("beats"), "a") as beats:
+    with open(marker.with_name(f"beats-{os.getpid()}"), "a") as beats:
         beats.write(".")
     time.sleep(0.02)
 '''
@@ -208,7 +244,7 @@ class WaitingTest(unittest.TestCase):
         marker.touch()
         subprocess.Popen([sys.executable, "-c", CHILD, str(marker)])
         if "FAIL_AT_ONCE" in os.environ:
-            while not marker.with_name("beats").exists():
+            while not list(marker.parent.glob("beats-*")):
                 time.sleep(0.02)
             self.fail("leaves its child running")
         deadline = time.monotonic() + 60
@@ -271,22 +307,28 @@ class WorkingTreeTest(unittest.TestCase):
         return output + errors
 
     def assert_no_child_runs(self):
-        """The child of WAITING_TEST ran, and does not run any more."""
+        """Each child of WAITING_TEST ran, and does not run any more."""
 
-        beats = self.folder / "beats"
-        size = beats.stat().st_size
+        sizes = {beats: beats.stat().st_size for beats in self.folder.glob("beats-*")}
+        self.assertTrue(sizes, "no child ran")
         time.sleep(0.5)
-        self.assertEqual(beats.stat().st_size, size, "the child of the test still runs")
+        self.assertEqual({beats: beats.stat().st_size for beats in sizes}, sizes, "a child of a test still runs")
 
-    def stop_during_a_mutant(self, stop):
-        """Stop the script while a test and its child run on a mutant; return the files before, during and after."""
+    def stop_during_a_mutant(self, stop, workers=1):
+        """
+        Stop the script while a test and its child run on a mutant in each worker.
 
-        root = self.make_root(test_target=WAITING_TEST)
+        Return the files before, during and after.
+        """
+
+        # With two workers, the mutant of `differ` must wait too.
+        waiting = WAITING_TEST.replace("same(1, 1):", "same(1, 1) and not mutant_target.differ(1, 1):")
+        root = self.make_root(test_target=waiting if workers == 2 else WAITING_TEST)
         self.addCleanup(self.marker.unlink, missing_ok=True)  # ends the processes that a stopped script leaves
         before = files_of(root)
-        process = self.start(root)
+        process = self.start(root, "mutant_target.py", "--workers", str(workers))
         deadline = time.monotonic() + 60
-        while not (self.folder / "beats").exists():
+        while len(list(self.folder.glob("beats-*"))) < workers:
             self.assertIsNone(process.poll(), "the script ended before the test ran on a mutant")
             self.assertLess(time.monotonic(), deadline, "no test ran on a mutant")
             time.sleep(0.02)
@@ -327,6 +369,57 @@ class WorkingTreeTest(unittest.TestCase):
                 self.assertEqual(after, before)
                 self.assertEqual(list(self.temp.iterdir()), [], "the copy or a folder of the test is still there")
 
+    @unittest.skipIf(os.name == "nt", "Windows: this signal cannot be sent to one process")
+    def test_ctrl_c_stops_the_tests_of_every_worker_and_removes_every_copy(self):
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
+
+        before, during, after = self.stop_during_a_mutant(lambda process: process.send_signal(signal.SIGINT), workers=2)
+
+        self.assert_no_child_runs()
+        self.assertEqual((during, after), (before, before))
+        self.assertEqual(list(self.temp.iterdir()), [], "a copy or a folder of a test is still there")
+
+    @unittest.skipIf(os.name == "nt", "Windows: a killed test leaves its temporary folder")
+    def test_an_error_in_one_worker_stops_the_tests_of_the_other(self):
+        # The mutant of `differ` survives, and the whole suite already fails, while the mutant of `same` waits.
+        fails_late = FAILING_TEST.replace("import unittest\n", "import os\nimport time\nimport unittest\nfrom pathlib import Path\n")
+        fails_late = fails_late.replace("        self.fail", """\
+        deadline = time.monotonic() + 30
+        while not list(Path(os.environ["MUTANT_MARKER"]).parent.glob("beats-*")) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.fail""")
+        root = self.make_root(test_target=WAITING_TEST, test_other=fails_late)
+        self.addCleanup(self.marker.unlink, missing_ok=True)
+
+        output = self.run_to_end(root, "mutant_target.py", "--workers", "2")
+
+        self.assertIn("fail on the unchanged source (the whole suite)", output)
+        self.assertNotIn("Traceback", output)
+        self.assertTrue(self.marker.exists(), "the mutant of `same` must still wait")
+        self.assert_no_child_runs()
+        self.assertEqual(list(self.temp.iterdir()), [], "a copy or a folder of a test is still there")
+
+    def test_two_workers_give_each_mutant_the_verdict_that_one_gives(self):
+        # Every second constant has a test. Workers that shared a copy would test each other's mutants.
+        count = 12
+        test = ("import time\nimport unittest\n\nimport numbers_target\n\n\nclass NumbersTest(unittest.TestCase):\n"
+                "    def test_numbers(self):\n        time.sleep(0.1)\n"
+                f"        for n in range(0, {count}, 2):\n"
+                "            self.assertEqual(getattr(numbers_target, f'N{n}'), n)\n")
+        root = self.make_root(test_target=TEST, test_numbers=test)
+        (root / "numbers_target.py").write_text("".join(f"N{n} = {n}\n" for n in range(count)), encoding="utf-8")
+
+        one, two = (self.run_to_end(root, "numbers_target.py", "mutant_target.py", "--workers", workers).splitlines()
+                    for workers in "12")
+
+        self.assertCountEqual(two, one)
+        self.assertEqual(one[-1], "7 of 14 mutants killed (50%), 7 survived")
+
+    def test_fewer_than_one_worker_is_refused(self):
+        root = self.make_root(test_target=TEST)
+
+        self.assertIn("--workers must be at least 1", self.run_to_end(root, "mutant_target.py", "--workers", "0"))
+
     @unittest.skipIf(os.name == "nt", "Windows has no process groups")
     def test_a_signal_while_the_tests_start_stops_them(self):
         script = load_script()
@@ -365,7 +458,8 @@ class WorkingTreeTest(unittest.TestCase):
 
         output = self.run_to_end(root, "mutant_target.py", "--timeout", "5")
 
-        self.assertRegex(output, r"killed +mutant_target\.py:2 ")
+        self.assertRegex(output, r"TIMEOUT +mutant_target\.py:2 ")
+        self.assertIn("1 of 2 mutants killed (50%), 1 of them by the timeout, 1 survived", output)
         self.assert_no_child_runs()
 
     @unittest.skipIf(os.name == "nt", "Windows: the children of a process that has ended cannot be found")

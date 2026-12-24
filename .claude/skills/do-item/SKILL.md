@@ -276,12 +276,12 @@ baseline, the tests pass and the conflicts column matches it.
 2. Write the commit message, pull request and report with the `write-pr`
    skill.
 3. Commit and open the pull request with its files unchanged, as "Working
-   on items" in `AGENTS.md` says. When the owner corrected the session,
-   post the comment of `write-pr` step 5 now.
+   on items" in `AGENTS.md` says. When step 5 of `write-pr`
+   applies (a correction, a change of scope, a preference), post its comment now.
 4. Report to the owner: the short report from `write-pr`, with the question
    about each related follow-up. Before the
    session's last report (after CI and review answers too), run the second
-   pass of `write-pr` step 5: the owner's corrections since the pull
+   pass of `write-pr` step 5: the owner's messages since the pull
    request opened.
 5. A comment on the pull request that says it conflicts with `main` is the
    "Pull request conflicts" workflow (GitHub sends no event for a conflict).

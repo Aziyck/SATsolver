@@ -18,8 +18,8 @@ Start with what the repository already records, before any transcript:
   conversation), `gh api --paginate repos/{owner}/{repo}/pulls/<n>/reviews`
   and `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments` (line
   comments); a comment that starts `**Claude:** Owner corrections` is the
-  first evidence to read: it lists what the owner had to correct, also in a
-  cloud session;
+  first evidence to read: it lists what the owner had to correct, added to
+  the scope or wants in later work, also in a cloud session;
 - notes that sessions left for the retro: a comment on an issue or a pull
   request that starts `**Claude:** Notes for retro`. A session that wants
   the next retro to read something writes it under that heading. Find them

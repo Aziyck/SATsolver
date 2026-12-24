@@ -44,6 +44,6 @@ Run every applicable check in `AGENTS.md` after the last edit and update the are
 
 ## Close
 
-Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Only a closing task moves its plan (or marks its audit file as closed) and closes the parent; follow "Closing a plan" and "Closing an audit" in the queue's rules (`docs/plans/README.md`). Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions. Before the session's last report (after CI and review answers too), run the second pass of `write-pr` step 5: the owner's corrections since the pull request opened.
+Use [PR writing](../../write-pr/SKILL.md) for the commit, pull request and owner report. Only a closing task moves its plan (or marks its audit file as closed) and closes the parent; follow "Closing a plan" and "Closing an audit" in the queue's rules (`docs/plans/README.md`). Commit only the scoped files and open the PR when authorized. The owner merges it. Report the observed check results, PR and any remaining decisions. Before the session's last report (after CI and review answers too), run the second pass of `write-pr` step 5: the owner's messages since the pull request opened.
 
 A comment on the PR that says it conflicts with `main` comes from the "Pull request conflicts" workflow, because GitHub sends no event for a conflict. Merge `origin/main` into the branch (no rebase, no force-push), resolve the conflicts, run the checks again, and push.

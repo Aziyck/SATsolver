@@ -337,6 +337,12 @@ class JobTests(ApiTestCase):
         # #401: the client appends the live lines numbered after the full log's last line.
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"})
         detail = self.wait(job["id"])
+        # The status "done" comes before "Job done.", which waits for the worker process to end (#781).
+        deadline = time.monotonic() + 60
+        while detail["logs"][-1][1] != "Job done.":
+            self.assertLess(time.monotonic(), deadline, detail["logs"])
+            time.sleep(0.1)
+            detail = self.client.get(f"/api/jobs/{job['id']}").json()
 
         full = self.client.get(f"/api/jobs/{job['id']}/logs").json()
 

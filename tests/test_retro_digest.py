@@ -222,6 +222,20 @@ class SkillPromptTests(unittest.TestCase):
         # #569
         self.assertIn('`<cited ... author="user">`', self.prompt)
 
+    def test_readers_write_a_file_with_the_messages_in_time_order(self):
+        # #787: reports came newest first, so an answer looked older than its question.
+        self.assertIn("from oldest to newest", self.prompt)
+        self.assertIn("`OWNER <created_at>: <text>`", self.prompt)
+        self.assertIn("`<scratchpad>/retro-<id>.txt`", self.prompt)
+        self.assertIn("reply with one line", self.prompt)
+
+    def test_the_skill_says_which_sessions_get_a_reader(self):
+        # #787: 20 readers used 85,000 to 180,000 tokens each, and about 45 sessions stayed unread.
+        self.assertIn("**Which sessions get a reader.**", self.prompt)
+        self.assertIn("no comment records it", self.prompt)
+        self.assertIn("as not read", self.prompt)
+        self.assertIn("`list_sessions`", self.prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

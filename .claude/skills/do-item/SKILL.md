@@ -244,8 +244,8 @@ baseline, the tests pass and the conflicts column matches it.
    the owner to run
    `/code-review <level> --include-nits --include-pre-existing` on that model
    and wait for the findings. For a closing task, send `reviewer` the base commit and
-   paths of the plan or audit too (`docs/plans/README.md`, "Closing a plan" or
-   "Closing an audit"), so it reviews the whole change. Check each finding against the code: fix the ones that hold,
+   paths of the plan or audit too (`docs/plans/CLOSING.md`), so it reviews the
+   whole change. Check each finding against the code: fix the ones that hold,
    a `nit` too, file a holding one outside this item that clears the filing bar as a new finding, and
    list the rest with the reason for `write-pr`. A `pre_existing` finding is
    outside this item, also in a changed file, unless this change made it
@@ -271,8 +271,8 @@ baseline, the tests pass and the conflicts column matches it.
 
 1. Close the item. An issue is closed by the pull request: its body starts with `Fixes #N` (`write-pr`), so nothing is
    ticked. An ordinary task never moves its plan or closes the parent. A
-   closing task does, as `docs/plans/README.md` ("Closing a plan", "Closing an
-   audit") says: the same change moves the plan to `docs/plans/done/` or marks
+   closing task does, as `docs/plans/CLOSING.md` says: the same change moves the
+   plan to `docs/plans/done/` or marks
    the audit file as closed, and the pull request body also says
    `Fixes #<parent>`. Update
    the docs the item names and those for the area (`docs/plans/README.md`,

@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+CLOSING = "docs/plans/CLOSING.md"
 
 
 def text(path: str) -> str:
@@ -16,15 +17,21 @@ def text(path: str) -> str:
 
 
 class ClosingTaskTests(unittest.TestCase):
-    def test_the_queue_rules_define_the_closing_task(self):
-        body = text("docs/plans/README.md")
+    def test_the_queue_rules_link_to_the_closing_steps(self):
+        # #784: only a closing task reads the steps, so they are one link away.
+        rules = text("docs/plans/README.md")
+        section = rules[rules.index("## Closing a plan"):rules.index("## Rules for writing one")]
+        self.assertIn("](CLOSING.md)", section)
+        for needle in ("**Plan closing:**", "a `Not hard:` line does not apply to it"):
+            self.assertIn(needle, rules)
+
+    def test_the_closing_steps_define_the_closing_task(self):
+        body = text(CLOSING)
         for needle in (
             "## Closing a plan",
             "blocked by every other task of the plan",
             "level `high`",
             "Move the plan to [`done/`](done/)",
-            "**Plan closing:**",
-            "a `Not hard:` line does not apply to it",
             "--grep '^<PREFIX>-[0-9]* (#'",
             "`git merge-base origin/main HEAD`, then `git diff --name-only <that ID>`",
         ):
@@ -34,14 +41,14 @@ class ClosingTaskTests(unittest.TestCase):
 
     def test_the_closing_task_fetches_the_history_before_it_lists_the_commits(self):
         # #699: a shallow clone leaves out older plan commits without a warning.
-        body = text("docs/plans/README.md")
+        body = text(CLOSING)
         step = body[body.index("**Review the whole plan.**"):body.index("**Test the tests.**")]
         listing = step.index("`git log --format=%h --grep")
         for needle in ("`git rev-parse --is-shallow-repository`", "`git fetch --unshallow origin`"):
             self.assertIn(needle, step[:listing])
 
     def test_the_closing_task_tests_the_tests(self):
-        body = text("docs/plans/README.md")
+        body = text(CLOSING)
         review, file = body.index("**Review the whole plan.**"), body.index("**File what it finds.**")
         step = body[review:file]
         for needle in (
@@ -93,8 +100,8 @@ class ClosingTaskTests(unittest.TestCase):
             self.assertNotIn("(new design doc only)", body, path)
 
     def test_the_queue_rules_say_how_closing_an_audit_differs(self):
-        body = text("docs/plans/README.md")
-        section = body[body.index("### Closing an audit"):body.index("## Rules for writing one")]
+        body = text(CLOSING)
+        section = body[body.index("### Closing an audit"):]
         for needle in (
             "issues/<parent>/sub_issues",
             "`docs/reviews/`",
@@ -107,6 +114,8 @@ class ClosingTaskTests(unittest.TestCase):
         skill = text(".claude/skills/to-issues/SKILL.md")
         self.assertIn('"Closing an audit"', skill)
         self.assertNotIn("Closed on <date> with", skill)
+        # Each draft, of a plan and of an audit, links the file that has the steps.
+        self.assertEqual(skill.count(f"/blob/main/{CLOSING}"), 2)
 
     def test_an_ordinary_task_does_not_close_the_plan(self):
         for path in (

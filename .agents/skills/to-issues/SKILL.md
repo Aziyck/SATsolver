@@ -55,9 +55,8 @@ that the design names must be one task's `Done when` too, so nothing the
 design promises is left without an issue.
 
 Then add the plan's **closing task**, `<PREFIX>-<n>. Close the plan`, with
-the next free number: the last task of every plan (`docs/plans/README.md`,
-"Closing a plan"). It is always `difficulty: hard`, and its `blocked_by`
-lists every other task of the plan. Its draft is the one in step 2 of
+the next free number: the last task of every plan (`docs/plans/CLOSING.md`).
+It is always `difficulty: hard`, and its `blocked_by` lists every other task of the plan. Its draft is the one in step 2 of
 `.claude/skills/to-issues/SKILL.md`.
 
 An audit gets a **closing task** too, `A<n>. Close the audit`, where `A<n>` is

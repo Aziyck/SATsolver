@@ -63,5 +63,22 @@ class OneProgramTests(unittest.TestCase):
             closing.join()
 
 
+class NumberingTests(unittest.TestCase):
+    def test_numbering_does_not_restart_while_a_job_is_stored(self):
+        # The store's own guard, for a job that the manager's list does not have (#776).
+        job = {"kind": "solve", "title": "a job", "status": "done"}
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / "wizsat.db")
+            try:
+                first = store.insert_job(job)
+                store.add_row(first, 0, {"status": "SAT"})
+                self.assertFalse(store.reset_numbering())
+                self.assertEqual([stored["id"] for stored in store.load_jobs()], [first])
+                self.assertEqual(store.load_row(first, 0), {"status": "SAT"})
+                self.assertEqual(store.insert_job(job), first + 1)
+            finally:
+                store.close()
+
+
 if __name__ == "__main__":
     unittest.main()

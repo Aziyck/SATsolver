@@ -158,14 +158,20 @@ The closing task, in this order:
    changed only the frontend skips this step.
 
    In a cloud session, a background command is killed after 2 hours at most,
-   and a mutant takes about 2 minutes. So plan for at most 40 mutants in one
-   run:
+   and a mutant takes about 1 to 2 minutes. So plan for at most 40 mutants in
+   one run:
    - Count first: with `--per-module 0`, the command prints the number of
      places for a mutant in each file, and runs no test.
    - Divide the total by 40 and round up. For 3 parts, run the command three
      times, with `--part 1/3`, `--part 2/3` and `--part 3/3`. Give each part
      the same files, and do not change the files until the last part ends.
-   - Run the parts one after the other, with no other heavy job.
+   - Add `--workers 2` to each run, which tests two mutants at the same time.
+     Four workers were hardly faster than two in a run of 10 mutants (#746).
+   - Start a part when the one before it has ended, with no other heavy job.
+     Too much load can push a test past a time limit, which counts as killed.
+   - A `TIMEOUT` in the output is a mutant that reached the time limit of the
+     run. When its change cannot cause an endless loop, run its part again
+     without `--workers`.
    - Give each run the 2-hour limit, because the default limit is shorter.
    - A mutant that survives takes longer, because the whole suite also runs.
      When a run is killed before its last line, split that part in two: part

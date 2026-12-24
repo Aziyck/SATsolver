@@ -14,6 +14,7 @@ each one before acting on it.
     python scripts/mutation_sample.py sat_core/*.py --per-module 20 --seed 3
     python scripts/mutation_sample.py --since 1a2b3c4 sat_core/seeds.py
     python scripts/mutation_sample.py --since 1a2b3c4 --part 1/3 sat_core/*.py
+    python scripts/mutation_sample.py --since 1a2b3c4 --workers 2 sat_core/*.py
 
 The script has two modes. By default it samples places from the whole of each
 file. With `--since <commit>` it tests every place in the lines that differ
@@ -29,6 +30,14 @@ part the same files and options, and do not change the files between the parts:
 only then do they test every place once. `--since` with `--per-module 0` prints
 the number of places in each file and runs no test.
 
+`--workers 2` tests two mutants at the same time, each in its own copy of the
+tree, and prints each result when it is known. Too many workers for the machine
+make the tests slow. A slow test can go past a time limit of its own, or a run
+past `--timeout`. Both count as killed, so a mutant that no test catches can
+look like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
+ended. It can be an endless loop, or too much load: test it again with one
+worker when in doubt.
+
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
 The `drop` mutants of `--since` show such a condition; the default mode does not
@@ -37,8 +46,9 @@ is itself a group, such as `(b or c)`, is dropped when all its lines changed.
 
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
-reported. Tests that already fail on the unchanged source would count every
-mutant as killed, so the script runs them once first and stops if they do.
+reported. A run ends at the first test that fails. Tests that already fail on
+the unchanged source would count every mutant as killed. So each worker runs
+them once before its first mutant of a file, and the script stops if they fail.
 Coverage cannot replace this: a function every test calls is fully covered
 even when no test checks its answer.
 
@@ -46,7 +56,7 @@ The mutants are made in a temporary copy of the working tree, and the tests
 run there, so the script never writes to your files. The copy holds the
 uncommitted and the untracked files, but not the ignored ones and not the git
 history. At the end, also on Ctrl+C and SIGTERM, the script stops the tests with
-every process that they started, and removes the copy. After SIGKILL, or when
+every process that they started, and removes every copy. After SIGKILL, or when
 Windows ends the script, both can stay: the tests that run, and a
 `wizsat-mutants-*` folder in the temp folder. A process that a test starts in a
 session of its own is not stopped. On Windows, a child also stays when the test
@@ -66,7 +76,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
+from queue import SimpleQueue
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -255,6 +267,9 @@ def path_in_copy(tree, entry):
 
 
 def tests_fail(tree, test_modules, timeout):
+    """Run the tests in the copy: "failed", "timeout", or None when they all pass."""
+
+    exit_if_stopped()  # a worker may have taken this mutant after the signal
     # Python reuses compiled code for a file with the same size and modification second, so a
     # mutant written within a second of an earlier one of the same size would run that one.
     # The variable, unlike -B, also reaches the interpreters that the tests start.
@@ -265,24 +280,23 @@ def tests_fail(tree, test_modules, timeout):
     inherited = filter(None, env.get("PYTHONPATH", "").split(os.pathsep))
     env["PYTHONPATH"] = os.pathsep.join([str(tree / "tests"), *(path_in_copy(tree, entry) for entry in inherited)])
     command = [sys.executable, "-m", "unittest"]
-    command += test_modules if test_modules else ["discover", "-s", "tests"]
+    command += [*(test_modules or ["discover", "-s", "tests"]), "--failfast"]
     # A session of their own puts the tests and all their children in one process group. Without pipes, a
     # child that outlives its test cannot hold the run until the timeout, which would count as killed.
     process = subprocess.Popen(command, cwd=tree, env=env, start_new_session=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.monotonic() + timeout
-    failed = None
+    timed_out = False
     try:
-        while failed is None and not stop_signals:
-            try:
-                failed = process.wait(0.1) != 0
-            except subprocess.TimeoutExpired:
-                failed = True if time.monotonic() > deadline else None
+        while process.poll() is None and not timed_out and not stop_signals:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(0.1)
+            timed_out = process.returncode is None and time.monotonic() > deadline
+        failed = process.returncode != 0  # before stop_all, which ends a process that still runs
     finally:
         stop_all(process)
-    if stop_signals:
-        sys.exit(128 + stop_signals[0])
-    return failed
+    exit_if_stopped()
+    return "timeout" if timed_out else "failed" if failed else None
 
 
 def stop_all(process):
@@ -308,8 +322,13 @@ def kill_group(process, number):
 
 
 # The stop signals that came. A handler that raised could break off `Popen`, or the clean-up after an earlier
-# signal, and leave the tests running. So it only takes a note, which `tests_fail` reads.
+# signal, and leave the tests running. So it only takes a note, which every worker reads.
 stop_signals = []
+
+
+def exit_if_stopped():
+    if stop_signals:
+        sys.exit(128 + stop_signals[0])
 
 
 def note_signal(number, _frame):
@@ -319,9 +338,14 @@ def note_signal(number, _frame):
 def require_passing(tree, test_modules, timeout):
     """Stop the script when the tests fail before any mutant is made."""
 
-    if tests_fail(tree, test_modules, timeout):
-        named = " ".join(test_modules) or "the whole suite"
-        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first.")
+    outcome = tests_fail(tree, test_modules, timeout)
+    named = " ".join(test_modules) or "the whole suite"
+    if outcome == "timeout":
+        sys.exit(f"The tests did not end within {timeout} seconds on the unchanged source ({named}): "
+                 "give a longer --timeout or fewer --workers.")
+    if outcome:
+        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first. "
+                 "When they pass on their own, give fewer --workers.")
 
 
 def run_mutant(tree, path, site, test_modules, timeout):
@@ -331,6 +355,19 @@ def run_mutant(tree, path, site, test_modules, timeout):
         return tests_fail(tree, test_modules, timeout)
     finally:
         path.write_bytes(original)
+
+
+def as_finished(pool, function, jobs):
+    """Run the function on every job in the pool, and yield each job with its result when it is done."""
+
+    futures = {pool.submit(function, job): job for job in jobs}
+    pending = set(futures)
+    while pending:
+        # On Windows, a signal handler runs only when the wait ends, so the wait is short.
+        done, pending = wait(pending, 0.1, FIRST_COMPLETED)
+        exit_if_stopped()  # before the results: on Windows, Ctrl+C also fails the tests themselves
+        for future in [future for future in futures if future in done]:
+            yield futures[future], future.result()
 
 
 def main():
@@ -344,14 +381,21 @@ def main():
     parser.add_argument("--seed", type=int, default=1, help="which sites are sampled (default 1)")
     parser.add_argument("--part", type=part_of, default=(1, 1), metavar="K/N",
                         help="test only part K of N of the places, to spread them over N runs")
-    parser.add_argument("--timeout", type=int, default=300, help="seconds per test run; a timeout counts as killed")
+    parser.add_argument("--workers", type=int, default=1, metavar="N",
+                        help="test N mutants at the same time (default 1); too much load can push a test "
+                             "past a time limit, which counts as killed")
+    parser.add_argument("--timeout", type=int, default=300,
+                        help="seconds per test run; a timeout counts as killed, and its line says TIMEOUT")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
     if args.per_module is None and args.since is None:
         args.per_module = 12
 
     # Windows cannot delete the folder of a process that still runs; the results stand all the same.
     with tempfile.TemporaryDirectory(prefix="wizsat-mutants-", ignore_cleanup_errors=True) as folder:
-        tree = Path(folder).resolve()
+        tree = Path(folder).resolve() / "1"  # the copies of the other workers go next to it
+        tree.mkdir()
         copy_tree(tree)
         sample(tree, args)
 
@@ -379,12 +423,10 @@ def sample(tree, args):
 
     part, parts = args.part
     earlier = 0  # places of the files before this one: the parts are even over all files together
-    killed = survived = 0
-    suite_checked = False
+    jobs = []
     for path in paths:
         relative = path.relative_to(tree)
-        source = sources[path]
-        sites = mutation_sites(source, each_operator=args.since is not None)
+        sites = mutation_sites(sources[path], each_operator=args.since is not None)
         if args.since is not None:
             changed = changes[path]
             sites = [site for site in sites if is_changed(site, changed)]
@@ -394,33 +436,74 @@ def sample(tree, args):
         sites = sites[:args.per_module]
         chosen = sites[(part - 1 - earlier) % parts::parts]
         earlier += len(sites)
-        if not chosen:
-            continue
-        test_modules = tests_importing(tree, relative)
-        require_passing(tree, test_modules, args.timeout)  # no test modules: the whole suite
-        suite_checked = suite_checked or not test_modules
-        lines = source.split("\n")  # splitlines() also splits at a form feed, which starts no new line for Python
-        for site in chosen:
-            caught = run_mutant(tree, path, site, test_modules, args.timeout)
-            if not caught and test_modules:
-                if not suite_checked:
-                    require_passing(tree, [], args.timeout)
-                    suite_checked = True
-                caught = run_mutant(tree, path, site, [], args.timeout)
-            killed += caught
-            survived += not caught
-            label = "killed  " if caught else "SURVIVED"
-            line = site[1] if args.since is None else min(changed.intersection(site[4]))
-            text = lines[line - 1].strip()[:90]
+        if chosen:
+            test_modules = tuple(tests_importing(tree, relative))
+            jobs += [(path, test_modules, site) for site in chosen]
+
+    outcomes = []
+    with contextlib.closing(try_mutants(tree, jobs, args)) as results:  # a print that fails must stop the workers
+        for (path, _, site), outcome in results:
+            outcomes.append(outcome)
+            label = "TIMEOUT " if outcome == "timeout" else "killed  " if outcome else "SURVIVED"
+            line = site[1] if args.since is None else min(changes[path].intersection(site[4]))
+            text = sources[path].split("\n")[line - 1].strip()[:90]  # splitlines() also splits at a form feed
             if site[0] == "drop":  # a line can hold several conditions
                 text = f"`{site[3][3][:60]}` from: {text}"
-            print(f"{label} {relative}:{line} {site[0]:8} {text}", flush=True)
+            print(f"{label} {path.relative_to(tree)}:{line} {site[0]:8} {text}", flush=True)
 
-    total = killed + survived
+    total = len(outcomes)
     if parts > 1:
         print(f"\npart {part}/{parts}: {total} of {earlier} places")
     if total:
-        print(f"\n{killed} of {total} mutants killed ({100 * killed // total}%), {survived} survived")
+        survived = outcomes.count(None)
+        late = f", {outcomes.count('timeout')} of them by the timeout" if "timeout" in outcomes else ""
+        print(f"\n{total - survived} of {total} mutants killed ({100 * (total - survived) // total}%){late}, "
+              f"{survived} survived")
+
+
+def try_mutants(tree, jobs, args):
+    """
+    Yield each job (file, its test modules, place) with what `tests_fail` says about its mutant.
+
+    Each worker holds one copy of the tree at a time, so no test sees the mutant of another worker.
+    """
+
+    if not jobs:
+        return
+    workers = min(args.workers, len(jobs))
+    trees = SimpleQueue()
+    trees.put(tree)
+    for number in range(2, workers + 1):  # of the first copy: the working tree can change meanwhile
+        trees.put(shutil.copytree(tree, tree.with_name(str(number)), symlinks=True))
+    checked = set()  # the copies whose tests passed without a mutant, for each file and for the whole suite
+
+    def check(copy, file, test_modules):
+        # In each copy, because an earlier mutant can leave files behind in it that fail a test.
+        if (copy, file) not in checked:
+            require_passing(copy, test_modules, args.timeout)
+            checked.add((copy, file))
+
+    def verdict(job):
+        path, test_modules, site = job
+        copy = trees.get()
+        try:
+            target = copy / path.relative_to(tree)
+            check(copy, path, test_modules)  # no test modules: the whole suite
+            outcome = run_mutant(copy, target, site, test_modules, args.timeout)
+            if outcome or not test_modules:
+                return outcome
+            check(copy, None, ())
+            return run_mutant(copy, target, site, (), args.timeout)
+        finally:
+            trees.put(copy)
+
+    with ThreadPoolExecutor(workers) as pool:
+        try:
+            yield from as_finished(pool, verdict, jobs)
+        except BaseException:  # also when the caller fails: leaving the pool waits for all its work
+            stop_signals.append(signal.SIGTERM)
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
 
 if __name__ == "__main__":

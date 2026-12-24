@@ -25,7 +25,8 @@ below and are the most precise reference.
 
   Field names are paths for nested requests: `segments.0.nodes`,
   `solvers.1.options.noise`, `rules.0.seconds`. The key `_` holds errors that
-  belong to no single field (for example "instance too large").
+  belong to no single field (for example "instance too large"). The key
+  `params` or `options` alone means that the value is not an object.
   Half of a two-part Unicode character (`\ud800` alone) is refused at its
   field: in a job title, a solver label, a formula or a formula's file name.
   A rerun of an older job that holds one is refused too. A reply about such an older job sends the

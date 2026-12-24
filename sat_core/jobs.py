@@ -95,7 +95,10 @@ def parse_problem_request(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, A
     """
 
     spec = lookup_problem(raw.get("problem"))
-    params = spec.resolve_seed(spec.parse(raw.get("params")))
+    given = raw.get("params")
+    if given and not isinstance(given, dict):
+        raise ParamError({"params": "must be an object"})
+    params = spec.resolve_seed(spec.parse(given))
     spec.check_size(params)
     return spec, params, {"problem": spec.key, "params": visible_params(spec, params)}
 
@@ -133,7 +136,8 @@ def parse_solve_request(raw: dict[str, Any]) -> dict[str, Any]:
     request again when the job runs, so a script that runs a job directly is
     refused the same things. A normalized request parses to itself. Raises
     ParamError with the field names the UI shows: options.<name>, timeout,
-    log_level, solver, problem and the problem's own parameters.
+    log_level, solver, problem, params (not an object) and the problem's own
+    parameters.
     """
 
     return _parse_solve(raw)[3]

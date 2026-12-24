@@ -110,6 +110,13 @@ class SizeEstimateCase(unittest.TestCase):
         self.assert_close(result["snapshot_bytes"], snapshot, "the snapshot")
         self.assertEqual(result["runs"], 62 * len(ROWS))
 
+    def test_a_title_with_accented_letters_is_counted_as_utf_8(self):
+        # The manifest holds 2 bytes for each letter, not its JSON escape of 6.
+        item = source()
+        item.request["title"] = "\u0103" * 5000
+        infos, _ = self.real_sizes([item], [])
+        self.assert_close(by_name(estimate([item], []))["manifest.json"]["bytes"], infos["manifest.json"], "manifest.json")
+
     def test_the_total_adds_the_files_that_are_in_the_zip_and_only_those(self):
         sources = [source()]
         always = estimate(sources, [])

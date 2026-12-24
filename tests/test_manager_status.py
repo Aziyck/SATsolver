@@ -853,7 +853,7 @@ class FailedWriteTests(ManagerCase):
             manager = self.new_manager()
         self.addCleanup(manager.store.close)
 
-        update_job.assert_called_once()  # on a locked database, each try waits for seconds
+        update_job.assert_called_once()
         self.assertEqual([(s["id"], s["status"]) for s in manager.summaries()], [(job.id, "interrupted"), (queued.id, "interrupted")])
         self.assertEqual(manager.get(job.id).error, "The server stopped while this job was running.")
 

@@ -31,10 +31,10 @@ start, and the console says to close that program.
 ## Consequences
 
 - A notebook or a database viewer cannot read the database while the server
-  runs. Stop the server first, or copy the `.db` and `-wal` files together.
+  runs. Stop the server first.
 - A program that has read the database and still has it open stops the start
   of the server. Before this decision, the server started.
-- A write can still be slow on a slow disk, and it can still fail on a full
-  one. The handling of both stays.
+- The writes still run under `JobManager.lock`, so a slow disk still makes every
+  page wait. A write can also still fail on a full disk; that handling stays.
 - A test that needs a second look at the database uses the store of the
   server, or closes it first.

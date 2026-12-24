@@ -1,8 +1,10 @@
 """The database belongs to the server while it runs (#762, ADR 0027)."""
 
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -32,6 +34,21 @@ class OneProgramTests(unittest.TestCase):
             finally:
                 store.close()
         self.assertEqual(other.stdout.splitlines(), ["database is locked"] * 2, other.stderr)
+
+    def test_an_open_that_another_program_stops_fails_at_once_and_lets_go(self):
+        # At once: the launcher opens the browser 1.5 s after the start, on a page that would not be there (#750).
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wizsat.db"
+            Store(path).close()
+            viewer = sqlite3.connect(path)
+            viewer.execute("SELECT COUNT(*) FROM jobs").fetchone()
+            started = time.monotonic()
+            with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked") as failed:
+                Store(path)
+            self.assertLess(time.monotonic() - started, 1)
+            viewer.close()
+            Store(path).close()
+            del failed
 
 
 if __name__ == "__main__":

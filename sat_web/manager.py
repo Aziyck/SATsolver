@@ -371,7 +371,7 @@ class JobManager:
                     if writable:
                         self.store.update_job(record["id"], status=status, error=error)
                 except Exception as exc:  # noqa: BLE001 - the server must start, or nobody can delete jobs to free space (#735)
-                    # The next start marks the job again. No more tries: on a locked database, each one waits for seconds.
+                    # The next start marks the job again. No more tries: they would fail the same way.
                     writable = False
                     log.error("J%s: the interrupted status could not be saved: %s", record["id"], exc)
             job = Job(
@@ -619,7 +619,7 @@ class JobManager:
     def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None) -> Job:
         """Store, list and queue a job.
 
-        Call it off the event loop: the database can wait for seconds on another program's lock (#751),
+        Call it off the event loop: a write can wait for a slow disk (#751),
         and an export reads its sources' rows and writes its snapshot here.
 
         An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
@@ -999,7 +999,7 @@ class JobManager:
         try:
             self._read_events(job, event_queue, process)
         except Exception as exc:  # noqa: BLE001 - always reach _finalize, or the job keeps its slot for good (#708)
-            # Usually a failed write (a full disk, a locked database): the results have a gap, so the job fails.
+            # Usually a failed write (a full disk): the results have a gap, so the job fails.
             log.exception("%s: an event of the job could not be recorded", job.label)
             self._apply(job, RunEvent(EVENT_ERROR, f"The server could not record an event of this job: {error_text(exc)}"))
             process.terminate()  # nothing reads its events any more
@@ -1143,7 +1143,7 @@ class JobManager:
             return
         try:
             self.store.add_cnf_features(features, now_iso())
-        except Exception as exc:  # noqa: BLE001 - a full disk or a locked database must not stop the job
+        except Exception as exc:  # noqa: BLE001 - a full disk must not stop the job
             # The job keeps the hash; a later job with the same formula can store the entry.
             self._log(job, f"CNF features not stored: {type(exc).__name__}: {exc}")
 
@@ -1305,7 +1305,7 @@ class JobManager:
                 except Exception as exc:  # noqa: BLE001 - the reply says why
                     failure = exc
                     if not disk_full(exc):
-                        stayed += pending[position:]  # on a locked database, each try waits for seconds under the lock
+                        stayed += pending[position:]  # the others would fail the same way
                         break
                     stayed.append(job_id)
                 else:

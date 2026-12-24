@@ -809,7 +809,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         manager = manager_of(request)
         try:
-            # On the endpoint pool: SQLite can wait for seconds on another program's lock (#751), and an export
+            # On the endpoint pool: a write can wait for a slow disk (#751), and an export
             # reads its sources' rows and writes its snapshot (megabytes).
             job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
         except sqlite3.Error as exc:

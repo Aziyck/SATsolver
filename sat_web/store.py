@@ -49,23 +49,21 @@ COLUMNS = (
 )
 
 
-def vacuum(db: sqlite3.Connection) -> bool:
+def vacuum(db: sqlite3.Connection) -> None:
     """
     Give the space of deleted data back to the disk; what is stored stays the same.
 
     SQLite keeps deleted pages inside the file as free pages, so the file never
     shrinks on its own (#259). VACUUM rewrites it without them. In WAL mode the
     rewritten pages go to the WAL first; the checkpoint copies them back,
-    truncates the database file and empties the WAL. False when another
-    connection (a database browser) kept the checkpoint from
-    finishing: the copy then stays in the -wal file until it lets go.
+    truncates the database file and empties the WAL. Both callers hold the only
+    lock on the file, so nothing keeps the checkpoint from finishing.
     """
 
     if db.execute("PRAGMA freelist_count").fetchone()[0] == 0:
-        return True  # nothing to free; VACUUM would rewrite the whole file for no gain
+        return  # nothing to free; VACUUM would rewrite the whole file for no gain
     db.execute("VACUUM")
-    busy, _, _ = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-    return not busy
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 _PARAMS_KEY = '"params": '
@@ -89,12 +87,17 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._closed = False
-        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=0)
         self._db.row_factory = sqlite3.Row
         with self._lock:
             # No other program can lock or read the file until close(): a lock of one made each write wait 5 s (ADR 0027).
-            self._db.execute("PRAGMA locking_mode=EXCLUSIVE")
-            self._db.execute("PRAGMA journal_mode=WAL")
+            # timeout=0: when another program has the file open, the start fails before the launcher opens the browser.
+            try:
+                self._db.execute("PRAGMA locking_mode=EXCLUSIVE")
+                self._db.execute("PRAGMA journal_mode=WAL")
+            except BaseException:
+                self._db.close()
+                raise
             self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.execute(
                 """
@@ -335,7 +338,7 @@ class Store:
         """
         Shrink the file to what is stored (vacuum); other store calls wait meanwhile.
 
-        Best effort: a failure (a full disk, another connection's lock) leaves the
+        Best effort: a failure (a full disk) leaves the
         file as large as it was, which is logged, never raised.
         """
 
@@ -343,7 +346,6 @@ class Store:
             if self._closed:
                 return
             try:
-                if not vacuum(self._db):
-                    log.warning("Database compacted, but another connection holds it open: the space comes back once it closes.")
+                vacuum(self._db)
             except sqlite3.Error as exc:
                 log.warning("Could not compact the database: %s", exc)

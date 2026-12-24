@@ -870,15 +870,15 @@ The database runs in **WAL mode** (write-ahead logging). SQLite appends
 changes to a side file, `wizsat.db-wal`, and copies them into the main file
 from time to time. Appending is fast, which suits many small writes. This has
 two practical results. Do not delete the `-wal` file while the server runs.
-And a copy of the `.db` file alone, made while the server runs, can miss the
-newest changes.
+And do not copy the files while the server runs: the copy can miss the newest
+changes, or be damaged.
 
 **Only the server can use the file while it runs.** The store opens it in the
 exclusive locking mode of SQLite, and keeps the lock until it closes
 ([ADR 0027](../adr/0027-the-server-alone-opens-the-database.md)). Another
 program (the `sqlite3` shell, a notebook) gets "database is locked", also for
 a read. So no other program can make the server wait for the database. To look
-at the data, stop the server, or copy the `.db` and `-wal` files together.
+at the data, stop the server first.
 When another program has read the database and still has it open, the server
 cannot start. The console then says to close that program.
 

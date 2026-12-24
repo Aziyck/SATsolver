@@ -459,7 +459,9 @@ reach a solver in
 `sat_web/store.py` keeps everything in one SQLite file, `output/wizsat.db`
 (`WIZSAT_DATA_DIR` moves it). Only one server uses a data folder at a time:
 it holds the lock `wizsat.lock` there (`sat_web/data_lock.py`,
-[ADR 0017](../adr/0017-one-server-per-data-folder.md)). There are three tables:
+[ADR 0017](../adr/0017-one-server-per-data-folder.md)). While it runs, no other
+program can open the database
+([ADR 0027](../adr/0027-the-server-alone-opens-the-database.md)). There are three tables:
 
 ```mermaid
 erDiagram

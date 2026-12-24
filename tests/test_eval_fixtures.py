@@ -15,7 +15,7 @@ class EvalFixtureCopiesTests(unittest.TestCase):
     def test_every_case_holds_the_same_fixture(self):
         source = (EVALS / "_fixture" / "world.sh").read_bytes()
         cases = [p for p in EVALS.iterdir() if (p / "case.yaml").exists()]
-        self.assertGreaterEqual(len(cases), 7)
+        self.assertGreaterEqual(len(cases), 9)
         for case in cases:
             with self.subTest(case=case.name):
                 copy = case / "world.sh"

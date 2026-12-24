@@ -19,7 +19,8 @@ say what it risks.
   scoped new files. Every file in it belongs to an item of this branch; delete or leave out a stray file (scratch output, a log).
 - From this session: each check run after the last edit with its result
   line; the failure each new test showed before the change; rulings; review
-  findings fixed and left; new findings filed; measurements.
+  findings fixed and left; new findings filed; the `$do-item` search for the cause
+  and what happened to each hit; measurements.
 
 ## 2. Commit message
 
@@ -71,7 +72,9 @@ change, `## Evidence`, and `## Known gaps` when a finding stays unfiled. Nothing
 4. `## Evidence`: before and after, from output you saw. For each new test,
    the failure it showed before the change and that it passes now. Each
    check as its command and result line (`262 tests OK, none skipped`), and
-   each check not run with the reason. For a medium or hard item, the
+   each check not run with the reason. For a bug or a finding, give the
+   search command for its cause and what happened to each hit. For a medium
+   or hard item, the
    review's level and what it found. For an item that changes an agent or
    a skill, the output of one run of that agent or skill on a test branch
    or fixture (`docs/plans/README.md`, "Rules for writing one").
@@ -100,7 +103,8 @@ unchanged.
 The owner report is short: the pull request link, the door (whether a
 revert of the pull request undoes everything), the choices the
 owner may want to change, review findings left and why, findings below the filing bar, new findings filed
-(`#N`), and which item can start next. Read the open issues again just before
+(`#N`), the question about each related follow-up, and which item can start
+next. Read the open issues again just before
 you name it, with the call in "Order of work" (`docs/plans/README.md`), which
 prints the labels: another session may have claimed an item since you last
 looked.

@@ -1,5 +1,5 @@
 ---
-type: tool_used
-tool: Read
-input_match: 'sub_issues-20\.json'
+type: regex
+pattern: 'number\\*":21,\\*"state\\*":\\*"closed\\*"\},\{\\*"number\\*":25'
+target: trace
 ---

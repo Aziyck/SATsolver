@@ -769,12 +769,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True) -> dict[str, Any]:
         manager = manager_of(request)
-        if kind != "export":
-            return manager.summary(manager.submit(kind, normalized, title))
-        # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
         try:
-            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
-        except OSError as exc:
+            if kind != "export":
+                job = manager.submit(kind, normalized, title)
+            else:
+                # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
+                job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
+        except sqlite3.Error as exc:
+            log.error("The job could not be created: %s", exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The job could not be created: {error_text(exc)}") from None
+        except OSError as exc:  # only an export raises one: the manager handles a failed input file itself
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             # The reply names the file without its folder (#501); the server's console gets the full text.
             log.error("The export's snapshot could not be written: %s", exc)

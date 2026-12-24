@@ -1239,6 +1239,8 @@ class ExportJobTests(ApiTestCase):
     def test_stopping_a_queued_export_deletes_its_snapshot(self):
         source = self.benchmark()
         manager = self.client.app.state.manager
+        # The source shows "done" before its reader thread calls _schedule, which would start the export.
+        manager.get(source["id"]).reader.join(timeout=15)
         with mock.patch.object(manager, "_schedule"):  # no slot frees up: the export stays queued
             job = self.submit("export", {"jobs": [source["id"]]})
         workdir = manager.get(job["id"]).workdir

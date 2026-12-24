@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./client";
-import { applyEvents, useLive } from "./live";
+import { applyEvents, useLive, watchQueryCache } from "./live";
 import { jobOptions, rowsOptions } from "./queries";
 import type { BenchmarkRow } from "./types";
 
@@ -17,6 +17,7 @@ describe("rowsOptions", () => {
     let reply!: (value: RowsReply) => void;
     vi.spyOn(api, "rows").mockReturnValue(new Promise<RowsReply>((done) => (reply = done)));
     const client = new QueryClient();
+    watchQueryCache(client);
 
     const fetched = client.fetchQuery(rowsOptions(7));
     // The server took its snapshot before row 2 finished; the row event overtakes the reply.

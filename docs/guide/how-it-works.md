@@ -1037,18 +1037,18 @@ reply can describe an older state than an event that already arrived:
 
 ```mermaid
 sequenceDiagram
-    participant P as page
+    participant C as React Query cache
     participant L as live.ts
     participant A as api.py
     participant M as JobManager
 
-    P->>A: GET the job (fetch in flight)
+    C->>A: GET the job (fetch in flight)
     A->>M: snapshot under the lock: rev 11
     M-->>L: WebSocket: summary rev 12, a result event
-    L->>L: keep rev 12, record the result as pending
-    A-->>P: reply with the rev 11 snapshot
-    P->>L: mergeJobSnapshot
-    L-->>P: rev 12 summary wins, the pending result is merged in
+    L->>L: keep rev 12, stash the result
+    A-->>C: reply with the rev 11 snapshot
+    C->>L: cache event: the fetch succeeded
+    L-->>C: rev 12 summary wins, the stashed result is merged in
 ```
 
 Two mechanisms make the result correct in any order:
@@ -1057,23 +1057,32 @@ Two mechanisms make the result correct in any order:
   carries a revision number, which the manager increments under its lock.
   The manager also takes HTTP snapshots under the lock. The client keeps the
   copy with the higher `rev`.
-- **Pending merge**: `rev` covers only the summary. The instance, the
+- **Stash and merge**: `rev` covers only the summary. The instance, the
   result and the rows are not part of the summary. They arrive as events
   that patch the cached job. During the first fetch, there is no cached job
   to patch, so these events would be lost. The reply, taken before the
   events existed, would then leave the page waiting for a result that never
   comes.
 
-  So while a fetch of a job or its rows is in flight, `live.ts` also records
+  So while a fetch of a job or its rows is in flight, `live.ts` also stashes
   the incoming `environment`, `instance`, `result` and `row` events for that
   job. It merges them into the reply when the reply arrives. Nothing is
   delayed: this happens in the browser, only during the fetch. The merge
   uses the row index, so a row that arrives twice is stored once.
 
-  The merge happens only for fetches wrapped in `trackFetch`. So every fetch
-  of `["rows", id]` goes through `rowsOptions(id)` (`api/queries.ts`): the
-  fetch of `useRows`, and the fetch of each benchmark compared on the
-  results page.
+  The React Query cache decides when to stash and when to merge
+  ([ADR 0026](../adr/0026-the-query-cache-owns-the-in-flight-event-stash.md)).
+  `applyEvents()` stashes an event only while the cache reports the query
+  `["job", id]` or `["rows", id]` as fetching. `watchQueryCache()` listens
+  to the cache and merges the stash into each reply. So a query function
+  only fetches, and no caller can forget the merge. Each request starts
+  with an empty stash, also when React Query retries. So a failed or
+  cancelled request leaves nothing for the next reply. The stash belongs to one query in the cache, so it goes when a
+  delete or a numbering restart removes that query.
+
+  `fetchQuery()` and `ensureQueryData()` return the raw reply; only the
+  cache holds the merged one. Read a job or its rows with `useQuery` or
+  `useQueries`, as every page does.
 
 A deleted job stays deleted in the browser. `live.ts` records the id of each
 `deleted` event and of each delete this browser made. A later `job` event
@@ -1089,8 +1098,9 @@ publishes only a job that is still in the job list, so no summary follows
 a `deleted` event.
 `_log` keeps a line of a deleted job but does not publish it.
 
-Logs use neither mechanism. `live.ts` adds live lines in the order they
-arrive, and a fetched log replaces the live log only when it is longer.
+Logs use neither mechanism, because each line has a number. `live.ts` adds
+live lines in the order they arrive. `watchQueryCache()` passes the lines of
+each job reply to `seedLogs`, which merges them with the live lines by number.
 
 ## Frontend
 

@@ -77,7 +77,7 @@ https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
 
 **Done when:**
 - the `reviewer` agent has reviewed the plan's whole change at level `high`;
-- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+- each finding that holds and clears the filing bar is a `type: fix` issue that says `Found while #<this>`,
   or is fixed in this change; one that blocks the plan's goal is fixed, or
   blocks this task;
 - the plan is in `docs/plans/done/` with its links fixed, and the pull
@@ -110,7 +110,7 @@ https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
 
 **Done when:**
 - the `reviewer` agent has reviewed the audit's whole change at level `high`;
-- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+- each finding that holds and clears the filing bar is a `type: fix` issue that says `Found while #<this>`,
   or is fixed in this change; one that blocks the audit's goal is fixed, or
   blocks this task;
 - the audit file says at its top that the audit is closed, and the pull

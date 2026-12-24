@@ -88,7 +88,7 @@ change, and `## Evidence`, nothing else.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
 7. `## Known gaps`: what stays wrong or untested, with the issue tracking it
-   (`#N`). A new finding filed during the work is named here, with its issue
+   (`#N`), or the reason why a finding is below the filing bar. A new finding filed during the work is named here, with its issue
    number.
 
 ## 4. Hand over

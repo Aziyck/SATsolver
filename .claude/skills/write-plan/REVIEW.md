@@ -92,4 +92,5 @@ are resolved, the **Choice** threads are open. Check out the branch you
 noted. Report per thread: question, change or choice, and what you did;
 then the threads still open, which are the owner's to settle. The next step
 is the owner's: more comments and another `/write-plan review <PR#>`, or the
-merge and then `/write-plan issues <name>`.
+merge. The session that opened the pull request then checks the issues; when
+it is gone, `/write-plan issues <name>` does.

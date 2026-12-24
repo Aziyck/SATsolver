@@ -82,7 +82,7 @@ class ReviewCheckRuleTests(unittest.TestCase):
         self.assertIn("Claude Code version", text(".claude/skills/write-pr/SKILL.md"))
 
     def test_closing_a_plan_checks_the_reviewer_first(self):
-        body = text("docs/plans/README.md")
+        body = text("docs/plans/CLOSING.md")
         step = body[body.index("The closing task, in this order:"):body.index("**Review the whole plan.**")]
         for needle in (
             "1. **Check the reviewer.**",

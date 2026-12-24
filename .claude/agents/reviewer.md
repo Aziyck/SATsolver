@@ -20,7 +20,7 @@ of "Difficulty and models" in `CLAUDE.md`; change both together).
 2. Run `git merge-base origin/main HEAD` on its own. When it prints no
    commit ID, `origin/main` is missing: the review cannot run. Otherwise
    that ID is the base. The closing task of a plan names its own base
-   commit and paths (`docs/plans/README.md`, "Closing a plan"). When the
+   commit and paths (`docs/plans/CLOSING.md`). When the
    sender names a base commit, use that commit as the base. Add
    `-- <paths>` to every `git diff` below. The diff to review is
    `git diff <base>`: every commit of the branch and every uncommitted change. A cloud session

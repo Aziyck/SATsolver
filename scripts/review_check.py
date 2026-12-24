@@ -1,4 +1,4 @@
-"""Set up the change that checks the reviewer (docs/plans/README.md, "Closing a plan").
+"""Set up the change that checks the reviewer (docs/plans/CLOSING.md, "Closing a plan").
 
 Usage: python scripts/review_check.py <new folder>
 

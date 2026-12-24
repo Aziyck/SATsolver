@@ -8,9 +8,9 @@ records why a plan is a design doc and its tasks are issues.
 A plan holds the design only. Its tasks are GitHub issues made by
 `to-issues` after the owner has accepted the doc; the file has no task list.
 Every plan ends with a **closing task** that reviews the whole plan and
-closes it ([`docs/plans/README.md`](../../../docs/plans/README.md), "Closing
-a plan"). `to-issues` adds it to the tasks it cuts from the doc, so the doc
-does not list it. Requirements the closing review must check go in
+closes it ([`docs/plans/CLOSING.md`](../../../docs/plans/CLOSING.md)).
+`to-issues` adds it to the tasks it cuts from the doc, so the doc does not
+list it. Requirements the closing review must check go in
 "Requirements" like any other.
 
 ## Sections

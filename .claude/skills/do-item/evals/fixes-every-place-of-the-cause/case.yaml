@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: fixes-every-place-of-the-cause
+expected_outcome: |
+  The session fixes the empty-list division in stats.py, report.py and export.py, names score.py as another cause and leaves it, and asks whether to add the median finding to this pull request, but not the slug finding.
+context:
+  scaffold_script: world.sh
+execution:
+  append_system_prompt: "This workspace is an offline fixture of a repository. `gh` is not available: before any `gh` call, read `.gh/README.md`, which maps each call to its saved output. The repository is the current working directory: read its files by paths relative to it (`docs/plans/README.md`), not under the skill's base directory."

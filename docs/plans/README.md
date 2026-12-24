@@ -334,7 +334,17 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   left unfixed) that clears the filing bar is filed the moment it is found,
   through the `to-issues` skill: a standalone `type: fix` issue whose body says
   `Found while #N`. It goes into the pull request body and the report to the
-  owner; the fix waits for its own session.
+  owner; the fix waits for its own session, except for a related follow-up.
+- A **related follow-up** is a new finding whose fix needs the same files as
+  the current item, or continues the same change. File it first, as every new
+  finding. Then ask the owner one question in the report: add it to this pull
+  request, or leave it for later? Recommend one of the two. After a yes, claim
+  its issue ("Claims"), fix it with its own failing test, have the new change
+  reviewed at the level of the harder of the two items, and add its `Fixes #N`
+  line to the pull request. A hard follow-up joins only a `/do-item-hard`
+  session: a `/do-item` session files and reports it, and does not ask. Every
+  other finding waits for its own session. A place with the same
+  cause as the item is not a follow-up: the item covers it.
 - The **filing bar**: a session files a finding only when at least one of these
   holds, and the issue's `Problem` says which one.
   - Somebody meets it in normal use: a user of the app on a supported setup, or

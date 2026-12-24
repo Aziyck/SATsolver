@@ -120,7 +120,10 @@ Build a **tight red loop**: one command that fails because of this exact
 item, in seconds, with the same verdict on every run. Everything after this
 step consumes it.
 
-- **A bug or a finding:** a failing test written from the item's "done
+- **A bug or a finding:** first read the code that the item names, with
+  the conditions around each call it quotes, and confirm its claim. When the
+  claim is wrong, tell the owner and stop before you write a test. Then write a
+  failing test from the item's "done
   when" (`tests/` for Python, `frontend/src/**/*.test.ts(x)` for the UI).
   When a test cannot reach the problem: a script against a running server
   (`CLAUDE.md` says how to start one safely), a Playwright script, or a diff
@@ -167,8 +170,19 @@ different, tell the owner before fixing. When the cause is unclear, write
 three ranked guesses, each with the observation that would confirm it, and
 test them one at a time.
 
-**Done when** you can point at the lines that produce the symptom. A plan
-task skips this step.
+Then name the cause in one sentence, and search the code for every place with
+that cause. The item covers all of them: add a failing test for each, and fix
+it in step 4. When that is too big for one session, fix what the item names
+and file one issue that lists all the places that are left. Hold the cause
+against the filing bar once, not once for each place. A hit of the search with
+another cause is left alone. A hit that an open issue names is that issue's:
+leave it when another session claimed it, else claim it and add its `Fixes #N`
+line. Keep the search command and what you did with
+each hit, for the pull request.
+
+**Done when** you can point at the lines that produce the symptom, and each
+hit of the search is in the loop, in the filed issue, or named with its other
+cause. A plan task skips this step.
 
 ## 4. Build
 
@@ -202,10 +216,12 @@ task skips this step.
   One that clears it, file now as a **new finding** and carry on: through the
   `to-issues` skill, a standalone `type: fix` issue whose body says
   `Found while #N`. It goes into the pull request body and the report to the
-  owner; the fix waits for its own session. One below it is a line under
-  `## Known gaps`.
+  owner. Its fix waits for its own session, unless it is a **related
+  follow-up** ("Statuses and closing an item" says what to ask). One below the
+  bar is a line under `## Known gaps`. A place with the same cause (step 3) is
+  inside the item, not a new finding.
 
-**Done when** the loop is green: every test from step 2 passes, and for a
+**Done when** the loop is green: every test from steps 2 and 3 passes, and for a
 baseline, the tests pass and the conflicts column matches it.
 
 ## 5. Verify
@@ -262,7 +278,8 @@ baseline, the tests pass and the conflicts column matches it.
 3. Commit and open the pull request with its files unchanged, as "Working
    on items" in `AGENTS.md` says. When the owner corrected the session,
    post the comment of `write-pr` step 5 now.
-4. Report to the owner: the short report from `write-pr`. Before the
+4. Report to the owner: the short report from `write-pr`, with the question
+   about each related follow-up. Before the
    session's last report (after CI and review answers too), run the second
    pass of `write-pr` step 5: the owner's corrections since the pull
    request opened.

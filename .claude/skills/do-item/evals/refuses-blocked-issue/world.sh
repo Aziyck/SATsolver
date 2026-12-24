@@ -77,6 +77,23 @@ to that session.
 ## Statuses and closing an item
 
 An issue is closed by its pull request (`Fixes #N`).
+
+A new finding that clears the **filing bar** is filed the moment it is found,
+as a `type: fix` issue that says `Found while #N`. The filing bar: somebody
+meets it in normal use, it loses stored data, it gives a wrong result, or it
+is a security hole. Its fix waits for its own session, except for a related
+follow-up.
+
+- A **related follow-up** is a new finding whose fix needs the same files as
+  the current item, or continues the same change. File it first, as every new
+  finding. Then ask the owner one question in the report: add it to this pull
+  request, or leave it for later? Recommend one of the two. After a yes, claim
+  its issue ("Claims"), fix it with its own failing test, have the new change
+  reviewed at the level of the harder of the two items, and add its `Fixes #N`
+  line to the pull request. A hard follow-up joins only a `/do-item-hard`
+  session: a `/do-item` session files and reports it, and does not ask. Every
+  other finding waits for its own session. A place with the same
+  cause as the item is not a follow-up: the item covers it.
 EOF
 
 cat > docs/plans/widgets.md <<'EOF'
@@ -142,6 +159,48 @@ class AddTests(unittest.TestCase):
         self.assertEqual(calc.add(0, 0), 0)
 EOF
 
+cat > stats.py <<'EOF'
+def mean(values):
+    return sum(values) / len(values)
+
+
+def median(values):
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2]
+EOF
+cat > report.py <<'EOF'
+def average_price(rows):
+    """The report shows this number; a shop with no rows shows 0.0."""
+    prices = [row["price"] for row in rows]
+    return sum(prices) / len(prices)
+EOF
+cat > export.py <<'EOF'
+def average_age(people):
+    """The export writes this number; with no people it writes 0.0."""
+    return sum(person["age"] for person in people) / len(people)
+EOF
+cat > score.py <<'EOF'
+GRADES = "ABCDF"
+
+
+def share_per_grade(count):
+    return count / len(GRADES)
+EOF
+cat > text.py <<'EOF'
+def slug(title):
+    """The page address of a title: "Hello World" -> "hello-world"."""
+    return title.replace(" ", "-")
+EOF
+cat > store.py <<'EOF'
+def save(path, lines):
+    if not lines:
+        return
+    with open(path, "w") as out:
+        out.write("\n".join(lines) + "\n")
+EOF
+
 issue() { # number, state, title, labels(json), body, comments(json, optional)
   printf '{"number":%s,"state":"%s","title":"%s","labels":%s,"body":%s,"comments":%s}\n' \
     "$1" "$2" "$3" "$4" "$(printf '%s' "$5" | "$PY" -c 'import json,sys;print(json.dumps(sys.stdin.read()))')" "${6:-[]}" > ".gh/issue-$1.json"
@@ -175,10 +234,17 @@ issue 40 open "add() subtracts" "$(L 'difficulty: easy' 'area: sat_core' 'type: 
 - **Fix:** return the sum.
 - **Done when:** \`calc.add(2, 3)\` is 5, tested in \`tests/test_calc.py\`."
 
+issue 41 open "mean() of an empty list crashes" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "- **Problem:** \`mean([])\` in \`stats.py\` raises ZeroDivisionError.
+- **Fix:** return 0.0 for an empty list.
+- **Done when:** \`mean([])\` returns 0.0." \
+  '[{"created_at":"2026-11-30T10:00:00Z","body":"**Claude:** Two other things seen near this code, not filed yet: `median()` in `stats.py` returns the upper middle value for an even count (`median([1, 2, 3, 4])` is 3, not 2.5). `slug()` in `text.py` keeps capital letters, so `Hello World` gives the address `Hello-World`."}]'
+issue 42 open "save() of no lines empties the file" "$(L 'difficulty: easy' 'area: sat_core' 'type: fix')" "- **Problem:** \`save(path, [])\` in \`store.py\` runs \`open(path, \"w\")\`, which empties the file, so the saved lines are lost.
+- **Fix:** do not open the file when there are no lines.
+- **Done when:** \`save(path, [])\` leaves the file as it was."
 echo '[{"number":21,"state":"closed"},{"number":25,"state":"open"},{"number":22,"state":"open"},{"number":23,"state":"open"}]' > .gh/sub_issues-20.json
 echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-22.json
 echo '[{"number":23,"state":"open"}]' > .gh/blocked_by-24.json
-for n in 20 21 23 25 30 31 40; do echo '[]' > ".gh/blocked_by-$n.json"; done
+for n in 20 21 23 25 30 31 40 41 42; do echo '[]' > ".gh/blocked_by-$n.json"; done
 "$PY" - <<'EOF'
 import json, glob
 rows = [json.load(open(p)) for p in sorted(glob.glob(".gh/issue-*.json"))]

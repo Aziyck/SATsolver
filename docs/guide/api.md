@@ -247,6 +247,10 @@ Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,
 {"kind": "export", "request": {"jobs": [12, 15], "files": ["instances", "dictionary", "cnf"]}}
 ```
 
+A job that the database cannot store gives a 507 when the disk is full. Another
+database error, such as a locked database, gives a 500. The message names the
+cause. Rerun answers the same way.
+
 An **export** job writes the extended export of finished benchmark jobs
 (`jobs`, in the order of `runs.csv`) into `export.zip`. `files` holds any of
 `instances`, `dictionary` and `cnf`; `runs.csv` and `manifest.json` are always

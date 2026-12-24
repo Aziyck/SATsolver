@@ -20,6 +20,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -954,6 +955,38 @@ class ExportJobTests(ApiTestCase):
                 ]
                 reason = f"The job could not be created: OperationalError: {failure}"
                 self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(status, reason)] * 3)
+
+    def test_a_submit_that_waits_for_the_database_does_not_hold_up_other_requests(self):
+        # #751: SQLite waits up to 5 s for another program's lock, and the submit waited on the event loop.
+        store = self.client.app.state.manager.store
+        insert, waiting, release, released = store.insert_job, threading.Event(), threading.Event(), []
+
+        def locked_for_a_while(values):
+            waiting.set()
+            released.append(release.wait(3))  # False: the request below got no reply meanwhile
+            return insert(values)
+
+        solve = {"kind": "solve", "request": {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}}
+        replies = []
+        with mock.patch.object(store, "insert_job", side_effect=locked_for_a_while):
+            submit = threading.Thread(target=lambda: replies.append(self.client.post("/api/jobs", json=solve)))
+            submit.start()
+            self.assertTrue(waiting.wait(10))
+            listed = self.client.get("/api/jobs").json()
+            release.set()
+            submit.join(10)
+        self.assertEqual((released, listed, replies[0].status_code), ([True], {"jobs": []}, 201))
+        self.wait(replies[0].json()["id"])
+
+    def test_a_numbering_restart_the_database_refuses_says_why(self):
+        # #752: the page said only "Internal Server Error".
+        store = self.client.app.state.manager.store
+        for failure, status in (("database or disk is full", 507), ("database is locked", 500)):
+            refused = mock.patch.object(store, "reset_numbering", side_effect=sqlite3.OperationalError(failure))
+            with self.subTest(failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):
+                reply = self.client.post("/api/jobs/reset-numbering")
+                self.assertEqual((reply.status_code, reply.json()["detail"]), (status, f"The numbering could not be restarted: OperationalError: {failure}"))
+        self.assertEqual(self.client.post("/api/jobs/reset-numbering").status_code, 204)
 
     def export_count(self):
         return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")

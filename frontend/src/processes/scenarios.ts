@@ -49,17 +49,17 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "Back on the event loop, the server saves the new job in the Database as queued. The Database has a lock of its own, so this write does not need the Job list's lock yet.",
+        what: "The event loop hands the new job to a pool thread too, which saves it in the Database as queued. If another program locks the Database, only this thread waits. The Database has a lock of its own, so this write does not need the Job list's lock yet.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/store.py:Store.insert_job"],
-        light: ["event-loop", "lock", "db-save", "db"],
+        light: ["endpoint-pool", "threadpool", "lock", "db-save", "db"],
         move: [{ on: "db-save", item: "insert" }],
         badge: { on: "lock", text: "J1: queued" },
       },
       {
-        what: "With the Job list's lock held, the server adds the job to the list and sends its summary to every open page. Then, under the lock again, it looks for a free slot: fewer jobs running than the set maximum. There is one, so the job starts.",
+        what: "With the Job list's lock held, the pool thread adds the job to the list and sends its summary to every open page. Then, under the lock again, it looks for a free slot: fewer jobs running than the set maximum. There is one, so the job starts.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule"],
-        light: ["lock-loop", "lock"],
-        lock: { holder: "event-loop" },
+        light: ["lock-pool", "lock"],
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "To start the job, the server makes the job's folder, its event queue (an operating-system pipe) and its two flags, cancel and skip. The job is now running.",
@@ -70,7 +70,7 @@ export const SCENARIOS: Scenario[] = [
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "write-files"],
         light: ["lock", "job-folder"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
         badge: { on: "lock", text: "J1: running" },
       },
       {
@@ -82,7 +82,7 @@ export const SCENARIOS: Scenario[] = [
         },
         spawn: ["spawn-job", "job", "job-main"],
         light: ["spawn-job", "job", "cancel-flag", "skip-flag"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "Then the server starts the job event reader, a thread named job-1 after the job. It waits on the event queue, and every 0.25 s it checks that the Job process is still alive.",
@@ -90,7 +90,7 @@ export const SCENARIOS: Scenario[] = [
         clock: "0.25 s: reader poll",
         spawn: ["reader", "lock-reader"],
         light: ["reader"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "Only now does the server reply to the POST: 201, with the job's summary. The page puts the job's number in its address and fetches the job once, which fills the React Query cache. After that it only listens to the WebSocket.",
@@ -242,12 +242,12 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "As in solve steps 4 to 8, the server saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
+        what: "As in solve steps 4 to 8, a pool thread saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
-        light: ["lock", "lock-loop", "db-save", "db", "spawn-job", "job"],
+        light: ["lock", "lock-pool", "db-save", "db", "spawn-job", "job"],
         move: [{ on: "db-save", item: "insert" }],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
         badge: { on: "lock", text: "J1: running" },
       },
       {

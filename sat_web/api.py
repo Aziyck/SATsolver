@@ -770,11 +770,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True) -> dict[str, Any]:
         manager = manager_of(request)
         try:
-            if kind != "export":
-                job = manager.submit(kind, normalized, title)
-            else:
-                # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
-                job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
+            # On the endpoint pool: SQLite can wait for seconds on another program's lock (#751), and an export
+            # reads its sources' rows and writes its snapshot (megabytes).
+            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
         except sqlite3.Error as exc:
             log.error("The job could not be created: %s", exc)
             raise HTTPException(507 if disk_full(exc) else 500, f"The job could not be created: {error_text(exc)}") from None
@@ -873,6 +871,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await run_in_threadpool(manager_of(request).reset_numbering)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from None
+        except sqlite3.Error as exc:
+            log.error("The numbering could not be restarted: %s", exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The numbering could not be restarted: {error_text(exc)}") from None
         return Response(status_code=204)
 
     @app.get("/api/jobs/{job_id}/files/{name}")

@@ -636,6 +636,24 @@ class FailedWriteTests(ManagerCase):
             self.manager.shutdown()
         self.assertEqual(stopped_first, [True])
 
+    def test_a_submit_that_outlives_the_shutdown_starts_no_worker(self):
+        # #751: a submit runs on a pool thread, and shutdown() does not wait for it. Nothing would stop its worker.
+        manager = self.manager
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        insert = manager.store.insert_job
+
+        def the_server_stops_meanwhile(values):
+            job_id = insert(values)
+            manager.shutdown()
+            return job_id
+
+        with mock.patch.object(manager.store, "insert_job", side_effect=the_server_stops_meanwhile), mock.patch.object(manager, "_start") as start:
+            manager.submit("solve", {"problem": "n_queens"}, "t")
+        start.assert_not_called()
+        after = self.new_manager()
+        self.addCleanup(after.store.close)
+        self.assertEqual([job.status for job in after.jobs.values()], ["interrupted"])
+
     def test_shutdown_on_a_full_disk_still_ends_the_running_jobs(self):
         # #727: the failed write of a queued job left shutdown before it reached the running ones.
         process = mp.get_context("spawn").Process(target=time.sleep, args=(60,))

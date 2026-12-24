@@ -161,7 +161,7 @@ The boxes:
 | pages and forms | rectangle | the React pages the user clicks |
 | React Query cache | cylinder | the browser's copy of server data; pages read only this |
 | live.ts | rectangle | the browser end of the WebSocket |
-| HTTP handlers (`api.py`) | rounded | the code that answers each request. The job endpoints run on the event-loop thread; slow work (validation, reading rows, delete) is handed to a pool of worker threads |
+| HTTP handlers (`api.py`) | rounded | the code that answers each request. The job endpoints run on the event-loop thread; slow work (validation, submit, reading rows, delete) is handed to a pool of worker threads |
 | JobManager (`manager.py`) | double box | the server's list of all jobs, and the one lock that guards it |
 | event loop | rounded | the server's main thread. It also runs the job endpoints; it is drawn here for the part it plays in path 2, writing messages to open browser tabs |
 | reader thread | rounded | one per running job; takes that job's events and applies them |

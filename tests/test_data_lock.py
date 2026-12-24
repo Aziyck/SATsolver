@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import io
 import os
 import subprocess
 import sys
@@ -52,6 +54,18 @@ def hold_in_another_process(test: unittest.TestCase, data_dir: Path, address: st
     return holder
 
 
+class FullDiskFile(io.FileIO):
+    def write(self, _data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def open_on_a_full_disk(path, mode, buffering=-1):
+    """open() on a full disk. A buffered file keeps the bytes of a failed write, and close() writes them again."""
+
+    raw = FullDiskFile(path, mode)
+    return raw if buffering == 0 else io.BufferedRandom(raw)
+
+
 class DataLockTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -92,6 +106,29 @@ class DataLockTests(unittest.TestCase):
         with data_lock.holding(self.data_dir, "http://localhost:8123"):
             pass
         self.assertIsNone(data_lock.running_server(self.data_dir))
+
+    def test_a_full_disk_costs_the_address_and_not_the_lock(self):
+        # #741: the lock is held by then, so the server can start.
+        (self.data_dir / data_lock.LOCK_NAME).write_text("http://localhost:8000")
+        with mock.patch.object(data_lock, "open", open_on_a_full_disk, create=True):
+            with self.assertLogs(data_lock.__name__, "WARNING") as logs:
+                with data_lock.holding(self.data_dir, "http://localhost:8123"):
+                    # Held, and without the address of the previous holder.
+                    self.assertEqual(data_lock.running_server(self.data_dir), "")
+        self.assertIn("No space left on device", logs.output[0])
+        self.assertIsNone(data_lock.running_server(self.data_dir))
+
+    def test_a_cut_address_is_not_published(self):
+        class NearlyFullDiskFile(io.FileIO):
+            def write(self, data):
+                return super().write(bytes(data)[:19])
+
+        def nearly_full(path, mode, buffering=-1):
+            return NearlyFullDiskFile(path, mode)
+
+        with mock.patch.object(data_lock, "open", nearly_full, create=True), self.assertLogs(data_lock.__name__, "WARNING"):
+            with data_lock.holding(self.data_dir, "http://localhost:8123"):
+                self.assertEqual(data_lock.running_server(self.data_dir), "")
 
     def test_two_folders_are_held_at_the_same_time(self):
         other = self.data_dir / "other"

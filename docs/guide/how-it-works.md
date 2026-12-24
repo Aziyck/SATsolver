@@ -1222,6 +1222,13 @@ it touches the database. This also holds for a server started without the
 launcher. Two servers on two data folders, such as two git worktrees, run
 side by side.
 
+On a full disk, the server cannot always write its address into the lock
+file. It then logs a warning and starts all the same, and a second start
+names the data folder instead of the address. When SQLite cannot open the
+database on a full disk, the server cannot start. The console then names the
+data folder and says what to delete, without a traceback (`StartError` in
+`sat_web/api.py`).
+
 Ctrl+C starts the graceful shutdown of Uvicorn. Uvicorn asks the connections
 to close, and waits for pending requests to finish. Then the lifespan of the
 app calls `JobManager.shutdown()` and closes SQLite. The launcher prints

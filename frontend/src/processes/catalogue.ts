@@ -314,15 +314,15 @@ channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
 channel("lock-retry", "lock", ["start-retry-timer", "l"], ["lock", "l"], { offset: 36 });
-// The manager calls the Store while it holds its lock; the Store never calls back. Four calls skip
+// The manager calls the Store while it holds its lock; the Store never calls back. Five calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
 // folder (stored_request loads it without them: the row view then reads only its row's file);
 // rows, rows_reply, csv_reply and row load a benchmark's rows, also while it runs (#104, #578, #624);
-// an export's submit loads its sources' rows for the snapshot;
+// submit saves the new job before it is listed, and an export's submit loads its sources' rows for the snapshot;
 // compact, after Restart numbering, rewrites the file under the Store's own lock only.
-// db-save is a call under the lock; db-pool is one of the four calls above, on the endpoint pool.
+// db-save is a call under the lock; db-pool is one of the five calls above, on the endpoint pool.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
-channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "load", offset: 50, labelAt: 0.6 });
+channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "save, load", offset: 50, labelAt: 0.6 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });

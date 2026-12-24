@@ -102,7 +102,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 
 The server process is one program with several threads. The **event loop**
 (the main thread) runs every endpoint and the WebSocket, and hands slow work
-(validation, reading rows, delete) to a **pool of threads** with
+(validation, submit, reading rows, delete) to a **pool of threads** with
 `run_in_threadpool`; it writes the HTTP reply itself when the result is back.
 Each running job has a **reader thread** that takes the job's events off its
 queue and applies them. A Stop starts a **timer thread** that ends the process

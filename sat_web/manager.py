@@ -851,7 +851,8 @@ class JobManager:
             if self.closing:
                 return
             running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling"))
-            for job in self.jobs.values():
+            # By number: submits run on parallel threads, so a later job can be listed first (#751).
+            for job in sorted(self.jobs.values(), key=lambda job: job.id):
                 if running >= self.settings.max_parallel_jobs:
                     break
                 if job.status != "queued":

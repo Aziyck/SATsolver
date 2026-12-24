@@ -379,6 +379,16 @@ class ActionTests(ManagerCase):
 
         self.assertEqual([first.status, second.status], ["failed", "queued"])
 
+    def test_the_queue_starts_the_lowest_number_first(self):
+        # #751: submits run on parallel threads, so a job with a slow formula write can be listed after a later one.
+        first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))
+        manager = self.manager
+        manager.jobs = {second.id: second, first.id: first}
+        manager.settings = dataclasses.replace(manager.settings, max_parallel_jobs=1)
+        with mock.patch.object(manager, "_start") as start:
+            manager._schedule()
+        start.assert_called_once_with(first)
+
     def test_a_failed_start_tries_the_queue_again_later(self):
         # #424: with no job running, no _finalize comes, so a timer tries the rest of the queue again.
         first, second = (self.manager.submit("solve", {"problem": "n_queens"}, "t") for _ in range(2))

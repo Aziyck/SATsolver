@@ -47,6 +47,7 @@ function job(partial: Partial<SolveJob>): SolveJob {
     problems: ["sudoku"],
     solver: "cdcl",
     interpreter: "python",
+    tag: null,
     error: null,
     export: null,
     outdated: false,

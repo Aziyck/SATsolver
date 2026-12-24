@@ -938,6 +938,150 @@ def close_the_queue_and_exit_late(_kind, _request, _workdir, event_queue, *_):
     os._exit(7)
 
 
+class TagTests(ManagerCase):
+    """One interpreter per tag, checked and changed under one hold of the lock (plan tagged-benchmarks, 1, 3, 4 and 5)."""
+
+    def benchmark(self, interpreter="python", tag=None, status="done"):
+        job = self.manager.submit("benchmark", {"problems": ["n_queens"], "interpreter": interpreter}, "t", tag=tag)
+        job.status = status
+        return job
+
+    def assert_mixed(self, tag, interpreter, action):
+        with self.assertRaises(ParamError) as refused:
+            action()
+        self.assertEqual(list(refused.exception.errors), ["tag"])
+        self.assertIn(f'"{tag}"', refused.exception.errors["tag"])
+        self.assertIn(interpreter, refused.exception.errors["tag"])
+
+    def test_a_start_that_would_mix_interpreters_leaves_nothing(self):
+        self.benchmark("python", "encodings")
+
+        self.assert_mixed("encodings", "Python", lambda: self.benchmark("pypy", "encodings"))
+
+        self.assertEqual(len(self.manager.jobs), 1)
+        self.assertEqual(len(self.manager.store.load_jobs()), 1)
+        self.assertEqual(self.benchmark("pypy", "other").id, 2)  # the refused start used up no job number
+
+    def test_a_tag_change_that_would_mix_interpreters_changes_nothing(self):
+        self.benchmark("pypy", "speed")
+        other = self.benchmark("python", "encodings")
+
+        self.assert_mixed("speed", "PyPy", lambda: self.manager.set_tag(other.id, "speed"))
+
+        self.assertEqual(other.tag, "encodings")
+        self.assertEqual([job["tag"] for job in self.manager.store.load_jobs()], ["speed", "encodings"])
+
+    def test_a_tag_is_free_again_once_no_benchmark_has_it(self):
+        changed, deleted = self.benchmark("python", "a"), self.benchmark("python", "b")
+        self.manager.set_tag(changed.id, None)
+        self.manager.delete(deleted.id)
+
+        self.assertEqual([self.benchmark("pypy", tag).tag for tag in ("a", "b")], ["a", "b"])
+
+    def test_the_only_benchmark_of_a_tag_keeps_it_when_it_is_set_again(self):
+        job = self.benchmark("python", "a")
+
+        self.assertEqual(self.manager.set_tag(job.id, "a").tag, "a")
+
+    def test_the_tag_of_an_active_benchmark_is_fixed(self):
+        for status in ("queued", "running", "cancelling"):
+            with self.subTest(status=status):
+                job = self.benchmark("python", "a", status)
+                for tag in ("b", None):
+                    with self.assertRaisesRegex(RuntimeError, status):
+                        self.manager.set_tag(job.id, tag)
+                self.assertEqual(job.tag, "a")
+
+    def test_a_job_from_before_the_interpreter_field_counts_with_the_one_it_ran_on(self):
+        old = self.manager.submit("benchmark", {"problems": ["n_queens"]}, "t")
+        old.status, old.environment = "done", {"python_implementation": "PyPy"}
+        self.manager.set_tag(old.id, "old")
+
+        self.assert_mixed("old", "PyPy", lambda: self.benchmark("python", "old"))
+
+    def test_two_starts_of_a_new_tag_at_once_do_not_mix_interpreters(self):
+        # Both threads are past any check made before the record is written, and only then go on.
+        both = threading.Barrier(2, timeout=10)
+        insert_job = self.manager.store.insert_job
+
+        def insert_together(values):
+            both.wait()
+            return insert_job(values)
+
+        results = {}
+        formula = {"cnf": {"name": "a.cnf", "text": "p cnf 1 1\n1 0\n"}}  # gives each start a folder
+
+        def start(interpreter):
+            try:
+                results[interpreter] = self.manager.submit("benchmark", {"problems": ["dimacs"], "segments": [formula], "interpreter": interpreter}, "t", tag="new")
+            except ParamError as exc:
+                results[interpreter] = exc
+
+        with mock.patch.object(self.manager.store, "insert_job", insert_together):
+            threads = [threading.Thread(target=start, args=(name,)) for name in ("python", "pypy")]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+
+        refused = [result for result in results.values() if isinstance(result, ParamError)]
+        self.assertEqual((len(results), len(refused)), (2, 1), results)
+        [kept] = self.manager.jobs.values()
+        [stored] = self.manager.store.load_jobs()
+        self.assertEqual((stored["id"], stored["tag"]), (kept.id, "new"))
+        self.assertEqual([path.name for path in self.manager.settings.jobs_dir.glob("*")], [str(kept.id)])
+
+    def test_only_a_benchmark_can_have_a_tag(self):
+        solve = self.job_in("done")
+        for tag in ("a", None):
+            with self.assertRaisesRegex(ParamError, "only a benchmark"):
+                self.manager.set_tag(solve.id, tag)
+        for kind, request in (("solve", {"problem": "n_queens"}), ("export", {"jobs": [1], "files": []})):
+            with self.assertRaisesRegex(ParamError, "only a benchmark"):
+                self.manager.submit(kind, request, "t", tag="a")
+        self.assertEqual(list(self.manager.jobs), [solve.id])
+
+    def test_the_server_starts_when_the_tag_column_cannot_be_added(self):
+        # The first start after the update, on a database that another program holds (or on a full disk, #735).
+        connect = sqlite3.connect
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wizsat.db"
+            with mock.patch("sat_web.store.ADDED_COLUMNS", {"environment": "TEXT"}):
+                before = Store(path)
+            before.insert_job({"kind": "benchmark", "title": "old", "status": "done"})
+            before.close()
+            other = connect(str(path), isolation_level=None)
+            other.execute("BEGIN IMMEDIATE")
+            with mock.patch("sat_web.store.sqlite3.connect", lambda *args, **kwargs: connect(*args, timeout=0, **kwargs)):
+                with self.assertLogs("sat_web.store", "ERROR") as logged:
+                    held = Store(path)
+            self.assertIn("tag", logged.output[0])
+            self.assertEqual([job["title"] for job in held.load_jobs()], ["old"])
+            other.close()
+            held.insert_job({"kind": "solve", "title": "new", "status": "done"})
+            held.close()
+
+            after = Store(path)  # the next start adds it
+            self.assertEqual([job["tag"] for job in after.load_jobs()], [None, None])
+            after.close()
+
+    def test_a_tag_that_cannot_be_saved_is_not_shown(self):
+        job = self.benchmark("python", "a")
+        with mock.patch.object(self.manager.store, "update_job", side_effect=sqlite3.OperationalError("database or disk is full")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.manager.set_tag(job.id, "b")
+
+        self.assertEqual(job.tag, "a")
+
+    def test_a_tag_survives_a_restart(self):
+        self.benchmark("python", "a")
+        self.benchmark("python")
+
+        restarted = self.new_manager()
+        self.addCleanup(restarted.store.close)
+        self.assertEqual([job.tag for job in restarted.jobs.values()], ["a", None])
+
+
 class EventPipeTests(ManagerCase):
     """#734: the server kept the write end of a job's event pipe open, so the pipe never ended."""
 

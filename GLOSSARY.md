@@ -150,10 +150,11 @@ Details: [docs/plans/README.md](docs/plans/README.md).
 | Term | Meaning |
 |---|---|
 | item | One unit of work as a GitHub issue, about one commit; its type is `fix` or `feature`. An item migrated from the files keeps its old ID (A3, OPT-1) at the start of its title. |
-| finding | A problem noticed in the existing code (a bug, a risk, a clean-up). Its issue has type `fix`. |
+| finding | A problem noticed in the existing code (a bug, a risk, a clean-up). When it is filed, its issue has type `fix`. |
+| filing bar | What a finding must meet before a session files it: normal use meets it, or it damages data, gives a wrong result or is a security hole (`docs/plans/README.md`, "Statuses and closing an item"). |
 | fix / feature | The two types of item. A `fix` changes existing code that is wrong or worse than it should be and starts from a reproduction or the code; a `feature` is a task of a plan and starts from the design. |
 | plan | The engineering design doc of a feature (`docs/plans/`); its tasks are issues. It is a draft (only on its pull request branch), accepted (on `main`, `Issues: none yet`), in progress (`Issues: #N`) or done (in `docs/plans/done/`). |
-| closing task | The last task of every plan, `<PREFIX>-<n>. Close the plan`, and of every audit, `A<n>. Close the audit`: blocked by every other task, rated hard. It reviews the whole plan or audit at level `high`, tests its tests with mutants, files what the review finds, and closes the plan or audit and its parent issue (`docs/plans/README.md`, "Closing a plan" and "Closing an audit"). |
+| closing task | The last task of every plan, `<PREFIX>-<n>. Close the plan`, and of every audit, `A<n>. Close the audit`: blocked by every other task, rated hard. It reviews the whole plan or audit at level `high`, tests its tests with mutants, files what clears the filing bar, and closes the plan or audit and its parent issue (`docs/plans/README.md`, "Closing a plan" and "Closing an audit"). |
 | mutant | A copy of the code with one small bug that `scripts/mutation_sample.py` makes on purpose. It is killed when a test fails, and it survives when all tests pass. A run past the time limit also counts as killed (`TIMEOUT` in the output). A survivor is a missing test, or a change that cannot alter behaviour. |
 | parent issue | The issue that groups the items of one plan or one audit as sub-issues and links its file. |
 | status of an item | open, waiting (blocked or needs decision), in progress (claimed), done (closed as completed) or dropped (closed as not planned). Not the same as a run's status. |

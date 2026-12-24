@@ -4,6 +4,7 @@ Job manager: runs solve/generate/benchmark/export jobs in worker processes.
 - Each job runs in its own process (spawn start method on every OS), so a
   CPU-heavy solver never blocks the server and can be stopped for good.
 - At most Settings.max_parallel_jobs run at once; the rest wait as "queued".
+  At most one of them is a tagged benchmark (ADR 0020).
 - A reader thread per job drains the job's event queue, updates the job,
   persists it and publishes messages to WebSocket subscribers. Publishing
   hops onto the asyncio loop with call_soon_threadsafe.
@@ -70,9 +71,8 @@ log = logging.getLogger(__name__)
 CANCEL_GRACE_SECONDS = 3.0
 # After a failed worker start, the queue is tried again this much later (#424).
 START_RETRY_SECONDS = 5.0
-# A failed save that took longer waited for a locked database (SQLite waits 5 s).
-SLOW_SAVE_SECONDS = 1.0
 NEVER_STARTED = "The server stopped before this job started."
+NO_TAG_KIND = "only a benchmark can have a tag"
 LOG_LINES_PER_SECOND = 60
 LOG_TAIL_STORED = 1000
 SUMMARY_INTERVAL = 0.2
@@ -245,6 +245,8 @@ class Job:
     # sat_core.environment.run_environment() as the worker reported it; None
     # for jobs that never started and for jobs stored before it was recorded.
     environment: dict[str, Any] | None = None
+    # A benchmark's tag (GLOSSARY.md): beside the request, because it can change after the run (ADR 0020).
+    tag: str | None = None
     # The request with its CNF texts, for the worker; dropped once the job starts, so memory keeps
     # only without_cnf_text(request) (full_request() reads the store and the folder).
     launch_request: dict[str, Any] | None = None
@@ -308,6 +310,7 @@ class Job:
             # INTERP-2 needs the environment, and that job finished long ago, so a summary
             # published before the environment event arrives is never wrong.
             "interpreter": recorded_interpreter(self.kind, request, self.environment),
+            "tag": self.tag,
             "result_status": result.get("status"),
             "verified": result.get("verified"),
             "elapsed": result.get("elapsed"),
@@ -348,10 +351,11 @@ class JobManager:
         # interpreter and git facts.
         self.machine = machine_facts()
         self.closing = False
-        # A save failed slowly while the server stops: the other ends are not saved, or each would wait too (#737).
-        self._skip_saves = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
+        # The tagged benchmark that holds back the others (ADR 0020), from its start until its end is recorded.
+        # Kept here and not read from the jobs: its status, its tag and its place in the list can change before its worker exits.
+        self._tagged: Job | None = None
         # Submits whose files are being written: their folder or snapshot exists before the job is listed.
         self.unlisted_submits = 0
         self._load()
@@ -371,7 +375,7 @@ class JobManager:
                     if writable:
                         self.store.update_job(record["id"], status=status, error=error)
                 except Exception as exc:  # noqa: BLE001 - the server must start, or nobody can delete jobs to free space (#735)
-                    # The next start marks the job again. No more tries: on a locked database, each one waits for seconds.
+                    # The next start marks the job again. No more tries: they would fail the same way.
                     writable = False
                     log.error("J%s: the interrupted status could not be saved: %s", record["id"], exc)
             job = Job(
@@ -390,6 +394,7 @@ class JobManager:
                 error=error,
                 errors=record.get("errors"),
                 environment=record.get("environment"),
+                tag=record.get("tag"),
                 row_count=counts.get(record["id"], 0),
             )
             job.logs = deque(record.get("logs") or [], maxlen=self.settings.log_lines_per_job)
@@ -422,17 +427,11 @@ class JobManager:
         again; when that fails too, or after a crash, the next start of the server shows the job as interrupted.
         """
 
-        if self._skip_saves:
-            job.end_unsaved = True
-            log.error("%s: the end of the job was not saved: the database does not answer", job.label)
-            return
         job.end_unsaved = False
-        started = time.monotonic()
         try:
             self._persist(job, logs=list(job.logs)[-LOG_TAIL_STORED:])
         except Exception as exc:  # noqa: BLE001
             job.end_unsaved = True
-            self._skip_saves = self.closing and time.monotonic() - started > SLOW_SAVE_SECONDS
             log.error("%s: the end of the job could not be saved: %s", job.label, exc)
             self._log(job, f"The end of this job could not be saved: {error_text(exc)}")
 
@@ -621,20 +620,25 @@ class JobManager:
 
     # -- lifecycle ------------------------------------------------------------
 
-    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True) -> Job:
+    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None) -> Job:
         """Store, list and queue a job.
 
-        Call it off the event loop for an export, which reads its sources' rows and writes its snapshot
-        here. The submit helper in sat_web/api.py calls it on the event loop for every other kind.
+        Call it off the event loop: a write can wait for a slow disk (#751),
+        and an export reads its sources' rows and writes its snapshot here.
 
         An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
+
+        A `tag` on another kind than a benchmark raises ParamError, and so does one whose benchmarks run on
+        another interpreter; no job is left behind.
 
         An export whose sources cannot be exported raises ParamError, and one whose snapshot cannot
         be written raises OSError; neither leaves a job behind.
         """
 
+        if tag is not None and kind != "benchmark":
+            raise ParamError({"tag": NO_TAG_KIND})
         if kind != "export":
-            return self._create(kind, request, title)
+            return self._create(kind, request, title, tag=tag)
         sources = self.export_sources(request)
         # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
@@ -655,7 +659,9 @@ class JobManager:
             with self.lock:
                 self.unlisted_submits -= 1
 
-    def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None) -> Job:
+    def _create(
+        self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None, tag: str | None = None
+    ) -> Job:
         """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed.
 
         A failed write raises, and the job is not listed. When its record cannot be deleted either,
@@ -663,6 +669,10 @@ class JobManager:
         """
 
         created = now_iso()
+        interpreter = recorded_interpreter(kind, request, None)
+        with self.lock:
+            # Refused here, a start uses up no job number; the check that counts is the one at the listing below.
+            self._refuse_mixed_tag(tag, interpreter)
         stored, files = split_cnf_text(request)
         with self.lock:
             self.unlisted_submits += 1
@@ -684,6 +694,25 @@ class JobManager:
                     except OSError:
                         # Disk full: keep the text in the database rather than lose it; full_request reads it there.
                         self.store.update_job(job_id, request=request)
+                job = Job(
+                    id=job_id,
+                    kind=kind,
+                    title=title,
+                    status="queued",
+                    request=without_cnf_text(request),
+                    launch_request=request,
+                    created_at=created,
+                    workdir=workdir,
+                    tag=tag,
+                )
+                job.logs = deque(maxlen=self.settings.log_lines_per_job)
+                with self.lock:
+                    if tag is not None:
+                        # Another start or a tag change can have taken the tag since the first check. The tag is
+                        # saved only now, so a record whose clean-up fails below never belongs to a tag group.
+                        self._refuse_mixed_tag(tag, interpreter)
+                        self.store.update_job(job_id, tag=tag)
+                    self.jobs[job_id] = job
             except BaseException:
                 shutil.rmtree(workdir, ignore_errors=True)
                 try:
@@ -691,24 +720,45 @@ class JobManager:
                 except Exception as exc:  # noqa: BLE001 - the first error says why the submit failed
                     log.error("J%s: the record of a failed submit could not be deleted: %s", job_id, exc)
                 raise
-            job = Job(
-                id=job_id,
-                kind=kind,
-                title=title,
-                status="queued",
-                request=without_cnf_text(request),
-                launch_request=request,
-                created_at=created,
-                workdir=workdir,
-            )
-            job.logs = deque(maxlen=self.settings.log_lines_per_job)
-            with self.lock:
-                self.jobs[job_id] = job
         finally:
             with self.lock:
                 self.unlisted_submits -= 1
         self.publish_job(job)
         self._schedule()
+        return job
+
+    def _refuse_mixed_tag(self, tag: str | None, interpreter: str | None) -> None:
+        """ParamError when the benchmarks of `tag` run on another interpreter. Call it under the lock,
+        and make the change it allows under the same hold."""
+
+        if tag is None:
+            return
+        for job in self.jobs.values():
+            if job.tag == tag:
+                used = recorded_interpreter(job.kind, job.request, job.environment)
+                if used != interpreter:
+                    name = "PyPy" if used == "pypy" else "Python"
+                    raise ParamError({"tag": f'the benchmarks with the tag "{tag}" run on {name}, and one tag has one interpreter'})
+                return  # one is enough: they all have the same interpreter
+
+    def set_tag(self, job_id: int, tag: str | None) -> Job:
+        """Set, change or remove (None) the tag of a finished benchmark.
+
+        KeyError for an unknown job, RuntimeError for an active benchmark, and ParamError for another
+        kind of job or when the change would mix interpreters.
+        """
+
+        with self.lock:
+            job = self.jobs[job_id]
+            if job.kind != "benchmark":
+                raise ParamError({"tag": NO_TAG_KIND})
+            if job.status in ACTIVE:
+                raise RuntimeError(f"{job.label} is {job.status}: change its tag once it has finished.")
+            if tag != job.tag:
+                self._refuse_mixed_tag(tag, recorded_interpreter(job.kind, job.request, job.environment))
+                self.store.update_job(job_id, tag=tag)  # first: when it fails, pages keep the saved tag
+                job.tag = tag
+                self.publish_job(job)
         return job
 
     def export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:
@@ -846,11 +896,18 @@ class JobManager:
 
     def _schedule(self) -> None:
         with self.lock:
-            running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling"))
-            for job in self.jobs.values():
+            # A submit on a pool thread can outlive shutdown(), and nothing would stop its worker (#751).
+            # The next start marks its job as never started.
+            if self.closing:
+                return
+            running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling") and job is not self._tagged)
+            if self._tagged is not None:
+                running += 1  # also once it is done or failed: a later untagged job must not take the slot of the next tagged one
+            # By number: submits run on parallel threads, so a later job can be listed first (#751).
+            for job in sorted(self.jobs.values(), key=lambda job: job.id):
                 if running >= self.settings.max_parallel_jobs:
                     break
-                if job.status != "queued":
+                if job.status != "queued" or (job.tag is not None and self._tagged is not None):
                     continue
                 if not self._start(job):
                     # The failed job takes no slot (#136). A shortage such as EMFILE often lasts a moment:
@@ -858,6 +915,8 @@ class JobManager:
                     self._arm_start_retry()
                     break
                 running += 1
+                if job.tag is not None:
+                    self._tagged = job
 
     def _arm_start_retry(self) -> None:
         """Call _schedule again after START_RETRY_SECONDS: with no job running, no _finalize would (call it under the lock)."""
@@ -879,11 +938,10 @@ class JobManager:
         self._retry_armed = True
 
     def _retry_start(self) -> None:
-        # Runs on the timer's thread, or on the event loop when the timer could not start. After shutdown no job is queued, so _schedule would start nothing.
+        # Runs on the timer's thread, or on the event loop when the timer could not start.
         with self.lock:
             self._retry_armed = False
-            if not self.closing:
-                self._schedule()
+            self._schedule()
 
     def _start(self, job: Job) -> bool:
         """Start the worker of a queued job; False when it could not start (the job is then failed)."""
@@ -949,7 +1007,7 @@ class JobManager:
         try:
             self._read_events(job, event_queue, process)
         except Exception as exc:  # noqa: BLE001 - always reach _finalize, or the job keeps its slot for good (#708)
-            # Usually a failed write (a full disk, a locked database): the results have a gap, so the job fails.
+            # Usually a failed write (a full disk): the results have a gap, so the job fails.
             log.exception("%s: an event of the job could not be recorded", job.label)
             self._apply(job, RunEvent(EVENT_ERROR, f"The server could not record an event of this job: {error_text(exc)}"))
             process.terminate()  # nothing reads its events any more
@@ -957,9 +1015,14 @@ class JobManager:
         self._finalize(job, process.exitcode)
 
     def _read_events(self, job: Job, event_queue, process) -> None:
-        """Apply the worker's events until its process has ended and the queue is empty."""
+        """Apply the worker's events until its process has ended and the queue is empty.
+
+        A tagged benchmark holds back the next one until then, and Stop does nothing on a finished job.
+        So its worker gets CANCEL_GRACE_SECONDS to exit after the final event.
+        """
 
         draining = False
+        exit_by: float | None = None
         while True:
             try:
                 event = event_queue.get(timeout=0.1 if draining else 0.25)
@@ -968,14 +1031,27 @@ class JobManager:
                     return
                 # Once the process is gone: drain what it flushed before exiting.
                 draining = not process.is_alive()
+                if not draining and exit_by is not None and time.monotonic() > exit_by:
+                    self._end_hanging_worker(job, process)
+                    return
                 continue
             except (EOFError, BrokenPipeError):  # Windows raises the second when the pipe had already ended
                 # The worker has closed its end, which it does shortly before it exits. It keeps its slot until then.
-                connection.wait([process.sentinel])
+                if exit_by is None:
+                    connection.wait([process.sentinel])
+                elif not connection.wait([process.sentinel], max(0.0, exit_by - time.monotonic())):
+                    self._end_hanging_worker(job, process)
                 return
             except OSError:  # also an event that was cut off
                 return
             self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
+            if exit_by is None and job is self._tagged and job.status in FINISHED:
+                exit_by = time.monotonic() + CANCEL_GRACE_SECONDS
+
+    def _end_hanging_worker(self, job: Job, process) -> None:
+        with self.lock:
+            self._log(job, "The worker did not exit after the end of the job; terminating it.")
+        process.terminate()
 
     def log_snapshot(self, job: Job) -> tuple[int, list[list[str]]]:
         """The number of the first kept line, and every kept line."""
@@ -1093,12 +1169,14 @@ class JobManager:
             return
         try:
             self.store.add_cnf_features(features, now_iso())
-        except Exception as exc:  # noqa: BLE001 - a full disk or a locked database must not stop the job
+        except Exception as exc:  # noqa: BLE001 - a full disk must not stop the job
             # The job keeps the hash; a later job with the same formula can store the entry.
             self._log(job, f"CNF features not stored: {type(exc).__name__}: {exc}")
 
     def _finalize(self, job: Job, exitcode: int | None) -> None:
         with self.lock:
+            if self._tagged is job:
+                self._tagged = None
             if self.jobs.get(job.id) is not job:
                 # Deleted after its done event, before its worker exited (#365): nothing to record.
                 job.process = None
@@ -1255,7 +1333,7 @@ class JobManager:
                 except Exception as exc:  # noqa: BLE001 - the reply says why
                     failure = exc
                     if not disk_full(exc):
-                        stayed += pending[position:]  # on a locked database, each try waits for seconds under the lock
+                        stayed += pending[position:]  # the others would fail the same way
                         break
                     stayed.append(job_id)
                 else:
@@ -1274,7 +1352,7 @@ class JobManager:
 
         self.closing = True
         with self.lock:
-            # The flags first: on a locked database, each save below can wait for seconds.
+            # The flags first: on a slow disk, each save below can take a while.
             running = [job for job in self.jobs.values() if job.process is not None]
             for job in running:
                 if job.cancel_event is not None:

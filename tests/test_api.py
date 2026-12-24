@@ -14,12 +14,14 @@ import io
 import json
 import os
 import platform
+import re
 import signal
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -45,7 +47,7 @@ from sat_core.environment import VERSION
 from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
-from sat_core.params import ParamError
+from sat_core.params import MAX_SWEEP_VALUES, ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
 from sat_web.manager import JobManager, write_inputs
@@ -835,6 +837,127 @@ class JobTests(ApiTestCase):
             self.assertIn(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], (revs[-1], revs[-1] + 1))
 
 
+class TagTests(ApiTestCase):
+    """The tag of a benchmark over HTTP (plan tagged-benchmarks, requirements 1, 3, 4 and 5; ADR 0020)."""
+
+    BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4, 5"}], "solvers": ["cdcl", "walksat"], "seed": 3}
+
+    def start(self, tag, request=None, kind="benchmark", status=201):
+        response = self.client.post("/api/jobs", json={"kind": kind, "request": request or self.BENCHMARK, "tag": tag})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def set_tag(self, job_id, body, status=200):
+        response = self.client.patch(f"/api/jobs/{job_id}", json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_a_tag_is_set_at_the_start_and_changed_and_removed_after_the_run(self):
+        job = self.start("  encodings ")
+        self.assertEqual(job["tag"], "encodings")
+        self.assertEqual(self.wait(job["id"])["tag"], "encodings")
+
+        self.assertEqual(self.set_tag(job["id"], {"tag": "speed"})["tag"], "speed")
+        [listed] = self.client.get("/api/jobs").json()["jobs"]
+        self.assertEqual(listed["tag"], "speed")
+        self.assertGreater(listed["rev"], job["rev"])  # published, so open pages show it
+        self.assertIsNone(self.set_tag(job["id"], {"tag": None})["tag"])
+        self.assertIsNone(self.start(None)["tag"])
+
+    def test_a_tag_is_one_line_of_1_to_60_characters(self):
+        job = self.start("x" * 60)
+        self.wait(job["id"])
+        for tag in ("", "  ", "x" * 61, "two\nlines", "two\u2028lines", "a\tb", "a\x00b", "\u200b"):
+            with self.subTest(tag=tag):
+                self.assertEqual(list(self.start(tag, status=422)["errors"]), ["tag"])
+                self.assertEqual(list(self.set_tag(job["id"], {"tag": tag}, status=422)["errors"]), ["tag"])
+        for body in ({}, {"tag": 5}):  # a body without the key must not remove the tag
+            self.set_tag(job["id"], body, status=422)
+        for path in ("/api/jobs", f"/api/jobs/{job['id']}"):
+            body = json.dumps({"kind": "benchmark", "request": self.BENCHMARK, "tag": "\ud800"})
+            response = self.client.request("POST" if path == "/api/jobs" else "PATCH", path, content=body, headers={"content-type": "application/json"})
+            self.assertEqual(response.status_code, 422, response.text)
+        [listed] = self.client.get("/api/jobs").json()["jobs"]
+        self.assertEqual(listed["tag"], "x" * 60)
+
+    def test_only_a_benchmark_can_have_a_tag(self):
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        source = self.start(None)
+        self.wait(source["id"])
+        for kind, request in (("solve", solve), ("generate", {"problem": "n_queens", "params": {"size": 4}}), ("export", {"jobs": [source["id"]]})):
+            with self.subTest(kind=kind):
+                self.assertEqual(list(self.start("a", request, kind, status=422)["errors"]), ["tag"])
+        self.assertEqual(len(self.client.get("/api/jobs").json()["jobs"]), 1)
+
+        job = self.start(None, solve, "solve")
+        self.wait(job["id"])
+        for tag in ("a", None):
+            self.assertEqual(list(self.set_tag(job["id"], {"tag": tag}, status=422)["errors"]), ["tag"])
+        self.assertIsNone(self.client.get(f"/api/jobs/{job['id']}").json()["tag"])
+
+    def test_tagged_benchmarks_run_one_after_another(self):
+        # Two slots (make_settings), so without the rule the second one starts beside the first.
+        jobs = [self.start(tag) for tag in ("a", "b", "a")]
+        first, second, third = (self.wait(job["id"]) for job in jobs)
+
+        self.assertEqual([job["status"] for job in (first, second, third)], ["done"] * 3)
+        ended = [self.client.app.state.manager.get(job["id"]).finished_at for job in (first, second)]
+        self.assertGreaterEqual(second["started_at"], ended[0])
+        self.assertGreaterEqual(third["started_at"], ended[1])
+
+    def test_the_tag_of_a_running_benchmark_is_a_409_and_of_an_unknown_one_a_404(self):
+        slow = self.start("a", {"problems": ["n_queens"], "segments": [{"size": 60}], "solvers": ["dpll"]})
+        self.set_tag(slow["id"], {"tag": "b"}, status=409)
+        self.set_tag(slow["id"], {"tag": None}, status=409)
+        self.client.post(f"/api/jobs/{slow['id']}/cancel")
+        self.assertEqual(self.wait(slow["id"])["tag"], "a")
+        self.set_tag(99, {"tag": "b"}, status=404)
+
+    def test_a_tag_that_the_database_cannot_save_says_why(self):
+        job = self.start("a")
+        self.wait(job["id"])
+        for reason, status in (("database or disk is full", 507), ("database is locked", 500)):
+            with mock.patch.object(self.client.app.state.manager.store, "update_job", side_effect=sqlite3.OperationalError(reason)):
+                self.assertIn(reason, self.set_tag(job["id"], {"tag": "b"}, status=status)["detail"])
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["tag"], "a")
+
+    def test_a_start_that_would_mix_interpreters_names_the_tag_and_its_interpreter(self):
+        self.pretend_pypy_is_available()
+        self.wait(self.start("encodings")["id"])
+
+        message = self.start("encodings", {**self.BENCHMARK, "interpreter": "pypy"}, status=422)["errors"]["tag"]
+
+        self.assertIn('"encodings"', message)
+        self.assertIn("Python", message)
+        self.assertEqual(len(self.client.get("/api/jobs").json()["jobs"]), 1)
+
+    def test_a_tag_changes_no_request_no_row_and_no_export(self):
+        plain, tagged = self.start(None), self.start("a")
+        details = [self.wait(job["id"]) for job in (plain, tagged)]
+        self.assertEqual(details[0]["request"], details[1]["request"])
+
+        def runs(job):
+            text = self.client.get(f"/api/jobs/{job['id']}/export.csv").text
+            measured = ("benchmark", "started_at")
+            return [
+                {name: value for name, value in row.items() if name not in measured and not re.search("seconds|elapsed|time|_mb|per_", name)}
+                for row in csv.DictReader(io.StringIO(text))
+            ]
+
+        self.assertEqual(len(runs(plain)), 4)
+        self.assertEqual(runs(plain), runs(tagged))
+
+        export = self.submit("export", {"jobs": [tagged["id"]], "files": []})
+        self.wait(export["id"])
+        archive = self.client.get(f"/api/jobs/{export['id']}/files/export.zip").content
+        with zipfile.ZipFile(io.BytesIO(archive)) as unpacked:
+            self.assertNotIn("tag", json.loads(unpacked.read("manifest.json"))["benchmarks"][0])
+        self.set_tag(tagged["id"], {"tag": "b"})
+        # The same export is found again: its fingerprint holds no tag.
+        self.assertEqual(self.submit("export", {"jobs": [tagged["id"]], "files": []})["id"], export["id"])
+        self.assertIs(self.client.get(f"/api/jobs/{export['id']}").json()["outdated"], False)
+
+
 def by_file(estimate):
     return {file["name"]: file["bytes"] for file in estimate["files"]}
 
@@ -935,6 +1058,57 @@ class ExportJobTests(ApiTestCase):
             self.assertNotIn(data_dir, response.text)
             # OSError shows its file with repr(): Windows backslashes are doubled.
             self.assertIn(repr(name), "\n".join(server_log.output))
+
+    def test_a_submit_the_database_refuses_says_why(self):
+        # #742: the page said only "Internal Server Error".
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        job = self.submit("solve", solve)
+        self.wait(job["id"])
+        source = self.benchmark()
+        store = self.client.app.state.manager.store
+        cases = (("insert_job", "database or disk is full", 507), ("insert_job", "disk I/O error", 507), ("insert_job", "database is locked", 500), ("update_job", "database or disk is full", 507))
+        for call, failure, status in cases:
+            refused = mock.patch.object(store, call, side_effect=sqlite3.OperationalError(failure))
+            with self.subTest(call=call, failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):
+                replies = [
+                    self.client.post("/api/jobs", json={"kind": "solve", "request": solve}),
+                    self.client.post("/api/jobs", json={"kind": "export", "request": {"jobs": [source["id"]]}}),
+                    self.client.post(f"/api/jobs/{job['id']}/rerun"),
+                ]
+                reason = f"The job could not be created: OperationalError: {failure}"
+                self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(status, reason)] * 3)
+
+    def test_a_submit_that_waits_for_the_database_does_not_hold_up_other_requests(self):
+        # #751: a write that took seconds held up the event loop.
+        store = self.client.app.state.manager.store
+        insert, waiting, release, released = store.insert_job, threading.Event(), threading.Event(), []
+
+        def locked_for_a_while(values):
+            waiting.set()
+            released.append(release.wait(3))  # False: the request below got no reply meanwhile
+            return insert(values)
+
+        solve = {"kind": "solve", "request": {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}}
+        replies = []
+        with mock.patch.object(store, "insert_job", side_effect=locked_for_a_while):
+            submit = threading.Thread(target=lambda: replies.append(self.client.post("/api/jobs", json=solve)))
+            submit.start()
+            self.assertTrue(waiting.wait(10))
+            listed = self.client.get("/api/jobs").json()
+            release.set()
+            submit.join(10)
+        self.assertEqual((released, listed, replies[0].status_code), ([True], {"jobs": []}, 201))
+        self.wait(replies[0].json()["id"])
+
+    def test_a_numbering_restart_the_database_refuses_says_why(self):
+        # #752: the page said only "Internal Server Error".
+        store = self.client.app.state.manager.store
+        for failure, status in (("database or disk is full", 507), ("database is locked", 500)):
+            refused = mock.patch.object(store, "reset_numbering", side_effect=sqlite3.OperationalError(failure))
+            with self.subTest(failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):
+                reply = self.client.post("/api/jobs/reset-numbering")
+                self.assertEqual((reply.status_code, reply.json()["detail"]), (status, f"The numbering could not be restarted: OperationalError: {failure}"))
+        self.assertEqual(self.client.post("/api/jobs/reset-numbering").status_code, 204)
 
     def export_count(self):
         return [job["kind"] for job in self.client.get("/api/jobs").json()["jobs"]].count("export")
@@ -1220,6 +1394,8 @@ class ExportJobTests(ApiTestCase):
     def test_stopping_a_queued_export_deletes_its_snapshot(self):
         source = self.benchmark()
         manager = self.client.app.state.manager
+        # The source shows "done" before its reader thread calls _schedule, which would start the export.
+        manager.get(source["id"]).reader.join(timeout=15)
         with mock.patch.object(manager, "_schedule"):  # no slot frees up: the export stays queued
             job = self.submit("export", {"jobs": [source["id"]]})
         workdir = manager.get(job["id"]).workdir
@@ -1829,6 +2005,50 @@ class ManifestImportTests(ApiTestCase):
                 blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
                 self.assertEqual(blocked, [None, "solvers.0.options: must be an object"])
 
+    def assert_refused(self, response, key, message):
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(response.json()["errors"], {key: message})
+
+    def test_numbers_too_extreme_to_compute_with_get_a_message_at_their_field(self):
+        huge = int("9" * 400)
+        many = f"too many values (limit {MAX_SWEEP_VALUES})"
+        good = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        noise = {**good, "solvers": [{"solver": "walksat", "options": {"noise": huge}}]}
+        ratio = {**good, "problems": ["random_3sat"], "segments": [{"ratio": "0.1..0.2:1e-320"}]}
+        solve = {"problem": "n_queens", "solver": "walksat", "options": {"noise": huge}}
+        sweep = {"problem": "random_3sat", "params": {"ratio": "0.1..0.2:1e-320"}}
+        for response, key, message in (
+            (self.client.post("/api/jobs", json={"kind": "solve", "request": solve}), "options.noise", "is too large"),
+            (self.client.post("/api/jobs", json={"kind": "benchmark", "request": noise}), "solvers.0.options.noise", "is too large"),
+            (self.client.post("/api/benchmarks/plan", json={"request": noise}), "solvers.0.options.noise", "is too large"),
+            (self.client.post("/api/jobs", json={"kind": "benchmark", "request": ratio}), "segments.0.ratio", many),
+            (self.client.post("/api/benchmarks/plan", json={"request": ratio}), "segments.0.ratio", many),
+        ):
+            self.assert_refused(response, key, message)
+        # A solve takes one value, so its sweep text is refused as a number.
+        response = self.client.post("/api/jobs", json={"kind": "solve", "request": sweep})
+        self.assert_refused(response, "ratio", "'0.1..0.2:1e-320' is not a number")
+
+        entries = [{"label": label, "request": request} for label, request in (("good", good), ("noise", noise), ("ratio", ratio))]
+        answer = self.client.post("/api/benchmarks/manifest", json={"format_version": 1, "benchmarks": entries})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
+        self.assertEqual(blocked, [None, "solvers.0.options.noise: is too large", f"segments.0.ratio: {many}"])
+
+        # Past the parsing: the edge count of G(n,d) multiplies the average degree.
+        degree = {"problem": "clique", "params": {"graph_mode": "gnd", "average_degree": 1e308}}
+        response = self.client.post("/api/problems/clique/preview", json={"params": degree["params"]})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_a_problem_key_that_is_not_a_text_gets_a_message_at_the_problem(self):
+        solve = {"problem": ["n_queens"], "solver": "cdcl"}
+        bench = {"problems": [["n_queens"]], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        for response, key in (
+            (self.client.post("/api/jobs", json={"kind": "solve", "request": solve}), "problem"),
+            (self.client.post("/api/benchmarks/plan", json={"request": bench}), "problems"),
+        ):
+            self.assert_refused(response, key, "Unknown problem: ['n_queens']")
+
     def test_problem_params_that_are_not_an_object_get_a_message_at_the_params(self):
         request = {"problem": "n_queens", "solver": "cdcl", "params": ["size"]}
         response = self.client.post("/api/jobs", json={"kind": "solve", "request": request})
@@ -2221,6 +2441,7 @@ class PersistenceTests(unittest.TestCase):
             with local_client(settings) as client:
                 jobs = client.get("/api/jobs").json()["jobs"]
                 self.assertEqual([job["title"] for job in jobs], ["from an old version"])
+                self.assertIsNone(jobs[0]["tag"])
                 self.assertIsNone(client.get(f"/api/jobs/{jobs[0]['id']}").json()["environment"])
 
                 # The added column holds the environment of a new job across a restart.
@@ -2317,11 +2538,8 @@ class StoredFormulaTests(ApiTestCase):
     """#255: a pasted or dropped formula lives in the job's folder; the database keeps a pointer."""
 
     def stored_request_size(self, job_id):
-        db = sqlite3.connect(str(self.client.app.state.settings.db_path))
-        try:
-            return len(db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
-        finally:
-            db.close()
+        db = self.client.app.state.manager.store._db
+        return len(db.execute("SELECT request FROM jobs WHERE id = ?", (job_id,)).fetchone()[0])
 
     def full_request(self, job_id):
         response = self.client.get(f"/api/jobs/{job_id}/request")

@@ -66,6 +66,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the text of a queued benchmark", () => {
+  it.each([
+    [null, "Waiting for a free worker..."],
+    ["encodings", "Waiting for a free worker, or for another tagged benchmark to end..."],
+  ])("names what it can wait for with the tag %s (#769)", async (tag, text) => {
+    const { queryClient } = renderPage();
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "queued", tag }));
+    });
+    await screen.findByText(text); // throws when it is not there
+  });
+});
+
 describe("the Runs table", () => {
   it("numbers the repeats of an instance 1.1 and 1.2, and says what that means (#662)", async () => {
     // jsdom has no layout: without a height, the virtualised table renders no rows.

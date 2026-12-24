@@ -14,6 +14,7 @@ import errno
 import json
 import logging
 import sqlite3
+import sys
 import threading
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -49,8 +50,8 @@ from sat_core.params import ParamError, ParamField, refuse_broken_character
 from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
-from sat_web.data_lock import holding
-from sat_web.manager import Job, JobManager, MissingFormula, with_case_text, with_file_marks
+from sat_web.data_lock import DataFolderBusy, holding
+from sat_web.manager import Job, JobManager, MissingFormula, disk_full, with_case_text, with_file_marks
 from sat_web.store import Store
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,10 @@ CNF_INDEX_FILES = 4
 # The files of a job's folder that can be downloaded, and their media types. export.zip exists only
 # once complete: the export job writes it under another name and renames it at the end.
 DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
+
+
+# The longest tag of a benchmark (plan tagged-benchmarks, requirement 1).
+MAX_TAG_LENGTH = 60
 
 
 class ApiJSONResponse(JSONResponse):
@@ -81,6 +86,11 @@ class JobBody(BaseModel):
     kind: Literal["solve", "generate", "benchmark", "export"]
     request: dict[str, Any] = Field(default_factory=dict)
     title: str | None = None
+    tag: str | None = None  # benchmarks only
+
+
+class TagBody(BaseModel):
+    tag: str | None  # no default: a body without it must not remove the tag
 
 
 class ParamsBody(BaseModel):
@@ -368,6 +378,18 @@ def with_recorded_interpreter(job: Job, request: dict[str, Any]) -> dict[str, An
     return {**request, "interpreter": interpreter}
 
 
+def parse_tag(tag: str | None) -> str | None:
+    """The tag of a job request or a tag change, trimmed; None means no tag."""
+
+    if tag is None:
+        return None
+    tag = tag.strip()
+    # isprintable refuses a line break, a broken character, and an invisible one, which would make two tags look the same.
+    if not 1 <= len(tag) <= MAX_TAG_LENGTH or not tag.isprintable():
+        raise ParamError({"tag": f"must be one line of 1 to {MAX_TAG_LENGTH} visible characters"})
+    return tag
+
+
 def validate_job(
     kind: str, request: dict[str, Any], title: str | None, pypy_available: bool = False
 ) -> tuple[dict[str, Any], str]:
@@ -477,6 +499,57 @@ def origin_host(origin: str) -> str | None:
     if parts.scheme not in ("http", "https") or not host:
         return None
     return f"[{host}]" if ":" in host else host
+
+
+def start_failure(exc: BaseException | None, settings: Settings) -> str | None:
+    """What the user can do about a failed start; None for an error whose traceback is the best report."""
+
+    if isinstance(exc, DataFolderBusy):
+        return str(exc)
+    if isinstance(exc, sqlite3.OperationalError) and "database is locked" in str(exc):
+        return (
+            f"Another program has the database {settings.db_path} open.\n"
+            "         Close that program (a database viewer, a notebook), then start WizSAT again."
+        )
+    if isinstance(exc, sqlite3.OperationalError) and "unable to open database file" in str(exc):
+        # No room for a new file, or no permission to make one: SQLite says the same for both.
+        cause = "the disk is probably full, or you may not write to this folder"
+    elif isinstance(exc, sqlite3.OperationalError) and "disk I/O error" in str(exc):
+        # SQLite also says this when a read fails.
+        cause = "the disk is probably full, or it has a fault"
+    elif (isinstance(exc, sqlite3.OperationalError) and disk_full(exc)) or (isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)):
+        cause = "the disk is probably full"
+    else:
+        return None
+    failure = f"WizSAT cannot use the data folder {settings.data_dir} ({exc}): {cause}.\n"
+    if not settings.db_path.exists():
+        # A first start: the folder holds nothing to delete or to keep.
+        return failure + "         Free some space on that disk, or set WIZSAT_DATA_DIR to a folder on another disk."
+    return (
+        f"{failure}"
+        f"         Free some space on that disk, then start WizSAT again. The folders in {settings.jobs_dir}\n"
+        "         hold the formula, model and export files of each job: delete those you do not need.\n"
+        f"         Keep every file whose name starts with {settings.db_path.name}: they hold the jobs and their results."
+    )
+
+
+class PlainStartError:
+    """ASGI middleware: the console gets the text of start_failure, where Starlette sends the traceback."""
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_plain(message: Message) -> None:
+            if message["type"] == "lifespan.startup.failed":
+                # Starlette sends this message while it handles the exception.
+                text = start_failure(sys.exc_info()[1], self.settings)
+                if text is not None:
+                    message = {**message, "message": f"[wizsat] {text}"}
+            await send(message)
+
+        await self.app(scope, receive, send_plain if scope["type"] == "lifespan" else send)
 
 
 class LocalOnlyGuard:
@@ -609,6 +682,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="WizSAT", version=VERSION, lifespan=lifespan, default_response_class=ApiJSONResponse)
     app.state.settings = settings
     app.add_middleware(LocalOnlyGuard, allowed_hosts=settings.allowed_hosts)
+    app.add_middleware(PlainStartError, settings=settings)
     cnf_index = CnfLineIndex()
     catalog_cache: dict[str, Any] = {}
     app.state.catalog = catalog_cache  # job validation reads which interpreters the server found
@@ -726,17 +800,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/jobs", status_code=201)
     async def create_job(request: Request, body: JobBody) -> dict[str, Any]:
+        tag = parse_tag(body.tag)
         normalized, title = await run_in_threadpool(validate_job, body.kind, body.request, body.title, pypy_available())
-        return await submit(request, body.kind, normalized, title)
+        return await submit(request, body.kind, normalized, title, tag=tag)
 
-    async def submit(request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True) -> dict[str, Any]:
+    async def submit(
+        request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None
+    ) -> dict[str, Any]:
         manager = manager_of(request)
-        if kind != "export":
-            return manager.summary(manager.submit(kind, normalized, title))
-        # On the endpoint pool: an export reads its sources' rows and writes its snapshot (megabytes).
         try:
-            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse)
-        except OSError as exc:
+            # On the endpoint pool: a write can wait for a slow disk (#751), and an export
+            # reads its sources' rows and writes its snapshot (megabytes).
+            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
+        except sqlite3.Error as exc:
+            log.error("The job could not be created: %s", exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The job could not be created: {error_text(exc)}") from None
+        except OSError as exc:  # only an export raises one: the manager handles a failed input file itself
             full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             # The reply names the file without its folder (#501); the server's console gets the full text.
             log.error("The export's snapshot could not be written: %s", exc)
@@ -802,6 +881,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Rerun makes the export again even when a done one of the same data exists (plan MUST 13).
         return await submit(request, job.kind, normalized, title, reuse=False)
 
+    @app.patch("/api/jobs/{job_id}")
+    async def change_tag(request: Request, job_id: int, body: TagBody) -> dict[str, Any]:
+        tag = parse_tag(body.tag)
+        manager = manager_of(request)
+        try:
+            return manager.summary(await run_in_threadpool(manager.set_tag, job_id, tag))
+        except KeyError:
+            raise HTTPException(404, f"Job {job_id} not found") from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except sqlite3.Error as exc:
+            log.error("The tag of J%s could not be saved: %s", job_id, exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
+
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:
         try:
@@ -831,6 +924,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await run_in_threadpool(manager_of(request).reset_numbering)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from None
+        except sqlite3.Error as exc:
+            log.error("The numbering could not be restarted: %s", exc)
+            raise HTTPException(507 if disk_full(exc) else 500, f"The numbering could not be restarted: {error_text(exc)}") from None
         return Response(status_code=204)
 
     @app.get("/api/jobs/{job_id}/files/{name}")

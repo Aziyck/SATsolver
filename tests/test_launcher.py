@@ -7,12 +7,16 @@ import fnmatch
 import io
 import os
 import socket
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import sat_web.__main__ as launcher
+from sat_web.store import Store
 from test_data_lock import hold_in_another_process
 
 
@@ -197,8 +201,27 @@ class SecondStartTests(unittest.TestCase):
         build, _browser, timer, server = self.start("--no-browser", "--port", str(port))
         self.assertTrue(build.called)
         self.assertTrue(server.called)
-        self.assertFalse(timer.called)
+        self.assertFalse(timer.return_value.start.called)
         self.assertEqual(os.environ["WIZSAT_ADDRESS"], f"http://localhost:{port}")
+
+    def test_only_a_server_that_runs_opens_the_browser(self):
+        # #750: the timer outlives a server that could not start, and opened a dead address.
+        def running(*_args, **_options):
+            timer.return_value.start.assert_called_once_with()
+            timer.return_value.cancel.assert_not_called()
+
+        def failing(*_args, **_options):
+            running()
+            raise SystemExit(3)
+
+        for server in (running, failing):
+            with self.subTest(server.__name__), \
+                    mock.patch.object(launcher.threading, "Timer") as timer, \
+                    mock.patch("uvicorn.run", side_effect=server), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) if server is failing else contextlib.nullcontext():
+                    launcher.main(["--skip-build"])
+                timer.return_value.cancel.assert_called_once_with()
 
     def test_an_ipv6_host_gets_its_address_in_brackets(self):
         # #444: "http://::1:8000" is no web address.
@@ -219,6 +242,106 @@ class SecondStartTests(unittest.TestCase):
                 with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
                     self.start("--port", port)
                 self.assertIn("1 to 65535", errors.getvalue())
+
+
+# The launcher with one step of the start that fails: a call, and what it raises. "database" is the first statement.
+# A process of its own: Uvicorn sets up logging and signals.
+START_WITH_A_FAILURE = """
+import errno, sqlite3, sys
+from unittest import mock
+import sat_web.__main__ as launcher
+
+target, failure = sys.argv[1], eval(sys.argv[2])
+if target == "database":
+    database = mock.Mock()
+    database.execute.side_effect = failure
+    patch = mock.patch("sqlite3.connect", return_value=database)
+else:
+    patch = mock.patch(target, side_effect=failure, create=True)
+with patch:
+    launcher.main(["--skip-build", "--no-browser"])
+"""
+
+
+class FailedStartTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data_dir = Path(folder.name)
+
+    def run_python(self, *arguments: str) -> str:
+        """What a server that cannot start prints."""
+
+        done = subprocess.run(
+            [sys.executable, *arguments], cwd=Path(launcher.__file__).resolve().parents[1],
+            env={**os.environ, "WIZSAT_DATA_DIR": str(self.data_dir), "WEB_CONCURRENCY": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        return done.stdout
+
+    def start_with(self, target: str, failure: str) -> str:
+        # A lock file from the case before would be opened by the launcher first, and not by the server.
+        (self.data_dir / "wizsat.lock").unlink(missing_ok=True)
+        return self.run_python("-c", START_WITH_A_FAILURE, target, failure)
+
+    def test_a_full_disk_is_named_without_a_traceback(self):
+        (self.data_dir / "wizsat.db").touch()
+        no_space = "OSError(28, 'No space left on device')"
+        for target, failure in (
+            # #741: what SQLite says when its -wal and -shm files get no space, and when the disk takes no new file.
+            ("database", "sqlite3.OperationalError('disk I/O error')"),
+            ("database", "sqlite3.OperationalError('unable to open database file')"),
+            # #754: the first start on a full disk makes the folders and the lock file.
+            ("sat_web.config.Settings.ensure_dirs", no_space),
+            ("sat_web.data_lock.open", no_space),
+            ("sat_web.data_lock.open", "OSError(errno.EDQUOT, 'Disk quota exceeded')"),
+        ):
+            with self.subTest(target=target, failure=failure):
+                output = self.start_with(target, failure)
+                self.assertIn(f"the data folder {self.data_dir}", output)
+                self.assertIn("disk is probably full", output)
+                # The -wal file can hold the newest results: the user must not delete it for space.
+                self.assertIn("Keep every file whose name starts with wizsat.db", output)
+                self.assertNotIn("Traceback", output)
+
+    def test_a_first_start_on_a_full_disk_names_no_files_to_delete(self):
+        output = self.start_with("sat_web.config.Settings.ensure_dirs", "OSError(28, 'No space left on device')")
+        self.assertIn("disk is probably full", output)
+        self.assertIn("set WIZSAT_DATA_DIR to a folder on another disk", output)
+        self.assertNotIn("delete those", output)
+
+    def test_a_disk_fault_is_named_as_a_second_cause(self):
+        # SQLite says "disk I/O error" for a failed read too, in any step that uses the database.
+        output = self.start_with("sat_web.store.Store.load_jobs", "sqlite3.OperationalError('disk I/O error')")
+        self.assertIn("or it has a fault", output)
+
+    def test_a_database_open_in_another_program_is_named_without_a_traceback(self):
+        # #762: the server is the only program on the file, so one that has read it already stops the start.
+        path = self.data_dir / "wizsat.db"
+        Store(path).close()
+        with contextlib.closing(sqlite3.connect(path)) as viewer:
+            viewer.execute("SELECT COUNT(*) FROM jobs").fetchone()
+            output = self.run_python("-m", "sat_web", "--skip-build", "--no-browser")
+        self.assertIn(f"Another program has the database {path} open", output)
+        self.assertNotIn("Traceback", output)
+
+    def test_another_error_keeps_its_traceback(self):
+        for target, failure in (
+            ("database", "sqlite3.OperationalError('file is not a database')"),
+            ("sat_web.data_lock.open", "PermissionError(13, 'Permission denied')"),
+        ):
+            with self.subTest(target=target, failure=failure):
+                output = self.start_with(target, failure)
+                self.assertIn("Traceback", output)
+                self.assertNotIn("disk is probably full", output)
+
+    def test_a_held_data_folder_is_named_without_a_traceback(self):
+        # #754: without the launcher, nothing looks at the lock before the server starts.
+        hold_in_another_process(self, self.data_dir, "http://localhost:8123")
+        output = self.run_python("-m", "uvicorn", "--factory", "sat_web.api:create_app", "--port", "0")
+        self.assertIn("[wizsat] WizSAT already runs at http://localhost:8123.", output)
+        self.assertNotIn("Traceback", output)
 
 
 class EnvironmentTests(unittest.TestCase):

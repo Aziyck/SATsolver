@@ -33,7 +33,9 @@ said to go ahead.
     has its issues: stop and say so.
 - **An audit file** (`docs/reviews/<date>-audit.md`): each `- [ ]` item, and
   the audit's closing task (step 2).
-- **Findings:** the ones named in the conversation. Standalone: no parent.
+- **Findings:** the ones named in the conversation that clear the filing bar
+  (`docs/plans/README.md`, "Statuses and closing an item"), and each one that
+  the owner asked for or accepted. Standalone: no parent.
 
 The folder for the drafts: the scratchpad when the system prompt names one,
 `mkdir -p` first.
@@ -77,7 +79,7 @@ https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
 
 **Done when:**
 - the `reviewer` agent has reviewed the plan's whole change at level `high`;
-- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+- each finding that holds and clears the filing bar is a `type: fix` issue that says `Found while #<this>`,
   or is fixed in this change; one that blocks the plan's goal is fixed, or
   blocks this task;
 - the plan is in `docs/plans/done/` with its links fixed, and the pull
@@ -110,7 +112,7 @@ https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
 
 **Done when:**
 - the `reviewer` agent has reviewed the audit's whole change at level `high`;
-- each finding that holds is a `type: fix` issue that says `Found while #<this>`,
+- each finding that holds and clears the filing bar is a `type: fix` issue that says `Found while #<this>`,
   or is fixed in this change; one that blocks the audit's goal is fixed, or
   blocks this task;
 - the audit file says at its top that the audit is closed, and the pull

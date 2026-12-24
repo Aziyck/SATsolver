@@ -24,7 +24,7 @@ export const SCENARIOS: Scenario[] = [
     title: "A solve on CPython",
     parts: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "lock", "db", "job-folder", "job", "job-main", "job-feeder", "job-watchdog"],
     layout: { browser: [0, 0], server: [420, 0], db: [420, 330], "job-folder": [420, 440], job: [920, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "job-folder", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "download", "folder-pool", "threadpool"],
+    start: ["browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "lock", "db", "job-folder", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-pool", "db-save", "db-pool", "download", "folder-pool", "threadpool"],
     steps: [
       {
         what: "The page is open, and its live updates WebSocket is already connected. On connecting, the server's event loop sent a hello that lists every job. The browser keeps that list and marks its cached job details as out of date. No job exists yet.",
@@ -49,17 +49,17 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "Back on the event loop, the server saves the new job in the Database as queued. The Database has a lock of its own, so this write does not need the Job list's lock yet.",
+        what: "The event loop hands the new job to a pool thread too, which saves it in the Database as queued. The event loop does not wait for this write. The Database has a lock of its own, so this write does not need the Job list's lock yet.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/store.py:Store.insert_job"],
-        light: ["event-loop", "lock", "db-save", "db"],
-        move: [{ on: "db-save", item: "insert" }],
+        light: ["endpoint-pool", "threadpool", "lock", "db-pool", "db"],
+        move: [{ on: "db-pool", item: "insert" }],
         badge: { on: "lock", text: "J1: queued" },
       },
       {
-        what: "With the Job list's lock held, the server adds the job to the list and sends its summary to every open page. Then, under the lock again, it looks for a free slot: fewer jobs running than the set maximum. There is one, so the job starts.",
+        what: "With the Job list's lock held, the pool thread adds the job to the list and sends its summary to every open page. Then, under the lock again, it looks for a free slot: fewer jobs running than the set maximum. There is one, so the job starts.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule"],
-        light: ["lock-loop", "lock"],
-        lock: { holder: "event-loop" },
+        light: ["lock-pool", "lock"],
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "To start the job, the server makes the job's folder, its event queue (an operating-system pipe) and its two flags, cancel and skip. The job is now running.",
@@ -70,7 +70,7 @@ export const SCENARIOS: Scenario[] = [
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "write-files"],
         light: ["lock", "job-folder"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
         badge: { on: "lock", text: "J1: running" },
       },
       {
@@ -82,7 +82,7 @@ export const SCENARIOS: Scenario[] = [
         },
         spawn: ["spawn-job", "job", "job-main"],
         light: ["spawn-job", "job", "cancel-flag", "skip-flag"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "Then the server starts the job event reader, a thread named job-1 after the job. It waits on the event queue, and every 0.25 s it checks that the Job process is still alive.",
@@ -90,7 +90,7 @@ export const SCENARIOS: Scenario[] = [
         clock: "0.25 s: reader poll",
         spawn: ["reader", "lock-reader"],
         light: ["reader"],
-        lock: { holder: "event-loop" },
+        lock: { holder: "endpoint-pool" },
       },
       {
         what: "Only now does the server reply to the POST: 201, with the job's summary. The page puts the job's number in its address and fetches the job once, which fills the React Query cache. After that it only listens to the WebSocket.",
@@ -242,12 +242,12 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "As in solve steps 4 to 8, the server saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
+        what: "As in solve steps 4 to 8, a pool thread saves the job, adds it to the Job list under the lock and finds a slot. It makes the folder, event queue and flags, then starts the process and reader. A tagged benchmark waits until no other tagged one runs.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
-        light: ["lock", "lock-loop", "db-save", "db", "spawn-job", "job"],
-        move: [{ on: "db-save", item: "insert" }],
-        lock: { holder: "event-loop" },
+        light: ["lock", "lock-pool", "db-pool", "db", "spawn-job", "job"],
+        move: [{ on: "db-pool", item: "insert" }],
+        lock: { holder: "endpoint-pool" },
         badge: { on: "lock", text: "J1: running" },
       },
       {
@@ -547,9 +547,9 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "solve-pypy",
     title: "A solve on PyPy",
-    parts: ["server", "event-loop", "reader", "job", "job-main", "job-writer", "job-reader-out", "job-reader-err", "job-feeder", "job-watchdog", "child-job", "cj-main", "cj-lifeline"],
+    parts: ["server", "event-loop", "endpoint-pool", "reader", "job", "job-main", "job-writer", "job-reader-out", "job-reader-err", "job-feeder", "job-watchdog", "child-job", "cj-main", "cj-lifeline"],
     layout: { server: [0, 0], job: [480, 0], "child-job": [1060, 0] },
-    start: ["server", "event-loop"],
+    start: ["server", "event-loop", "endpoint-pool", "threadpool"],
     steps: [
       {
         what: "The user picks PyPy in the solve form. The server accepts it because it found PyPy once, when it started. As in \"A solve on CPython\", it makes the event queue and flags and starts the job process and its event reader. The job process starts its own watchdog.",
@@ -559,7 +559,7 @@ export const SCENARIOS: Scenario[] = [
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "job-watchdog", "watch-job"],
-        light: ["event-loop", "spawn-job", "job"],
+        light: ["event-loop", "endpoint-pool", "threadpool", "spawn-job", "job"],
       },
       {
         what: "The job process sees that the request says PyPy and notes where the PyPy program is. It reports the machine and software, and asks PyPy once for its name and version. The report goes into the event queue; the first add event starts the queue feeder thread.",

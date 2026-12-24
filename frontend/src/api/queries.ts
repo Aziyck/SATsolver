@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { api, ApiError } from "./client";
-import { mergeJobSnapshot, mergeRowsSnapshot, trackFetch, useLive } from "./live";
+import { useLive } from "./live";
 import type { JobKind, ProblemSpec, SolverSpec, StatSpec } from "./types";
 
 export function useCatalog() {
@@ -40,9 +40,7 @@ export function jobOptions(id: number | null | undefined) {
     queryKey: ["job", id],
     queryFn: async () => {
       refuseDeleted(id as number);
-      const job = mergeJobSnapshot(await trackFetch(id as number, () => api.job(id as number)));
-      useLive.getState().seedLogs(job.id, job.log_first, job.logs);
-      return job;
+      return api.job(id as number);
     },
     enabled: typeof id === "number" && id > 0,
   });
@@ -52,17 +50,13 @@ export function useJob(id: number | null | undefined) {
   return useQuery(jobOptions(id));
 }
 
-/**
- * The row list of benchmark `id`, for useQuery and useQueries alike. Every fetch
- * of ["rows", id] must go through trackFetch: a row streamed while the request is
- * in flight is in neither the reply nor a cached list it could patch (A22).
- */
+/** The row list of benchmark `id`, for useQuery and useQueries alike; live events patch it (api/live.ts). */
 export function rowsOptions(id: number | null | undefined) {
   return queryOptions({
     queryKey: ["rows", id],
     queryFn: async () => {
       refuseDeleted(id as number);
-      return mergeRowsSnapshot(id as number, await trackFetch(id as number, () => api.rows(id as number)));
+      return api.rows(id as number);
     },
     enabled: typeof id === "number" && id > 0,
   });

@@ -8,7 +8,6 @@ reader thread would, without starting a worker process (max_parallel_jobs=0).
 """
 
 import sqlite3
-from contextlib import closing
 import tempfile
 import threading
 import unittest
@@ -41,7 +40,6 @@ class StoreCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         config = Settings(data_dir=self.folder, max_parallel_jobs=0, frontend_dist=self.folder / "no-dist")
-        self.db_path = config.db_path
         self.store = Store(config.db_path)
         self.addCleanup(self.store.close)
         self.manager = JobManager(config, self.store)
@@ -49,8 +47,7 @@ class StoreCase(unittest.TestCase):
         self.manager.publish = self.published.append
 
     def entries(self):
-        with closing(sqlite3.connect(self.db_path)) as db:
-            return db.execute("SELECT sha256, version, data FROM cnf_features ORDER BY sha256, version").fetchall()
+        return self.store._db.execute("SELECT sha256, version, data FROM cnf_features ORDER BY sha256, version").fetchall()
 
     def job(self):
         job = self.manager.submit("benchmark", {"problem": "n_queens"}, "t")
@@ -186,24 +183,20 @@ class ConcurrencyTests(StoreCase):
     def test_two_jobs_sending_the_same_hash_at_once_leave_one_entry(self):
         good = features_of([[1, 2], [-1]])
         sha = good["cnf_sha256"]
-        # A second connection to the same file, as a second server would have.
-        other_store = Store(self.db_path)
-        self.addCleanup(other_store.close)
         start = threading.Barrier(8)
         failures = []
 
-        def write(store, features):
+        def write(features):
             try:
                 start.wait()
                 for _ in range(20):
-                    store.add_cnf_features(features, "2026-12-04T00:00:00")
+                    self.store.add_cnf_features(features, "2026-12-04T00:00:00")
             except Exception as exc:  # noqa: BLE001 - reported below
                 failures.append(exc)
 
         threads = [
-            threading.Thread(target=write, args=(store, features))
-            for store in (self.store, other_store)
-            for features in (good, failed_features(sha), good, failed_features(sha))
+            threading.Thread(target=write, args=(features,))
+            for features in (good, failed_features(sha)) * 4
         ]
         for thread in threads:
             thread.start()
@@ -229,8 +222,7 @@ class JobDeletionTests(StoreCase):
 
 class SchemaTests(StoreCase):
     def columns(self, table):
-        with closing(sqlite3.connect(self.db_path)) as db:
-            return [(row[1], row[2], row[3], row[5]) for row in db.execute(f"PRAGMA table_info({table})")]
+        return [(row[1], row[2], row[3], row[5]) for row in self.store._db.execute(f"PRAGMA table_info({table})")]
 
     def test_the_features_table_has_the_planned_columns(self):
         self.assertEqual(
@@ -242,7 +234,7 @@ class SchemaTests(StoreCase):
         self.assertEqual(
             [name for name, *_ in self.columns("jobs")],
             ["id", "kind", "title", "status", "created_at", "started_at", "finished_at", "request", "progress",
-             "instance", "result", "error", "errors", "logs", "workdir", "environment"],
+             "instance", "result", "error", "errors", "logs", "workdir", "environment", "tag"],
         )
         self.assertEqual([name for name, *_ in self.columns("rows")], ["job_id", "idx", "data"])
 

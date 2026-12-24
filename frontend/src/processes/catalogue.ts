@@ -131,7 +131,7 @@ addProcess(
   },
   [
     ["event-loop", "event loop", "main", "The server's main thread: it answers every HTTP request and WebSocket, so slow work must never run on it.", "main"],
-    ["endpoint-pool", "endpoint thread pool", "helper", "Threads that do the slow part of a request (database reads, file reads, deletes) while the event loop stays free (run_in_threadpool).", "pool"],
+    ["endpoint-pool", "endpoint thread pool", "helper", "Threads that do the slow part of a request (submits, database reads, file reads, deletes) while the event loop stays free (run_in_threadpool).", "pool"],
     ["reader", "job event reader", "helper", "One thread per running job: it reads the job's events from the event queue and records them in the job list (the thread job-N).", "daemon"],
     ["stop-timer", "Stop timer", "helper", "Started by Stop: it waits a grace period and ends the job process by force if the job has not stopped by itself.", "daemon"],
     // At most one waits at a time; it exists only after a worker process or its reader thread could not start (#424, #709).
@@ -307,22 +307,22 @@ channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
 
 // Every server thread that reads or changes jobs takes JobManager.lock first
-// (sat_web/manager.py: submit and cancel on the event loop, delete and an
-// export's submit on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
+// (sat_web/manager.py: cancel on the event loop, submit, delete and set_tag
+// on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
 channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });
 channel("lock-reader", "lock", ["reader", "l"], ["lock", "l"], { offset: 24 });
 channel("lock-timer", "lock", ["stop-timer", "l"], ["lock", "l"], { offset: 30 });
 channel("lock-retry", "lock", ["start-retry-timer", "l"], ["lock", "l"], { offset: 36 });
-// The manager calls the Store while it holds its lock; the Store never calls back. Four calls skip
+// The manager calls the Store while it holds its lock; the Store never calls back. Five calls skip
 // the lock: full_request loads a job's request on the endpoint pool, its CNF texts from the
 // folder (stored_request loads it without them: the row view then reads only its row's file);
 // rows, rows_reply, csv_reply and row load a benchmark's rows, also while it runs (#104, #578, #624);
-// an export's submit loads its sources' rows for the snapshot;
+// submit saves the new job before it is listed, and an export's submit loads its sources' rows for the snapshot;
 // compact, after Restart numbering, rewrites the file under the Store's own lock only.
-// db-save is a call under the lock; db-pool is one of the four calls above, on the endpoint pool.
+// db-save is a call under the lock; db-pool is one of the five calls above, on the endpoint pool.
 channel("db-save", "db", ["lock", "l"], ["db", "l"], { label: "save, load", offset: 40, labelAt: 0.7 });
-channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "load", offset: 50, labelAt: 0.6 });
+channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "save, load", offset: 50, labelAt: 0.6 });
 
 // In the job process: put() only appends to the queue's buffer; the feeder thread sends it.
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });
@@ -330,13 +330,12 @@ channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add e
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
 // A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder; an
 // export job reads snapshot.jsonl, writes export.zip and deletes the snapshot (sat_core/jobs.py).
-// The server writes a pasted formula to inputs/ when the job is submitted (JobManager.submit,
-// on the event loop), and an export's snapshot when the export is submitted (on the endpoint
-// pool). It serves the three downloads on the event loop, and on the endpoint pool reads
-// instance.cnf for the CNF viewer, reads inputs/ back (full_request) and deletes the folder
-// with the job (sat_web/api.py, manager.py).
+// The server writes a pasted formula to inputs/, or an export's snapshot, when the job is
+// submitted (JobManager.submit, on the endpoint pool). It serves the three downloads on the
+// event loop, and on the endpoint pool reads instance.cnf for the CNF viewer, reads inputs/
+// back (full_request) and deletes the folder with the job (sat_web/api.py, manager.py).
 channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "read, write", lane: 0.75 });
-channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "inputs, download", offset: 52, labelAt: 0.75 });
+channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52, labelAt: 0.75 });
 channel("folder-pool", "file", ["job-folder", "l"], ["endpoint-pool", "l"], { label: "cnf view, inputs, snapshot, delete", offset: 62, labelAt: 0.25 });
 
 // -- layout ------------------------------------------------------------------------

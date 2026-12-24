@@ -159,7 +159,9 @@ in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
   changes may go straight to `main`, except a new or changed design doc in
   `docs/plans/`, which goes through a pull request.
 - **One thing per change.** A new problem noticed along the way becomes a new
-  item, not an extra edit.
+  item when it clears the
+  [filing bar](docs/plans/README.md#statuses-and-closing-an-item), not an extra
+  edit.
 - **Decisions** that are hard to reverse or were chosen over a real
   alternative get an ADR ([`docs/adr/`](docs/adr/README.md)).
 

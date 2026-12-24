@@ -28,7 +28,7 @@ JSON_COLUMNS = ("request", "progress", "instance", "result", "errors", "logs", "
 # existing table as it is, so these are added with ALTER TABLE when missing;
 # the jobs of an older database read NULL there. CREATE TABLE keeps the first
 # schema, so a new database takes the same path and the migration always runs.
-ADDED_COLUMNS = {"environment": "TEXT"}
+ADDED_COLUMNS = {"environment": "TEXT", "tag": "TEXT"}
 COLUMNS = (
     "kind",
     "title",
@@ -45,26 +45,25 @@ COLUMNS = (
     "logs",
     "workdir",
     "environment",
+    "tag",
 )
 
 
-def vacuum(db: sqlite3.Connection) -> bool:
+def vacuum(db: sqlite3.Connection) -> None:
     """
     Give the space of deleted data back to the disk; what is stored stays the same.
 
     SQLite keeps deleted pages inside the file as free pages, so the file never
     shrinks on its own (#259). VACUUM rewrites it without them. In WAL mode the
     rewritten pages go to the WAL first; the checkpoint copies them back,
-    truncates the database file and empties the WAL. False when another
-    connection (a second server, a database browser) kept the checkpoint from
-    finishing: the copy then stays in the -wal file until it lets go.
+    truncates the database file and empties the WAL. Both callers hold the only
+    lock on the file, so nothing keeps the checkpoint from finishing.
     """
 
     if db.execute("PRAGMA freelist_count").fetchone()[0] == 0:
-        return True  # nothing to free; VACUUM would rewrite the whole file for no gain
+        return  # nothing to free; VACUUM would rewrite the whole file for no gain
     db.execute("VACUUM")
-    busy, _, _ = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-    return not busy
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 _PARAMS_KEY = '"params": '
@@ -88,10 +87,18 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._closed = False
-        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=0.5)
         self._db.row_factory = sqlite3.Row
         with self._lock:
-            self._db.execute("PRAGMA journal_mode=WAL")
+            # No other program can lock or read the file until close(): a lock of one made each write wait 5 s (ADR 0027).
+            # timeout=0.5: enough for a program that is just closing, and a start that fails does so before the
+            # launcher opens the browser (1.5 s), unless the PyPy probe is slow.
+            try:
+                self._db.execute("PRAGMA locking_mode=EXCLUSIVE")
+                self._db.execute("PRAGMA journal_mode=WAL")
+            except BaseException:
+                self._db.close()
+                raise
             self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.execute(
                 """
@@ -148,10 +155,10 @@ class Store:
                 continue
             try:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {sql_type}")
-            except sqlite3.OperationalError:
-                # A second server opening the same file may have added it first.
-                if name not in self._job_columns():
-                    raise
+            except sqlite3.OperationalError as exc:
+                # A full disk: the server must start, or nobody can delete jobs to free space (#735).
+                # Until a start adds the column, reads give no value and only a write to it fails.
+                log.error("The database column %s could not be added; the next start tries again: %s", name, exc)
 
     def close(self) -> None:
         with self._lock:
@@ -203,9 +210,8 @@ class Store:
         Keep one entry per hash and version; True when this call wrote it.
 
         A stored entry stays, unless it holds an error and the new one does not:
-        then the new one replaces it (plan cnf-features, MUST 13). The read and
-        the write are one IMMEDIATE transaction, so a second server on the same
-        file cannot write between them; the store's lock does that for threads.
+        then the new one replaces it (plan cnf-features, MUST 13). The store's
+        lock keeps another thread from writing between the read and the write.
         """
 
         key = (features["cnf_sha256"], features["version"])
@@ -333,7 +339,7 @@ class Store:
         """
         Shrink the file to what is stored (vacuum); other store calls wait meanwhile.
 
-        Best effort: a failure (a full disk, another connection's lock) leaves the
+        Best effort: a failure (a full disk) leaves the
         file as large as it was, which is logged, never raised.
         """
 
@@ -341,7 +347,6 @@ class Store:
             if self._closed:
                 return
             try:
-                if not vacuum(self._db):
-                    log.warning("Database compacted, but another connection holds it open: the space comes back once it closes.")
+                vacuum(self._db)
             except sqlite3.Error as exc:
                 log.warning("Could not compact the database: %s", exc)

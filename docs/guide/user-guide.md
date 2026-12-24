@@ -391,6 +391,11 @@ SKIPPED and moves on (useful when one hard case hangs; with parallel cases it
 skips every case running at that moment); **Stop** cancels the whole
 benchmark and keeps the rows so far.
 
+At most one benchmark with a tag runs at a time. Another tagged one waits,
+and its page says so. Benchmarks without a tag and other jobs do not wait for
+it. For now, only the [API](api.md#post-apijobs---201) can start a benchmark
+with a tag.
+
 ### Results
 
 - **Tiles**: runs done, SAT, UNSAT, no answer (UNKNOWN + TIMEOUT), skipped and
@@ -556,6 +561,8 @@ every remaining job, and refuses while the app is running.
 Jobs and benchmark rows are stored in `output/wizsat.db` (SQLite) and job
 files (the CNF and the model) in `output/jobs/<id>/`. They survive restarts;
 jobs that were running when the server stopped are marked *interrupted*.
+Only WizSAT can open the database while it runs. To look at it with another
+program, stop WizSAT first, and close that program before you start WizSAT again.
 
 ## Learn
 

@@ -211,7 +211,11 @@ export default function BenchmarkResults() {
         <Card padding="md">
           <Group justify="space-between" mb={6}>
             <Text size="sm">
-              {job.status === "queued" ? "Waiting for a free worker..." : `${formatCount(done)} of ${formatCount(total)} runs`}
+              {job.status !== "queued"
+                ? `${formatCount(done)} of ${formatCount(total)} runs`
+                : job.tag
+                  ? "Waiting for a free worker, or for another tagged benchmark to end..."
+                  : "Waiting for a free worker..."}
             </Text>
             <Text size="sm" c="dimmed">
               {formatSeconds(duration(job.started_at, null))}

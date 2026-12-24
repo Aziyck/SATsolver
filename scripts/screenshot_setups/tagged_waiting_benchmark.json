@@ -1,0 +1,4 @@
+[
+  {"post": "/api/jobs", "body": {"kind": "benchmark", "tag": "encodings", "request": {"problems": ["n_queens"], "segments": [{"size": 60}], "solvers": ["dpll"]}}},
+  {"post": "/api/jobs", "body": {"kind": "benchmark", "tag": "encodings", "request": {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}}}
+]

@@ -108,6 +108,7 @@ sequenceDiagram
    when the job runs. So a script that runs a job without the API gets the
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
+   It runs on a pool thread, so a slow disk does not stop the event loop.
    The stored request keeps the name, the length and the file name of any
    pasted formula. Then `submit()` writes the pasted formula to `inputs/` in
    the job folder, or to the database when the folder has no room. When both
@@ -115,11 +116,16 @@ sequenceDiagram
    Only after that does it create the in-memory `Job` and list it in
    `JobManager.jobs`, so no other thread can start the job too early.
    `reset_numbering` deletes every job folder, so it refuses while a submit
-   is on its way (`unlisted_submits`). At the end, `submit()` publishes the
-   job and calls `_schedule()`.
+   is on its way (`unlisted_submits`). A benchmark with a tag is checked
+   twice: before the insert, so a refused start uses up no job number, and
+   again under the lock that lists the job. The second check settles two
+   starts at the same moment. At the end, `submit()` publishes the job and
+   calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
-   job folder and a queue, and spawns the job process. It sets the status to
-   `running` and starts the reader thread, which waits on the queue.
+   job folder and an event queue, and spawns the job process. It sets the
+   status to `running` and starts the reader thread, which waits on the event
+   queue. A tagged benchmark can also wait for another one (see
+   [The queue](#the-queue)).
 5. The HTTP reply carries the job summary. The page puts `?job=7` in the
    URL. `SolveResultPanel.tsx` calls `useJob(7)`, which fetches
    `GET /api/jobs/7` once and caches the job under `["job", 7]`.
@@ -148,7 +154,7 @@ After this step, the page does not ask the server again while the job runs.
 reads the events that are left, up to that end, and calls `_finalize()`.
 `_finalize()` records the final status and the end time, saves the log tail,
 and publishes the job one more time. Then `_schedule()` runs again, so a
-waiting job can take the free slot.
+waiting job can take the free slot (see [The queue](#the-queue)).
 
 One detail needs care. In step 5, the fetch of job 7 is still in flight, and
 events for job 7 can already arrive.
@@ -687,11 +693,13 @@ thread holds the lock while it waits on a process.
 Several threads in the server use the same `Job` objects:
 
 - The event loop, which is the main thread of the server. It runs the job
-  endpoints (create, `GET /api/jobs/7`, cancel, skip), and it publishes the
+  endpoints (`GET /api/jobs/7`, cancel, skip), and it publishes the
   throttled summaries.
-- The pool threads. They run the slow endpoints (validation, reading rows,
-  delete, clear) through `run_in_threadpool`, by default up to 40 at the
-  same time.
+- The pool threads. They run the slow endpoints (validation, submit, reading
+  rows, delete, clear, a tag change) through `run_in_threadpool`, by default up
+  to 40 at the same time. A submit can outlive the shutdown of the server.
+  `_schedule()` then starts no worker, and the next start shows the job as
+  interrupted.
 - One reader thread for each running job, which applies the events of that
   job.
 - One timer thread for each Stop. It ends the process if the process is
@@ -731,6 +739,36 @@ The manager calls the store while it holds its own lock, but the store never
 calls the manager. The order is always "manager, then store", so the two
 locks cannot deadlock.
 
+### The queue
+
+`JobManager._schedule()` starts the queued jobs. It runs after each submit,
+after the end of each job, and after a failed start (the start retry timer).
+It goes through the queued jobs by job number, and starts each one while fewer
+than `WIZSAT_MAX_JOBS` jobs are running or cancelling.
+
+Tagged benchmarks have one more rule
+([ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md)). At most one of them
+runs at a time, whatever its tag, so that they do not disturb each other's
+times:
+
+- While a tagged benchmark runs, `_schedule()` passes over the other tagged
+  ones and goes on to the jobs behind them. A benchmark that is passed over
+  stays `queued` and takes no slot.
+- Untagged jobs do not follow this rule. They can run beside a tagged
+  benchmark.
+- When a tagged benchmark ends, in any status, the next one by job number
+  starts, if a slot is free.
+- A tagged benchmark counts as running, and keeps its slot, until the server
+  has recorded its end in `_finalize()` (`JobManager._tagged`). Its status is
+  `done` or `failed` a moment before that, while the job process still exits.
+  So the next one never starts before the end time of the one before it. This
+  also holds when the user removes the tag or deletes the job in that moment.
+  With all slots taken, an untagged job waits for that recorded end too.
+- A worker that hangs on exit would hold back all the others. So the reader
+  thread terminates the worker of a tagged benchmark when it still runs
+  `CANCEL_GRACE_SECONDS` (3 s) after its final event. The results are already
+  saved then.
+
 ### Statuses
 
 [Statuses](architecture.md#statuses) in Architecture draws the statuses
@@ -768,9 +806,7 @@ To add a status or an arrow, change the table, the diagram and
   the job as usual. The next queued job starts.
 - When the write of a job's end fails too, the job's log and the server's
   console say so, and the queue goes on (`JobManager._persist_end`). A normal
-  shutdown tries the write once more. When a write fails slowly during a
-  shutdown, the database is locked, and the manager skips the writes of the
-  other ends: each one would wait 5 s too. The console names each job that
+  shutdown tries the write once more. The console names each job that
   was not saved. The database still has an unsaved job as active, also after
   a crash. So the next start of the server shows it as `interrupted`. A Stop
   on a queued job ends it the same way.
@@ -864,11 +900,19 @@ store works.
 
 The database runs in **WAL mode** (write-ahead logging). SQLite appends
 changes to a side file, `wizsat.db-wal`, and copies them into the main file
-from time to time. Appending is fast, which suits many small writes. Also,
-another program (the `sqlite3` shell, a notebook) can read the database
-while the server runs. This has two practical results. Do not delete the
-`-wal` and `-shm` files while the server runs. And a copy of the `.db` file
-alone, made while the server runs, can miss the newest changes.
+from time to time. Appending is fast, which suits many small writes. This has
+two practical results. Do not delete the `-wal` file while the server runs.
+And do not copy the files while the server runs: the copy can miss the newest
+changes, or be damaged.
+
+**Only the server can use the file while it runs.** The store opens it in the
+exclusive locking mode of SQLite, and keeps the lock until it closes
+([ADR 0027](../adr/0027-the-server-alone-opens-the-database.md)). Another
+program (the `sqlite3` shell, a notebook) gets "database is locked", also for
+a read. So no other program can make the server wait for the database. To look
+at the data, stop the server first.
+When another program has read the database and still has it open, the server
+cannot start. The console then says to close that program.
 
 There is **one shared connection behind a lock**. Usually, a `sqlite3`
 connection belongs to the thread that made it, and the server has many
@@ -880,11 +924,9 @@ next, not WAL.
 To write a CNF features entry, the store reads the stored entry and then
 writes. A rule decides between the two entries: keep the stored entry,
 unless it holds an error and the new entry does not. No other writer may
-come between the read and the write. So the store runs both in one
-`BEGIN IMMEDIATE` transaction under its lock. The lock orders the threads of
-the server. The transaction orders a second server that opened the same
-file. In both cases, the primary key `(sha256, version)` makes a second
-entry impossible.
+come between the read and the write. So the store runs both under its lock,
+which orders the threads of the server. The primary key `(sha256, version)`
+makes a second entry impossible.
 
 **The file does not shrink when jobs are deleted.** SQLite keeps the space
 of deleted data inside the file as free pages, and later writes use them
@@ -901,13 +943,11 @@ stored. Compacting runs in two places:
   In WAL mode, the pages that compacting writes go to the `-wal` file first.
   A `wal_checkpoint(TRUNCATE)` copies them back, truncates the main file and
   empties the `-wal` file. Compacting is best effort. A failure goes to the
-  log, and the numbering stays reset. Examples of a failure are a full
-  disk, or a second program that holds the file open, so the checkpoint
-  cannot finish. When there is nothing to free, compacting does nothing.
+  log, and the numbering stays reset. An example of a failure is a full
+  disk. When there is nothing to free, compacting does nothing.
 - `scripts/compact_db.py` compacts at any other time, with the server
-  stopped. The script takes an exclusive lock first. Every connection in WAL
-  mode, also the connection of the server, keeps a shared lock on the file
-  while it is open. So SQLite refuses the exclusive lock while a server
+  stopped. The script takes an exclusive lock first. The server keeps its own
+  lock on the file while it runs. So SQLite refuses the exclusive lock while a server
   runs, and the script stops before it changes anything. The script keeps
   the lock until it is done, so a server that starts meanwhile cannot open
   the file.
@@ -969,15 +1009,15 @@ A delete removes the job, its rows and the outdated marks it causes in one
 transaction, before the job leaves the list. When the transaction fails, the
 job stays listed, and the user can delete it again. SQLite needs some free
 space to delete. So when the disk is full, the server removes the folder of
-the finished job first, and tries the transaction once more. The transaction
-runs under the manager's lock. So when another program locks the database,
-every request waits with it, for up to 5 s.
+the finished job first, and tries the transaction once more.
 
 The store makes the tables with `CREATE TABLE IF NOT EXISTS`, which leaves a
 table from an older version as it is. A column added later is listed only
 in `ADDED_COLUMNS` in `store.py`, not in `CREATE TABLE`. It is also in
 `COLUMNS`, the list of columns that the store may write. When the store
-opens the file, it adds each missing column with `ALTER TABLE`.
+opens the file, it adds each missing column with `ALTER TABLE`. When the
+disk is full, the store logs the error,
+the server starts without the column, and the next start tries again.
 
 A new database takes the same path. So the migration runs on every start,
 and it cannot drift from the schema of a new file. The jobs of the older
@@ -1037,18 +1077,18 @@ reply can describe an older state than an event that already arrived:
 
 ```mermaid
 sequenceDiagram
-    participant P as page
+    participant C as React Query cache
     participant L as live.ts
     participant A as api.py
     participant M as JobManager
 
-    P->>A: GET the job (fetch in flight)
+    C->>A: GET the job (fetch in flight)
     A->>M: snapshot under the lock: rev 11
     M-->>L: WebSocket: summary rev 12, a result event
-    L->>L: keep rev 12, record the result as pending
-    A-->>P: reply with the rev 11 snapshot
-    P->>L: mergeJobSnapshot
-    L-->>P: rev 12 summary wins, the pending result is merged in
+    L->>L: keep rev 12, stash the result
+    A-->>C: reply with the rev 11 snapshot
+    C->>L: cache event: the fetch succeeded
+    L-->>C: rev 12 summary wins, the stashed result is merged in
 ```
 
 Two mechanisms make the result correct in any order:
@@ -1057,23 +1097,32 @@ Two mechanisms make the result correct in any order:
   carries a revision number, which the manager increments under its lock.
   The manager also takes HTTP snapshots under the lock. The client keeps the
   copy with the higher `rev`.
-- **Pending merge**: `rev` covers only the summary. The instance, the
+- **Stash and merge**: `rev` covers only the summary. The instance, the
   result and the rows are not part of the summary. They arrive as events
   that patch the cached job. During the first fetch, there is no cached job
   to patch, so these events would be lost. The reply, taken before the
   events existed, would then leave the page waiting for a result that never
   comes.
 
-  So while a fetch of a job or its rows is in flight, `live.ts` also records
+  So while a fetch of a job or its rows is in flight, `live.ts` also stashes
   the incoming `environment`, `instance`, `result` and `row` events for that
   job. It merges them into the reply when the reply arrives. Nothing is
   delayed: this happens in the browser, only during the fetch. The merge
   uses the row index, so a row that arrives twice is stored once.
 
-  The merge happens only for fetches wrapped in `trackFetch`. So every fetch
-  of `["rows", id]` goes through `rowsOptions(id)` (`api/queries.ts`): the
-  fetch of `useRows`, and the fetch of each benchmark compared on the
-  results page.
+  The React Query cache decides when to stash and when to merge
+  ([ADR 0026](../adr/0026-the-query-cache-owns-the-in-flight-event-stash.md)).
+  `applyEvents()` stashes an event only while the cache reports the query
+  `["job", id]` or `["rows", id]` as fetching. `watchQueryCache()` listens
+  to the cache and merges the stash into each reply. So a query function
+  only fetches, and no caller can forget the merge. Each request starts
+  with an empty stash, also when React Query retries. So a failed or
+  cancelled request leaves nothing for the next reply. The stash belongs to one query in the cache, so it goes when a
+  delete or a numbering restart removes that query.
+
+  `fetchQuery()` and `ensureQueryData()` return the raw reply; only the
+  cache holds the merged one. Read a job or its rows with `useQuery` or
+  `useQueries`, as every page does.
 
 A deleted job stays deleted in the browser. `live.ts` records the id of each
 `deleted` event and of each delete this browser made. A later `job` event
@@ -1089,8 +1138,9 @@ publishes only a job that is still in the job list, so no summary follows
 a `deleted` event.
 `_log` keeps a line of a deleted job but does not publish it.
 
-Logs use neither mechanism. `live.ts` adds live lines in the order they
-arrive, and a fetched log replaces the live log only when it is longer.
+Logs use neither mechanism, because each line has a number. `live.ts` adds
+live lines in the order they arrive. `watchQueryCache()` passes the lines of
+each job reply to `seedLogs`, which merges them with the live lines by number.
 
 ## Frontend
 
@@ -1205,7 +1255,7 @@ steps in order:
    starts, and the page explains how to build the interface.
 3. It picks a free port: 8000, or the next free one up to 8019. It puts
    the address in `WIZSAT_ADDRESS` for the app.
-4. It opens the browser.
+4. It opens the browser after 1.5 s, unless the server has stopped by then.
 5. It runs Uvicorn with the app factory `sat_web.api:create_app`. Uvicorn is
    the program that listens on the port and gives each connection to the
    app. A factory is a function that builds a new app. Tests get a new app
@@ -1221,6 +1271,15 @@ cannot take the lock stops with `WizSAT already runs at <address>`, before
 it touches the database. This also holds for a server started without the
 launcher. Two servers on two data folders, such as two git worktrees, run
 side by side.
+
+On a full disk, the server cannot always write its address into the lock
+file. It then logs a warning and starts all the same, and a second start
+names the data folder instead of the address. When the full disk has no room
+for the lock file, the folders or the files of SQLite, the server cannot
+start. The console then names the data folder and says how to free space.
+This message, the one of
+a held lock, and the one of a database that another program has open come without a traceback (`start_failure` in `sat_web/api.py`).
+Any other error keeps its traceback.
 
 Ctrl+C starts the graceful shutdown of Uvicorn. Uvicorn asks the connections
 to close, and waits for pending requests to finish. Then the lifespan of the

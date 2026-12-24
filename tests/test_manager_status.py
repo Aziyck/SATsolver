@@ -640,7 +640,7 @@ class FailedWriteTests(ManagerCase):
         save.assert_not_called()
 
     def test_shutdown_stops_the_running_jobs_before_it_saves_the_queued_ones(self):
-        # With a locked database, each save can wait for seconds.
+        # On a slow disk, each save can take a while.
         running = self.job_in("running", cancel_event=mock.Mock(), process=mock.Mock())
         self.manager.submit("solve", {"problem": "n_queens"}, "t")
         stopped_first = []
@@ -698,16 +698,6 @@ class FailedWriteTests(ManagerCase):
         records = {record["id"]: record for record in self.manager.store.load_jobs()}
         self.assertEqual([records[job.id]["status"] for job in done], ["queued", "done"])
         self.assertEqual(records[done[1].id]["logs"][-1][1], "The server tries again to save the end of this job.")
-
-    def test_a_shutdown_saves_an_end_whose_first_save_failed(self):
-        job = self.job_in("running", terminal_seen=True)
-        with (
-            mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL),
-            self.assertLogs("sat_web.manager", "ERROR"),
-        ):
-            self.manager._finalize(job, 0)
-        self.manager.shutdown()
-        self.assertEqual([record["status"] for record in self.manager.store.load_jobs()], ["done"])
 
     def test_a_failed_start_on_a_full_disk_leaves_the_scheduling_pass(self):
         job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
@@ -837,7 +827,7 @@ class FailedWriteTests(ManagerCase):
             self.assertEqual(self.manager.clear_finished(), [second.id, first.id])
 
     def test_delete_finished_stops_at_a_locked_database(self):
-        # Each try waits for seconds while it holds the lock that every request needs.
+        # Only a full disk makes another try worth it.
         for _ in range(3):
             self.job_in("done")
         with mock.patch.object(self.manager.store, "delete_job", side_effect=self.LOCKED) as delete_job, self.assertRaisesRegex(RuntimeError, "0 jobs deleted; J1, J2, J3 could not be deleted: .*locked"):

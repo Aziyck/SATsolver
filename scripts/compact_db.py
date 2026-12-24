@@ -45,8 +45,8 @@ def main() -> None:
     except sqlite3.Error as exc:
         sys.exit(f"Could not open {path}: {exc}")
     try:
-        # Every open connection in WAL mode (a running server's included) keeps a shared lock on
-        # the file, so the exclusive lock is refused while a server has it open. In EXCLUSIVE
+        # A running server holds the exclusive lock itself (ADR 0027), and any other program that
+        # has read the file holds a shared one, so this lock is refused while either has it open. In EXCLUSIVE
         # locking mode the lock is then kept until close, so no server can open it meanwhile.
         db.execute("PRAGMA locking_mode=EXCLUSIVE")
         try:

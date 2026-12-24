@@ -87,11 +87,12 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._closed = False
-        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=0)
+        self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=0.5)
         self._db.row_factory = sqlite3.Row
         with self._lock:
             # No other program can lock or read the file until close(): a lock of one made each write wait 5 s (ADR 0027).
-            # timeout=0: when another program has the file open, the start fails before the launcher opens the browser.
+            # timeout=0.5: enough for a program that is just closing, and a start that fails does so before the
+            # launcher opens the browser (1.5 s), unless the PyPy probe is slow.
             try:
                 self._db.execute("PRAGMA locking_mode=EXCLUSIVE")
                 self._db.execute("PRAGMA journal_mode=WAL")

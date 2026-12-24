@@ -18,14 +18,17 @@ waited too. Six issues in two days came from this one case (#737, #742, #751,
 `Store` opens the database with `PRAGMA locking_mode=EXCLUSIVE`, and holds the
 lock until it closes. SQLite refuses every other program meanwhile, also for a
 read. When another program already uses the database, the server does not
-start, and the console says to close that program.
+start, and the console says to close that program. The open waits 0.5 s for a
+program that is just closing. That is shorter than the 5 s of SQLite, so the
+start fails before the launcher opens the browser.
 
 ## Alternatives considered
 
 - **Move each write out of `JobManager.lock`.** It keeps the database open to
   other programs. But it changes the order of the writes and the live events
   in the hardest file of the server, for a case that one line rules out.
-- **A shorter wait** (the `timeout` of `sqlite3.connect`). A lock of another
+- **Only a shorter wait** (the `timeout` of `sqlite3.connect`), with the file
+  still shared. A lock of another
   program then fails a running job sooner, instead of never.
 
 ## Consequences

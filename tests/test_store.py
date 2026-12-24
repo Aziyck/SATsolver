@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -35,8 +36,8 @@ class OneProgramTests(unittest.TestCase):
                 store.close()
         self.assertEqual(other.stdout.splitlines(), ["database is locked"] * 2, other.stderr)
 
-    def test_an_open_that_another_program_stops_fails_at_once_and_lets_go(self):
-        # At once: the launcher opens the browser 1.5 s after the start, on a page that would not be there (#750).
+    def test_an_open_that_another_program_stops_fails_soon_and_lets_go(self):
+        # Soon: the launcher opens the browser 1.5 s after the start, on a page that would not be there (#750).
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "wizsat.db"
             Store(path).close()
@@ -49,6 +50,17 @@ class OneProgramTests(unittest.TestCase):
             viewer.close()
             Store(path).close()
             del failed
+
+    def test_an_open_waits_for_a_program_that_is_just_closing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wizsat.db"
+            Store(path).close()
+            viewer = sqlite3.connect(path, check_same_thread=False)
+            viewer.execute("SELECT COUNT(*) FROM jobs").fetchone()
+            closing = threading.Timer(0.15, viewer.close)
+            closing.start()
+            Store(path).close()
+            closing.join()
 
 
 if __name__ == "__main__":

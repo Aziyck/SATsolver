@@ -142,14 +142,20 @@ owner has seen or is the current one.
 
 ## 5. Record the owner's corrections
 
-When the owner corrected or reminded the session during this item (a missed
-step, a wrong choice, a rule the session ignored), post one comment on the
-pull request as soon as it is open. A retro reads this comment first,
-because it cannot read this session. With no correction, post nothing.
+Post one comment on the pull request as soon as it is open when, during this
+item, the owner did one of these:
+
+- corrected or reminded the session (a missed step, a wrong choice, a rule the
+  session ignored);
+- changed the scope ("do #750 in this pull request too");
+- said what they want in later work.
+
+A retro reads this comment first, and may not read this session at all. With
+none of the three, post nothing.
 
 ```text
-**Claude:** Owner corrections in this session:
-- <what the owner asked for, in a few words> - <the rule or step it concerns, if one exists>
+**Claude:** Owner corrections and requests in this session:
+- <what the owner asked for, in a few words> - <correction, scope or preference>; <the rule or step it concerns, if one exists>
 ```
 
 Post it with
@@ -160,10 +166,10 @@ correction adds a line to the same comment
 when the edit fails, post a new comment with the same first line.
 
 **Second pass.** Before the session's last report to the owner, run this step again:
-corrections often come after the pull request opens (CI fixes, review
-answers, the owner's comments). Add a line for each correction since the
+such messages often come after the pull request opens (CI fixes, review
+answers, the owner's comments). Add a line for each one since the
 comment was posted, or post the comment now when the session had none
 before.
 
-**Done when** each correction of the session, up to its last report, has
+**Done when** each such message of the session, up to its last report, has
 a line in the comment, or the session had none and no comment exists.

@@ -46,6 +46,14 @@ class WritePrSkillTests(unittest.TestCase):
             body = words(path)
             self.assertIn("the second pass of `write-pr` step 5", body[body.index(step):], path)
 
+    def test_the_comment_records_scope_changes_and_preferences(self):
+        # #787: the owner added work in #621, #654, #730 and #755, and none had a comment.
+        for path in WRITE_PR:
+            body = words(path)
+            step = body[body.index("## 5. Record"):]
+            self.assertIn('changed the scope ("do #750 in this pull request too")', step, path)
+            self.assertIn("said what they want in later work", step, path)
+
 
 if __name__ == "__main__":
     unittest.main()

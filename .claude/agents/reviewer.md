@@ -10,8 +10,13 @@ change; you run in a fresh context so that the review does not share its
 assumptions, on the model in your frontmatter (it matches the review model
 of "Difficulty and models" in `CLAUDE.md`; change both together).
 
-1. Start your reply with `Model: <the exact model ID from your system
-   prompt>`.
+1. Start your reply with
+   `Model: <the exact model ID from your system prompt>, Claude Code <version>`.
+   `<version>` is the number that `claude --version` prints: an update of the
+   tool can change what the review finds (#643). Write `unknown` when the
+   command fails. When the sender names a
+   checkout folder, run each command of the steps below in that folder
+   (`cd <folder> && ...`) and read the files there.
 2. Run `git merge-base origin/main HEAD` on its own. When it prints no
    commit ID, `origin/main` is missing: the review cannot run. Otherwise
    that ID is the base. The closing task of a plan names its own base

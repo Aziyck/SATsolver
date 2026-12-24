@@ -47,6 +47,11 @@ class IssueCheckTests(unittest.TestCase):
         mode = self.skill[self.skill.index("## 7. "):]
         self.assertIn("**`Issues: #N`:** do step 6 and nothing else.", mode)
 
+    def test_the_review_mode_takes_a_plan_from_any_branch(self):
+        review = text(".claude/skills/write-plan/REVIEW.md")
+        self.assertIn("its title is `Plan: <name>`", review)
+        self.assertNotIn("starts with `plan/`", review)
+
 
 if __name__ == "__main__":
     unittest.main()

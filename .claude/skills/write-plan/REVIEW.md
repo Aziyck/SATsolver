@@ -10,10 +10,11 @@ When the permission check refuses a `gh api` call for the braces in
 `{owner}/{repo}`, write the repository from `git remote get-url origin`
 in their place (`repos/<owner>/<repo>/...`).
 
-1. `gh api repos/{owner}/{repo}/pulls/<PR#> --jq '"\(.state) \(.head.ref)"'`
+1. `gh api repos/{owner}/{repo}/pulls/<PR#> --jq '"\(.state) \(.title) | \(.head.ref)"'`
    and its files `gh api repos/{owner}/{repo}/pulls/<PR#>/files --jq '.[].filename'`.
-   The pull request is open and its branch starts with `plan/`; otherwise
-   stop and say what it is.
+   The pull request is open, its title is `Plan: <name>`, and its files include
+   `docs/plans/<name>.md`; otherwise stop and say what it is. Its branch can
+   have any name: a cloud session opens it from the branch it was given.
 2. A clean working tree, then note the current branch and check out the
    pull request's: `git fetch origin <branch>`, `git checkout <branch>`,
    then `git merge --ff-only origin/<branch>`. When the merge refuses, the

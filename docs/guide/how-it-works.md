@@ -122,8 +122,10 @@ sequenceDiagram
    starts at the same moment. At the end, `submit()` publishes the job and
    calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
-   job folder and a queue, and spawns the job process. It sets the status to
-   `running` and starts the reader thread, which waits on the queue.
+   job folder and an event queue, and spawns the job process. It sets the
+   status to `running` and starts the reader thread, which waits on the event
+   queue. A tagged benchmark can also wait for another one (see
+   [The queue](#the-queue)).
 5. The HTTP reply carries the job summary. The page puts `?job=7` in the
    URL. `SolveResultPanel.tsx` calls `useJob(7)`, which fetches
    `GET /api/jobs/7` once and caches the job under `["job", 7]`.
@@ -152,7 +154,7 @@ After this step, the page does not ask the server again while the job runs.
 reads the events that are left, up to that end, and calls `_finalize()`.
 `_finalize()` records the final status and the end time, saves the log tail,
 and publishes the job one more time. Then `_schedule()` runs again, so a
-waiting job can take the free slot.
+waiting job can take the free slot (see [The queue](#the-queue)).
 
 One detail needs care. In step 5, the fetch of job 7 is still in flight, and
 events for job 7 can already arrive.
@@ -736,6 +738,36 @@ The store has a second lock of its own (see [Persistence](#persistence)).
 The manager calls the store while it holds its own lock, but the store never
 calls the manager. The order is always "manager, then store", so the two
 locks cannot deadlock.
+
+### The queue
+
+`JobManager._schedule()` starts the queued jobs. It runs after each submit,
+after the end of each job, and after a failed start (the start retry timer).
+It goes through the queued jobs by job number, and starts each one while fewer
+than `WIZSAT_MAX_JOBS` jobs are running or cancelling.
+
+Tagged benchmarks have one more rule
+([ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md)). At most one of them
+runs at a time, whatever its tag, so that they do not disturb each other's
+times:
+
+- While a tagged benchmark runs, `_schedule()` passes over the other tagged
+  ones and goes on to the jobs behind them. A benchmark that is passed over
+  stays `queued` and takes no slot.
+- Untagged jobs do not follow this rule. They can run beside a tagged
+  benchmark.
+- When a tagged benchmark ends, in any status, the next one by job number
+  starts, if a slot is free.
+- A tagged benchmark counts as running, and keeps its slot, until the server
+  has recorded its end in `_finalize()` (`JobManager._tagged`). Its status is
+  `done` or `failed` a moment before that, while the job process still exits.
+  So the next one never starts before the end time of the one before it. This
+  also holds when the user removes the tag or deletes the job in that moment.
+  With all slots taken, an untagged job waits for that recorded end too.
+- A worker that hangs on exit would hold back all the others. So the reader
+  thread terminates the worker of a tagged benchmark when it still runs
+  `CANCEL_GRACE_SECONDS` (3 s) after its final event. The results are already
+  saved then.
 
 ### Statuses
 

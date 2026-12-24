@@ -371,6 +371,17 @@ class SetupTests(unittest.TestCase):
 
         self.assertTrue(parse_request(steps[0]["body"]["request"]).cases)
 
+    def test_the_benchmarks_of_every_setup_file_that_ships_are_valid(self):
+        from sat_core.benchmark import parse_request
+
+        for path in sorted((SCRIPT.parent / "screenshot_setups").glob("*.json")):
+            with self.subTest(path=path.name):
+                bodies = [step["body"] for step in load().load_setup(path) if step.get("post") == "/api/jobs"]
+                self.assertTrue(bodies)
+                for body in bodies:
+                    if body["kind"] == "benchmark":
+                        self.assertTrue(parse_request(body["request"]).cases)
+
 
 class ImageTests(unittest.TestCase):
     def setUp(self):

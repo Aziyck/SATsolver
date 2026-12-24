@@ -1055,6 +1055,154 @@ class TagTests(ManagerCase):
         self.assertEqual([job.tag for job in restarted.jobs.values()], ["a", None])
 
 
+class TagQueueTests(ManagerCase):
+    """At most one tagged benchmark at a time, by job number (plan tagged-benchmarks, 6 to 8; ADR 0020)."""
+
+    def setUp(self):
+        super().setUp()
+        # No worker process and no reader thread: each test reports the end of a job itself.
+        self.manager.context = mock.Mock()
+        patcher = mock.patch("threading.Thread")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def queue(self, *tags, slots=4):
+        """One queued benchmark per tag, None for an untagged one; then the slots open."""
+
+        jobs = [self.manager.submit("benchmark", {"problems": ["n_queens"], "interpreter": "python"}, "t", tag=tag) for tag in tags]
+        self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=slots)
+        self.manager._schedule()
+        return jobs
+
+    def assert_statuses(self, jobs, *statuses):
+        self.assertEqual(tuple(job.status for job in jobs), statuses)
+
+    def test_one_tagged_benchmark_runs_at_a_time_whatever_its_tag(self):
+        jobs = self.queue("a", None, "b", "a", None)
+        self.assert_statuses(jobs, "running", "running", "queued", "queued", "running")
+
+        self.manager._schedule()  # as after a submit: a free slot does not help
+        self.assert_statuses(jobs, "running", "running", "queued", "queued", "running")
+
+        jobs[0].terminal_seen = True
+        self.manager._finalize(jobs[0], 0)
+        self.assert_statuses(jobs, "done", "running", "running", "queued", "running")
+        jobs[2].terminal_seen = True
+        self.manager._finalize(jobs[2], 0)
+        self.assert_statuses(jobs, "done", "running", "done", "running", "running")
+
+    def test_a_waiting_tagged_benchmark_takes_no_slot(self):
+        jobs = self.queue("a", "b", None, None, slots=2)
+
+        self.assert_statuses(jobs, "running", "queued", "running", "queued")
+
+    def test_the_end_of_an_untagged_job_starts_no_second_tagged_benchmark(self):
+        jobs = self.queue("a", None, "a")
+
+        self.manager._finalize(jobs[1], 0)
+
+        self.assert_statuses(jobs, "running", "failed", "queued")
+
+    def test_the_next_one_starts_when_a_tagged_benchmark_fails(self):
+        jobs = self.queue("a", "b", "a")
+
+        self.manager._finalize(jobs[0], -9)
+
+        self.assert_statuses(jobs, "failed", "running", "queued")
+
+    def test_the_next_one_starts_when_a_tagged_benchmark_is_cancelled_but_not_before_its_worker_ends(self):
+        jobs = self.queue("a", "b", "a")
+
+        self.manager.cancel(jobs[0].id)
+        self.manager._schedule()
+        self.assert_statuses(jobs, "cancelling", "queued", "queued")
+
+        self.manager._finalize(jobs[0], 0)
+        self.assert_statuses(jobs, "cancelled", "running", "queued")
+
+    def test_a_tagged_benchmark_cancelled_while_it_waits_is_passed_over(self):
+        jobs = self.queue("a", "b", "a")
+
+        self.manager.cancel(jobs[1].id)
+        self.assert_statuses(jobs, "running", "cancelled", "queued")
+
+        self.manager._finalize(jobs[0], 0)
+        self.assert_statuses(jobs, "failed", "cancelled", "running")
+
+    def test_a_finished_tagged_benchmark_holds_the_next_one_until_its_worker_ends(self):
+        # The status changes at the final event, before the worker exits. A start then would come before
+        # the end time of the one before it, and the two would share the machine.
+        for event, status in ((EVENT_DONE, "done"), (EVENT_ERROR, "failed")):
+            with self.subTest(status=status):
+                first, second = self.queue("a", "a")
+                self.manager._apply(first, RunEvent(event, "end"))
+                self.manager._schedule()
+                self.assert_statuses((first, second), status, "queued")
+
+                self.manager._finalize(first, 0)
+                self.assert_statuses((first, second), status, "running")
+                self.assertGreaterEqual(second.started_at, first.finished_at)
+                self.manager._finalize(second, 0)
+                self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=0)
+
+    def test_no_change_to_a_benchmark_whose_worker_still_ends_starts_the_next_one(self):
+        # Review of #609: the tag or the job can go between the final event and the worker's exit.
+        for change in (lambda job: self.manager.set_tag(job.id, None), lambda job: self.manager.delete(job.id)):
+            first, second = self.queue("a", "a")
+            self.manager._apply(first, RunEvent(EVENT_DONE, "end"))
+            change(first)
+            self.manager._schedule()
+            self.assertEqual(second.status, "queued")
+
+            self.manager._finalize(first, 0)
+            self.assertEqual(second.status, "running")
+            self.manager._finalize(second, 0)
+            self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=0)
+
+    def test_an_untagged_job_does_not_take_the_slot_while_the_worker_ends(self):
+        # Review of #609: it would run, perhaps for hours, before the tagged one that waited longer.
+        jobs = self.queue("a", "a", None, slots=1)
+        self.manager._apply(jobs[0], RunEvent(EVENT_DONE, "end"))
+        self.manager._schedule()
+        self.assert_statuses(jobs, "done", "queued", "queued")
+
+        self.manager._finalize(jobs[0], 0)
+        self.assert_statuses(jobs, "done", "running", "queued")
+
+    def test_a_tagged_benchmark_that_cannot_start_does_not_hold_the_next_one(self):
+        self.manager.context.Process.return_value.start.side_effect = [OSError("no memory"), None]
+        with self.assertLogs("sat_web.manager", "ERROR"):
+            jobs = self.queue("a", "a", "a")
+        self.assert_statuses(jobs, "failed", "queued", "queued")
+
+        self.timer.call_args.args[1]()  # the start retry (#424)
+
+        self.assert_statuses(jobs, "failed", "running", "queued")
+
+    def test_a_tagged_benchmark_interrupted_by_a_restart_does_not_hold_the_next_one(self):
+        self.queue("a")
+        restarted = self.new_manager(max_parallel_jobs=1)
+        self.addCleanup(restarted.store.close)
+        restarted.context = mock.Mock()
+
+        job = restarted.submit("benchmark", {"problems": ["n_queens"], "interpreter": "python"}, "t", tag="a")
+
+        self.assert_statuses(restarted.jobs.values(), "interrupted", "running")
+        self.assertEqual(job.status, "running")
+
+
+def send_done_and_hang(kind, request, workdir, event_queue, *_):
+    event_queue.put(RunEvent(EVENT_DONE, "Finished."))
+    time.sleep(60)
+
+
+def send_done_close_the_queue_and_hang(kind, request, workdir, event_queue, *_):
+    event_queue.put(RunEvent(EVENT_DONE, "Finished."))
+    event_queue.close()
+    event_queue.join_thread()
+    time.sleep(60)
+
+
 class EventPipeTests(ManagerCase):
     """#734: the server kept the write end of a job's event pipe open, so the pipe never ended."""
 
@@ -1097,6 +1245,22 @@ class EventPipeTests(ManagerCase):
         with mock.patch("sat_web.manager.connection.wait") as wait:
             self.manager._read_events(self.job_in("running"), events, process)
         wait.assert_called_once_with([process.sentinel])
+
+    def test_a_tagged_benchmark_whose_worker_hangs_after_its_end_does_not_hold_the_next_one(self):
+        # Review of #609: Stop does nothing on a finished job, so the tagged queue would wait for good.
+        request = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"], "interpreter": "python"}
+        for worker in (send_done_and_hang, send_done_close_the_queue_and_hang):
+            with self.subTest(worker=worker.__name__), mock.patch("sat_web.manager.CANCEL_GRACE_SECONDS", 0.2):
+                self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=0)
+                first, second = (self.manager.submit("benchmark", request, "t", tag="a") for _ in range(2))
+                self.start(worker)
+                first.reader.join(20)
+
+                self.assertFalse(first.reader.is_alive(), "the reader still waits for the worker")
+                self.assertEqual(first.status, "done")
+                self.assertIn("did not exit", first.logs[-2][1])
+                second.reader.join(20)
+                self.assertEqual(second.status, "done")
 
     def test_a_worker_that_closes_its_queue_before_it_exits_keeps_its_slot_and_its_exit_code(self):
         # The end of the pipe is not the end of the process.

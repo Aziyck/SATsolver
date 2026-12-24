@@ -895,6 +895,16 @@ class TagTests(ApiTestCase):
             self.assertEqual(list(self.set_tag(job["id"], {"tag": tag}, status=422)["errors"]), ["tag"])
         self.assertIsNone(self.client.get(f"/api/jobs/{job['id']}").json()["tag"])
 
+    def test_tagged_benchmarks_run_one_after_another(self):
+        # Two slots (make_settings), so without the rule the second one starts beside the first.
+        jobs = [self.start(tag) for tag in ("a", "b", "a")]
+        first, second, third = (self.wait(job["id"]) for job in jobs)
+
+        self.assertEqual([job["status"] for job in (first, second, third)], ["done"] * 3)
+        ended = [self.client.app.state.manager.get(job["id"]).finished_at for job in (first, second)]
+        self.assertGreaterEqual(second["started_at"], ended[0])
+        self.assertGreaterEqual(third["started_at"], ended[1])
+
     def test_the_tag_of_a_running_benchmark_is_a_409_and_of_an_unknown_one_a_404(self):
         slow = self.start("a", {"problems": ["n_queens"], "segments": [{"size": 60}], "solvers": ["dpll"]})
         self.set_tag(slow["id"], {"tag": "b"}, status=409)

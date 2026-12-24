@@ -4,6 +4,7 @@ Job manager: runs solve/generate/benchmark/export jobs in worker processes.
 - Each job runs in its own process (spawn start method on every OS), so a
   CPU-heavy solver never blocks the server and can be stopped for good.
 - At most Settings.max_parallel_jobs run at once; the rest wait as "queued".
+  At most one of them is a tagged benchmark (ADR 0020).
 - A reader thread per job drains the job's event queue, updates the job,
   persists it and publishes messages to WebSocket subscribers. Publishing
   hops onto the asyncio loop with call_soon_threadsafe.
@@ -352,6 +353,9 @@ class JobManager:
         self.closing = False
         # A start retry timer is waiting: one at most.
         self._retry_armed = False
+        # The tagged benchmark that holds back the others (ADR 0020), from its start until its end is recorded.
+        # Kept here and not read from the jobs: its status, its tag and its place in the list can change before its worker exits.
+        self._tagged: Job | None = None
         # Submits whose files are being written: their folder or snapshot exists before the job is listed.
         self.unlisted_submits = 0
         self._load()
@@ -896,12 +900,14 @@ class JobManager:
             # The next start marks its job as never started.
             if self.closing:
                 return
-            running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling"))
+            running = sum(1 for job in self.jobs.values() if job.status in ("running", "cancelling") and job is not self._tagged)
+            if self._tagged is not None:
+                running += 1  # also once it is done or failed: a later untagged job must not take the slot of the next tagged one
             # By number: submits run on parallel threads, so a later job can be listed first (#751).
             for job in sorted(self.jobs.values(), key=lambda job: job.id):
                 if running >= self.settings.max_parallel_jobs:
                     break
-                if job.status != "queued":
+                if job.status != "queued" or (job.tag is not None and self._tagged is not None):
                     continue
                 if not self._start(job):
                     # The failed job takes no slot (#136). A shortage such as EMFILE often lasts a moment:
@@ -909,6 +915,8 @@ class JobManager:
                     self._arm_start_retry()
                     break
                 running += 1
+                if job.tag is not None:
+                    self._tagged = job
 
     def _arm_start_retry(self) -> None:
         """Call _schedule again after START_RETRY_SECONDS: with no job running, no _finalize would (call it under the lock)."""
@@ -1007,9 +1015,14 @@ class JobManager:
         self._finalize(job, process.exitcode)
 
     def _read_events(self, job: Job, event_queue, process) -> None:
-        """Apply the worker's events until its process has ended and the queue is empty."""
+        """Apply the worker's events until its process has ended and the queue is empty.
+
+        A tagged benchmark holds back the next one until then, and Stop does nothing on a finished job.
+        So its worker gets CANCEL_GRACE_SECONDS to exit after the final event.
+        """
 
         draining = False
+        exit_by: float | None = None
         while True:
             try:
                 event = event_queue.get(timeout=0.1 if draining else 0.25)
@@ -1018,14 +1031,27 @@ class JobManager:
                     return
                 # Once the process is gone: drain what it flushed before exiting.
                 draining = not process.is_alive()
+                if not draining and exit_by is not None and time.monotonic() > exit_by:
+                    self._end_hanging_worker(job, process)
+                    return
                 continue
             except (EOFError, BrokenPipeError):  # Windows raises the second when the pipe had already ended
                 # The worker has closed its end, which it does shortly before it exits. It keeps its slot until then.
-                connection.wait([process.sentinel])
+                if exit_by is None:
+                    connection.wait([process.sentinel])
+                elif not connection.wait([process.sentinel], max(0.0, exit_by - time.monotonic())):
+                    self._end_hanging_worker(job, process)
                 return
             except OSError:  # also an event that was cut off
                 return
             self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
+            if exit_by is None and job is self._tagged and job.status in FINISHED:
+                exit_by = time.monotonic() + CANCEL_GRACE_SECONDS
+
+    def _end_hanging_worker(self, job: Job, process) -> None:
+        with self.lock:
+            self._log(job, "The worker did not exit after the end of the job; terminating it.")
+        process.terminate()
 
     def log_snapshot(self, job: Job) -> tuple[int, list[list[str]]]:
         """The number of the first kept line, and every kept line."""
@@ -1149,6 +1175,8 @@ class JobManager:
 
     def _finalize(self, job: Job, exitcode: int | None) -> None:
         with self.lock:
+            if self._tagged is job:
+                self._tagged = None
             if self.jobs.get(job.id) is not job:
                 # Deleted after its done event, before its worker exited (#365): nothing to record.
                 job.process = None

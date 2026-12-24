@@ -70,7 +70,7 @@ flowchart LR
 | Container | Responsibility | Lifetime |
 |---|---|---|
 | Browser (`frontend/`) | The pages the user works in. Server data is kept in the React Query cache; pages read only the cache, and live events patch it (`frontend/src/api/live.ts`) | the open tab |
-| Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once), and is the only writer of the database | while the app runs |
+| Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once, and at most one tagged benchmark), and is the only writer of the database | while the app runs |
 | Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
 | Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`); for an export job, the snapshot of its sources (`snapshot.jsonl`, deleted when the job ends) and its zip (`export.zip`) | until the job is deleted |
 | Job process (`sat_core/jobs.py`) | Runs one solve, encode, benchmark or export: builds the instance, runs the solver, judges the answer, sends events up its queue. An export reads the snapshot the server wrote into its folder and writes the zip there. It never touches the database or a socket | one job |
@@ -90,6 +90,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 | A job's status | `JobManager._transition`, which asks the pure rule `next_status` (`sat_web/lifecycle.py`), saved to the job's row in the database | the browser's copy; a late event after the job finished; the job process itself |
 | That a solver's answer is right ("verified") | `judge_answer` (`sat_core/answers.py`): the model against every clause, then the decoded solution against the problem | the solver's own claim of SAT |
 | The interpreter of a tag | `JobManager._refuse_mixed_tag`: the interpreter of the listed benchmarks with that tag, checked under `JobManager.lock` | a check made before the lock was taken |
+| When a queued job starts | `JobManager._schedule`, under `JobManager.lock`: by job number, when a slot is free; a tagged benchmark only when no other tagged one runs ([The queue](how-it-works.md#the-queue)) | the time of the submit; the browser |
 | A benchmark's rows | The `rows` table, each row at index `case x solvers + position`, so a parallel run gives the same rows as a sequential one | the order in which rows arrive |
 | The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
 | A pasted or dropped formula's text | `inputs/<n>.cnf` in the job's folder ([ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)); the request in the database for a job saved before | `instance.cnf`, rewritten from the parsed clauses |
@@ -178,7 +179,7 @@ The arrows:
 | 1 | pages -> HTTP handlers | an HTTP request: create a job, Stop, fetch a job or its rows |
 | 1 | HTTP handlers -> JobManager | the request reads or changes the jobs in the server's memory while holding the lock: a snapshot for a reply, a new job, a Stop, a delete. Starting a process or setting the cancel flag is a result of that change; the lock never reaches a process |
 | 1 | HTTP handlers -> cache | the JSON reply |
-| | JobManager -> run_job | "start": a new job process, when fewer than `WIZSAT_MAX_JOBS` run |
+| | JobManager -> run_job | "start": a new job process, when fewer than `WIZSAT_MAX_JOBS` run, and for a tagged benchmark, when no other tagged one runs |
 | 2 | run_job -> event queue | an event: environment (always first), log line, progress, plan, instance, result, row, then done, error or cancelled |
 | 2 | event queue -> reader | the reader takes the next event; it waits while the queue is empty |
 | 2 | reader -> JobManager | `_apply`: the reader updates its job while holding the same lock, so a request never sees the job half updated |
@@ -427,7 +428,7 @@ The manager assigns a job's status in one place, `JobManager._transition`, which
 ```mermaid
 stateDiagram-v2
     [*] --> queued: submit
-    queued --> running: a slot is free
+    queued --> running: a slot is free, and no other tagged benchmark runs if this one has a tag
     queued --> cancelled: Stop before it started
     queued --> failed: no job folder, queue or flags
     running --> cancelling: Stop

@@ -242,7 +242,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "As in solve steps 4 to 8, a pool thread saves the job in the Database, and under the lock adds it to the Job list, finds a slot, makes the folder, event queue and flags, and starts the Job process and reader. The Job list treats every kind alike.",
+        what: "As in solve steps 4 to 8, a pool thread saves the job, adds it to the Job list under the lock and finds a slot. It makes the folder, event queue and flags, then starts the process and reader. A tagged benchmark waits until no other tagged one runs.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
         spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
         light: ["lock", "lock-pool", "db-pool", "db", "spawn-job", "job"],

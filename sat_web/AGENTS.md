@@ -3,7 +3,8 @@
 How jobs, locks and live updates work: `docs/guide/how-it-works.md` ("Jobs",
 "Live updates"). The rules code must keep:
 
-- Jobs run in `spawn` worker processes, at most `WIZSAT_MAX_JOBS` at once.
+- Jobs run in `spawn` worker processes, at most `WIZSAT_MAX_JOBS` at once,
+  and at most one tagged benchmark among them (`JobManager._schedule`).
   They are not daemons (a benchmark may start its own pool); they exit with
   the server through `shutdown()` and a parent watchdog.
 - Worker processes talk to the server only through `RunEvent`s. They never

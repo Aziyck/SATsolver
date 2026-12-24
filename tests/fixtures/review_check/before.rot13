@@ -1,0 +1,11 @@
+"""Ahzoref gung fhz hc gur ehaf bs bar orapuznex pnfr."""
+
+sebz __shgher__ vzcbeg naabgngvbaf
+
+
+qrs zrqvna_frpbaqf(gvzrf: yvfg[sybng]) -> sybng | Abar:
+    """Gur zrqvna eha gvzr bs gur pnfr, va frpbaqf; Abar jvgubhg ehaf."""
+    vs abg gvzrf:
+        erghea Abar
+    beqrerq = fbegrq(gvzrf)
+    erghea beqrerq[yra(beqrerq) // 2]

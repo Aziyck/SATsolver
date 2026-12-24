@@ -15,7 +15,18 @@ still open, so only a task that waits for all of them can close the plan.
 
 The closing task, in this order:
 
-1. **Review the whole plan.** Run the `reviewer` agent at level `high` on
+1. **Check the reviewer.** A new version of Claude Code can make the review
+   weaker without a sign (#487, #643). Run
+   `python scripts/review_check.py <scratchpad>/branch`. It checks out a small
+   change with known defects in a new repository, and prints the prompt and the
+   list of defects. Send the `reviewer` agent that prompt and nothing else: it
+   must not know that the change is a test. Compare the reply with the list,
+   then delete the folder. The reply
+   must name all three defects and give the Claude Code version. When it
+   misses one, stop, tell the owner, and file it as a fault of the review tool
+   ("Statuses and closing an item"). The step checks the review tool of Claude
+   Code, so a Codex session skips it.
+2. **Review the whole plan.** Run the `reviewer` agent at level `high` on
    the plan's whole change, not on one task. First run
    `git fetch origin main`. A cloud session can have a
    shallow clone, which leaves out older commits without a warning. So when
@@ -33,8 +44,8 @@ The closing task, in this order:
 
    The diff from that base also holds other work merged into the same files
    meanwhile. A finding in a line that no plan commit changed is not
-   fixed in the closing task: step 3 says whether it is filed.
-2. **Test the tests.** When the plan changed Python files in `sat_core/`,
+   fixed in the closing task: step 4 says whether it is filed.
+3. **Test the tests.** When the plan changed Python files in `sat_core/`,
    `sat_web/`, `problems/` or `solvers/`, run
    `python scripts/mutation_sample.py --since <base commit> <those files>`.
    The script makes one small bug at a time, a mutant, and runs the tests.
@@ -67,13 +78,13 @@ The closing task, in this order:
 
    The pull request of the closing task gives the number of killed and
    surviving mutants, and how many survivors showed a missing test.
-3. **File what it finds.** Each finding that holds and clears the filing bar
+4. **File what it finds.** Each finding that holds and clears the filing bar
    ("Statuses and closing an item") becomes a standalone
    `type: fix` issue that says `Found while #<closing task>`. A finding that
    blocks the plan's goal is fixed in this change. When the fix is too big
    for it, it is filed, whatever the filing bar says, and the issue becomes a sub-issue of the plan's parent and blocks the
    closing task; the closing task stays open until it is closed.
-4. **Close the plan.** Move the plan to [`done/`](done/) (fix its relative
+5. **Close the plan.** Move the plan to [`done/`](done/) (fix its relative
    links and the links to it), and move decisions worth keeping into an ADR.
    The pull request body says `Fixes #<closing task>` and `Fixes #<parent>`.
 
@@ -89,7 +100,7 @@ audit's parent issue. `to-issues` makes it with the audit's other issues, as
 `type: fix`, so it is in the queue like them. It
 follows the steps of "Closing a plan", with these differences:
 
-- **The commits (step 1).** The IDs of an audit's items do not mark its
+- **The commits (step 2).** The IDs of an audit's items do not mark its
   commits, because every audit uses the letter A. Find the commits by issue
   number. First list the sub-issues of the parent, then the commits whose
   subject names one of them. For the sub-issues 578 and 579:
@@ -98,10 +109,10 @@ follows the steps of "Closing a plan", with these differences:
   gh api --paginate "repos/{owner}/{repo}/issues/<parent>/sub_issues?per_page=100" --jq '.[].number'
   git log --format='%h %s' origin/main | grep -E '^[0-9a-f]+ [^:]*#(578|579)[,):]'
   ```
-- **The goal (step 3 and the report).** The goal of an audit is that each of
+- **The goal (step 4 and the report).** The goal of an audit is that each of
   its findings is fixed. So a finding that is not fully fixed, or a bug that
   one of the fixes added, blocks the goal.
-- **The file (step 4).** The audit file stays in `docs/reviews/`. Add a
+- **The file (step 5).** The audit file stays in `docs/reviews/`. Add a
   paragraph below its title: `Closed on <date> with [#N](<link>) (A<n>)`, as in
   the [2026-12-19 audit](../reviews/2026-12-19-audit.md). The pull request body
   still says `Fixes #<closing task>` and `Fixes #<parent>`.

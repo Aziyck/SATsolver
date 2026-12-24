@@ -83,7 +83,8 @@ change, `## Evidence`, and `## Known gaps` when a finding stays unfiled. Nothing
    (`AGENTS.md`, "Before you finish", step 2). For a bug or a finding, give the
    search command for its cause and what happened to each hit. Name each
    check not run, with the reason. For a medium or hard item, the
-   review's level and what it found. For an item that changes an agent or
+   review's level, its model and Claude Code version (the first line of the
+   reviewer's reply), and what it found. For an item that changes an agent or
    a skill, the output of one run of that agent or skill on a test branch
    or fixture (`docs/plans/README.md`, "Rules for writing one").
 5. `## Rulings`: one bullet each: the choice, why, the alternatives (one

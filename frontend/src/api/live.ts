@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { parseJson } from "../lib/json";
 import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
@@ -57,8 +57,7 @@ export const useLive = create<LiveState>((set) => ({
       delete logs[id];
       return { jobs, logs, deleted: { ...state.deleted, [id]: true } };
     }),
-  // Numbers restart only with an empty job list, so every stored line belongs to a deleted job, some
-  // perhaps put back by a detail fetch that landed after the delete (#406).
+  // Numbers restart only with an empty job list, so every stored line belongs to a deleted job (#406).
   forgetDeleted: () => set({ deleted: {}, logs: {} }),
   appendLogs: (id, lines) =>
     set((state) => {
@@ -91,44 +90,54 @@ export function isNewer(incoming: Pick<JobSummary, "rev">, current: Pick<JobSumm
   return !current || (incoming.rev ?? 0) >= (current.rev ?? 0);
 }
 
-// Events that arrive while a job or its rows are being fetched may be newer than
-// the snapshot the server is about to return. They are kept here and merged into
-// the snapshot when it lands (see mergeJobSnapshot / mergeRowsSnapshot).
-interface Pending {
+// Events that arrive while a job or its rows are being fetched may be newer than the snapshot the
+// server is about to return. They are kept here, by the query that is fetching, and merged into the
+// snapshot when it lands (watchQueryCache). A removed query takes its entry with it (ADR 0026).
+interface Stash {
   environment?: JobDetail["environment"];
   instance?: JobDetail["instance"];
   result?: JobDetail["result"];
   rows: BenchmarkRow[];
 }
-const fetching = new Map<number, number>();
-const pending = new Map<number, Pending>();
+const stashes = new WeakMap<Query, Stash>();
 
-/** Wrap a fetch of job `id` so that events arriving meanwhile are not lost. */
-export async function trackFetch<T>(id: number, load: () => Promise<T>): Promise<T> {
-  fetching.set(id, (fetching.get(id) ?? 0) + 1);
-  try {
-    return await load();
-  } finally {
-    const left = (fetching.get(id) ?? 1) - 1;
-    if (left > 0) fetching.set(id, left);
-    else fetching.delete(id);
-  }
-}
-
-function stash(id: number): Pending | null {
-  if (!fetching.has(id)) return null;
-  let entry = pending.get(id);
-  if (!entry) {
-    entry = { rows: [] };
-    pending.set(id, entry);
-  }
+/** The stash of the query `key`, or undefined when no request for it is in flight. */
+function stash(queryClient: QueryClient, key: ["job" | "rows", number]): Stash | undefined {
+  const query = queryClient.getQueryCache().get(hashKey(key));
+  if (query?.state.fetchStatus !== "fetching") return undefined;
+  const entry = stashes.get(query) ?? { rows: [] };
+  stashes.set(query, entry);
   return entry;
 }
 
-function takePending(id: number): Pending | undefined {
-  const entry = pending.get(id);
-  if (entry && !fetching.has(id)) pending.delete(id);
-  return entry;
+/**
+ * Merge the stashed events into each reply for a job or its rows, whatever query function fetched
+ * it. Returns a function that stops the watch. Only the cache holds the merged data: `fetchQuery`
+ * itself returns the raw reply.
+ */
+export function watchQueryCache(queryClient: QueryClient): () => void {
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const { query, action } = event;
+    const [kind, id] = query.queryKey;
+    if (kind !== "job" && kind !== "rows") return;
+    const entry = stashes.get(query);
+    if (action.type === "fetch" || action.type === "failed") {
+      // A new request follows, also after a failed attempt that React Query retries. It leaves after
+      // the events stashed so far, so its reply has them.
+      stashes.delete(query);
+    } else if (action.type === "success" && !action.manual) {
+      // Taken before the writes below, which arrive here again as manual ones.
+      stashes.delete(query);
+      if (kind === "job") {
+        const job = query.state.data as JobDetail;
+        queryClient.setQueryData<JobDetail>(["job", id], (old) => old && mergeJob(old, entry));
+        useLive.getState().seedLogs(job.id, job.log_first, job.logs);
+      } else if (entry) {
+        patchRows(queryClient, id, entry.rows);
+      }
+    }
+  });
 }
 
 /** Copy a newer summary over a job detail. A job never changes kind, so the detail keeps its own: its request matches it. */
@@ -138,33 +147,31 @@ function withSummary(job: JobDetail, summary: JobSummary): JobDetail {
 }
 
 /** Bring a freshly fetched job up to date with events that raced the request. */
-export function mergeJobSnapshot(job: JobDetail): JobDetail {
-  const extra = takePending(job.id);
+function mergeJob(job: JobDetail, extra: Stash | undefined): JobDetail {
   const summary = useLive.getState().jobs[job.id];
-  let merged = job;
-  if (summary && (summary.rev ?? 0) > (job.rev ?? 0)) merged = withSummary(merged, summary);
-  if (extra) {
-    merged = {
-      ...merged,
-      environment: merged.environment ?? extra.environment ?? null,
-      instance: merged.instance ?? extra.instance ?? null,
-      result: merged.result ?? extra.result ?? null,
-    };
-  }
-  return merged;
-}
-
-/** Append rows that were streamed while the row list was being fetched. */
-export function mergeRowsSnapshot<T extends { rows: BenchmarkRow[] }>(id: number, data: T): T {
-  const extra = takePending(id);
-  if (!extra?.rows.length) return data;
-  return { ...data, rows: appendRows(data.rows, extra.rows) };
+  const merged = summary && (summary.rev ?? 0) > (job.rev ?? 0) ? withSummary(job, summary) : job;
+  if (!extra) return merged;
+  return {
+    ...merged,
+    environment: merged.environment ?? extra.environment ?? null,
+    instance: merged.instance ?? extra.instance ?? null,
+    result: merged.result ?? extra.result ?? null,
+  };
 }
 
 function appendRows(current: BenchmarkRow[], incoming: BenchmarkRow[]): BenchmarkRow[] {
   const known = new Set(current.map((row) => row.index));
   const fresh = incoming.filter((row) => !known.has(row.index));
   return fresh.length ? [...current, ...fresh] : current;
+}
+
+/** Add streamed rows to the cached row list of job `id`, if there is one. */
+function patchRows(queryClient: QueryClient, id: number, rows: BenchmarkRow[]) {
+  queryClient.setQueryData<{ rows: BenchmarkRow[] }>(["rows", id], (old) => {
+    if (!old) return old;
+    const next = appendRows(old.rows, rows);
+    return next === old.rows ? old : { ...old, rows: next };
+  });
 }
 
 export function sortedJobs(jobs: Record<number, JobSummary>): JobSummary[] {
@@ -194,19 +201,19 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         break;
       }
       case "environment": {
-        const entry = stash(event.job_id);
+        const entry = stash(queryClient, ["job", event.job_id]);
         if (entry) entry.environment = event.environment;
         queryClient.setQueryData<JobDetail>(["job", event.job_id], (old) => (old ? { ...old, environment: event.environment } : old));
         break;
       }
       case "instance": {
-        const entry = stash(event.job_id);
+        const entry = stash(queryClient, ["job", event.job_id]);
         if (entry) entry.instance = event.instance;
         queryClient.setQueryData<JobDetail>(["job", event.job_id], (old) => (old ? { ...old, instance: event.instance } : old));
         break;
       }
       case "result": {
-        const entry = stash(event.job_id);
+        const entry = stash(queryClient, ["job", event.job_id]);
         if (entry) entry.result = event.result;
         queryClient.setQueryData<JobDetail>(["job", event.job_id], (old) => (old ? { ...old, result: event.result } : old));
         break;
@@ -218,7 +225,6 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         break;
       }
       case "deleted":
-        pending.delete(event.job_id);
         logBatches.delete(event.job_id);
         live.removeJob(event.job_id);
         queryClient.removeQueries({ queryKey: ["job", event.job_id] });
@@ -240,17 +246,14 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
 
   logBatches.forEach((lines, id) => live.appendLogs(id, lines));
   rowBatches.forEach((rows, id) => {
-    stash(id)?.rows.push(...rows);
-    queryClient.setQueryData<{ rows: BenchmarkRow[] }>(["rows", id], (old) => {
-      if (!old) return old;
-      const next = appendRows(old.rows, rows);
-      return next === old.rows ? old : { ...old, rows: next };
-    });
+    stash(queryClient, ["rows", id])?.rows.push(...rows);
+    patchRows(queryClient, id, rows);
   });
 }
 
 /** Connect to the event stream and keep reconnecting. Returns a cleanup function. */
 export function startLiveConnection(queryClient: QueryClient): () => void {
+  const unwatch = watchQueryCache(queryClient);
   let socket: WebSocket | null = null;
   let stopped = false;
   let retry = 0;
@@ -300,6 +303,7 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
   connect();
   return () => {
     stopped = true;
+    unwatch();
     if (timer) clearTimeout(timer);
     socket?.close();
   };

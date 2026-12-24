@@ -1,6 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type QueryCacheNotifyEvent } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyEvents, mergeJobSnapshot, mergeRowsSnapshot, startLiveConnection, trackFetch, useLive } from "./live";
+import { applyEvents, startLiveConnection, useLive, watchQueryCache } from "./live";
+import { api } from "./client";
+import { rowsOptions } from "./queries";
 import type { ServerMessage } from "./types";
 import { exportJobDetail } from "./wireSamples";
 import type { BenchmarkRow, JobDetail, JobSummary, RunEnvironment, SolveResult } from "./types";
@@ -56,9 +58,26 @@ const ENVIRONMENT: RunEnvironment = {
 /** A fetch whose reply was produced before the events below were sent. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 }
+
+type RowsReply = Awaited<ReturnType<typeof api.rows>>;
+
+const row = (index: number) => ({ index }) as BenchmarkRow;
+const rowsReply = (...indexes: number[]): RowsReply => ({ job_id: 7, label: "J7", rows: indexes.map(row) });
+/** A query client that merges raced events into its replies, as startLiveConnection sets up the app's own. */
+function watchedClient() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  watchQueryCache(client);
+  return client;
+}
+
+const cachedRows = (client: QueryClient) => client.getQueryData<RowsReply>(["rows", 7])?.rows.map((item) => item.index);
 
 describe("live events", () => {
   beforeEach(() => useLive.setState({ jobs: {}, logs: {}, deleted: {} }));
@@ -95,9 +114,9 @@ describe("live events", () => {
   });
 
   it("keeps events that arrive while the job is being fetched", async () => {
-    const client = new QueryClient();
+    const client = watchedClient();
     const reply = deferred<JobDetail>();
-    const pendingFetch = trackFetch(1, () => reply.promise);
+    const fetched = client.fetchQuery({ queryKey: ["job", 1], queryFn: () => reply.promise });
 
     applyEvents(
       [
@@ -108,8 +127,9 @@ describe("live events", () => {
     );
     // The server answered with its state from before the job finished.
     reply.resolve(detail({ rev: 2, status: "running" }));
-    const job = mergeJobSnapshot(await pendingFetch);
+    await fetched;
 
+    const job = client.getQueryData<JobDetail>(["job", 1])!;
     expect(job.status).toBe("done");
     expect(job.result).toEqual(RESULT);
   });
@@ -124,10 +144,9 @@ describe("live events", () => {
   });
 
   it("merges rows streamed during a fetch without duplicates", async () => {
-    const client = new QueryClient();
-    const row = (index: number) => ({ index }) as BenchmarkRow;
-    const reply = deferred<{ rows: BenchmarkRow[] }>();
-    const pendingFetch = trackFetch(7, () => reply.promise);
+    const client = watchedClient();
+    const reply = deferred<RowsReply>();
+    const fetched = client.fetchQuery({ queryKey: ["rows", 7], queryFn: () => reply.promise });
 
     applyEvents(
       [
@@ -136,9 +155,63 @@ describe("live events", () => {
       ],
       client,
     );
-    reply.resolve({ rows: [row(0), row(1)] });
-    const data = mergeRowsSnapshot(7, await pendingFetch);
-    expect(data.rows.map((item) => item.index)).toEqual([0, 1, 2]);
+    reply.resolve(rowsReply(0, 1));
+    await fetched;
+    expect(cachedRows(client)).toEqual([0, 1, 2]);
+  });
+
+  it("drops the rows streamed during a fetch when the numbering restarts", async () => {
+    const client = watchedClient();
+    const old = client.fetchQuery({ queryKey: ["rows", 7], queryFn: () => new Promise<RowsReply>(() => {}) });
+    old.catch(() => {}); // removing the query cancels its fetch
+    applyEvents([{ type: "row", job_id: 7, row: row(2) }], client);
+    applyEvents([{ type: "numbering_reset" }], client);
+
+    await client.fetchQuery({ queryKey: ["rows", 7], queryFn: async () => rowsReply(0) });
+    expect(cachedRows(client)).toEqual([0]);
+  });
+
+  it("drops the rows streamed during a fetch that an invalidation cancels", async () => {
+    const client = watchedClient();
+    client.setQueryData(["rows", 7], rowsReply(0));
+    const replies = [deferred<RowsReply>(), deferred<RowsReply>()];
+    let requests = 0;
+    const page = new QueryObserver(client, { queryKey: ["rows", 7], queryFn: () => replies[requests++].promise });
+    const leave = page.subscribe(() => {});
+    expect(requests).toBe(1);
+    applyEvents([{ type: "row", job_id: 7, row: row(2) }], client);
+
+    const refetched = client.invalidateQueries({ queryKey: ["rows"] });
+    expect(requests).toBe(2);
+    replies[1].resolve(rowsReply(0, 1));
+    await refetched;
+
+    expect(cachedRows(client)).toEqual([0, 1]);
+    leave();
+  });
+
+  it("drops the rows streamed during an attempt that fails, before the retry", async () => {
+    const client = watchedClient();
+    const first = deferred<RowsReply>();
+    const load = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(rowsReply(0));
+    // The app's query client retries once (main.tsx).
+    const fetched = client.fetchQuery({ queryKey: ["rows", 7], queryFn: load, retry: 1, retryDelay: 0 });
+    applyEvents([{ type: "row", job_id: 7, row: row(2) }], client);
+    first.reject(new Error("no reply"));
+    await fetched;
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(cachedRows(client)).toEqual([0]);
+  });
+
+  it("seeds the log lines from each job reply, and not again from a live event", async () => {
+    const client = watchedClient();
+    await client.fetchQuery({ queryKey: ["job", 1], queryFn: async () => detail({ logs: [["10:00:00", "a"]], log_first: 4 }) });
+    expect(useLive.getState().logs[1]).toEqual([{ n: 4, line: ["10:00:00", "a"] }]);
+
+    useLive.setState({ logs: {} });
+    applyEvents([{ type: "environment", job_id: 1, environment: ENVIRONMENT }], client);
+    expect(useLive.getState().logs[1]).toBeUndefined();
   });
 
   it("puts the environment of a job that has started into the job opened while it was queued", () => {
@@ -150,14 +223,15 @@ describe("live events", () => {
   });
 
   it("keeps an environment that arrives while the job is being fetched", async () => {
-    const client = new QueryClient();
+    const client = watchedClient();
     const reply = deferred<JobDetail>();
-    const pendingFetch = trackFetch(1, () => reply.promise);
+    const fetched = client.fetchQuery({ queryKey: ["job", 1], queryFn: () => reply.promise });
 
     applyEvents([{ type: "environment", job_id: 1, environment: ENVIRONMENT }], client);
     // The server answered before the worker reported.
     reply.resolve(detail({ status: "queued", environment: null }));
-    expect(mergeJobSnapshot(await pendingFetch).environment).toEqual(ENVIRONMENT);
+    await fetched;
+    expect(client.getQueryData<JobDetail>(["job", 1])!.environment).toEqual(ENVIRONMENT);
   });
 
   it("does not let an old event overwrite a newer cached job", () => {
@@ -258,6 +332,23 @@ describe("live events", () => {
   });
 });
 
+describe("React Query", () => {
+  // No live.ts code here: the flag is in the library's types but not in its docs, so an upgrade can
+  // change it. Then replies are never merged, or each live event counts as a reply.
+  it("still marks its own cache writes as manual (the live merge depends on it)", async () => {
+    const client = new QueryClient();
+    const events: QueryCacheNotifyEvent[] = [];
+    client.getQueryCache().subscribe((event) => events.push(event));
+    const successes = () =>
+      events.splice(0).flatMap((event) => (event.type === "updated" && event.action.type === "success" ? [event.action.manual] : []));
+
+    await client.fetchQuery({ queryKey: ["any"], queryFn: async () => 1 });
+    expect(successes()).toEqual([undefined]);
+    client.setQueryData(["any"], 2);
+    expect(successes()).toEqual([true]);
+  });
+});
+
 /** A stand-in for the browser's WebSocket: the test plays the server. */
 class FakeSocket {
   static opened: FakeSocket[] = [];
@@ -282,7 +373,10 @@ describe("live connection", () => {
     vi.stubGlobal("WebSocket", FakeSocket);
     useLive.setState({ jobs: {}, logs: {}, deleted: {} });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it("keeps the digits of a seed too large for a JavaScript number in a live row (#649)", () => {
     const queryClient = new QueryClient();
@@ -291,6 +385,38 @@ describe("live connection", () => {
     FakeSocket.opened[0].onmessage!({ data: '{"type": "batch", "events": [{"type": "row", "job_id": 1, "row": {"index": 0, "solver_seed": 9007199254740993}}]}' });
 
     expect(queryClient.getQueryData<{ rows: { solver_seed: unknown }[] }>(["rows", 1])!.rows[0].solver_seed).toBe("9007199254740993");
+    stop();
+  });
+
+  it("keeps a row streamed during a fetch whose query function is a plain api.rows", async () => {
+    const client = new QueryClient();
+    const stop = startLiveConnection(client);
+    const reply = deferred<RowsReply>();
+    vi.spyOn(api, "rows").mockReturnValue(reply.promise);
+
+    const fetched = client.fetchQuery({ queryKey: ["rows", 7], queryFn: () => api.rows(7) });
+    // The server took its snapshot before row 2 finished; the row event overtakes the reply.
+    FakeSocket.opened[0].send({ type: "batch", events: [{ type: "row", job_id: 7, row: row(2) }] });
+    reply.resolve(rowsReply(0, 1));
+    await fetched;
+
+    expect(cachedRows(client)).toEqual([0, 1, 2]);
+    stop();
+  });
+
+  it("does not put a row streamed during a failed fetch into the next reply", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stop = startLiveConnection(client);
+    const failing = deferred<RowsReply>();
+    vi.spyOn(api, "rows").mockReturnValueOnce(failing.promise).mockResolvedValueOnce(rowsReply(0));
+
+    const failed = client.fetchQuery(rowsOptions(7));
+    FakeSocket.opened[0].send({ type: "batch", events: [{ type: "row", job_id: 7, row: row(2) }] });
+    failing.reject(new Error("no reply"));
+    await expect(failed).rejects.toThrow("no reply");
+    await client.fetchQuery(rowsOptions(7));
+
+    expect(cachedRows(client)).toEqual([0]);
     stop();
   });
 

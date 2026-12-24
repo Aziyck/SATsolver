@@ -253,7 +253,9 @@ Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,
 the same tag have the same interpreter. A start that would mix two of them is
 refused with a 422 on `tag` that names the tag and its interpreter. A tag that
 no benchmark has any more is free again. The tag is changed with
-[`PATCH /api/jobs/{id}`](#actions). Rerun does not copy the tag.
+[`PATCH /api/jobs/{id}`](#actions). Rerun does not copy the tag. At most one
+tagged benchmark runs at a time, whatever its tag, in the order of the job
+numbers ([The queue](how-it-works.md#the-queue)).
 
 A job that the database cannot store gives a 507 when the disk is full. Another
 database error, such as a locked database, gives a 500. The message names the

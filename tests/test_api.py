@@ -45,7 +45,7 @@ from sat_core.environment import VERSION
 from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
-from sat_core.params import ParamError
+from sat_core.params import MAX_SWEEP_VALUES, ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
 from sat_web.manager import JobManager, write_inputs
@@ -1828,6 +1828,50 @@ class ManifestImportTests(ApiTestCase):
                 self.assertEqual(answer.status_code, 200, answer.text)
                 blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
                 self.assertEqual(blocked, [None, "solvers.0.options: must be an object"])
+
+    def assert_refused(self, response, key, message):
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(response.json()["errors"], {key: message})
+
+    def test_numbers_too_extreme_to_compute_with_get_a_message_at_their_field(self):
+        huge = int("9" * 400)
+        many = f"too many values (limit {MAX_SWEEP_VALUES})"
+        good = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        noise = {**good, "solvers": [{"solver": "walksat", "options": {"noise": huge}}]}
+        ratio = {**good, "problems": ["random_3sat"], "segments": [{"ratio": "0.1..0.2:1e-320"}]}
+        solve = {"problem": "n_queens", "solver": "walksat", "options": {"noise": huge}}
+        sweep = {"problem": "random_3sat", "params": {"ratio": "0.1..0.2:1e-320"}}
+        for response, key, message in (
+            (self.client.post("/api/jobs", json={"kind": "solve", "request": solve}), "options.noise", "is too large"),
+            (self.client.post("/api/jobs", json={"kind": "benchmark", "request": noise}), "solvers.0.options.noise", "is too large"),
+            (self.client.post("/api/benchmarks/plan", json={"request": noise}), "solvers.0.options.noise", "is too large"),
+            (self.client.post("/api/jobs", json={"kind": "benchmark", "request": ratio}), "segments.0.ratio", many),
+            (self.client.post("/api/benchmarks/plan", json={"request": ratio}), "segments.0.ratio", many),
+        ):
+            self.assert_refused(response, key, message)
+        # A solve takes one value, so its sweep text is refused as a number.
+        response = self.client.post("/api/jobs", json={"kind": "solve", "request": sweep})
+        self.assert_refused(response, "ratio", "'0.1..0.2:1e-320' is not a number")
+
+        entries = [{"label": label, "request": request} for label, request in (("good", good), ("noise", noise), ("ratio", ratio))]
+        answer = self.client.post("/api/benchmarks/manifest", json={"format_version": 1, "benchmarks": entries})
+        self.assertEqual(answer.status_code, 200, answer.text)
+        blocked = [entry["blocked"] for entry in answer.json()["benchmarks"]]
+        self.assertEqual(blocked, [None, "solvers.0.options.noise: is too large", f"segments.0.ratio: {many}"])
+
+        # Past the parsing: the edge count of G(n,d) multiplies the average degree.
+        degree = {"problem": "clique", "params": {"graph_mode": "gnd", "average_degree": 1e308}}
+        response = self.client.post("/api/problems/clique/preview", json={"params": degree["params"]})
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def test_a_problem_key_that_is_not_a_text_gets_a_message_at_the_problem(self):
+        solve = {"problem": ["n_queens"], "solver": "cdcl"}
+        bench = {"problems": [["n_queens"]], "segments": [{"size": 4}], "solvers": ["cdcl"]}
+        for response, key in (
+            (self.client.post("/api/jobs", json={"kind": "solve", "request": solve}), "problem"),
+            (self.client.post("/api/benchmarks/plan", json={"request": bench}), "problems"),
+        ):
+            self.assert_refused(response, key, "Unknown problem: ['n_queens']")
 
     def test_problem_params_that_are_not_an_object_get_a_message_at_the_params(self):
         request = {"problem": "n_queens", "solver": "cdcl", "params": ["size"]}

@@ -31,6 +31,7 @@
     {"text": "1..10001", "integer": true, "error": "too many values"},
     {"text": "1..5000, 1..5001", "integer": true, "error": "too many values"},
     {"text": "0..0.9999:0.0001", "integer": false, "count": 10000},
-    {"text": "0..1:0.0001", "integer": false, "error": "too many values"}
+    {"text": "0..1:0.0001", "integer": false, "error": "too many values"},
+    { "text": "0.1..0.2:1e-320", "integer": false, "error": "too many values" }
   ]
 }

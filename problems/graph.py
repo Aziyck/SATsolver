@@ -16,6 +16,7 @@ Modes:
 
 from __future__ import annotations
 
+import sys
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import Any
@@ -146,7 +147,8 @@ def requested_edge_count(params: dict[str, Any]) -> int:
     if mode == "gnm":
         return int(params["edge_count"])
     if mode == "gnd":
-        return round(params["nodes"] * params["average_degree"] / 2)
+        # The product of an extreme degree is infinite, which round() refuses.
+        return round(min(params["nodes"] * params["average_degree"] / 2, sys.float_info.max))
     raise ValueError(mode)
 
 

@@ -1,0 +1,38 @@
+"""The database belongs to the server while it runs (#762, ADR 0027)."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from sat_web.store import Store
+
+# Another program, a process of its own: it reads the database, then takes its write lock.
+OTHER_PROGRAM = """
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None)
+for statement in ("SELECT COUNT(*) FROM jobs", "BEGIN IMMEDIATE"):
+    try:
+        db.execute(statement)
+        print("allowed")
+    except sqlite3.OperationalError as exc:
+        print(exc)
+"""
+
+
+class OneProgramTests(unittest.TestCase):
+    def test_no_other_program_can_lock_the_database_of_a_running_server(self):
+        # A lock of another program made each write of the server wait 5 s, and every request with it (#762, #763).
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "wizsat.db"
+            store = Store(path)
+            try:
+                other = subprocess.run([sys.executable, "-c", OTHER_PROGRAM, str(path)], capture_output=True, text=True, timeout=60)
+            finally:
+                store.close()
+        self.assertEqual(other.stdout.splitlines(), ["database is locked"] * 2, other.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

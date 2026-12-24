@@ -57,7 +57,7 @@ def vacuum(db: sqlite3.Connection) -> bool:
     shrinks on its own (#259). VACUUM rewrites it without them. In WAL mode the
     rewritten pages go to the WAL first; the checkpoint copies them back,
     truncates the database file and empties the WAL. False when another
-    connection (a second server, a database browser) kept the checkpoint from
+    connection (a database browser) kept the checkpoint from
     finishing: the copy then stays in the -wal file until it lets go.
     """
 
@@ -92,6 +92,8 @@ class Store:
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         with self._lock:
+            # No other program can lock or read the file until close(): a lock of one made each write wait 5 s (ADR 0027).
+            self._db.execute("PRAGMA locking_mode=EXCLUSIVE")
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.execute(
@@ -150,11 +152,9 @@ class Store:
             try:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {sql_type}")
             except sqlite3.OperationalError as exc:
-                # A second server opening the same file may have added it first.
-                if name not in self._job_columns():
-                    # A full or locked database: the server must start, or nobody can delete jobs to free space (#735).
-                    # Until a start adds the column, reads give no value and only a write to it fails.
-                    log.error("The database column %s could not be added; the next start tries again: %s", name, exc)
+                # A full disk: the server must start, or nobody can delete jobs to free space (#735).
+                # Until a start adds the column, reads give no value and only a write to it fails.
+                log.error("The database column %s could not be added; the next start tries again: %s", name, exc)
 
     def close(self) -> None:
         with self._lock:
@@ -206,9 +206,8 @@ class Store:
         Keep one entry per hash and version; True when this call wrote it.
 
         A stored entry stays, unless it holds an error and the new one does not:
-        then the new one replaces it (plan cnf-features, MUST 13). The read and
-        the write are one IMMEDIATE transaction, so a second server on the same
-        file cannot write between them; the store's lock does that for threads.
+        then the new one replaces it (plan cnf-features, MUST 13). The store's
+        lock keeps another thread from writing between the read and the write.
         """
 
         key = (features["cnf_sha256"], features["version"])

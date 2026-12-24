@@ -506,6 +506,11 @@ def start_failure(exc: BaseException | None, settings: Settings) -> str | None:
 
     if isinstance(exc, DataFolderBusy):
         return str(exc)
+    if isinstance(exc, sqlite3.OperationalError) and "database is locked" in str(exc):
+        return (
+            f"Another program has the database {settings.db_path} open.\n"
+            "         Close that program (a database viewer, a notebook), then start WizSAT again."
+        )
     if isinstance(exc, sqlite3.OperationalError) and "unable to open database file" in str(exc):
         # No room for a new file, or no permission to make one: SQLite says the same for both.
         cause = "the disk is probably full, or you may not write to this folder"

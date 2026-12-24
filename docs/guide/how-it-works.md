@@ -108,8 +108,7 @@ sequenceDiagram
    when the job runs. So a script that runs a job without the API gets the
    same refusals.
 3. `JobManager.submit()` inserts the job into SQLite with status `queued`.
-   It runs on a pool thread, because SQLite waits up to 5 seconds when another
-   program locks the database.
+   It runs on a pool thread, so a slow disk does not stop the event loop.
    The stored request keeps the name, the length and the file name of any
    pasted formula. Then `submit()` writes the pasted formula to `inputs/` in
    the job folder, or to the database when the folder has no room. When both
@@ -871,11 +870,19 @@ store works.
 
 The database runs in **WAL mode** (write-ahead logging). SQLite appends
 changes to a side file, `wizsat.db-wal`, and copies them into the main file
-from time to time. Appending is fast, which suits many small writes. Also,
-another program (the `sqlite3` shell, a notebook) can read the database
-while the server runs. This has two practical results. Do not delete the
-`-wal` and `-shm` files while the server runs. And a copy of the `.db` file
-alone, made while the server runs, can miss the newest changes.
+from time to time. Appending is fast, which suits many small writes. This has
+two practical results. Do not delete the `-wal` file while the server runs.
+And a copy of the `.db` file alone, made while the server runs, can miss the
+newest changes.
+
+**Only the server can use the file while it runs.** The store opens it in the
+exclusive locking mode of SQLite, and keeps the lock until it closes
+([ADR 0027](../adr/0027-the-server-alone-opens-the-database.md)). Another
+program (the `sqlite3` shell, a notebook) gets "database is locked", also for
+a read. So no other program can make the server wait for the database. To look
+at the data, stop the server, or copy the `.db` and `-wal` files together.
+When another program has read the database and still has it open, the server
+cannot start. The console then says to close that program.
 
 There is **one shared connection behind a lock**. Usually, a `sqlite3`
 connection belongs to the thread that made it, and the server has many
@@ -887,11 +894,9 @@ next, not WAL.
 To write a CNF features entry, the store reads the stored entry and then
 writes. A rule decides between the two entries: keep the stored entry,
 unless it holds an error and the new entry does not. No other writer may
-come between the read and the write. So the store runs both in one
-`BEGIN IMMEDIATE` transaction under its lock. The lock orders the threads of
-the server. The transaction orders a second server that opened the same
-file. In both cases, the primary key `(sha256, version)` makes a second
-entry impossible.
+come between the read and the write. So the store runs both under its lock,
+which orders the threads of the server. The primary key `(sha256, version)`
+makes a second entry impossible.
 
 **The file does not shrink when jobs are deleted.** SQLite keeps the space
 of deleted data inside the file as free pages, and later writes use them
@@ -908,13 +913,11 @@ stored. Compacting runs in two places:
   In WAL mode, the pages that compacting writes go to the `-wal` file first.
   A `wal_checkpoint(TRUNCATE)` copies them back, truncates the main file and
   empties the `-wal` file. Compacting is best effort. A failure goes to the
-  log, and the numbering stays reset. Examples of a failure are a full
-  disk, or a second program that holds the file open, so the checkpoint
-  cannot finish. When there is nothing to free, compacting does nothing.
+  log, and the numbering stays reset. An example of a failure is a full
+  disk. When there is nothing to free, compacting does nothing.
 - `scripts/compact_db.py` compacts at any other time, with the server
-  stopped. The script takes an exclusive lock first. Every connection in WAL
-  mode, also the connection of the server, keeps a shared lock on the file
-  while it is open. So SQLite refuses the exclusive lock while a server
+  stopped. The script takes an exclusive lock first. The server keeps its own
+  lock on the file while it runs. So SQLite refuses the exclusive lock while a server
   runs, and the script stops before it changes anything. The script keeps
   the lock until it is done, so a server that starts meanwhile cannot open
   the file.
@@ -976,16 +979,14 @@ A delete removes the job, its rows and the outdated marks it causes in one
 transaction, before the job leaves the list. When the transaction fails, the
 job stays listed, and the user can delete it again. SQLite needs some free
 space to delete. So when the disk is full, the server removes the folder of
-the finished job first, and tries the transaction once more. The transaction
-runs under the manager's lock. So when another program locks the database,
-every request waits with it, for up to 5 s.
+the finished job first, and tries the transaction once more.
 
 The store makes the tables with `CREATE TABLE IF NOT EXISTS`, which leaves a
 table from an older version as it is. A column added later is listed only
 in `ADDED_COLUMNS` in `store.py`, not in `CREATE TABLE`. It is also in
 `COLUMNS`, the list of columns that the store may write. When the store
 opens the file, it adds each missing column with `ALTER TABLE`. When the
-disk is full or another program locks the database, the store logs the error,
+disk is full, the store logs the error,
 the server starts without the column, and the next start tries again.
 
 A new database takes the same path. So the migration runs on every start,
@@ -1246,8 +1247,8 @@ file. It then logs a warning and starts all the same, and a second start
 names the data folder instead of the address. When the full disk has no room
 for the lock file, the folders or the files of SQLite, the server cannot
 start. The console then names the data folder and says how to free space.
-This message, and the one of
-a held lock, come without a traceback (`start_failure` in `sat_web/api.py`).
+This message, the one of
+a held lock, and the one of a database that another program has open come without a traceback (`start_failure` in `sat_web/api.py`).
 Any other error keeps its traceback.
 
 Ctrl+C starts the graceful shutdown of Uvicorn. Uvicorn asks the connections

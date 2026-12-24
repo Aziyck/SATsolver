@@ -52,6 +52,8 @@ class ManagerCase(unittest.TestCase):
         values = {"data_dir": Path(self.folder), "max_parallel_jobs": 0, "frontend_dist": Path(self.folder) / "no-dist"}
         values.update(settings)
         config = Settings(**values)
+        if hasattr(self, "manager"):
+            self.manager.store.close()  # a restart: only one store can have the file open (#762)
         return JobManager(config, Store(config.db_path))
 
     def job_in(self, status, **fields):
@@ -1042,7 +1044,13 @@ class TagTests(ManagerCase):
         self.assertEqual(list(self.manager.jobs), [solve.id])
 
     def test_the_server_starts_when_the_tag_column_cannot_be_added(self):
-        # The first start after the update, on a database that another program holds (or on a full disk, #735).
+        # The first start after the update, on a full disk (#735).
+        class FullDisk(sqlite3.Connection):
+            def execute(self, sql, *parameters):
+                if sql.startswith("ALTER TABLE"):
+                    raise sqlite3.OperationalError("database or disk is full")
+                return super().execute(sql, *parameters)
+
         connect = sqlite3.connect
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "wizsat.db"
@@ -1050,14 +1058,11 @@ class TagTests(ManagerCase):
                 before = Store(path)
             before.insert_job({"kind": "benchmark", "title": "old", "status": "done"})
             before.close()
-            other = connect(str(path), isolation_level=None)
-            other.execute("BEGIN IMMEDIATE")
-            with mock.patch("sat_web.store.sqlite3.connect", lambda *args, **kwargs: connect(*args, timeout=0, **kwargs)):
+            with mock.patch("sat_web.store.sqlite3.connect", lambda *args, **kwargs: connect(*args, factory=FullDisk, **kwargs)):
                 with self.assertLogs("sat_web.store", "ERROR") as logged:
                     held = Store(path)
             self.assertIn("tag", logged.output[0])
             self.assertEqual([job["title"] for job in held.load_jobs()], ["old"])
-            other.close()
             held.insert_job({"kind": "solve", "title": "new", "status": "done"})
             held.close()
 

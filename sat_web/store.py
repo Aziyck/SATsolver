@@ -28,7 +28,7 @@ JSON_COLUMNS = ("request", "progress", "instance", "result", "errors", "logs", "
 # existing table as it is, so these are added with ALTER TABLE when missing;
 # the jobs of an older database read NULL there. CREATE TABLE keeps the first
 # schema, so a new database takes the same path and the migration always runs.
-ADDED_COLUMNS = {"environment": "TEXT"}
+ADDED_COLUMNS = {"environment": "TEXT", "tag": "TEXT"}
 COLUMNS = (
     "kind",
     "title",
@@ -45,6 +45,7 @@ COLUMNS = (
     "logs",
     "workdir",
     "environment",
+    "tag",
 )
 
 
@@ -148,10 +149,12 @@ class Store:
                 continue
             try:
                 self._db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {sql_type}")
-            except sqlite3.OperationalError:
+            except sqlite3.OperationalError as exc:
                 # A second server opening the same file may have added it first.
                 if name not in self._job_columns():
-                    raise
+                    # A full or locked database: the server must start, or nobody can delete jobs to free space (#735).
+                    # Until a start adds the column, reads give no value and only a write to it fails.
+                    log.error("The database column %s could not be added; the next start tries again: %s", name, exc)
 
     def close(self) -> None:
         with self._lock:

@@ -192,6 +192,8 @@ export interface JobSummary {
   solver: string | null;
   /** Where the job's solvers run; null for a job that runs no solver (generate). */
   interpreter: Interpreter | null;
+  /** The tag of a benchmark (GLOSSARY.md); null for one without a tag and for the other kinds. */
+  tag: string | null;
   result_status: RunStatus | null;
   verified: boolean | null;
   elapsed: number | null;

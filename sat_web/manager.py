@@ -73,6 +73,7 @@ START_RETRY_SECONDS = 5.0
 # A failed save that took longer waited for a locked database (SQLite waits 5 s).
 SLOW_SAVE_SECONDS = 1.0
 NEVER_STARTED = "The server stopped before this job started."
+NO_TAG_KIND = "only a benchmark can have a tag"
 LOG_LINES_PER_SECOND = 60
 LOG_TAIL_STORED = 1000
 SUMMARY_INTERVAL = 0.2
@@ -245,6 +246,8 @@ class Job:
     # sat_core.environment.run_environment() as the worker reported it; None
     # for jobs that never started and for jobs stored before it was recorded.
     environment: dict[str, Any] | None = None
+    # A benchmark's tag (GLOSSARY.md): beside the request, because it can change after the run (ADR 0020).
+    tag: str | None = None
     # The request with its CNF texts, for the worker; dropped once the job starts, so memory keeps
     # only without_cnf_text(request) (full_request() reads the store and the folder).
     launch_request: dict[str, Any] | None = None
@@ -308,6 +311,7 @@ class Job:
             # INTERP-2 needs the environment, and that job finished long ago, so a summary
             # published before the environment event arrives is never wrong.
             "interpreter": recorded_interpreter(self.kind, request, self.environment),
+            "tag": self.tag,
             "result_status": result.get("status"),
             "verified": result.get("verified"),
             "elapsed": result.get("elapsed"),
@@ -390,6 +394,7 @@ class JobManager:
                 error=error,
                 errors=record.get("errors"),
                 environment=record.get("environment"),
+                tag=record.get("tag"),
                 row_count=counts.get(record["id"], 0),
             )
             job.logs = deque(record.get("logs") or [], maxlen=self.settings.log_lines_per_job)
@@ -621,7 +626,7 @@ class JobManager:
 
     # -- lifecycle ------------------------------------------------------------
 
-    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True) -> Job:
+    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None) -> Job:
         """Store, list and queue a job.
 
         Call it off the event loop for an export, which reads its sources' rows and writes its snapshot
@@ -629,12 +634,17 @@ class JobManager:
 
         An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
 
+        A `tag` on another kind than a benchmark raises ParamError, and so does one whose benchmarks run on
+        another interpreter; no job is left behind.
+
         An export whose sources cannot be exported raises ParamError, and one whose snapshot cannot
         be written raises OSError; neither leaves a job behind.
         """
 
+        if tag is not None and kind != "benchmark":
+            raise ParamError({"tag": NO_TAG_KIND})
         if kind != "export":
-            return self._create(kind, request, title)
+            return self._create(kind, request, title, tag=tag)
         sources = self.export_sources(request)
         # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
@@ -655,7 +665,9 @@ class JobManager:
             with self.lock:
                 self.unlisted_submits -= 1
 
-    def _create(self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None) -> Job:
+    def _create(
+        self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None, tag: str | None = None
+    ) -> Job:
         """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed.
 
         A failed write raises, and the job is not listed. When its record cannot be deleted either,
@@ -663,6 +675,10 @@ class JobManager:
         """
 
         created = now_iso()
+        interpreter = recorded_interpreter(kind, request, None)
+        with self.lock:
+            # Refused here, a start uses up no job number; the check that counts is the one at the listing below.
+            self._refuse_mixed_tag(tag, interpreter)
         stored, files = split_cnf_text(request)
         with self.lock:
             self.unlisted_submits += 1
@@ -684,6 +700,25 @@ class JobManager:
                     except OSError:
                         # Disk full: keep the text in the database rather than lose it; full_request reads it there.
                         self.store.update_job(job_id, request=request)
+                job = Job(
+                    id=job_id,
+                    kind=kind,
+                    title=title,
+                    status="queued",
+                    request=without_cnf_text(request),
+                    launch_request=request,
+                    created_at=created,
+                    workdir=workdir,
+                    tag=tag,
+                )
+                job.logs = deque(maxlen=self.settings.log_lines_per_job)
+                with self.lock:
+                    if tag is not None:
+                        # Another start or a tag change can have taken the tag since the first check. The tag is
+                        # saved only now, so a record whose clean-up fails below never belongs to a tag group.
+                        self._refuse_mixed_tag(tag, interpreter)
+                        self.store.update_job(job_id, tag=tag)
+                    self.jobs[job_id] = job
             except BaseException:
                 shutil.rmtree(workdir, ignore_errors=True)
                 try:
@@ -691,24 +726,45 @@ class JobManager:
                 except Exception as exc:  # noqa: BLE001 - the first error says why the submit failed
                     log.error("J%s: the record of a failed submit could not be deleted: %s", job_id, exc)
                 raise
-            job = Job(
-                id=job_id,
-                kind=kind,
-                title=title,
-                status="queued",
-                request=without_cnf_text(request),
-                launch_request=request,
-                created_at=created,
-                workdir=workdir,
-            )
-            job.logs = deque(maxlen=self.settings.log_lines_per_job)
-            with self.lock:
-                self.jobs[job_id] = job
         finally:
             with self.lock:
                 self.unlisted_submits -= 1
         self.publish_job(job)
         self._schedule()
+        return job
+
+    def _refuse_mixed_tag(self, tag: str | None, interpreter: str | None) -> None:
+        """ParamError when the benchmarks of `tag` run on another interpreter. Call it under the lock,
+        and make the change it allows under the same hold."""
+
+        if tag is None:
+            return
+        for job in self.jobs.values():
+            if job.tag == tag:
+                used = recorded_interpreter(job.kind, job.request, job.environment)
+                if used != interpreter:
+                    name = "PyPy" if used == "pypy" else "Python"
+                    raise ParamError({"tag": f'the benchmarks with the tag "{tag}" run on {name}, and one tag has one interpreter'})
+                return  # one is enough: they all have the same interpreter
+
+    def set_tag(self, job_id: int, tag: str | None) -> Job:
+        """Set, change or remove (None) the tag of a finished benchmark.
+
+        KeyError for an unknown job, RuntimeError for an active benchmark, and ParamError for another
+        kind of job or when the change would mix interpreters.
+        """
+
+        with self.lock:
+            job = self.jobs[job_id]
+            if job.kind != "benchmark":
+                raise ParamError({"tag": NO_TAG_KIND})
+            if job.status in ACTIVE:
+                raise RuntimeError(f"{job.label} is {job.status}: change its tag once it has finished.")
+            if tag != job.tag:
+                self._refuse_mixed_tag(tag, recorded_interpreter(job.kind, job.request, job.environment))
+                self.store.update_job(job_id, tag=tag)  # first: when it fails, pages keep the saved tag
+                job.tag = tag
+                self.publish_job(job)
         return job
 
     def export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:

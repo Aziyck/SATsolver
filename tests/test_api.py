@@ -14,6 +14,7 @@ import io
 import json
 import os
 import platform
+import re
 import signal
 import socket
 import sqlite3
@@ -833,6 +834,117 @@ class JobTests(ApiTestCase):
             self.assertIn(job["rev"], revs)
             # The exit of the worker publishes the job once more, and it can come just after the done summary (#734).
             self.assertIn(self.client.get(f"/api/jobs/{job['id']}").json()["rev"], (revs[-1], revs[-1] + 1))
+
+
+class TagTests(ApiTestCase):
+    """The tag of a benchmark over HTTP (plan tagged-benchmarks, requirements 1, 3, 4 and 5; ADR 0020)."""
+
+    BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4, 5"}], "solvers": ["cdcl", "walksat"], "seed": 3}
+
+    def start(self, tag, request=None, kind="benchmark", status=201):
+        response = self.client.post("/api/jobs", json={"kind": kind, "request": request or self.BENCHMARK, "tag": tag})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def set_tag(self, job_id, body, status=200):
+        response = self.client.patch(f"/api/jobs/{job_id}", json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_a_tag_is_set_at_the_start_and_changed_and_removed_after_the_run(self):
+        job = self.start("  encodings ")
+        self.assertEqual(job["tag"], "encodings")
+        self.assertEqual(self.wait(job["id"])["tag"], "encodings")
+
+        self.assertEqual(self.set_tag(job["id"], {"tag": "speed"})["tag"], "speed")
+        [listed] = self.client.get("/api/jobs").json()["jobs"]
+        self.assertEqual(listed["tag"], "speed")
+        self.assertGreater(listed["rev"], job["rev"])  # published, so open pages show it
+        self.assertIsNone(self.set_tag(job["id"], {"tag": None})["tag"])
+        self.assertIsNone(self.start(None)["tag"])
+
+    def test_a_tag_is_one_line_of_1_to_60_characters(self):
+        job = self.start("x" * 60)
+        self.wait(job["id"])
+        for tag in ("", "  ", "x" * 61, "two\nlines", "two\u2028lines", "a\tb", "a\x00b", "\u200b"):
+            with self.subTest(tag=tag):
+                self.assertEqual(list(self.start(tag, status=422)["errors"]), ["tag"])
+                self.assertEqual(list(self.set_tag(job["id"], {"tag": tag}, status=422)["errors"]), ["tag"])
+        for body in ({}, {"tag": 5}):  # a body without the key must not remove the tag
+            self.set_tag(job["id"], body, status=422)
+        for path in ("/api/jobs", f"/api/jobs/{job['id']}"):
+            body = json.dumps({"kind": "benchmark", "request": self.BENCHMARK, "tag": "\ud800"})
+            response = self.client.request("POST" if path == "/api/jobs" else "PATCH", path, content=body, headers={"content-type": "application/json"})
+            self.assertEqual(response.status_code, 422, response.text)
+        [listed] = self.client.get("/api/jobs").json()["jobs"]
+        self.assertEqual(listed["tag"], "x" * 60)
+
+    def test_only_a_benchmark_can_have_a_tag(self):
+        solve = {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"}
+        source = self.start(None)
+        self.wait(source["id"])
+        for kind, request in (("solve", solve), ("generate", {"problem": "n_queens", "params": {"size": 4}}), ("export", {"jobs": [source["id"]]})):
+            with self.subTest(kind=kind):
+                self.assertEqual(list(self.start("a", request, kind, status=422)["errors"]), ["tag"])
+        self.assertEqual(len(self.client.get("/api/jobs").json()["jobs"]), 1)
+
+        job = self.start(None, solve, "solve")
+        self.wait(job["id"])
+        for tag in ("a", None):
+            self.assertEqual(list(self.set_tag(job["id"], {"tag": tag}, status=422)["errors"]), ["tag"])
+        self.assertIsNone(self.client.get(f"/api/jobs/{job['id']}").json()["tag"])
+
+    def test_the_tag_of_a_running_benchmark_is_a_409_and_of_an_unknown_one_a_404(self):
+        slow = self.start("a", {"problems": ["n_queens"], "segments": [{"size": 60}], "solvers": ["dpll"]})
+        self.set_tag(slow["id"], {"tag": "b"}, status=409)
+        self.set_tag(slow["id"], {"tag": None}, status=409)
+        self.client.post(f"/api/jobs/{slow['id']}/cancel")
+        self.assertEqual(self.wait(slow["id"])["tag"], "a")
+        self.set_tag(99, {"tag": "b"}, status=404)
+
+    def test_a_tag_that_the_database_cannot_save_says_why(self):
+        job = self.start("a")
+        self.wait(job["id"])
+        for reason, status in (("database or disk is full", 507), ("database is locked", 500)):
+            with mock.patch.object(self.client.app.state.manager.store, "update_job", side_effect=sqlite3.OperationalError(reason)):
+                self.assertIn(reason, self.set_tag(job["id"], {"tag": "b"}, status=status)["detail"])
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}").json()["tag"], "a")
+
+    def test_a_start_that_would_mix_interpreters_names_the_tag_and_its_interpreter(self):
+        self.pretend_pypy_is_available()
+        self.wait(self.start("encodings")["id"])
+
+        message = self.start("encodings", {**self.BENCHMARK, "interpreter": "pypy"}, status=422)["errors"]["tag"]
+
+        self.assertIn('"encodings"', message)
+        self.assertIn("Python", message)
+        self.assertEqual(len(self.client.get("/api/jobs").json()["jobs"]), 1)
+
+    def test_a_tag_changes_no_request_no_row_and_no_export(self):
+        plain, tagged = self.start(None), self.start("a")
+        details = [self.wait(job["id"]) for job in (plain, tagged)]
+        self.assertEqual(details[0]["request"], details[1]["request"])
+
+        def runs(job):
+            text = self.client.get(f"/api/jobs/{job['id']}/export.csv").text
+            measured = ("benchmark", "started_at")
+            return [
+                {name: value for name, value in row.items() if name not in measured and not re.search("seconds|elapsed|time|_mb|per_", name)}
+                for row in csv.DictReader(io.StringIO(text))
+            ]
+
+        self.assertEqual(len(runs(plain)), 4)
+        self.assertEqual(runs(plain), runs(tagged))
+
+        export = self.submit("export", {"jobs": [tagged["id"]], "files": []})
+        self.wait(export["id"])
+        archive = self.client.get(f"/api/jobs/{export['id']}/files/export.zip").content
+        with zipfile.ZipFile(io.BytesIO(archive)) as unpacked:
+            self.assertNotIn("tag", json.loads(unpacked.read("manifest.json"))["benchmarks"][0])
+        self.set_tag(tagged["id"], {"tag": "b"})
+        # The same export is found again: its fingerprint holds no tag.
+        self.assertEqual(self.submit("export", {"jobs": [tagged["id"]], "files": []})["id"], export["id"])
+        self.assertIs(self.client.get(f"/api/jobs/{export['id']}").json()["outdated"], False)
 
 
 def by_file(estimate):
@@ -2286,6 +2398,7 @@ class PersistenceTests(unittest.TestCase):
             with local_client(settings) as client:
                 jobs = client.get("/api/jobs").json()["jobs"]
                 self.assertEqual([job["title"] for job in jobs], ["from an old version"])
+                self.assertIsNone(jobs[0]["tag"])
                 self.assertIsNone(client.get(f"/api/jobs/{jobs[0]['id']}").json()["environment"])
 
                 # The added column holds the environment of a new job across a restart.

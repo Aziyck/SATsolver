@@ -21,6 +21,7 @@ function summary(partial: Partial<JobSummary>): JobSummary {
     problems: [],
     solver: null,
     interpreter: null,
+    tag: null,
     result_status: null,
     verified: null,
     elapsed: null,

@@ -36,7 +36,7 @@ const manifest: ManifestImport = {
 const createdJob: JobSummary = {
   id: 9, rev: 1, label: "J9", kind: "benchmark", title: "Started job", status: "queued", created_at: "2026-12-10T10:00:00+00:00",
   started_at: null, finished_at: null, progress: { current: 0, total: 0, message: "" }, row_count: 0, problems: ["n_queens"], solver: null,
-  interpreter: null, result_status: null, verified: null, elapsed: null, error: null, export: null, outdated: false,
+  interpreter: null, tag: null, result_status: null, verified: null, elapsed: null, error: null, export: null, outdated: false,
 };
 
 const testCatalog = catalog({

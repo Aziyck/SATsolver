@@ -115,8 +115,11 @@ sequenceDiagram
    Only after that does it create the in-memory `Job` and list it in
    `JobManager.jobs`, so no other thread can start the job too early.
    `reset_numbering` deletes every job folder, so it refuses while a submit
-   is on its way (`unlisted_submits`). At the end, `submit()` publishes the
-   job and calls `_schedule()`.
+   is on its way (`unlisted_submits`). A benchmark with a tag is checked
+   twice: before the insert, so a refused start uses up no job number, and
+   again under the lock that lists the job. The second check settles two
+   starts at the same moment. At the end, `submit()` publishes the job and
+   calls `_schedule()`.
 4. If fewer than `WIZSAT_MAX_JOBS` jobs are running, `_start()` creates the
    job folder and a queue, and spawns the job process. It sets the status to
    `running` and starts the reader thread, which waits on the queue.
@@ -690,7 +693,7 @@ Several threads in the server use the same `Job` objects:
   endpoints (create, `GET /api/jobs/7`, cancel, skip), and it publishes the
   throttled summaries.
 - The pool threads. They run the slow endpoints (validation, reading rows,
-  delete, clear) through `run_in_threadpool`, by default up to 40 at the
+  delete, clear, a tag change) through `run_in_threadpool`, by default up to 40 at the
   same time.
 - One reader thread for each running job, which applies the events of that
   job.
@@ -977,7 +980,9 @@ The store makes the tables with `CREATE TABLE IF NOT EXISTS`, which leaves a
 table from an older version as it is. A column added later is listed only
 in `ADDED_COLUMNS` in `store.py`, not in `CREATE TABLE`. It is also in
 `COLUMNS`, the list of columns that the store may write. When the store
-opens the file, it adds each missing column with `ALTER TABLE`.
+opens the file, it adds each missing column with `ALTER TABLE`. When the
+disk is full or another program locks the database, the store logs the error,
+the server starts without the column, and the next start tries again.
 
 A new database takes the same path. So the migration runs on every start,
 and it cannot drift from the schema of a new file. The jobs of the older

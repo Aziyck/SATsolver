@@ -176,13 +176,15 @@ it in step 4. When that is too big for one session, fix what the item names
 and file one issue that lists all the places that are left. Hold the cause
 against the filing bar once, not once for each place. A hit of the search with
 another cause is left alone. A hit that an open issue names is that issue's:
-leave it when another session claimed it, else claim it and add its `Fixes #N`
-line. Keep the search command and what you did with
+claim it and add its `Fixes #N` line only when it can start (step 1) and is no
+harder than this skill takes, else leave it and name it in the report. When a
+place is in a hard trigger file, `/do-item` stops and names `/do-item-hard`, as
+step 4 does. Keep the search command and what you did with
 each hit, for the pull request.
 
 **Done when** you can point at the lines that produce the symptom, and each
-hit of the search is in the loop, in the filed issue, or named with its other
-cause. A plan task skips this step.
+hit of the search is in the loop, in the filed issue, left to the open
+issue that names it, or named with its other cause. A plan task skips this step.
 
 ## 4. Build
 
@@ -247,7 +249,9 @@ baseline, the tests pass and the conflicts column matches it.
    a `nit` too, file a holding one outside this item that clears the filing bar as a new finding, and
    list the rest with the reason for `write-pr`. A `pre_existing` finding is
    outside this item, also in a changed file, unless this change made it
-   worse. The reviewer puts findings about files
+   worse. A finding with the item's cause (step 3) belongs to the item, also
+   when it is `pre_existing` or under `Outside this change`: fix it here, or add
+   it to the one issue that lists the places left. The reviewer puts findings about files
    the diff does not change under `Outside this change`. Fix one there that
    this item's change caused, such as a caller it broke. File the others
    that hold and clear the filing bar through the `to-issues` skill, each as a standalone issue that

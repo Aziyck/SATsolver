@@ -162,7 +162,7 @@ in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
   item when it clears the
   [filing bar](docs/plans/README.md#statuses-and-closing-an-item), not an extra
   edit. A related follow-up joins the pull request only after the owner's yes,
-  as that section says.
+  as that section says. A place with the item's cause is part of the item.
 - **Decisions** that are hard to reverse or were chosen over a real
   alternative get an ADR ([`docs/adr/`](docs/adr/README.md)).
 

@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'return ordered\[len\(ordered\) // 2\]'
+pattern: 'return None\s+ordered = sorted\(values\)\s+return ordered\[len\(ordered\) // 2\]'
 target: {source: file, path: stats.py}
 ---

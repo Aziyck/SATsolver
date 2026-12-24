@@ -38,6 +38,8 @@ class SameCauseRuleTests(unittest.TestCase):
                 "one issue that lists",
                 "not once for each place",
                 "another cause",
+                "belongs to the item",
+                "stops and names",
             ):
                 self.assertTrue(phrase in body, f"{path} lacks {phrase!r}")
 

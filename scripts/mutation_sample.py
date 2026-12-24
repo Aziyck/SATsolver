@@ -44,6 +44,10 @@ The `drop` mutants of `--since` show such a condition; the default mode does not
 make them, so that its samples stay comparable with older ones. A condition that
 is itself a group, such as `(b or c)`, is dropped when all its lines changed.
 
+A `killed` line ends with the name of the test that failed, after `<-`. A test
+can also fail by chance or from too much load: check that the named test is
+about the changed line.
+
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
 reported. A run ends at the first test that fails. Tests that already fail on
@@ -266,8 +270,50 @@ def path_in_copy(tree, entry):
     return entry
 
 
+# `python -m unittest`, which also writes the name of the first failed test to a file. It asks the result
+# object: the text of the report can hold other names, from a failure message or from a clean-up that failed.
+RUN_TESTS = """
+import os, sys, unittest
+
+sys.path[0] = os.getcwd()  # as with -m: a test that changes folder must not change what it imports
+record = sys.argv.pop(1)
+
+
+def note(test):
+    if not os.path.exists(record):
+        with open(record, "w", encoding="utf-8", errors="backslashreplace") as file:
+            file.write(str(test)[:200])
+
+
+class Result(unittest.TextTestResult):
+    def addError(self, test, err):
+        note(test)
+        super().addError(test, err)
+
+    def addFailure(self, test, err):
+        note(test)
+        super().addFailure(test, err)
+
+    def addSubTest(self, test, subtest, err):
+        if err is not None:
+            note(subtest)
+        super().addSubTest(test, subtest, err)
+
+    def addUnexpectedSuccess(self, test):
+        note(test)
+        super().addUnexpectedSuccess(test)
+
+
+class Runner(unittest.TextTestRunner):
+    resultclass = Result
+
+
+unittest.main(module=None, argv=["python -m unittest", *sys.argv[1:]], testRunner=Runner)
+"""
+
+
 def tests_fail(tree, test_modules, timeout):
-    """Run the tests in the copy: "failed", "timeout", or None when they all pass."""
+    """Run the tests in the copy: the name of the failed test, "timeout", or None when they all pass."""
 
     exit_if_stopped()  # a worker may have taken this mutant after the signal
     # Python reuses compiled code for a file with the same size and modification second, so a
@@ -279,8 +325,25 @@ def tests_fail(tree, test_modules, timeout):
     # copy when no entry asks for it would hide a mutant that breaks how a program finds the repository.
     inherited = filter(None, env.get("PYTHONPATH", "").split(os.pathsep))
     env["PYTHONPATH"] = os.pathsep.join([str(tree / "tests"), *(path_in_copy(tree, entry) for entry in inherited)])
-    command = [sys.executable, "-m", "unittest"]
-    command += [*(test_modules or ["discover", "-s", "tests"]), "--failfast"]
+    # The file for the name is outside the copy of the tree. A test that outlives the run can hold its folder.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        record = Path(folder) / "failed"
+        command = [sys.executable, "-c", RUN_TESTS, str(record)]
+        command += [*(test_modules or ["discover", "-s", "tests"]), "--failfast"]
+        code, timed_out = run_process(command, tree, env, timeout)
+        exit_if_stopped()
+        if timed_out:
+            return "timeout"
+        if not code:
+            return None
+        if record.exists():
+            return record.read_text(encoding="utf-8")
+        return f"no failed test recorded (exit code {code})"
+
+
+def run_process(command, tree, env, timeout):
+    """Run the command: its exit code, and whether it reached the timeout."""
+
     # A session of their own puts the tests and all their children in one process group. Without pipes, a
     # child that outlives its test cannot hold the run until the timeout, which would count as killed.
     process = subprocess.Popen(command, cwd=tree, env=env, start_new_session=True,
@@ -292,11 +355,10 @@ def tests_fail(tree, test_modules, timeout):
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(0.1)
             timed_out = process.returncode is None and time.monotonic() > deadline
-        failed = process.returncode != 0  # before stop_all, which ends a process that still runs
+        code = process.returncode  # before stop_all, which ends a process that still runs
     finally:
         stop_all(process)
-    exit_if_stopped()
-    return "timeout" if timed_out else "failed" if failed else None
+    return code, timed_out
 
 
 def stop_all(process):
@@ -344,7 +406,7 @@ def require_passing(tree, test_modules, timeout):
         sys.exit(f"The tests did not end within {timeout} seconds on the unchanged source ({named}): "
                  "give a longer --timeout or fewer --workers.")
     if outcome:
-        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first. "
+        sys.exit(f"The tests fail on the unchanged source ({named}): {outcome}. Fix them first. "
                  "When they pass on their own, give fewer --workers.")
 
 
@@ -449,6 +511,8 @@ def sample(tree, args):
             text = sources[path].split("\n")[line - 1].strip()[:90]  # splitlines() also splits at a form feed
             if site[0] == "drop":  # a line can hold several conditions
                 text = f"`{site[3][3][:60]}` from: {text}"
+            if outcome and outcome != "timeout":
+                text = f"{text}  <- {outcome}"
             print(f"{label} {path.relative_to(tree)}:{line} {site[0]:8} {text}", flush=True)
 
     total = len(outcomes)

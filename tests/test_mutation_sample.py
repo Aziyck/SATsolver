@@ -118,10 +118,56 @@ class MutantResultTest(unittest.TestCase):
                 with self.subTest(tests):
                     outcome = script.run_mutant(root, target, site, tests, 60)
                     self.assertFalse((root / "later").exists(), "a test ran after the one that failed")
-                    self.assertEqual(outcome, "failed")
+                    self.assertRegex(outcome, r"^test_same \(")
 
             self.assertFalse(script.tests_fail(root, [], 60))
             self.assertTrue((root / "later").exists(), "without a failure, every test runs")
+
+
+# Its failure message holds the report of another run, and a clean-up step then fails too.
+NOISY_TEST = """\
+import unittest
+
+import mutant_target
+
+
+class NoisyTest(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        raise ValueError("the clean-up fails too")
+
+    def test_noisy(self):
+        if not mutant_target.same(1, 2):
+            raise ValueError("=" * 70 + "\\nFAIL: test_of_another_run (x.Y)")
+"""
+
+
+class FailedTestNameTest(unittest.TestCase):
+    def outcome(self, test):
+        script = load_script()
+        with tempfile.TemporaryDirectory() as folder:
+            return script.tests_fail(make_root(folder, test_target=test), ["tests.test_target"], 60)
+
+    def test_the_name_is_that_of_the_test_and_not_of_a_report_or_a_clean_up(self):
+        # Python 3.10 does not repeat the name of the method in the brackets.
+        self.assertRegex(self.outcome(NOISY_TEST), r"^test_noisy \(tests\.test_target\.NoisyTest")
+
+    def test_a_run_that_ends_without_a_report_says_so(self):
+        self.assertEqual(self.outcome("import os\nos._exit(3)\n"), "no failed test recorded (exit code 3)")
+
+    def test_the_line_of_a_killed_mutant_names_the_test(self):
+        script = load_script()
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, test_target=TEST)
+            argv = ["mutation_sample.py", "mutant_target.py"]
+            with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(output):
+                script.main()
+
+        killed = [line for line in output.getvalue().splitlines() if line.startswith("killed")]
+        self.assertEqual(len(killed), 1, output.getvalue())
+        self.assertRegex(killed[0], r"return a == b  <- test_same \(tests\.test_target\.SameTest")
 
 
 # Leaves a file behind when it runs.
@@ -189,6 +235,7 @@ class UnchangedSourceTest(unittest.TestCase):
                 script.main()
 
         self.assertIn("fail on the unchanged source", str(stop.exception.code))
+        self.assertRegex(str(stop.exception.code), r"test_fails \([\w.]*FailingTest")
         self.assertNotIn("killed", output.getvalue())
 
     def test_a_timeout_on_the_unchanged_source_is_not_called_a_failed_test(self):
@@ -572,7 +619,7 @@ class WorkingTreeTest(unittest.TestCase):
 
         output = self.run_to_end(root)
 
-        self.assertRegex(output, r"killed +mutant_target\.py:3 compare +return a == b\n")
+        self.assertRegex(output, r"killed +mutant_target\.py:3 compare +return a == b  <- test_same ")
 
 
 class CopyTest(unittest.TestCase):

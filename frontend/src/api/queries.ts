@@ -1,8 +1,19 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { api, ApiError } from "./client";
 import { useLive } from "./live";
 import type { JobKind, ProblemSpec, SolverSpec, StatSpec } from "./types";
+
+export function createQueryClient(): QueryClient {
+  // The server is usually on this machine: a browser that reports "offline" can still reach it (#758).
+  // "always" turns refetchOnReconnect off; it stays on for a server on another computer (--host).
+  return new QueryClient({
+    defaultOptions: {
+      queries: { networkMode: "always", refetchOnReconnect: true, refetchOnWindowFocus: false, retry: 1 },
+      mutations: { networkMode: "always" },
+    },
+  });
+}
 
 export function useCatalog() {
   return useQuery({ queryKey: ["catalog"], queryFn: api.catalog, staleTime: Infinity });

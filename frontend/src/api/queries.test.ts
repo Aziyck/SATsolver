@@ -1,8 +1,8 @@
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./client";
 import { applyEvents, useLive, watchQueryCache } from "./live";
-import { jobOptions, rowsOptions } from "./queries";
+import { createQueryClient, jobOptions, rowsOptions } from "./queries";
 import type { BenchmarkRow } from "./types";
 
 type RowsReply = Awaited<ReturnType<typeof api.rows>>;
@@ -26,6 +26,42 @@ describe("rowsOptions", () => {
     await fetched;
 
     expect(client.getQueryData<RowsReply>(["rows", 7])?.rows.map((item) => item.index)).toEqual([0, 1, 2]);
+  });
+});
+
+describe("the app's query client", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  // #758: the server is on this machine, so "offline" must not pause a request.
+  it("runs a query and a mutation while the browser is offline", async () => {
+    onlineManager.setOnline(false);
+    const client = createQueryClient();
+    const query = vi.fn().mockResolvedValue(1);
+    const mutation = vi.fn().mockResolvedValue(1);
+
+    void client.prefetchQuery({ queryKey: ["any"], queryFn: query });
+    void client.getMutationCache().build(client, { mutationFn: mutation }).execute(undefined);
+
+    await vi.waitFor(() => {
+      expect(query).toHaveBeenCalled();
+      expect(mutation).toHaveBeenCalled();
+    });
+  });
+
+  // With --host the server is on another computer, so a query that failed must run again.
+  it("refetches a mounted query when the browser comes back online", async () => {
+    const client = createQueryClient();
+    client.mount();
+    const query = vi.fn().mockResolvedValue(1);
+    const unsubscribe = new QueryObserver(client, { queryKey: ["any"], queryFn: query }).subscribe(() => {});
+    await vi.waitFor(() => expect(client.getQueryData(["any"])).toBe(1));
+
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+
+    await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    unsubscribe();
+    client.unmount();
   });
 });
 

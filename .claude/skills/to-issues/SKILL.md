@@ -61,7 +61,7 @@ design promises is left without an issue.
 
 Then add the plan's **closing task**, `<PREFIX>-<n>. Close the plan`, with
 the next free number. It is the last task of every plan
-([`docs/plans/README.md`](../../../docs/plans/README.md), "Closing a plan"),
+([`docs/plans/CLOSING.md`](../../../docs/plans/CLOSING.md)),
 rated hard: it reviews the whole plan at level `high`. Its draft:
 
 ```markdown
@@ -73,7 +73,7 @@ blocked_by: [every other task of the plan]
 ---
 **What.** Review the whole of plan `<name>`, file what the review finds, and
 close the plan. Follow "Closing a plan" in
-https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
+https://github.com/<owner>/<repo>/blob/main/docs/plans/CLOSING.md.
 
 **Rated hard.** Plan closing: the review runs at level `high`.
 
@@ -106,7 +106,7 @@ blocked_by: [every other issue of the audit]
 ---
 **What.** Review the whole of the <date> audit, file what the review finds, and
 close the audit. Follow "Closing a plan" and "Closing an audit" in
-https://github.com/<owner>/<repo>/blob/main/docs/plans/README.md.
+https://github.com/<owner>/<repo>/blob/main/docs/plans/CLOSING.md.
 
 **Rated hard.** Plan closing: the review runs at level `high`.
 

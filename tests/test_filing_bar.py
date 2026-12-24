@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 class FilingBarTests(unittest.TestCase):
     def test_each_place_that_files_a_finding_names_the_bar(self):
         for path, times in (
-            ("docs/plans/README.md", 5),
+            ("docs/plans/README.md", 2),
+            ("docs/plans/CLOSING.md", 3),
             ("AGENTS.md", 1),
             (".claude/skills/do-item/SKILL.md", 3),
             (".claude/skills/to-issues/SKILL.md", 3),

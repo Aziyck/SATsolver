@@ -197,11 +197,13 @@ task skips this step.
   settle (above); an action that can lose data or cannot be undone; anything
   security-sensitive; something a plan's Non-goals exclude; or a design that
   turns out not to work (say what you found).
-- Stay inside the item. Each other problem you meet, file now as a **new
-  finding** and carry on: through the `to-issues` skill, a standalone
-  `type: fix` issue whose body says `Found while #N`. It goes into the pull
-  request body and the report to the owner; the fix waits for its own
-  session.
+- Stay inside the item. Hold each other problem you meet against the
+  **filing bar** (`docs/plans/README.md`, "Statuses and closing an item").
+  One that clears it, file now as a **new finding** and carry on: through the
+  `to-issues` skill, a standalone `type: fix` issue whose body says
+  `Found while #N`. It goes into the pull request body and the report to the
+  owner; the fix waits for its own session. One below it is a line under
+  `## Known gaps`.
 
 **Done when** the loop is green: every test from step 2 passes, and for a
 baseline, the tests pass and the conflicts column matches it.
@@ -226,13 +228,13 @@ baseline, the tests pass and the conflicts column matches it.
    and wait for the findings. For a closing task, send `reviewer` the base commit and
    paths of the plan or audit too (`docs/plans/README.md`, "Closing a plan" or
    "Closing an audit"), so it reviews the whole change. Check each finding against the code: fix the ones that hold,
-   a `nit` too, file a holding one outside this item as a new finding, and
+   a `nit` too, file a holding one outside this item that clears the filing bar as a new finding, and
    list the rest with the reason for `write-pr`. A `pre_existing` finding is
    outside this item, also in a changed file, unless this change made it
    worse. The reviewer puts findings about files
    the diff does not change under `Outside this change`. Fix one there that
    this item's change caused, such as a caller it broke. File the others
-   that hold through the `to-issues` skill, each as a standalone issue that
+   that hold and clear the filing bar through the `to-issues` skill, each as a standalone issue that
    says `Found while #N`. A reply with a `Review tool fault` heading is not a
    full review: the `code-review` skill reviewed other files than the
    changed ones (#553). File a `type: fix` issue about the reviewer through

@@ -21,7 +21,8 @@ The item's fields, as the file format has them today; leave out a field
 with nothing to say:
 
 - `Problem` (a finding) or `What` (a task): what is wrong or missing, with
-  the case that shows it.
+  the case that shows it. A finding that a session files also says how it clears
+  the filing bar.
 - `Fix` or `How`: the smallest change that works.
 - `Worth it when`: the bar for a speed or memory item, set before measuring.
 - `Done when`: behaviour that can be observed and tested.
@@ -105,7 +106,7 @@ and it has no `needs-decision` or `in progress` label.
   when all its children share one.
 - The **closing task** of a plan or an audit is blocked by every other
   sub-issue of the parent; no other one is blocked by it.
-- A finding met while working is a standalone `type: fix` issue with
+- A finding met while working that clears the filing bar is a standalone `type: fix` issue with
   `Found while #N`. It becomes a sub-issue of a plan or an audit only when
   that cannot finish without it, and then it also blocks the task it holds up.
 

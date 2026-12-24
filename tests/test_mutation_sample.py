@@ -381,6 +381,8 @@ class WorkingTreeTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows: a killed test leaves its temporary folder")
     def test_an_error_in_one_worker_stops_the_tests_of_the_other(self):
+        # A shell starts `command &` with SIGINT ignored: the waiting test would then not remove its folder.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         # The mutant of `differ` survives, and the whole suite already fails, while the mutant of `same` waits.
         fails_late = FAILING_TEST.replace("import unittest\n", "import os\nimport time\nimport unittest\nfrom pathlib import Path\n")
         fails_late = fails_late.replace("        self.fail", """\
@@ -414,6 +416,19 @@ class WorkingTreeTest(unittest.TestCase):
 
         self.assertCountEqual(two, one)
         self.assertEqual(one[-1], "7 of 14 mutants killed (50%), 7 survived")
+
+    def test_a_file_that_a_mutant_leaves_behind_does_not_kill_the_mutants_of_the_next_file(self):
+        leaves = TEST.replace("        self.assertTrue", "        if not mutant_target.same(1, 1):\n"
+                              "            open('left', 'w').close()\n        self.assertTrue")
+        fails_then = "import os\nimport unittest\n\nimport second\n\n\nclass LeftTest(unittest.TestCase):\n"
+        fails_then += "    def test_left(self):\n        self.assertFalse(os.path.exists('left'), second)\n"
+        root = self.make_root(test_target=leaves, test_second=fails_then)
+        (root / "second.py").write_text("ON = True\n", encoding="utf-8")
+
+        output = self.run_to_end(root, "mutant_target.py", "second.py")
+
+        self.assertNotIn("killed   second.py", output)
+        self.assertIn("fail on the unchanged source (tests.test_second)", output)
 
     def test_fewer_than_one_worker_is_refused(self):
         root = self.make_root(test_target=TEST)

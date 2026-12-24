@@ -33,8 +33,8 @@ the number of places in each file and runs no test.
 `--workers 2` tests two mutants at the same time, each in its own copy of the
 tree, and prints each result when it is known. Too many workers for the machine
 make the tests slow. A slow test can go past a time limit of its own, or a run
-past `--timeout`, and both count as killed: then a mutant that no test catches
-looks like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
+past `--timeout`. Both count as killed, so a mutant that no test catches can
+look like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
 ended. It can be an endless loop, or too much load: test it again with one
 worker when in doubt.
 
@@ -47,8 +47,8 @@ is itself a group, such as `(b or c)`, is dropped when all its lines changed.
 A mutant runs only the test files that import its module, so the first pass
 is fast; every survivor is then rerun against the whole suite before it is
 reported. A run ends at the first test that fails. Tests that already fail on
-the unchanged source would count every mutant as killed, so the script runs them
-once first and stops if they do.
+the unchanged source would count every mutant as killed. So each worker runs
+them once before its first mutant of a file, and the script stops if they fail.
 Coverage cannot replace this: a function every test calls is fully covered
 even when no test checks its answer.
 
@@ -75,7 +75,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
@@ -345,7 +344,8 @@ def require_passing(tree, test_modules, timeout):
         sys.exit(f"The tests did not end within {timeout} seconds on the unchanged source ({named}): "
                  "give a longer --timeout or fewer --workers.")
     if outcome:
-        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first.")
+        sys.exit(f"The tests fail on the unchanged source ({named}): fix them first. "
+                 "When they pass on their own, give fewer --workers.")
 
 
 def run_mutant(tree, path, site, test_modules, timeout):
@@ -475,36 +475,30 @@ def try_mutants(tree, jobs, args):
     trees.put(tree)
     for number in range(2, workers + 1):  # of the first copy: the working tree can change meanwhile
         trees.put(shutil.copytree(tree, tree.with_name(str(number)), symlinks=True))
-    passing = set()  # the test modules that passed on the unchanged source; none means the whole suite
-    suite_check = threading.Lock()
+    checked = set()  # the copies whose tests passed without a mutant, for each file and for the whole suite
 
-    def check(test_modules):
-        copy = trees.get()
-        try:
+    def check(copy, file, test_modules):
+        # In each copy, because an earlier mutant can leave files behind in it that fail a test.
+        if (copy, file) not in checked:
             require_passing(copy, test_modules, args.timeout)
-        finally:
-            trees.put(copy)
+            checked.add((copy, file))
 
     def verdict(job):
         path, test_modules, site = job
         copy = trees.get()
         try:
             target = copy / path.relative_to(tree)
+            check(copy, path, test_modules)  # no test modules: the whole suite
             outcome = run_mutant(copy, target, site, test_modules, args.timeout)
             if outcome or not test_modules:
                 return outcome
-            with suite_check:  # once, and only when a mutant needs it
-                if () not in passing:
-                    require_passing(copy, (), args.timeout)
-                    passing.add(())
+            check(copy, None, ())
             return run_mutant(copy, target, site, (), args.timeout)
         finally:
             trees.put(copy)
 
     with ThreadPoolExecutor(workers) as pool:
         try:
-            for test_modules, _ in as_finished(pool, check, dict.fromkeys(modules for _, modules, _ in jobs)):
-                passing.add(test_modules)
             yield from as_finished(pool, verdict, jobs)
         except BaseException:  # also when the caller fails: leaving the pool waits for all its work
             stop_signals.append(signal.SIGTERM)

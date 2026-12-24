@@ -1,6 +1,6 @@
 ---
 name: write-plan
-description: "Write a design doc for a plan, answer the review comments on its pull request, or make its issues once it is merged. Modes: <idea> | review <PR#> | issues <name>."
+description: "Write a design doc for a plan, answer the review comments on its pull request, or make or check its issues once it is merged. Modes: <idea> | review <PR#> | issues <name>."
 argument-hint: "<idea> | review <PR#> | issues <name>"
 ---
 
@@ -16,8 +16,8 @@ Never code, and never start a task.
 The first word of the arguments picks the mode:
 
 - `review <PR#>`: read [`REVIEW.md`](REVIEW.md) and follow it.
-- `issues <name>`: step 5 below.
-- anything else is the idea of a new plan: steps 1 to 4.
+- `issues <name>`: step 7 below.
+- anything else is the idea of a new plan: steps 1 to 6.
 
 ## 1. Read
 
@@ -97,7 +97,8 @@ a pull request titled `Plan: <name>`
 Its body: one sentence on what the plan delivers, the open questions that block the
 decision (the owner closes them before the merge), and the line `Review
 with line comments, then /write-plan review with this pull request's
-number. After the merge: /write-plan issues <name>.` Stop: the merge is the
+number. After the merge, this session waits for the issues and checks them.
+When the session is gone: /write-plan issues <name>.` The merge is the
 owner's.
 
 When the permission check refuses a `gh api` call for the braces in
@@ -105,27 +106,99 @@ When the permission check refuses a `gh api` call for the braces in
 in their place (`repos/<owner>/<repo>/...`).
 
 Report the plan's path, the pull request, the closing task that will end
-its tasks, and what is still open.
+its tasks, and what is still open. Ask the owner to say `merged` if the
+session stays quiet after the merge. Then start step 5.
 
-## 5. Issues (after the merge)
+## 5. Wait for the issues (after the merge)
 
-The merge normally makes them: the "Plan issues" workflow
+The merge makes the issues: the "Plan issues" workflow
 (`.github/workflows/plan-issues.yml`) runs `to-issues` on every plan on
-`main` whose header says `Issues: none yet`. This mode is the fallback when
-that run failed or did not start.
+`main` whose header says `Issues: none yet`. This session wrote the plan, so
+it waits for them and checks them.
 
-`/write-plan issues <name>`:
+1. Wait for the merge with a background command, which costs nothing. Give it
+   the 2-hour limit, and start it again when the limit ends it:
+   `until [ "$(gh api repos/{owner}/{repo}/pulls/<PR#> --jq .state)" = closed ]; do sleep 60; done`.
+   Then read `merged_at` of the pull request: empty means closed unmerged, so
+   stop. The owner's word that the plan is merged also starts item 2.
+2. Wait in the background until no "Plan issues" run is queued, pending or in
+   progress. The merge push starts a run that only finds the plan. That run
+   starts a second one with `event=workflow_dispatch`, and the second makes
+   the issues. List the runs:
 
-1. Check out `main` and bring it up to date (`git pull --ff-only`), then
-   check the acceptance: the pull request of `plan/<name>` is merged
-   (`gh api "repos/{owner}/{repo}/pulls?state=closed&head={owner}:plan/<name>" --jq '.[] | select(.merged_at) | "#\(.number)"'`
-   prints its number) and the doc on `main` says `Issues: none yet`. Otherwise stop and say which of the two fails.
-2. Call the Skill tool for `to-issues` with `draft <name>`, and show the
+   ```bash
+   gh api -X GET repos/{owner}/{repo}/actions/workflows/plan-issues.yml/runs -f per_page=10 --jq '.workflow_runs[] | "\(.id) \(.event) \(.status) \(.created_at)"'
+   ```
+3. Take the newest `workflow_dispatch` run whose jobs include `issues (<name>)`:
+   `gh api repos/{owner}/{repo}/actions/runs/<run id>/jobs --jq '.jobs[] | "\(.conclusion) \(.name)"'`.
+   A run from before the merge can be the one. With no such run, and no
+   unfinished run 10 minutes after the merge, say so and offer step 7.
+4. `find`, `issues (<name>)` and `header (<name>)` passed. Name a failed job of
+   another plan in the report; it does not hold back this one.
+5. After `git fetch origin main`, the header in
+   `git show origin/main:docs/plans/<name>.md` names the parent: `Issues: #N`.
+
+When a job of this plan failed or the header still says `none yet`, name the
+job, do not say that the issues are ready, and offer step 7.
+
+**Done when** items 4 and 5 hold, or the owner knows which one does not.
+
+## 6. Check the issues
+
+No other step checks what `to-issues` made. Check out `main` and run
+`git pull --ff-only`. Read the plan, "Difficulty" in `docs/plans/README.md`,
+and each task of the parent
+(`gh api --paginate repos/{owner}/{repo}/issues/<parent>/sub_issues`) with its
+`dependencies/blocked_by`. Compare the text of each issue with them, not with
+your memory of the discussion:
+
+- **Coverage:** every MUST, SHOULD, failure path and quality target is in the
+  "Done when" of a task. List each one with the number of its issue. A closed
+  issue covers it only when its `state_reason` is `completed`.
+- **Labels:** one `difficulty:`, `area:` and `type:` label. Hold the files
+  that the task changes against the hard triggers.
+- **Dependencies:** a task that needs the output of another has it in
+  `blocked_by`. The closing task has every other task.
+- **The code:** with Grep and Read, look up the files, functions and behaviour
+  that the issue names. A file that the task creates is fine. A check in a
+  "Done when" runs the code that it checks. The task names each part of the
+  app that its goal changes.
+
+Fix a clear mistake in the issue itself and report each one (`gh api -X PATCH`
+for the body; the label calls of "re-rate" in `do-item`; the dependency call
+in [`ISSUE-FORMAT.md`](../to-issues/ISSUE-FORMAT.md), and to remove a wrong
+one `gh api -X DELETE repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by/<blocker id>`).
+A change of scope, or of how the tasks are cut, is the owner's: the session
+asks the owner, with a recommendation. So the check creates no issue. Leave a
+closed or `in progress` issue as it is, and report its mistakes.
+
+**Done when** each requirement of the Coverage list has an issue or a question
+to the owner, each name in each open issue is looked up, and the report lists
+each fix.
+
+## 7. `/write-plan issues <name>`
+
+For a planning session that is gone, and the fallback when the run failed or
+did not start.
+
+1. While a "Plan issues" run is queued, pending or in progress, wait for it
+   (step 5, item 2): it can write the header meanwhile.
+2. Check out `main`, run `git pull --ff-only` and read `docs/plans/<name>.md`.
+   A plan that is not there is not accepted: stop and say so. Then, by its
+   header and the open issues:
+   - **`Issues: #N`:** do step 6 and nothing else. The issues exist.
+   - **`none yet`, and an issue `Plan: <name>` exists:** draft nothing, since a
+     new draft can word a title differently and double a task. Run
+     `python scripts/plan_header.py <owner>/<repo> <name>`, commit its change
+     as `to-issues` step 6 does, then do step 6. When the script refuses, the
+     set of issues is incomplete: show the owner why, and ask.
+   - **`none yet`, and no such issue:** go on.
+3. Call the Skill tool for `to-issues` with `draft <name>`, and show the
    owner its report.
-3. When the owner says to go ahead, call `to-issues` with `<name>`. It
+4. When the owner says to go ahead, call `to-issues` with `<name>`. It
    creates the issues and writes the parent link into the doc's header.
+5. Do step 6.
 
-**Done when** `to-issues` reports the parent issue and the header says
-`Issues: #<parent>`.
+**Done when** step 6 is done and the header says `Issues: #<parent>`.
 The next step is the owner's: `/clear`, then `/do-item <plan name>` or
 `/do-item #<first task>`.

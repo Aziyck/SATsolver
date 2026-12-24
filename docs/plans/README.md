@@ -69,8 +69,10 @@ alike.
 
 An accepted plan whose header says `Issues: none yet` gets its issues when
 it reaches `main`: the "Plan issues" workflow runs `to-issues` on it, and a
-second job without AI commits the header change. When that run fails (its log
-says why), `/write-plan issues <name>` does the same by hand.
+second job without AI commits the header change. The Claude Code session that wrote the
+plan waits for the run and checks the issues against the plan and the code.
+When that run fails (its log says why), or that session is gone,
+`/write-plan issues <name>` does the same by hand.
 
 To list the open issues:
 `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'`.

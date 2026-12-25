@@ -78,7 +78,8 @@ make the earlier reviews good (#554).
 
 Every issue has one `difficulty:`, one `area:` and one `type:` label. A parent
 issue has the `plan` label instead (see "Dependencies and parents"). An idea
-issue has only the `idea` label (see "Idea issues").
+issue has only the `idea` label (see "Idea issues"). The `Retro log` issue has
+only `area: workflow`: `/retro` writes its notes there, and nobody works on it.
 
 | Label | Means |
 |---|---|

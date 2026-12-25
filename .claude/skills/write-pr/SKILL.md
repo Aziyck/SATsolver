@@ -47,7 +47,7 @@ item and a few words that cover them all. Style: `AGENTS.md`, "Conventions".
 Omit a section that would be empty.
 
 An **easy** item gets the opening line, `## Screenshots` for a visible
-change, `## Evidence`, and `## Known gaps` when a finding stays unfiled. Nothing else.
+change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothing else.
 
 1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
    line, one such line for each item of the branch (GitHub closes the issue
@@ -99,9 +99,8 @@ change, `## Evidence`, and `## Known gaps` when a finding stays unfiled. Nothing
      benchmark number and thesis table moves). Say what a revert cannot undo.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
-7. `## Known gaps`: what stays wrong or untested, with the issue tracking it
-   (`#N`), or the reason why a finding is below the filing bar. A new finding filed during the work is named here, with its issue
-   number.
+7. `## Known gaps`: each finding left unfixed, in the template of
+   **Findings left unfixed** (step 4), and what else stays wrong or untested.
 
 ## 4. Hand over
 
@@ -111,8 +110,8 @@ scratchpad, for `git commit -F` and
 unchanged.
 The owner report is short: the pull request link, the door (whether a
 revert of the pull request undoes everything), the choices the
-owner may want to change, review findings left and why, findings below the filing bar, new findings filed
-(`#N`), the question about each related follow-up, and which item can start
+owner may want to change, each finding left unfixed (**Findings left unfixed**,
+below), the question about each related follow-up, and which item can start
 next. Read the open issues again just before
 you name it, with the call in "Order of work" (`docs/plans/README.md`), which
 prints the labels: another session may have claimed an item since you last
@@ -127,6 +126,21 @@ paragraph each, in this order:
 The other option: <A>, which would <what the owner would see instead>.
 If this is wrong: <cost>. To change: <file, function or constant>.
 ```
+
+**Findings left unfixed.** Write each one, from the review or met on the way,
+a `nit` too, in this form, in the report and under `## Known gaps`:
+
+```text
+- **<what the owner would notice>.** Left: <why>. To fix: <what would change, and where>.
+```
+
+`<why>` is one of:
+
+- `it does not hold: <what shows it>`: the first part is then the claim, and
+  `To fix` is left out.
+- `below the filing bar: <why no point of the filing bar applies>`
+- `filed now as #N`
+- `#N already had it`
 
 **Cost of a choice.** In a choice and in `## Rulings`, the cost is a
 number with its unit (measured, or an estimate marked as one), or what the

@@ -54,6 +54,36 @@ class WritePrSkillTests(unittest.TestCase):
             self.assertIn('changed the scope ("do #750 in this pull request too")', step, path)
             self.assertIn("said what they want in later work", step, path)
 
+    def test_each_finding_left_unfixed_has_its_reason(self):
+        # #812: the report for #810 left a finding and gave no reason.
+        for path in WRITE_PR:
+            body = words(path)
+            start = body.index("**Findings left unfixed.**")
+            template = body[start : body.index("**Cost of a choice.**")]
+            for needle in (
+                "a `nit` too",
+                "- **<what the owner would notice>.** Left: <why>. To fix: <what would change, and where>.",
+                "`it does not hold: <what shows it>`",
+                "`below the filing bar: <why no point of the filing bar applies>`",
+                "`filed now as #N`",
+                "`#N already had it`",
+                "the first part is then the claim, and `To fix` is left out",
+            ):
+                self.assertIn(needle, template, f"{path} lacks {needle!r}")
+            gaps = body[body.index("`## Known gaps`: ") : body.index("## 4. Hand over")]
+            self.assertIn("**Findings left unfixed**", gaps, path)
+            self.assertIn("what else stays wrong or untested", gaps, path)
+            report = body[body.index("The owner report is short") : body.index("**Choices the owner may want")]
+            self.assertIn("**Findings left unfixed**", report, path)
+        for path, step in (
+            (".claude/skills/do-item/SKILL.md", "## 5. Verify"),
+            (".agents/skills/do-item/references/workflow.md", "## Review and verify"),
+        ):
+            body = words(path)
+            self.assertIn("**Findings left unfixed**", body[body.index(step) :], path)
+        # Codex files an issue only after the owner's yes, so it has no number yet.
+        self.assertIn("`drafted, waits for your yes to file it`", words(WRITE_PR[1]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -247,7 +247,8 @@ baseline, the tests pass and the conflicts column matches it.
    paths of the plan or audit too (`docs/plans/CLOSING.md`), so it reviews the
    whole change. Check each finding against the code: fix the ones that hold,
    a `nit` too, file a holding one outside this item that clears the filing bar as a new finding, and
-   list the rest with the reason for `write-pr`. A `pre_existing` finding is
+   give each of the rest its reason, for the **Findings left unfixed** template
+   of `write-pr` step 4. A `pre_existing` finding is
    outside this item, also in a changed file, unless this change made it
    worse. A finding with the item's cause (step 3) belongs to the item, also
    when it is `pre_existing` or under `Outside this change`: fix it here, or add

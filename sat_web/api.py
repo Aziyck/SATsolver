@@ -13,15 +13,17 @@ import asyncio
 import errno
 import json
 import logging
+import logging.handlers
+import queue
 import sqlite3
 import sys
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import Any, Callable, Collection, Iterable, Literal, Sequence
+from typing import Any, Callable, Collection, Iterable, Iterator, Literal, Sequence
 from urllib.parse import urlsplit
 
 from anyio import create_task_group
@@ -716,6 +718,29 @@ def catalog() -> dict[str, Any]:
 # App
 # ---------------------------------------------------------------------------
 
+@contextmanager
+def console_writer() -> Iterator[None]:
+    """Write what the server (`sat_web`) logs to the console on a thread of its own.
+
+    A console can stop taking output for as long as it likes: on Windows, while text in it is selected.
+    A thread that wrote to it then waited, often with a lock that every page and job needs (#516).
+    The end waits until every line is written.
+    """
+
+    lines: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    handler = logging.handlers.QueueHandler(lines)
+    # lastResort is what writes these lines with no handler set: warnings and errors, as plain text, to stderr.
+    writer = logging.handlers.QueueListener(lines, *filter(None, [logging.lastResort]))
+    server_log = logging.getLogger("sat_web")
+    writer.start()
+    server_log.addHandler(handler)
+    try:
+        yield
+    finally:
+        server_log.removeHandler(handler)
+        writer.stop()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
 
@@ -724,7 +749,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.ensure_dirs()
         # One server per data folder: a second one would mark this one's running jobs as
         # interrupted. Taken before the database is opened, held until the server stops (#498).
-        with holding(settings.data_dir, settings.address):
+        with console_writer(), holding(settings.data_dir, settings.address):
             # The catalog runs the PyPy probe (find_pypy, up to a few seconds): once, here, so the
             # first page load does not wait for it and concurrent requests do not each start one.
             catalog_cache.update(await run_in_threadpool(catalog))

@@ -25,6 +25,8 @@ import threading
 import time
 import unittest
 import zipfile
+from concurrent.futures import Future, wait as wait_for
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -48,6 +50,7 @@ from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import MAX_SWEEP_VALUES, ParamError
+from sat_core.runtime import EVENT_ERROR, RunEvent
 from sat_web.api import CnfLineIndex, create_app, read_manifest
 from sat_web.config import Settings
 from sat_web.formula_files import write_inputs
@@ -162,6 +165,73 @@ class ApiTestCase(unittest.TestCase):
                 return job
             time.sleep(0.1)
         self.fail(f"job {job_id} did not finish")
+
+
+class BlockedConsoleTests(ApiTestCase):
+    """#516: a console that stops taking output (selected text in a Windows console) stopped every page."""
+
+    def setUp(self):
+        self.written, self.writing, self.unblock = [], threading.Event(), threading.Event()
+        case = self
+
+        class BlockedConsole(io.StringIO):
+            def write(self, text):
+                case.writing.set()
+                case.unblock.wait(30)
+                case.written.append(text)
+                return len(text)
+
+        console = mock.patch("sys.stderr", BlockedConsole())
+        console.start()
+        self.addCleanup(console.stop)
+        super().setUp()
+        self.addCleanup(self.unblock.set)
+
+    def tearDown(self):
+        self.unblock.set()  # first: the server writes its last lines before it ends
+        super().tearDown()
+
+    def in_time(self, action):
+        """The result of `action`, which must not wait for the console."""
+        result = Future()
+
+        def run():
+            try:
+                result.set_result(action())
+            except Exception as exc:  # noqa: BLE001 - raised again in the test; its traceback would wait for the console
+                result.set_exception(exc)
+
+        threading.Thread(target=run, daemon=True).start()
+        self.assertTrue(wait_for([result], timeout=5).done, "it waits for the console")
+        return result.result()
+
+    def queued_job(self):
+        manager = self.client.app.state.manager
+        manager.settings = replace(manager.settings, max_parallel_jobs=0)
+        return manager, manager.get(self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl", "options": {}})["id"])
+
+    def test_a_failed_jobs_traceback_holds_up_neither_the_job_nor_the_page(self):
+        manager, job = self.queued_job()
+        manager._transition(job, "slot_free")
+        event = RunEvent(EVENT_ERROR, "boom", payload={"traceback": "Traceback: boom\n"})
+
+        self.in_time(lambda: manager._apply(job, event))
+        self.assertTrue(self.writing.wait(5), "nothing was written to the console")
+        self.assertEqual(self.in_time(manager.summaries)[0]["status"], "failed")
+        self.assertEqual(self.in_time(lambda: self.client.get(f"/api/jobs/{job.id}")).json()["error"], "boom")
+
+        self.assertEqual(self.written, [])  # the console was blocked all the time
+        self.unblock.set()
+        self.client.__exit__(None, None, None)  # the end of the server writes the lines that wait
+        self.client.__enter__()
+        self.assertIn(f"{job.label} failed:\nTraceback: boom\n", "".join(self.written))
+
+    def test_a_stop_that_cannot_be_saved_does_not_hold_up_the_event_loop(self):
+        manager, job = self.queued_job()
+        with mock.patch.object(manager.store, "update_job", side_effect=sqlite3.OperationalError("database or disk is full")):
+            reply = self.in_time(lambda: self.client.post(f"/api/jobs/{job.id}/cancel"))
+        self.assertEqual(reply.json()["status"], "cancelled")
+        self.assertTrue(self.writing.wait(5), "nothing was written to the console")
 
 
 class CatalogTests(ApiTestCase):

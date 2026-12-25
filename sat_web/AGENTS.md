@@ -12,6 +12,9 @@ How jobs, locks and live updates work: `docs/guide/how-it-works.md` ("Jobs",
 - The reader thread applies events under `JobManager.lock` and publishes to
   the event loop with `call_soon_threadsafe`. Take snapshots for HTTP replies
   under the lock (`manager.summary(job)`, `manager.detail(job)`).
+- Code here writes to the console only through `logging`, in a logger under
+  `sat_web`. A thread of its own writes the lines (`console_writer` in
+  `sat_web/api.py`), because a blocked console would stop every page (#516).
 - Every published job summary carries a `rev` that increases by one each time.
   The frontend drops copies older than the one it has, and merges events that
   arrive while a fetch is in flight (`frontend/src/api/live.ts`).

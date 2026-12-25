@@ -88,7 +88,7 @@ describe("the catalogue of the process map", () => {
 
   it("shows the threads of plan MUST 2", () => {
     const labels = ROWS.map((r) => r.label);
-    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "Start retry timer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
+    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "Start retry timer", "console writer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
       expect(labels, wanted).toContain(wanted);
     }
   });
@@ -103,6 +103,7 @@ describe("the catalogue of the process map", () => {
       reader: "job-N",
       "start-retry-timer": "START_RETRY_SECONDS",
       lock: "JobManager",
+      "console-writer": "console_writer",
       "job-watchdog": "parent-watchdog",
       "job-mirror": "benchmark-mirror",
       "job-pool": "ProcessPoolExecutor",

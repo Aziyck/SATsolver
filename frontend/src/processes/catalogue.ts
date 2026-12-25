@@ -145,6 +145,8 @@ addProcess(
       undefined,
       { icon: "jobs", sub: "all jobs + the one lock" },
     ],
+    // No channel: every other thread of the server can add a line to its queue, and the console is not on the map.
+    ["console-writer", "console writer", "helper", "Writes the server's log lines to the console, so a console that takes no output holds up no job and no page (console_writer).", "daemon"],
   ],
 );
 
@@ -158,7 +160,7 @@ DISKS.push(
     lifetime: "kept",
     icon: "db",
     x: 420,
-    y: 380,
+    y: 426,
     w: 300,
     h: 72,
   },
@@ -172,7 +174,7 @@ DISKS.push(
     lifetime: "kept until the job is deleted",
     icon: "folder",
     x: 420,
-    y: 490,
+    y: 536,
     w: 300,
     h: 72,
   },

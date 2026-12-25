@@ -2,7 +2,7 @@
 // ids.test.ts checks that these lists match the catalogue exactly, both ways.
 
 export const PART_IDS = [
-  "browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "stop-timer", "start-retry-timer",
+  "browser", "page", "live", "cache", "server", "event-loop", "endpoint-pool", "reader", "stop-timer", "start-retry-timer", "console-writer",
   "lock", "job", "job-main", "job-writer", "job-reader-out", "job-reader-err", "job-feeder", "job-watchdog",
   "job-mirror", "job-pool", "child-job", "cj-main", "cj-lifeline", "worker-1", "w1-main", "w1-watchdog",
   "w1-writer", "w1-reader-out", "w1-reader-err", "child-1", "c1-main", "c1-lifeline", "worker-2", "w2-main",

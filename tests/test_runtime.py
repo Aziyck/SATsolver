@@ -1,6 +1,7 @@
 import contextlib
 import dataclasses
 import gc
+import itertools
 import os
 import re
 import subprocess
@@ -15,7 +16,7 @@ from sat_core.runtime import EVENT_LOG, EVENT_PROGRESS, RunEvent, RunToken
 from sat_core import solver_registry
 from sat_core.solver_registry import all_solvers, get_solver, options_summary, run_solver
 from sat_core.verify import check_assignment
-from solvers.cdcl import cdcl
+from solvers.cdcl import Clause, cdcl
 from solvers.dpll import dpll
 
 
@@ -260,6 +261,28 @@ def tracked_ids():
     return {id(obj) for obj in gc.get_objects()}
 
 
+class CollectorToken(RunToken):
+    """Looks at the collector each time a solver asks whether to stop."""
+
+    def __init__(self, clauses=(), stop_when_off=False):
+        super().__init__()
+        self.formula = {frozenset(clause) for clause in clauses}
+        self.stop_when_off = stop_when_off
+        self.enabled = []
+        self.scanned = 0
+
+    def is_cancelled(self):
+        self.enabled.append(gc.isenabled())
+        # How many input clauses, and copies the solver made of them, the collector scans now; the last look is in the search.
+        self.scanned = sum(
+            1
+            for obj in gc.get_objects()
+            if (type(obj) is Clause and not obj.learnt)
+            or (type(obj) is list and len(obj) == 3 and all(type(lit) is int for lit in obj) and frozenset(obj) in self.formula)
+        )
+        return self.stop_when_off and not gc.isenabled()
+
+
 @unittest.skipUnless(hasattr(gc, "freeze"), "gc.freeze is CPython's")
 class FrozenFormulaTests(unittest.TestCase):
     """The collector does not rescan the formula while a solver runs (F13)."""
@@ -298,6 +321,7 @@ class FrozenFormulaTests(unittest.TestCase):
         self.assertEqual(result.status, "ERROR")
         self.assertEqual(seen["scanned"], [])
         self.assertEqual(gc.get_freeze_count(), 0)
+        self.assertTrue(gc.isenabled())
 
     def test_a_freeze_made_by_the_caller_is_left_in_place(self):
         kept = [[1, 2]]
@@ -310,6 +334,51 @@ class FrozenFormulaTests(unittest.TestCase):
         # Frozen objects that die are still freed, so the count may drop; the caller's own stay frozen.
         self.assertGreater(gc.get_freeze_count(), 0)
         self.assertNotIn(id(kept[0]), tracked_ids())
+
+    # Three literals in every clause, and a search long enough to ask the token.
+    SEARCHES = {
+        "cdcl": {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3},
+        "dpll": {"variables": 100, "ratio": 4.26, "mode": "random", "seed": 1},
+        "walksat": {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3},
+        "probsat": {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3},
+    }
+
+    def test_the_collector_is_off_during_the_setup_and_skips_the_solver_s_copy_in_the_search(self):
+        # F14: a new solver that never calls search_starts() fails here.
+        self.assertEqual(set(self.SEARCHES), {spec.key for spec in all_solvers()})
+        for key, params in self.SEARCHES.items():
+            with self.subTest(solver=key), setting_unset():
+                clauses = build_problem("random_3sat", params).clauses
+                token = CollectorToken(clauses)
+                run_solver(clauses, key, cancel_token=token)
+
+                # run_solver asks once before the solver starts, then the setup, then the search.
+                self.assertEqual([on for on, _ in itertools.groupby(token.enabled)], [True, False, True])
+                # A whole copy is hundreds of clauses; a scratch list of WalkSAT can equal one by chance.
+                self.assertLess(token.scanned, 10)
+                self.assertTrue(gc.isenabled())
+                self.assertEqual(gc.get_freeze_count(), 0)
+
+    def test_a_stop_during_the_setup_turns_the_collector_on_again(self):
+        for key in self.SEARCHES:
+            with self.subTest(solver=key), setting_unset():
+                result = run_solver([[1, 2], [-1, 2]], key, cancel_token=CollectorToken(stop_when_off=True))
+
+                self.assertEqual(result.status, "CANCELLED")
+                self.assertTrue(gc.isenabled())
+                self.assertEqual(gc.get_freeze_count(), 0)
+
+    def test_a_collector_the_caller_turned_off_stays_off(self):
+        gc.disable()
+        self.addCleanup(gc.enable)
+        token = CollectorToken()
+
+        with setting_unset():
+            run_solver([[1, 2], [-1, 2]], "walksat", cancel_token=token)
+        cdcl([[1, 2], [-1, 2]])
+
+        self.assertEqual(set(token.enabled), {False})
+        self.assertFalse(gc.isenabled())
 
     def test_the_child_freezes_its_clauses_as_well(self):
         replace_child_program(self, script=FREEZE_REPORTING_CHILD)

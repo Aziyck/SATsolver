@@ -257,6 +257,40 @@ A refused call creates no job:
 If the server stops during the call, the next start can show a part of the
 benchmarks as `interrupted`, without the tag.
 
+### `POST /api/benchmarks/group/stop` -> 200
+
+Stops a tag group. The body is `{"tag": "encodings"}`. The call cancels every
+waiting benchmark of the tag and stops its running one, as
+[`POST /api/jobs/{id}/cancel`](#actions) does. No waiting benchmark of the tag
+starts in between.
+
+The answer is `{"jobs": [job summary, ...]}`, by job number. It holds the
+benchmarks of the tag that were queued, running or cancelling before the call.
+The list is empty when there were none, also for a tag that no benchmark has. A
+tag that is not valid is a 422 on `tag`.
+
+### `POST /api/benchmarks/group/rerun` -> 201
+
+Reruns every benchmark of a tag that is failed, cancelled or interrupted, in the
+order of their job numbers: all of them or none. The body is
+`{"tag": "encodings"}`. Each Rerun follows the rules of
+[`POST /api/jobs/{id}/rerun`](#actions). So the tag moves to the new benchmarks,
+and the old ones stay without a tag.
+
+The answer is `{"jobs": [job summary, ...]}` with the new benchmarks. A refused
+call creates no job and moves no tag:
+
+- 422 for a benchmark that cannot run again. The key in `errors` names the first
+  such benchmark by its label: `J5.interpreter`. The key is the label alone
+  (`J5`) when its formula file is missing or it was deleted during the call.
+- 422 on `tag` for a tag that is not valid, or without a benchmark to rerun, or
+  while a benchmark of the tag is `cancelling` (for example right after
+  `group/stop`). That one would otherwise be left out. Try again in a moment. The
+  same answer comes when one of the benchmarks lost the tag or was deleted
+  during the call, for example because of a second call at the same time.
+- 507 when the disk is full, and 500 for another database error, with the cause
+  in the message.
+
 ### `GET /api/cnf-features/{sha256}`
 
 The stored CNF features of one formula, by its CNF hash (`cnf_sha256`):
@@ -306,7 +340,8 @@ Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,
 the same tag have the same interpreter. A start that would mix two of them is
 refused with a 422 on `tag` that names the tag and its interpreter. A tag that
 no benchmark has any more is free again. The tag is changed with
-[`PATCH /api/jobs/{id}`](#actions). Rerun does not copy the tag. At most one
+[`PATCH /api/jobs/{id}`](#actions). Rerun of a finished benchmark moves
+the tag to the new one. At most one
 tagged benchmark runs at a time, whatever its tag, in the order of the job
 numbers ([The queue](how-it-works.md#the-queue)).
 
@@ -601,7 +636,7 @@ number: a live line with a number above the last line of the full log is new.
 |---|---|
 | `POST /api/jobs/{id}/cancel` | stop a queued or running job (cooperative first, forced after 3 s) |
 | `POST /api/jobs/{id}/skip` | benchmarks: mark the current run SKIPPED and continue |
-| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first; for a benchmark, every unknown key is dropped too: top-level keys, segment fields, solver entry keys and limit rule keys (`clean_benchmark_request`, the rule the manifest import uses). Rerun does not reset a choice value that a field no longer offers: such a job is refused with 422, so the search never changes without notice. A new request to `POST /api/jobs` is not cleaned: an unknown setting there is a 422 |
+| `POST /api/jobs/{id}/rerun` -> 201 | submit the same request (CNF text included; 409 when the job's formula file is missing) as a new job; solver options the solver no longer has (ProbSAT's old `noise`) are dropped first; for a benchmark, every unknown key is dropped too: top-level keys, segment fields, solver entry keys and limit rule keys (`clean_benchmark_request`, the rule the manifest import uses). Rerun does not reset a choice value that a field no longer offers: such a job is refused with 422, so the search never changes without notice. A new request to `POST /api/jobs` is not cleaned: an unknown setting there is a 422. The tag of a finished benchmark moves to the new job, and the old one stays without a tag. When the rerun is refused, the old one keeps its tag. A rerun of a benchmark that is queued, running or cancelling when the call arrives gets no tag. 422 on `tag` when the benchmark lost the tag or was deleted during the call |
 | `PATCH /api/jobs/{id}` | body `{"tag": "encodings"}` or `{"tag": null}`: set, change or remove the tag of a finished benchmark; returns the job summary. 409 while the benchmark is queued, running or cancelling. 422 on `tag` for a tag that is not valid, for another kind of job, and when the tag's benchmarks run on another interpreter ([the rules](#post-apijobs---201)). A body without `tag` is a 422 too. When the database cannot save the tag, it returns 507 on a full disk and 500 otherwise, with the reason, and the tag stays as it was |
 | `DELETE /api/jobs/{id}` -> 204 | delete a finished job and its files (409 while it runs; 404 when it is unknown or another request deleted it first). When the database refuses the delete, it returns 507 on a full disk and 500 otherwise, with the reason, and the job stays listed. On a full disk, its files are then already gone |
 | `POST /api/jobs/clear` | body `{"kinds": ["solve", ...], "ids": [1, 2, ...]}`, both optional: delete the finished jobs of those kinds, only those in `ids` when it is given; returns `{"deleted": [ids]}`. An id of an active, unknown or already deleted job is skipped. When the disk is too full to delete a job, the others still are deleted. Any other database error stops at that job. In both cases the reply names the jobs that stayed and the last error. It is a 507 when that error is a full disk, and a 500 otherwise. **Delete finished** on the Jobs page sends the ids of the finished jobs that the list shows |

@@ -401,7 +401,9 @@ benchmark and keeps the rows so far.
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
 it. The builder's **Tag** field gives one benchmark a tag. For now, only the
-API can start [a group of them](api.md#post-apibenchmarksgroup---201).
+API can start [a group of them](api.md#post-apibenchmarksgroup---201),
+[stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
+[rerun](api.md#post-apibenchmarksgrouprerun---201) its unfinished benchmarks.
 
 The page shows the tag of a queued or running benchmark, and you cannot change
 it until the benchmark ends.
@@ -492,8 +494,9 @@ benchmark: type it and press **Save tag**. To remove the tag, empty the field
 and save. When the server refuses the change, its message shows under the
 field.
 
-Header buttons: **Rerun** (same request again), **Edit as new** (open the
-request in the builder, with the same tag in the **Tag** field), **Export**, and delete. A click on **Export** shows
+Header buttons: **Rerun** (same request again; the tag, if there is one, moves
+to the new benchmark), **Edit as new** (open the request in the builder, with
+the same tag in the **Tag** field), **Export**, and delete. A click on **Export** shows
 two buttons. A second click on **Export**, or a click anywhere else on the
 page, hides them.
 

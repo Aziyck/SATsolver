@@ -169,7 +169,8 @@ tells how the page reconciles the two.
 The layer rule gives three benefits:
 
 - You can test a solver with a hand-written CNF and nothing else. A solver
-  uses only `sat_core.runtime`, for events and cancellation.
+  uses only `sat_core.runtime`, for events, cancellation and the
+  end of its setup (`search_starts()`).
 - A problem does not know which solver will run it.
 - A command-line script or a notebook can use `problems` and `sat_core`
   directly, without the server.
@@ -697,9 +698,10 @@ Several threads in the server use the same `Job` objects:
 - The event loop, which is the main thread of the server. It runs the job
   endpoints (`GET /api/jobs/7`, cancel, skip), and it publishes the
   throttled summaries.
-- The pool threads. They run the slow endpoints (validation, submit, the start
-  of a tag group, reading rows, delete, clear, a tag change) through
-  `run_in_threadpool`, by default up to 40 at the same time. A submit can outlive the shutdown of the server.
+- The pool threads. They run the slow endpoints (validation, submit, the start,
+  Stop and Rerun of a tag group, reading rows, delete, clear, a tag change)
+  through `run_in_threadpool`, by default up to 40 at the same time. A submit
+  can outlive the shutdown of the server.
   `_schedule()` then starts no worker, and the next start shows the job as
   interrupted.
 - One reader thread for each running job, which applies the events of that
@@ -782,6 +784,25 @@ records and the folders that this call made. The tag is saved last, in one
 statement for all of them. If the server stops during the call, the next start
 shows the jobs that were already saved as interrupted. They can be without
 their tag.
+
+`POST /api/benchmarks/group/stop` stops a whole tag group.
+`JobManager.stop_group()` calls `cancel()` for each active benchmark of the tag,
+under one hold of the lock. Between two of them, the reader thread of the
+running one waits for the lock. So it cannot record the end, and the queue
+cannot start the next benchmark of the tag. The database gets each cancelled
+benchmark at once. If the server dies during the call, the next start shows the
+others as interrupted, and none goes on.
+
+A Rerun of a finished tagged benchmark moves the tag to the new job. The new job
+is saved without a tag first. When it is listed, `Store.tag_jobs()` gives it the
+tag and removes the tag of the old one in one database transaction. When a write
+fails, the new job is deleted and the old one keeps its tag. The manager checks
+under the same hold of the lock that the old job still has the tag. When another
+request took it since the Rerun began, the Rerun is refused.
+
+`POST /api/benchmarks/group/rerun` does the same for every failed, cancelled or
+interrupted benchmark of a tag, all of them or none. It is also refused while a
+benchmark of the tag is `cancelling`, because that one would be left out.
 
 ### Statuses
 

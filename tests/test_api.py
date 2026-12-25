@@ -1044,6 +1044,120 @@ class GroupTests(ApiTestCase):
                 self.assertIn(reason, self.start(self.BENCHMARK, status=status)["detail"])
         self.assertEqual(self.jobs(), [])
 
+    def call(self, action, tag="a", status=200):
+        response = self.client.post(f"/api/benchmarks/group/{action}", json={"tag": tag})
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def test_stop_all_stops_the_running_benchmark_and_cancels_the_waiting_ones(self):
+        endless = {"problems": ["n_queens"], "segments": [{"size": 60}], "solvers": ["dpll"]}
+        started = self.start(endless, endless, endless)["jobs"]
+        other = self.client.post("/api/jobs", json={"kind": "benchmark", "request": self.BENCHMARK, "tag": "b"}).json()
+
+        stopped = self.call("stop", " a ")["jobs"]
+
+        self.assertEqual([(job["id"], job["status"]) for job in stopped], [(1, "cancelling"), (2, "cancelled"), (3, "cancelled")])
+        ended = [self.wait(job["id"]) for job in started]
+        self.assertEqual([(job["status"], job["tag"]) for job in ended], [("cancelled", "a")] * 3)
+        self.assertIsNotNone(ended[0]["started_at"])
+        self.assertEqual([job["started_at"] for job in ended[1:]], [None, None])
+        self.assertEqual(self.wait(other["id"])["status"], "done")  # the other tag goes on
+        self.assertEqual(self.call("stop")["jobs"], [])  # nothing is left to stop
+
+    def finish(self, *statuses, tag="a", request=None):
+        """Benchmarks of `tag` that never ran, put into these statuses. New ones stay queued."""
+
+        self.client.app.state.manager.settings.max_parallel_jobs = 0
+        jobs = self.start(*[request or self.BENCHMARK] * len(statuses), tag=tag)["jobs"]
+        for job, status in zip(jobs, statuses):
+            self.client.app.state.manager.get(job["id"]).status = status
+        return jobs
+
+    def tags(self):
+        return {job["id"]: job["tag"] for job in self.jobs()}
+
+    def test_a_rerun_moves_the_tag(self):
+        self.finish("done", "done")
+
+        response = self.client.post("/api/jobs/1/rerun")
+
+        self.assertEqual((response.status_code, response.json()["tag"]), (201, "a"))
+        self.assertEqual(self.tags(), {1: None, 2: "a", 3: "a"})
+
+    def test_a_rerun_of_an_active_benchmark_gets_no_tag_even_when_it_ends_meanwhile(self):
+        self.finish("queued")
+        manager = self.client.app.state.manager
+        full_request = manager.full_request
+
+        def end_first(job):
+            job.status = "done"
+            return full_request(job)
+
+        for status in ("queued", "running", "cancelling"):
+            manager.get(1).status = status
+            with mock.patch.object(manager, "full_request", side_effect=end_first):
+                self.assertIsNone(self.client.post("/api/jobs/1/rerun").json()["tag"])
+        self.assertEqual(self.tags(), {1: "a", 2: None, 3: None, 4: None})
+
+    def test_a_refused_rerun_leaves_the_tag(self):
+        self.finish("done")
+        # A saved benchmark whose solver is gone: the validation refuses it.
+        self.client.app.state.manager.store.update_job(1, request={**self.BENCHMARK, "solvers": ["gone"]})
+
+        response = self.client.post("/api/jobs/1/rerun")
+
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(self.tags(), {1: "a"})
+
+    def test_rerun_unfinished_runs_the_failed_cancelled_and_interrupted_ones_again(self):
+        self.finish("failed", "done", "cancelled", "interrupted")
+        self.finish("failed", tag="b")
+
+        new = self.call("rerun", status=201)["jobs"]
+
+        self.assertEqual([(job["id"], job["title"], job["tag"], job["status"]) for job in new], [(6, "B0", "a", "queued"), (7, "B2", "a", "queued"), (8, "B3", "a", "queued")])
+        self.assertEqual(self.tags(), {1: None, 2: "a", 3: None, 4: None, 5: "b", 6: "a", 7: "a", 8: "a"})
+        old, again = (self.client.get(f"/api/jobs/{job_id}/request").json() for job_id in (3, 7))
+        self.assertEqual(old, again)
+        # Pressed again, there is nothing to rerun: the new ones wait.
+        self.assertEqual(list(self.call("rerun", status=422)["errors"]), ["tag"])
+        self.assertEqual(len(self.jobs()), 8)
+
+    def test_rerun_unfinished_names_the_refused_benchmark_and_changes_nothing(self):
+        self.finish("failed", "failed", request={"problems": ["dimacs"], "segments": [{"cnf": {"name": "x.cnf", "text": "p cnf 1 1\n1 0\n"}}], "solvers": ["cdcl"]})
+        manager = self.client.app.state.manager
+        stored = manager.store.load_request(2)
+        manager.store.update_job(2, request={**stored, "solvers": ["gone"]})
+        self.assertEqual(list(self.call("rerun", status=422)["errors"]), ["J2.solvers.0.solver"])
+
+        manager.store.update_job(2, request=stored)
+        [formula] = (manager.get(2).workdir / "inputs").iterdir()
+        formula.unlink()
+        refused = self.call("rerun", status=422)["errors"]
+        self.assertEqual(list(refused), ["J2"])
+        self.assertIn("x.cnf", refused["J2"])
+        with mock.patch.object(manager, "full_request", return_value=None):  # deleted meanwhile
+            self.assertEqual(list(self.call("rerun", status=422)["errors"]), ["J1"])
+
+        self.assertEqual(self.tags(), {1: "a", 2: "a"})
+
+    def test_rerun_unfinished_that_the_database_cannot_store_says_why(self):
+        self.finish("failed", "interrupted")
+        for reason, status in (("database or disk is full", 507), ("database is locked", 500)):
+            for call in ("tag_jobs", "load_request"):
+                refused = mock.patch.object(self.client.app.state.manager.store, call, side_effect=sqlite3.OperationalError(reason))
+                with refused, self.assertLogs("sat_web.api", "ERROR"):
+                    self.assertIn(reason, self.call("rerun", status=status)["detail"])
+        self.assertEqual(self.tags(), {1: "a", 2: "a"})
+
+    def test_a_group_action_needs_a_valid_tag(self):
+        for action in ("stop", "rerun"):
+            for tag in ("", "two\nlines"):
+                self.assertEqual(list(self.call(action, tag, status=422)["errors"]), ["tag"])
+            self.call(action, None, status=422)
+        self.assertEqual(list(self.call("rerun", "unused", status=422)["errors"]), ["tag"])
+        self.assertEqual(self.call("stop", "unused")["jobs"], [])
+
 
 class ExportJobTests(ApiTestCase):
     BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}

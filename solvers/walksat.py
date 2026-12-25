@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import time
 
-from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, search_starts, stop_requested
 from solvers.formula import (
     DebugLog,
     compact_numbering,
@@ -359,6 +359,7 @@ def walksat(
         state = LocalSearchState(formula, variables, values, cancel_token)
     except CancellationError:
         return finish(None, cancellation_status(cancel_token))
+    search_starts()
     hits = [0] * len(formula)
     breaks = state.breaks
     unsat = state.unsat

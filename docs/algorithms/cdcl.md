@@ -37,6 +37,10 @@ list empty, so the formula is held once during the search. The solver child
 again. Every other caller gets its list back unchanged
 ([performance](../guide/performance.md#memory), OPT-10).
 
+Each solver calls `search_starts()` between its setup and its search, which
+turns Python's garbage collector on again
+([performance](../guide/performance.md#the-garbage-collector-and-big-formulas), F14).
+
 The same module parses the options all three solvers read: `positive_int`
 and `flag` (a boolean option may be `true`, `1`, `yes`, `on` or `enabled`,
 in any letter case), `make_rng` (a seeded `random.Random` unless the seed is

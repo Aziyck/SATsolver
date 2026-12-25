@@ -1,6 +1,6 @@
 ---
 name: write-pr
-description: "Commit message, pull request and owner report for a finished item: the close step of /do-item and /do-item-hard, or a request to write a PR."
+description: "Commit message, pull request and owner report for a finished item: the close step of /do-item, or a request to write a PR."
 argument-hint: "[#N or item ID]"
 ---
 

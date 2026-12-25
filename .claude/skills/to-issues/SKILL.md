@@ -2,8 +2,6 @@
 name: to-issues
 description: "Issues from a source: an accepted design doc (Issues: none yet), an audit's open items, or a finding met while working. Sets labels, dependencies and a parent issue. `draft` writes them to a folder and creates nothing."
 argument-hint: "[draft] <plan name | audit file | findings>"
-model: sonnet
-effort: high
 ---
 
 Make issues from: $ARGUMENTS

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: "Runs /code-review at the level it is given (medium or high) on everything the branch changed since it left `origin/main`, committed or not, or from a base commit and on paths the sender names (a plan's closing task), on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item and /do-item-hard."
+description: "Runs /code-review at the level it is given (medium or high) on everything the branch changed since it left `origin/main`, committed or not, or from a base commit and on paths the sender names (a plan's closing task), on the review model in CLAUDE.md, in a fresh context, and returns the findings unchanged. The review step of /do-item."
 model: opus
 tools: Bash, Read, Grep, Glob, Skill
 ---

@@ -14,8 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "git merge-base origin/main HEAD"
 
-# The Claude files that name the review scope. do-item-hard only points at
-# do-item, so it follows by reference.
+# The Claude files that name the review scope.
 FILES = (
     ".claude/agents/reviewer.md",
     ".claude/skills/do-item/SKILL.md",

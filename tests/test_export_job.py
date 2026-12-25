@@ -150,6 +150,12 @@ class ManifestInterpreterTests(SnapshotCase):
     def test_mixed_interpreters_give_no_key(self):
         self.assertNotIn("interpreter", self.manifest(("python", "CPython"), ("pypy", "PyPy")))
 
+    def test_each_benchmark_names_the_interpreter_that_it_ran_on(self):
+        # #814: the second benchmark is from before the field, so only its entry can say that it ran on PyPy.
+        manifest = self.manifest(("python", "CPython"), (None, "PyPy"))
+        self.assertEqual([item.get("interpreter") for item in manifest["benchmarks"]], ["python", "pypy"])
+        self.assertEqual([item["request"].get("interpreter") for item in manifest["benchmarks"]], ["python", None])
+
 
 class RequestTests(unittest.TestCase):
     def test_a_request_is_normalized_and_bad_ones_name_their_field(self):

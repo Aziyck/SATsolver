@@ -574,11 +574,12 @@ are always in) and the fingerprint of the snapshot.
   and README, and last `manifest.json`.
 - **`manifest.json`** has `format_version`, `exported_at`, `wizsat_commit`,
   `fingerprint`, `files` (the files chosen, by their names in the list of
-  files), `benchmarks` (label, id, `cnf_features_version` and the full request
-  of each), `runs` (one entry per run: its benchmark's label and id, its row
-  index and its `cnf_sha256`) and `mismatched_cases`. It also has
+  files), `benchmarks` (label, id, `cnf_features_version`, `interpreter` and the
+  full request of each), `runs` (one entry per run: its benchmark's label and id, its row
+  index and its `cnf_sha256`) and `mismatched_cases`. It also has a top-level
   `interpreter` when all its benchmarks ran on the same one. A benchmark
-  saved without the field counts with the interpreter that it ran on.
+  saved without the field counts with the interpreter that it ran on. The
+  import gives that interpreter to a request that names none.
 - **Stop and failure.** The writer checks the token between cases and between
   files. A stop deletes the partial zip and returns `None`; a failed write
   deletes it and raises.

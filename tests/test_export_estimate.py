@@ -76,7 +76,7 @@ class SizeEstimateCase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             zip_path = Path(folder) / "export.zip"
             features = {(sha, VERSION): entry for sha, entry in ENTRIES.items()}
-            write_export_zip(zip_path, sources, features, files, commit="abc1234", fingerprint="f" * 64)
+            write_export_zip(zip_path, sources, features, files, commit="abc1234", fingerprint="f" * 64, interpreters={s.id: "python" for s in sources})
             with zipfile.ZipFile(zip_path) as archive:
                 infos = {info.filename: info.file_size for info in archive.infolist()}
             snapshot = Path(folder) / "snapshot.jsonl"

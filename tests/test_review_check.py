@@ -54,9 +54,10 @@ class ReviewCheckScriptTests(unittest.TestCase):
 
             # The reviewer must not find the list of defects by a search of the
             # session's own checkout. git grep exits with 1 when nothing matches.
+            # --no-index: scripts/mutation_sample.py runs the tests in a copy that is not a git repository.
             names = [Path(changed[0]).stem, *re.findall(r"^def (\w+)", plain("after"), re.MULTILINE)]
             found = subprocess.run(
-                ["git", "-C", str(ROOT), "grep", "--untracked", "-l", "-w", "-E", "|".join(names)], capture_output=True, text=True
+                ["git", "-C", str(ROOT), "grep", "--no-index", "--exclude-standard", "-l", "-w", "-E", "|".join(names)], capture_output=True, text=True
             )
             self.assertEqual((found.returncode, found.stdout), (1, ""))
 

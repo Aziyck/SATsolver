@@ -107,9 +107,10 @@ export function useGroupAction() {
     onSuccess: async ({ jobs }, { action }) => {
       applyEvents(jobs.map((job) => ({ type: "job" as const, job })), queryClient);
       // A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a
-      // connection no event brings them (#418).
+      // connection no event brings them (#418). A failure here is not one of the rerun: the next hello brings the list.
       if (action === "rerunGroup" && !useLive.getState().connected) {
-        applyEvents((await api.jobs()).map((job) => ({ type: "job" as const, job })), queryClient);
+        const list = await api.jobs().catch(() => []);
+        applyEvents(list.map((job) => ({ type: "job" as const, job })), queryClient);
       }
     },
   });
@@ -124,7 +125,16 @@ export function useJobActions() {
   const patchJob = (job: JobSummary) => applyEvents([{ type: "job", job }], queryClient);
   const cancel = useMutation({ mutationFn: api.cancel, onSuccess: patchJob, onError: notifyError("Could not cancel") });
   const skip = useMutation({ mutationFn: api.skip, onSuccess: patchJob, onError: notifyError("Could not skip") });
-  const rerun = useMutation({ mutationFn: api.rerun, onSuccess: upsertJob, onError: notifyError("Could not rerun") });
+  const rerun = useMutation({
+    mutationFn: api.rerun,
+    onSuccess: (job, id) => {
+      upsertJob(job);
+      // The tag moved to the new benchmark. Without a connection no event says so of the old one (#418).
+      const old = useLive.getState().jobs[id];
+      if (job.tag && old) patchJob({ ...old, tag: null });
+    },
+    onError: notifyError("Could not rerun"),
+  });
   // No notification: the Tag field shows the message. The page reads the tag from the job detail, which the live
   // event patches; the refetch brings it when the connection is down, and the save is pending until then.
   const setTag = useMutation({

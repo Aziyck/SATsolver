@@ -136,7 +136,7 @@ describe("Run selected", () => {
     ({ key, title: `Preset ${key}`, description: "", labels, cases: 1, runs: 1, request: { problems: [key], interpreter: "python" } }) as unknown as Catalog["presets"][number];
   const presets = [preset("a", ["encodings"]), preset("b", ["encodings", "report"]), preset("c", ["report"])];
   const tagged = (...tags: string[]) => useLive.setState({ jobs: Object.fromEntries(tags.map((tag, id) => [id, { id, tag, kind: "solve" } as unknown as JobSummary])) });
-  const renderPresets = () => renderWithApp(<BenchmarksPage />, { queryData: [[["catalog"], catalog({ presets, limits: { max_clauses: 1, max_benchmark_runs: 1, max_workers: 4 } })]] });
+  const renderPresets = (more: Partial<Catalog> = {}) => renderWithApp(<BenchmarksPage />, { queryData: [[["catalog"], catalog({ presets, limits: { max_clauses: 1, max_benchmark_runs: 1, max_workers: 4 }, ...more })]] });
   const ticked = () => presets.filter((item) => (screen.getByRole("checkbox", { name: `Select ${item.title}` }) as HTMLInputElement).checked).map((item) => item.key);
   const clickLabel = (label: string) => fireEvent.click(screen.getAllByRole("button", { name: label })[0]);
   const openDialog = () => fireEvent.click(screen.getByRole("button", { name: /^Run selected/ }));
@@ -187,6 +187,25 @@ describe("Run selected", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true));
     act(() => tagged("encodings"));
     expect(screen.queryByText(/join/)).toBeNull();
+  });
+
+  it("cannot be changed during the call: a change would drop the reply and allow a second start (#618)", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    renderPresets({ interpreters: { pypy: { available: true, version: "7.3" } } });
+    clickLabel("encodings");
+    openDialog();
+    await waitFor(() => expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true)); // the opening dialog moves the focus
+    const workers = screen.getByRole("textbox", { name: "Parallel cases" }) as HTMLInputElement;
+    expect([tagField().readOnly, workers.readOnly]).toEqual([false, false]);
+    fireEvent.change(workers, { target: { value: "99" } }); // above the maximum: leaving the field corrects it
+    fireEvent.click(start());
+    await waitFor(() => expect(start().disabled).toBe(true));
+    fireEvent.blur(workers);
+    expect([tagField().readOnly, workers.readOnly]).toEqual([true, true]);
+    fireEvent.click(screen.getByRole("radio", { name: /^PyPy/ }));
+    expect((screen.getByRole("radio", { name: "Python" }) as HTMLInputElement).checked).toBe(true);
+    await act(async () => {}); // a reset() shows up only after the mutation has told the page
+    expect([start().disabled, workers.value]).toEqual([true, "99"]);
   });
 
   it("ticks every preset with a label on a click, and unticks them on the second", () => {
@@ -434,6 +453,22 @@ describe("Your benchmarks by tag", () => {
     fireEvent.click(button("enc", "Rerun unfinished"));
     await waitFor(() => expect(useLive.getState().jobs[1].tag).toBeNull());
     expect(section("enc").getByText("0 of 1 done")).toBeTruthy();
+  });
+
+  it("reports no failure when only the job list after a rerun cannot be read (#618)", async () => {
+    useLive.setState({ connected: false });
+    hold(bench(1, "enc", "failed"));
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      if (url === "/api/jobs") throw new TypeError("cut");
+      return new Response(JSON.stringify({ jobs: [bench(2, "enc", "queued")] }), { status: 201 });
+    });
+    renderPage();
+    fireEvent.click(button("enc", "Rerun unfinished"));
+    await waitFor(() => expect(urls).toContain("/api/jobs"));
+    await waitFor(() => expect(button("enc", "Stop all").disabled).toBe(false)); // the action has ended
+    expect(section("enc").queryByRole("alert")).toBeNull();
   });
 
   it("offers neither action while a benchmark of the tag is stopping and none waits or runs", () => {

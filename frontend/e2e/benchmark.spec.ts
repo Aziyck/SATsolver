@@ -280,14 +280,17 @@ test("a click on a preset label ticks its presets, and Run selected starts them 
   await page.getByRole("button", { name: "graphs", exact: true }).first().click();
   await page.getByRole("button", { name: "Run selected (2)" }).click();
   const dialog = page.getByRole("dialog", { name: "Run selected" });
-  await expect(dialog.getByRole("textbox", { name: "Tag" })).toHaveValue("graphs");
+  // One server for every repeat: a second one finds "graphs" in use and gets the next free name.
+  const field = dialog.getByRole("textbox", { name: "Tag" });
+  await expect(field).toHaveValue(/^graphs( \d+)?$/);
+  const tag = await field.inputValue();
   await dialog.getByRole("button", { name: "Start" }).click();
   await expect(dialog).toBeHidden();
 
   const { jobs } = await (await page.request.get("/api/jobs")).json();
-  expect(jobs.filter((job: { tag: string | null }) => job.tag === "graphs")).toHaveLength(2);
+  expect(jobs.filter((job: { tag: string | null }) => job.tag === tag)).toHaveLength(2);
   // Stop them: these presets take long, and the tests after this one use the same server.
-  await page.request.post("/api/benchmarks/group/stop", { data: { tag: "graphs" } });
+  await page.request.post("/api/benchmarks/group/stop", { data: { tag } });
 });
 
 test("Stop all cancels the running and the waiting benchmark of a tag", async ({ page }, testInfo) => {

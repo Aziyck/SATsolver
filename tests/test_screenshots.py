@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import process_table
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "screenshots.py"
 
 
@@ -548,6 +550,21 @@ class CommitImagesTests(TempRepo):
         script.commit_images(self.repo, 7, ["7-a-before.png", "7-a-after.png"])
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
 
+    def test_images_that_a_sparse_checkout_hides_are_committed(self):
+        script = load()
+        git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/images/*-before.png", "!/docs/images/*-after.png")
+        images = self.repo / "docs" / "images"
+        images.mkdir(parents=True, exist_ok=True)
+        (images / "7-a-before.png").write_bytes(b"1")
+        (images / "7-a-after.png").write_bytes(b"2")
+
+        script.commit_images(self.repo, 7, ["7-a-before.png", "7-a-after.png"])
+
+        self.assertEqual(
+            sorted(git(self.repo, "show", "--name-only", "--format=", "HEAD").splitlines()),
+            ["docs/images/7-a-after.png", "docs/images/7-a-before.png"],
+        )
+
     def test_removed_images_are_committed_as_deleted(self):
         script = load()
         self.add("7-a-before.png", "7-a-after.png")
@@ -576,6 +593,9 @@ class ServerTests(unittest.TestCase):
             with script.server(root, Path(data)) as (url, pid):
                 with urllib.request.urlopen(f"{url}/api/health", timeout=5) as reply:
                     self.assertEqual(reply.status, 200)
+                # The pid is the server's own, not a launcher's: server() waits for that process only.
+                started = [args for _, parent, args in process_table.process_table() if parent == pid and "sat_web" in args]
+                self.assertEqual(started, [])
                 # The shots must stay out of the owner's output/wizsat.db.
                 self.assertTrue((Path(data) / "wizsat.db").is_file())
             if os.name != "nt":

@@ -68,8 +68,8 @@ to that session.
 
 | Level | Means |
 |---|---|
-| easy | A local change, covered by tests, no hard trigger. |
-| medium | Several files or new tests, no hard trigger. |
+| easy | A local change with a clear "done when" and no hard trigger, also when it adds a test or users see it. |
+| medium | Several parts must change together, or other code depends on what changes, but no hard trigger. |
 | hard | Matches a hard trigger, or has an open design question. |
 
 **Hard triggers:** `server/locks.py`; any lock, thread or process.

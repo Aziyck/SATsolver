@@ -33,7 +33,8 @@ repository from `git remote get-url origin`.
 - **Nothing:** the first item that can start in "Order of work", then the
   open `type: fix` issues, lowest number first:
   `gh api --paginate "repos/{owner}/{repo}/issues?state=open&direction=asc&per_page=100" --jq '.[] | select(.pull_request | not) | select(any(.labels[]; .name == "type: fix")) | "#\(.number) \(.title) [\([.labels[].name] | join(", "))]"'`.
-  Name any accepted plan with `Issues: none yet` that you pass.
+  Name any accepted plan with `Issues: none yet` that you pass. When nothing
+  can start, say what each open item waits for.
 - **A bug report without an ID:** its "done when" is that the symptom no
   longer happens. Once step 2 reproduces it, file it through the `to-issues`
   skill as a `type: fix` issue, claim it, and work that issue.
@@ -54,7 +55,8 @@ code. When it cannot start, change nothing, tell the owner why, and stop:
   with your own session or branch is yours: go on.
 
 **Re-rate it.** Compare the files the fix will touch with the hard triggers.
-On a match, unless the body has a `Not hard:` line, swap the label
+On a match, when the item is not hard already and its body has no `Not hard:`
+line, swap the label
 (`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
 `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
 and comment `**Claude:** Re-rated <date>: <trigger>`.
@@ -72,7 +74,8 @@ still yours.
 
 **An open choice.** When a hard item leaves a choice open that would need an
 ADR, end the turn with the question before any code: two or three options, what each
-costs, the recommended one first. For a choice about how processes or
+costs, the recommended one first. Go on only after the owner has chosen; a
+follow-up question from the owner is answered, not taken as a choice. For a choice about how processes or
 messages flow, add a mermaid diagram in a scratchpad `.md` file.
 
 Tell the owner which item you claimed, its "done when", its difficulty and
@@ -89,7 +92,8 @@ item, in seconds, with the same verdict on every run. Everything after this
 step consumes it.
 
 - **A bug, a finding or a plan task:** a failing test from the "done when".
-  When no test can reach the problem, a script against a running server.
+  When no test can reach the problem, a script against a running server. A
+  plan task goes in slices: one test red, make it pass, then the next.
 - **A refactor, or a speed or memory item:** the loop is a **baseline**, the
   output of the tests and `python scripts/solver_timings.py`, saved before you
   touch code. "Worth it when" in `docs/plans/README.md` says what to do with
@@ -159,8 +163,8 @@ and the report.
 
 1. **Re-rate from the diff.** `git add -N .`, then
    `git merge-base origin/main HEAD`, then `git diff --stat <that ID>`. When
-   a file matches a hard trigger, re-rate and pass the model gate as in
-   step 1. After a switch, read the whole diff before the review.
+   a file matches a hard trigger, re-rate as in step 1 (with its two
+   conditions) and pass the model gate. After a switch, read the whole diff before the review.
 2. **Review** a medium or hard item: dispatch the `reviewer` agent with the
    level, the `Ruling:` lines and no `model` argument, and leave the working
    tree alone until it replies. For a closing task, also send the base commit
@@ -168,9 +172,11 @@ and the report.
    - Check that the model on its first line is the one in `CLAUDE.md`. When
      it is another, the agent is unavailable or it says `REVIEW FAILED`, ask
      the owner to run
-     `/code-review <level> --include-nits --include-pre-existing` and wait.
+     `/code-review <level> --include-nits --include-pre-existing` on that
+     model and wait.
    - Check each finding against the code, and fix the ones that hold, a
-     `nit` too. A finding with the item's cause belongs to the item. A
+     `nit` too. A finding with the item's cause belongs to the item, also
+     when it is `pre_existing` or under `Outside this change`. Any other
      `pre_existing` finding is outside this item, also in a changed file,
      unless this change made it worse. So is one under
      `Outside this change`, unless this change caused it. Outside ones that
@@ -181,7 +187,8 @@ and the report.
      `type: fix` issue about the reviewer, and say in the pull request that
      the review was by hand.
 3. **Checks.** Run "Before you finish" in `AGENTS.md` once, after the last
-   edit, plus the plan's own rules. An item that changes an agent or the
+   edit, plus the plan's own rules. With a baseline from step 2, run its
+   command again: the conflicts column matches. An item that changes an agent or the
    steps of a skill also needs one run of that agent or skill on a test
    branch or fixture; keep the output for `write-pr`.
 

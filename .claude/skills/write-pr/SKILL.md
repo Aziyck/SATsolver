@@ -61,7 +61,7 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
    `python scripts/screenshots.py pair <N> <what>=<address>... [--setup <file.json>] [--script <file.mjs>]`
    with the addresses of the before shots (`--help` gives the options). It
    shoots `main` and this branch and commits `<N>-<what>-before.png` and
-   `<N>-<what>-after.png`. Push that commit, then paste the section it prints,
+   `<N>-<what>-after.png`; a new page has a before shot too. Push that commit, then paste the section it prints,
    and write `Changed: <what the owner should look at>` under each table. For a
    pair it flags as identical, fix the address or write
    `No visible change: <reason>`. A change of wording on a page puts its table
@@ -130,8 +130,9 @@ The owner report is short and in this order:
    name it, with the call in "Order of work" (`docs/plans/README.md`): another
    session may have claimed one.
 
-**Choices the owner may want to change:** every ruling of the pull request,
-so that the owner misses none. The three that matter most get this form, each
+**Choices the owner may want to change:** every ruling of the item (the
+`Ruling:` lines of the commit message), also for an easy one, so that the
+owner misses none. The three that matter most get this form, each
 further one a single line with its cost if wrong and where to change it:
 
 ```text
@@ -141,6 +142,8 @@ further one a single line with its cost if wrong and where to change it:
 - Cost if wrong: <cost>
 - To change: <file, function or constant>
 ```
+
+A choice the owner overturns becomes a new item.
 
 **Findings left unfixed.** Write each one, from the review or met on the way,
 a `nit` too, in this form, in the report and under `## Known gaps`:

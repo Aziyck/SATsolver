@@ -19,7 +19,7 @@ export default defineConfig(
       "no-restricted-syntax": [
         "error",
         {
-          selector: "CallExpression[callee.name=/^use(Layout)?Effect$/][arguments.length=1] CallExpression[callee.property.name='addEventListener']",
+          selector: "CallExpression:matches([callee.name=/^use(Layout)?Effect$/], [callee.property.name=/^use(Layout)?Effect$/])[arguments.length=1] CallExpression:matches([callee.name='addEventListener'], [callee.property.name='addEventListener'])",
           message: "Give this effect a dependency list: it adds its listener again on every render (#212).",
         },
       ],

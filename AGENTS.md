@@ -205,7 +205,8 @@ needs a routine edit.
    for a missing dependency (`WIZSAT_REQUIRE_API_TESTS=1` enforces it). Do
    not run the suite again to find a skip.
    - A skip whose reason names an operating system other than the current one
-     is expected. Explain any other skip in the pull request.
+     is expected, and so is the IPv6 skip on a machine without IPv6. Explain
+     any other skip in the pull request.
    - A skip reason of an OS-specific test names the operating system, for
      example `"Linux reads /proc"`.
 3. For solver, DIMACS or example changes: `python scripts/benchmark_cdcl.py`,

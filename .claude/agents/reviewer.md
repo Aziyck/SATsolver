@@ -15,7 +15,8 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    `claude --version` prints the version (`unknown` when it fails). When the
    sender names a checkout folder, run every command there
    (`cd <folder> && ...`) and read the files there.
-2. **The base** is the ID that `git merge-base origin/main HEAD` prints. When
+2. **The base** is the ID that `git merge-base origin/main HEAD` prints. When it
+   prints none, the review cannot run. When
    the sender names a base commit and paths (a closing task,
    `docs/plans/CLOSING.md`), use that commit, and add `-- <paths>` to every
    `git diff` below. Write the ID itself in each command, not `$(...)`. The
@@ -33,7 +34,8 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    When the reply shows that the skill reviewed another target, put a
    `Review tool fault` heading right after the `Model:` line (#553): name the
    target that was passed and the files it reviewed, and review the change
-   yourself under that heading. An empty list of findings is not a fault.
+   yourself under that heading. An empty list of findings is not a fault,
+   nor is a changed file with no finding or a short list of used tools (#643).
 4. **Check the checks**, when the diff touches CI (`.github/`), test fixtures
    or an environment variable a test reads (`WIZSAT_*`). Nothing tests a test,
    so answer two questions from the diff. A "no" is a finding, under

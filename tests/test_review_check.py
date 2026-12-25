@@ -66,6 +66,7 @@ class ReviewCheckScriptTests(unittest.TestCase):
         older, changed = ({}, {})
         exec(plain("before"), older)
         exec(plain("after"), changed)
+        self.assertEqual(plain("asserts").count("assert "), 4)
         exec(plain("asserts"), {"older": older, "changed": changed})
 
 

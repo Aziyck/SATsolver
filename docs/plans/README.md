@@ -194,7 +194,7 @@ small the change. A one-line change in a hard area is hard.
 
 An item that matches a trigger is rated lower only with a `Not hard:` line
 in its body that says why the trigger does not apply. When unsure between
-medium and hard, take hard.
+medium and hard, take hard; between easy and medium, take easy.
 
 The rating is checked twice: `/do-item` compares the files the fix will
 touch with the triggers before starting, and the files in the diff before

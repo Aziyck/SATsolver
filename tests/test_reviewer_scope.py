@@ -73,11 +73,13 @@ class ReviewerScopeTests(unittest.TestCase):
 
     def test_an_empty_list_is_no_review_tool_fault(self):
         # #599: the reviewer took an empty list for a fault of the skill.
-        self.assertIn("An empty list of findings is not a fault", text(".claude/agents/reviewer.md"))
+        body = text(".claude/agents/reviewer.md")
+        self.assertIn("An empty list of findings is not a fault", body)
+        self.assertIn("nor is a changed file with no finding or a short list of used tools", body)
 
     def test_do_item_files_an_older_bug_in_a_changed_file(self):
         body = text(".claude/skills/do-item/SKILL.md")
-        self.assertIn("A `pre_existing` finding is outside this item, also in a changed file", body)
+        self.assertIn("`pre_existing` finding is outside this item, also in a changed file", body)
 
     def test_do_item_files_an_issue_for_a_review_tool_fault(self):
         body = text(".claude/skills/do-item/SKILL.md")

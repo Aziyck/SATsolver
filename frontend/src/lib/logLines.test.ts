@@ -22,4 +22,17 @@ describe("withFullLog", () => {
     const notice = numbered(5, "(12 lines held back)");
     expect(withFullLog(full, [notice, numbered(6)])).toEqual([line(3), line(4), line(5), line(6)]);
   });
+
+  it("counts only the lines after the full log in a notice whose lines the full log has in part", () => {
+    // #421: the notice at 420 stands for lines 380 to 420; only 401 to 420 are missing.
+    const long = { first: 1, lines: Array.from({ length: 400 }, (_, i) => line(i + 1)) };
+    const later = { ...numbered(480, "... 7 more log lines (open the full log to see them)"), synthetic: true };
+    const live = [numbered(379), { ...numbered(420, "... 41 more log lines (open the full log to see them)"), synthetic: true }, numbered(421), later];
+    expect(withFullLog(long, live).slice(399).map(([, text]) => text)).toEqual([
+      "line 400",
+      "... 20 more log lines (open the full log to see them)",
+      "line 421",
+      "... 7 more log lines (open the full log to see them)",
+    ]);
+  });
 });

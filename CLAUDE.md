@@ -2,10 +2,12 @@
 
 ## Notes for Claude Code
 
-- Read the relevant guide before larger changes: `docs/guide/architecture.md`
-  and `docs/guide/how-it-works.md` for server or job changes,
-  `docs/guide/adding-a-problem.md` for new problems or solvers,
-  `docs/guide/benchmarking.md` for the benchmark engine.
+- Before a larger change, read the section of the guide that covers it, not
+  the whole guide (`how-it-works.md` alone is about 20,000 tokens). For the
+  server and jobs, find the section in "Where to read more", the last table of
+  `docs/guide/architecture.md`. For the benchmark engine, list the sections
+  with `grep -n '^##' docs/guide/benchmarking.md`. For a new problem or
+  solver, follow its half of `docs/guide/adding-a-problem.md`.
 - Python API tests start real worker processes; they need
   `pip install -r requirements-dev.txt` and take a few seconds.
 - Cloud sessions get their dependencies from `.claude/hooks/session-start.sh`

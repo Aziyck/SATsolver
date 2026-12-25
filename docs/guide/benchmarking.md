@@ -211,6 +211,11 @@ Presets are plain benchmark requests (see `sat_core/presets.py`). Opening one
 fills the builder, so you can change anything before starting. All presets
 use a 30 s time limit per run and benchmark seed 1.
 
+To run several presets one after another, tick them on the Benchmarks page and
+press **Run selected** (see the [user guide](user-guide.md#start-from-a-preset)).
+They run as one tag group. Start nothing else during a run whose times count:
+another job that runs beside a tagged benchmark disturbs its times.
+
 ### Random 3-SAT A: Planted SAT (350 cases, 1,400 runs)
 
 Formulas satisfiable by construction, so every correct answer is SAT.
@@ -287,7 +292,7 @@ around d = 4.7; the SAT share chart shows the drop.
 Generated puzzles of size 4, 9 and 16 with 30% and 50% givens, seeds 1..3,
 CDCL against DPLL.
 
-### Encoding presets (eight presets, tag `encodings`)
+### Encoding presets (eight presets, preset label `encodings`)
 
 These presets compare the encodings of one problem with each solver on the
 same instances (thesis research question RQ2). Each problem has two presets:

@@ -118,11 +118,19 @@ export interface ManifestImport {
   benchmarks: ManifestBenchmark[];
 }
 
+/** The body of POST /api/benchmarks/group: benchmarks that start with one tag. */
+export interface GroupStart {
+  tag: string;
+  interpreter: Interpreter;
+  workers: number;
+  benchmarks: Array<{ title: string; request: BenchmarkRequest }>;
+}
+
 export interface Preset {
   key: string;
   title: string;
   description: string;
-  tags: string[];
+  labels: string[];
   request: BenchmarkRequest;
   cases: number;
   runs: number;

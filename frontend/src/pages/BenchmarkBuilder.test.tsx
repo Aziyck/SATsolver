@@ -72,7 +72,7 @@ it("offers the tags in use and starts the benchmark with the typed tag, trimmed"
 
 it("keeps the typed tag when a preset loads from the menu", async () => {
   vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
-  const preset = { key: "p", title: "Preset P", description: "", tags: [], cases: 1, runs: 1, request: {} } as unknown as Catalog["presets"][number];
+  const preset = { key: "p", title: "Preset P", description: "", labels: [], cases: 1, runs: 1, request: {} } as unknown as Catalog["presets"][number];
   renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], { ...testCatalog, presets: [preset] }]] });
   fireEvent.change(screen.getByRole("textbox", { name: "Tag" }), { target: { value: "encodings" } });
   fireEvent.click(screen.getByRole("button", { name: "Load a preset" }));

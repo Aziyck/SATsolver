@@ -150,6 +150,29 @@ export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
   return comparable(draft) === comparable(emptyDraft(catalog));
 }
 
+/** `label` when no job has that tag, else the first free of "label 2", "label 3", ... */
+export function nextFreeTag(label: string, inUse: readonly string[]): string {
+  let tag = label;
+  for (let number = 2; inUse.includes(tag); number += 1) tag = `${label} ${number}`;
+  return tag;
+}
+
+/**
+ * The errors of a refused group start, for its dialog. `fields` are those of the settings all its benchmarks share;
+ * the server reports them at the first benchmark. A message names its benchmark by title, not by place in the list.
+ */
+export function groupErrors(errors: Record<string, string>, titles: readonly string[]) {
+  const fields: { tag?: string; workers?: string; interpreter?: string } = {};
+  const messages: string[] = [];
+  for (const [key, message] of Object.entries(errors)) {
+    const [, place, field] = /^benchmarks\.(\d+)\.?(.*)$/.exec(key) ?? [];
+    if (key === "tag") fields.tag = message;
+    else if (field === "workers" || field === "interpreter") fields[field] = message;
+    else messages.push(place === undefined ? message : [titles[Number(place)], field, message].filter(Boolean).join(": "));
+  }
+  return { fields, messages };
+}
+
 /** The tags that jobs have now, each once, for a Tag field to offer. */
 export function tagsInUse(jobs: readonly Pick<JobSummary, "tag">[]): string[] {
   return [...new Set(jobs.flatMap((job) => job.tag ?? []))].sort((a, b) => a.localeCompare(b));

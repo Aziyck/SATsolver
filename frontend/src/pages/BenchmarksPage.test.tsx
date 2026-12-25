@@ -1,5 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLive } from "../api/live";
+import type { Catalog, JobSummary } from "../api/types";
 import { manifestImport } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
 import { renderWithApp } from "../test/render";
@@ -126,5 +128,122 @@ describe("Import manifest", () => {
     pickFile("{not json");
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText("J8")).toBeNull();
+  });
+});
+
+describe("Run selected", () => {
+  const preset = (key: string, labels: string[]) =>
+    ({ key, title: `Preset ${key}`, description: "", labels, cases: 1, runs: 1, request: { problems: [key], interpreter: "python" } }) as unknown as Catalog["presets"][number];
+  const presets = [preset("a", ["encodings"]), preset("b", ["encodings", "report"]), preset("c", ["report"])];
+  const tagged = (...tags: string[]) => useLive.setState({ jobs: Object.fromEntries(tags.map((tag, id) => [id, { id, tag, kind: "solve" } as unknown as JobSummary])) });
+  const renderPresets = () => renderWithApp(<BenchmarksPage />, { queryData: [[["catalog"], catalog({ presets, limits: { max_clauses: 1, max_benchmark_runs: 1, max_workers: 4 } })]] });
+  const ticked = () => presets.filter((item) => (screen.getByRole("checkbox", { name: `Select ${item.title}` }) as HTMLInputElement).checked).map((item) => item.key);
+  const clickLabel = (label: string) => fireEvent.click(screen.getAllByRole("button", { name: label })[0]);
+  const openDialog = () => fireEvent.click(screen.getByRole("button", { name: /^Run selected/ }));
+  const tagField = () => screen.getByRole("textbox", { name: "Tag" }) as HTMLInputElement;
+  const start = () => screen.getByRole("button", { name: "Start" }) as HTMLButtonElement;
+
+  beforeEach(() => useLive.setState({ loaded: true }));
+  afterEach(() => useLive.setState({ jobs: {}, loaded: false }));
+
+  it("waits for the job list, which says which tags are in use", () => {
+    useLive.setState({ loaded: false });
+    renderPresets();
+    clickLabel("encodings");
+    expect((screen.getByRole("button", { name: /^Run selected/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers the last clicked label that a ticked preset still has", () => {
+    renderPresets();
+    clickLabel("encodings");
+    clickLabel("report");
+    // The second click on "report" also unticks b; a still has "encodings".
+    clickLabel("report");
+    openDialog();
+    expect(tagField().value).toBe("encodings");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Preset c" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Preset a" }));
+    openDialog();
+    expect(tagField().value).toBe("");
+  });
+
+  it("does not say that nothing started when the connection was cut", async () => {
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("cut")));
+    renderPresets();
+    clickLabel("encodings");
+    openDialog();
+    fireEvent.click(start());
+    expect(await screen.findByText(/Look at "Your benchmarks"/)).toBeTruthy();
+    expect(screen.queryByText("Nothing was started")).toBeNull();
+  });
+
+  it("shows no join text for its own benchmarks, which arrive before the reply", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    renderPresets();
+    clickLabel("encodings");
+    openDialog();
+    fireEvent.click(start());
+    await waitFor(() => expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true));
+    act(() => tagged("encodings"));
+    expect(screen.queryByText(/join/)).toBeNull();
+  });
+
+  it("ticks every preset with a label on a click, and unticks them on the second", () => {
+    renderPresets();
+    expect((screen.getByRole("button", { name: /^Run selected/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Preset c" }));
+    clickLabel("encodings");
+    expect(ticked()).toEqual(["a", "b", "c"]);
+    clickLabel("encodings");
+    expect(ticked()).toEqual(["c"]);
+  });
+
+  it("starts the tag field empty after ticks by hand, and requires a tag", () => {
+    renderPresets();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Preset a" }));
+    openDialog();
+    expect(tagField().value).toBe("");
+    expect(start().disabled).toBe(true);
+    expect(screen.getByText(/disturbs/)).toBeTruthy();
+  });
+
+  it("puts the next free name of the clicked label in the field, and says who joins a tag in use", () => {
+    tagged("encodings", "encodings", "encodings 2");
+    renderPresets();
+    clickLabel("encodings");
+    openDialog();
+    expect(tagField().value).toBe("encodings 3");
+    expect(screen.queryByText(/join/)).toBeNull();
+    fireEvent.change(tagField(), { target: { value: " encodings " } });
+    expect(screen.getByText(/2 benchmarks have this tag\. The new ones join them\./)).toBeTruthy();
+  });
+
+  it("posts the ticked presets as one group, then closes and clears the ticks", async () => {
+    const calls = stubServer({ status: 201, body: { jobs: [] } });
+    renderPresets();
+    clickLabel("encodings");
+    openDialog();
+    fireEvent.click(start());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual(["POST /api/benchmarks/group"]);
+    expect(JSON.parse(calls[0].body as string)).toEqual({
+      tag: "encodings",
+      interpreter: "python",
+      workers: 1,
+      benchmarks: [presets[0], presets[1]].map(({ title, request }) => ({ title, request })),
+    });
+    expect(ticked()).toEqual([]);
+  });
+
+  it("stays open with the ticks and names the refused benchmark", async () => {
+    stubServer({ status: 422, body: { message: "refused", errors: { "benchmarks.1.solvers": "unknown solver" } } });
+    renderPresets();
+    clickLabel("encodings");
+    openDialog();
+    fireEvent.click(start());
+    expect(await screen.findByText("Preset b: solvers: unknown solver")).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(ticked()).toEqual(["a", "b"]);
   });
 });

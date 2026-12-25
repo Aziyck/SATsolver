@@ -92,6 +92,12 @@ export function useCreateJob() {
   });
 }
 
+export function useStartGroup() {
+  const upsertJob = useLive((state) => state.upsertJob);
+  // No notification: the dialog shows a refusal, and stays open.
+  return useMutation({ mutationFn: api.startGroup, onSuccess: ({ jobs }) => jobs.forEach(upsertJob) });
+}
+
 export function useJobActions() {
   const queryClient = useQueryClient();
   const upsertJob = useLive((state) => state.upsertJob);

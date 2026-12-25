@@ -111,7 +111,7 @@ features are listed (`CNF_FEATURE_SPECS` in
 ```
 
 `kind` is one of `int`, `float`, `bool`, `choice`, `text`, `seed`, `edges`,
-`sudoku_grid`, `cnf`. A preset is `{key, title, description, tags, request,
+`sudoku_grid`, `cnf`. A preset is `{key, title, description, labels, request,
 cases, runs, rules}`, where `request` is a benchmark request (below).
 
 ### `POST /api/problems/{key}/preview`

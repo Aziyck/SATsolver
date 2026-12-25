@@ -11,6 +11,8 @@ import {
   entryForRow,
   importedTitle,
   isEmptyDraft,
+  groupErrors,
+  nextFreeTag,
   tagsInUse,
   isGraphSuite,
   isVisibleSweep,
@@ -281,4 +283,23 @@ describe("ruleText", () => {
 
 it("lists each tag in use once, sorted, and keeps tags that differ by case apart", () => {
   expect(tagsInUse([{ tag: "b" }, { tag: null }, { tag: "B" }, { tag: "b" }, { tag: "a" }])).toEqual(["a", "b", "B"]);
+});
+
+it("offers a label as the tag, or its next free name", () => {
+  expect(nextFreeTag("encodings", [])).toBe("encodings");
+  expect(nextFreeTag("encodings", ["encodings"])).toBe("encodings 2");
+  expect(nextFreeTag("encodings", ["encodings", "encodings 2", "encodings 4"])).toBe("encodings 3");
+  expect(nextFreeTag("encodings", ["encodings 2"])).toBe("encodings");
+});
+
+it("names the refused benchmark of a group, and keeps the errors of the shared fields apart", () => {
+  const titles = ["A", "B"];
+  expect(groupErrors({ "benchmarks.1.solvers": "unknown", "benchmarks.0": "bad", benchmarks: "choose one" }, titles)).toEqual({
+    fields: {},
+    messages: ["B: solvers: unknown", "A: bad", "choose one"],
+  });
+  expect(groupErrors({ tag: "too long", "benchmarks.0.workers": "too many", "benchmarks.0.interpreter": "no PyPy" }, titles)).toEqual({
+    fields: { tag: "too long", workers: "too many", interpreter: "no PyPy" },
+    messages: [],
+  });
 });

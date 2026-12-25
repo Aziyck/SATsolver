@@ -1,13 +1,15 @@
-import { Alert, Badge, Button, Card, FileButton, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import { IconChartDots, IconFileImport, IconPlus } from "@tabler/icons-react";
+import { Alert, Badge, Button, Card, Checkbox, FileButton, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { IconChartDots, IconFileImport, IconPlayerPlay, IconPlus } from "@tabler/icons-react";
 import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { useCatalog } from "../api/queries";
 import type { ManifestBenchmark, ManifestImport } from "../api/types";
 import { JobCard } from "../components/JobsDrawer";
+import { RunSelectedDialog } from "../components/RunSelectedDialog";
+import { nextFreeTag, tagsInUse } from "../lib/benchmark";
 import { formatCount } from "../lib/format";
 import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { parseJson } from "../lib/json";
@@ -44,6 +46,7 @@ export default function BenchmarksPage() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
   const jobs = useLive((state) => state.jobs);
+  const jobsLoaded = useLive((state) => state.loaded);
   const queryClient = useQueryClient();
   const manifest = useMutation({
     mutationFn: importFile,
@@ -57,6 +60,30 @@ export default function BenchmarksPage() {
   // The browser fires no change event when the same file is picked again (a fixed hand-written manifest): clear the input.
   const resetFile = useRef<() => void>(null);
   const benchmarks = useMemo(() => sortedJobs(jobs).filter((job) => job.kind === "benchmark"), [jobs]);
+
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  // The clicked preset labels that a ticked preset still has: the dialog offers the last one as the tag.
+  const [clickedLabels, setClickedLabels] = useState<string[]>([]);
+  // The tag the open dialog starts with; null while it is closed.
+  const [dialogTag, setDialogTag] = useState<string | null>(null);
+  const selected = catalog.presets.filter((preset) => ticked.has(preset.key));
+  const withLabel = (label: string) => catalog.presets.filter((preset) => preset.labels.includes(label));
+  const allTicked = (label: string) => withLabel(label).every((preset) => ticked.has(preset.key));
+
+  const setTicks = (keys: string[], on: boolean, labels = clickedLabels) => {
+    const next = new Set(ticked);
+    for (const key of keys) {
+      if (on) next.add(key);
+      else next.delete(key);
+    }
+    setTicked(next);
+    setClickedLabels(labels.filter((label) => withLabel(label).some((preset) => next.has(preset.key))));
+  };
+  const clickLabel = (label: string) => {
+    const on = !allTicked(label);
+    const others = clickedLabels.filter((other) => other !== label);
+    setTicks(withLabel(label).map((preset) => preset.key), on, on ? [...others, label] : others);
+  };
 
   return (
     <Stack gap="lg">
@@ -128,17 +155,50 @@ export default function BenchmarksPage() {
       )}
 
       <Stack gap="xs">
-        <Title order={4}>Start from a preset</Title>
+        <Group justify="space-between">
+          <Title order={4}>Start from a preset</Title>
+          <Button
+            size="xs"
+            leftSection={<IconPlayerPlay size={14} />}
+            // Before the job list is there, a tag in use looks free.
+            disabled={selected.length === 0 || !jobsLoaded}
+            onClick={() => {
+              const label = clickedLabels.at(-1);
+              setDialogTag(label === undefined ? "" : nextFreeTag(label, tagsInUse(Object.values(jobs))));
+            }}
+          >
+            Run selected{selected.length > 0 ? ` (${selected.length})` : ""}
+          </Button>
+        </Group>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
           {catalog.presets.map((preset) => (
             <Card key={preset.key} padding="md">
               <Stack gap={6} h="100%">
-                <Group gap={6}>
-                  {preset.tags.map((tag) => (
-                    <Badge key={tag} variant="light" size="xs" color={tag === "report" ? "gold" : "wizard"}>
-                      {tag}
-                    </Badge>
-                  ))}
+                <Group gap={6} wrap="nowrap" align="flex-start">
+                  <Checkbox
+                    size="xs"
+                    aria-label={`Select ${preset.title}`}
+                    checked={ticked.has(preset.key)}
+                    onChange={(event) => setTicks([preset.key], event.currentTarget.checked)}
+                  />
+                  <Group gap={6}>
+                    {preset.labels.map((label) => (
+                      <Badge
+                        key={label}
+                        component="button"
+                        type="button"
+                        variant="light"
+                        size="xs"
+                        color={label === "report" ? "gold" : "wizard"}
+                        style={{ cursor: "pointer" }}
+                        title={`Tick or untick every preset with the label ${label}`}
+                        aria-pressed={allTicked(label)}
+                        onClick={() => clickLabel(label)}
+                      >
+                        {label}
+                      </Badge>
+                    ))}
+                  </Group>
                 </Group>
                 <Text fw={650}>{preset.title}</Text>
                 <Text size="sm" c="dimmed" style={{ flex: 1 }}>
@@ -155,6 +215,18 @@ export default function BenchmarksPage() {
           ))}
         </SimpleGrid>
       </Stack>
+      {dialogTag !== null && (
+        <RunSelectedDialog
+          benchmarks={selected.map(({ title, request }) => ({ title, request }))}
+          initialTag={dialogTag}
+          onClose={() => setDialogTag(null)}
+          onStarted={() => {
+            setDialogTag(null);
+            setTicked(new Set());
+            setClickedLabels([]);
+          }}
+        />
+      )}
 
       <Stack gap="xs">
         <Title order={4}>Your benchmarks</Title>

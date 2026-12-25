@@ -35,7 +35,9 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    `Review tool fault` heading right after the `Model:` line (#553): name the
    target that was passed and the files it reviewed, and review the change
    yourself under that heading. An empty list of findings is not a fault,
-   nor is a changed file with no finding or a short list of used tools (#643).
+   nor is a changed file with no finding or a short list of used tools (#643). When the reply shows
+   that only part of the patch was read, or does not show what was read, say so in
+   one line.
 4. **Check the checks**, when the diff touches CI (`.github/`), test fixtures
    or an environment variable a test reads (`WIZSAT_*`). Nothing tests a test,
    so answer two questions from the diff. A "no" is a finding, under

@@ -65,8 +65,8 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
    and write `Changed: <what the owner should look at>` under each table. For a
    pair it flags as identical, fix the address or write
    `No visible change: <reason>`. A change of wording on a page puts its table
-   under `## Wording, before and after`, right after the `## Screenshots`
-   heading.
+   under `### Wording, before and after`, inside the `## Screenshots` section:
+   the CI check reads that section only up to the next `## ` heading.
 3. `## Shape` (medium and hard): the smallest view of the change, 5 to 15
    lines. A `diff` block of a call tree, file tree or control flow, or
    pseudocode; a mermaid diagram when processes or messages change. Not a list
@@ -76,11 +76,13 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
      before the change.
    - **Cause** (a bug or a finding): the cause in one sentence, the search
      command, and a `Place | What happened` table with every hit.
+   - **Measurements** (an item with a baseline or a "Worth it when" bar, and the
+     mutant counts of a closing task): a before and after table.
    - **Checks:** one line for all that passed, such as
      `Usual checks pass: ruff, mypy, 262 tests (2 skipped: Windows only, no IPv6).`
      Give a line of its own, in bold, only to what is out of the ordinary: a
      check that failed, was rerun or did not run although it applies, or a
-     skip with a new reason. A skip for another operating system, or for IPv6 that
+     skip of any other kind, with its reason. A skip for another operating system, or for IPv6 that
      the machine lacks, is usual.
    - **Review** (medium and hard): its level, model and Claude Code version (the
      first line of the reviewer's reply), and what it found, fixed and left.
@@ -104,8 +106,8 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
      writes the database schema or migrates rows (`sat_web/store.py`), changes
      a format others keep (CSV columns, the JSON API, files in a job folder),
      or changes a solver's search or an encoder's clause order (every
-     benchmark number and thesis table moves). A new error text or status is
-     two-way.
+     benchmark number and thesis table moves). A new error text or
+     HTTP status code is two-way; a new status of a run or a job is one-way.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
 7. `## Known gaps`: each finding left unfixed, in the template of

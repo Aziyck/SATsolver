@@ -45,14 +45,14 @@ option stays rejected.
 **Can it start?** It is open, everything that blocks it is closed (also a
 `Blocked by: #N` line in its body), and it has no `needs-decision` or
 `in progress` label. Settle this before you read the item's
-code. When it cannot start, change nothing, tell the owner why, and stop:
+code. In the queue, skip an item that cannot start. When the owner named
+it, change nothing, tell the owner why, and stop:
 
 - blocked: name the blocker;
 - `needs-decision`: give the owner the question, the options and the
   recommendation;
-- claimed by another session: when the owner named the item, show the claim
-  comment and ask whether to take it over; in the queue, skip it. A claim
-  with your own session or branch is yours: go on.
+- claimed by another session: show the claim comment and ask whether to take
+  it over. A claim with your own session or branch is yours: go on.
 
 **Re-rate it.** Compare the files the fix will touch with the hard triggers.
 On a match, when the item is not hard already and its body has no `Not hard:`
@@ -95,8 +95,8 @@ step consumes it.
   When no test can reach the problem, a script against a running server. A
   plan task goes in slices: one test red, make it pass, then the next.
 - **A refactor, or a speed or memory item:** the loop is a **baseline**, the
-  output of the tests and `python scripts/solver_timings.py`, saved before you
-  touch code. "Worth it when" in `docs/plans/README.md` says what to do with
+  output of what the plan or item names (for solvers, the tests and
+  `python scripts/solver_timings.py`), saved before you touch code. "Worth it when" in `docs/plans/README.md` says what to do with
   the numbers.
 
 Before trusting a test, name one wrong implementation it would catch: a
@@ -188,7 +188,8 @@ and the report.
      the review was by hand.
 3. **Checks.** Run "Before you finish" in `AGENTS.md` once, after the last
    edit, plus the plan's own rules. With a baseline from step 2, run its
-   command again: the conflicts column matches. An item that changes an agent or the
+   command again; when the search must stay the same, the conflicts column
+   matches. An item that changes an agent or the
    steps of a skill also needs one run of that agent or skill on a test
    branch or fixture; keep the output for `write-pr`.
 

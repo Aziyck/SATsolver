@@ -16,6 +16,7 @@ export default defineConfig(
       "react-hooks/incompatible-library": "off",
       "react-hooks/preserve-manual-memoization": "off",
       // Without a dependency list the listener is removed and added again on every render, and loses a key press in between (#212).
+      // Not found: a listener added through a helper, and a list whose callback prop is new on every render.
       "no-restricted-syntax": [
         "error",
         {

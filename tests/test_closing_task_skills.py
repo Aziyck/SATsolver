@@ -16,7 +16,7 @@ class ClosingTaskTests(unittest.TestCase):
     def test_the_queue_rules_link_to_the_closing_steps(self):
         # #784: only a closing task reads the steps, so they are one link away.
         rules = text("docs/plans/README.md")
-        section = rules[rules.index("## Closing a plan"):rules.index("## Rules for writing one")]
+        section = rules[rules.index("## Closing a plan"):rules.index("## Worth it when")]
         self.assertIn("](CLOSING.md)", section)
         for needle in ("**Plan closing:**", "a `Not hard:` line does not apply to it"):
             self.assertIn(needle, rules)

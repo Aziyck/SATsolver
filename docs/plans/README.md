@@ -95,40 +95,18 @@ claim it again. When another session claimed it, stop and tell the owner.
 Each plan and audit ends with a **closing task**, whose steps are in
 [CLOSING.md](CLOSING.md).
 
-## Rules for writing one
+## Worth it when
 
-These hold for every issue, whoever writes it:
-
-- **One commit, one session.** An item that needs more is split, or becomes
-  a design doc.
-- **One owner.** A piece of work is described in one place; other places link
-  to it by its issue number.
-- **Done when** is behaviour ("a POST from a foreign Origin gets 403"), not
-  an activity ("add a check"). The session that takes the item writes it as
-  a test first and watches it fail. For a pure refactor it is "the existing
-  tests pass, and the conflict counts of `scripts/solver_timings.py` are
-  unchanged".
-- **An agent or a skill is run.** An item that changes an agent in
-  `.claude/agents/`, or the steps of a skill so that the agent does
-  something else, has a "Done when" that includes one run of that agent or
-  skill on a test branch or fixture. The pull request shows the run's output. A test of the wording may stay as a guard. It does not replace
-  the run (#487, #543).
-- **Names, not line numbers.** Refer to files, functions, settings and
-  behaviour. Line numbers are stale after the first edit.
-- **Snippets only for interfaces:** a setting name, a JSON shape, a function
-  signature, a command to run. No implementation code: it goes stale and gets
-  copied even when wrong.
-- **Worth it when** is the bar for an item whose purpose is speed or memory,
-  written before anything is measured, for example "at least 10% faster on
-  100-Queens in `scripts/solver_timings.py`, same conflict counts". The work
-  goes in this order: measure the current code; build a rough version and
-  measure it; below the bar, stop and report both numbers and the size of
-  the change (files and lines changed) to the owner, who keeps or drops the
-  item; above it, build it properly with tests and docs, measure again and
-  report the numbers before and after. The bar is set before the numbers
-  are seen, so the decision does not bend to them: above the bar it alone
-  decides. Below it, a small change can still be worth a small gain (OPT-2,
-  #519), and only the owner can weigh that.
+This field is the bar for an item whose purpose is speed or memory,
+written before anything is measured, for example "at least 10% faster on
+100-Queens in `scripts/solver_timings.py`, same conflict counts". The work goes
+in this order: measure the current code; build a rough version and measure it;
+below the bar, stop and report both numbers and the size of the change (files
+and lines changed) to the owner, who keeps or drops the item; above it, build
+it properly with tests and docs, measure again and report the numbers before
+and after. The bar is set before the numbers are seen, so the decision does not
+bend to them: above the bar it alone decides. Below it, a small change can
+still be worth a small gain (OPT-2, #519), and only the owner can weigh that.
 
 ## Difficulty
 
@@ -186,14 +164,9 @@ the review, and swaps the `difficulty:` label when a trigger matches.
 | done | closed as completed, by the merged pull request whose body starts with `Fixes #N` (a documentation-only commit pushed to `main` carries `Fixes #N` in its body) |
 | dropped | closed as not planned, with the reason in a closing comment |
 
-- The commit subject and the pull request title are `<ID> (#N): ...` for an
-  issue whose title starts with an ID (`A4.`, `PLP-3.`: `PLP-3 (#N): ...`)
-  and `#N: ...` for any other, so `git log --grep "(#N)"` or `--grep "^#N:"`
-  finds the change.
-- A `Needs decision` question sits in the issue body, with the label. The
-  owner answers in a comment; the next session rewrites it as
-  `Decided (date): ...` and removes the label. A choice that shapes the
-  project also gets an ADR.
+- The commit subject, the pull request title and the `Needs decision` field:
+  [`ISSUE-FORMAT.md`](../../.claude/skills/to-issues/ISSUE-FORMAT.md). A
+  decision that shapes the project also gets an ADR.
 - **Three failed attempts.** After three different attempts to make the "done
   when" test pass, stop and leave the issue open. A wrong fix that looks done
   costs more than an open issue. Keep the work in the tree; in a cloud session,
@@ -237,9 +210,3 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   message for an error that is already shown. The bar does not cover a fault
   that this change caused: fix that one here. The owner can have any finding
   filed.
-- An issue about a **fault of the review tool** (the `reviewer` agent, the
-  `code-review` levels it runs, or a check in "Before you finish") names the
-  date the fault started. It also lists the pull requests merged with a review
-  since that date. The issue closes only when each of those pull requests has
-  a second review, or when an audit issue that lists them exists. A fixed
-  fault does not make the earlier reviews good (#554).

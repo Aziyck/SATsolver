@@ -88,8 +88,7 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
      first line of the reviewer's reply), and what it found, fixed and left.
      In bold when none ran.
    - For an item that changes an agent or a skill, the output of one run of
-     that agent or skill on a test branch or fixture (`docs/plans/README.md`,
-     "Rules for writing one").
+     that agent or skill on a test branch or fixture.
 5. `## Rulings`, each in this form (**Cost of a choice** in step 4):
 
    ```text

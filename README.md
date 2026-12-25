@@ -317,7 +317,7 @@ legacy/         the original Tkinter app and Romanian documents, kept for refere
 | [Report material](docs/report/README.md) | English, updated versions of the thesis documents |
 | [AGENTS.md](AGENTS.md) | conventions for contributors and coding agents |
 | [GLOSSARY.md](GLOSSARY.md) | what the project's words mean (case, run, row, glue clause, ...) |
-| [Work queue](docs/plans/README.md) | open findings and planned features, in order, and how items are written and closed |
+| [Work queue](docs/plans/README.md) | open findings and planned features, in order, and how items are claimed and closed |
 | [Decisions](docs/adr/README.md) | architecture decision records |
 
 ## Legacy

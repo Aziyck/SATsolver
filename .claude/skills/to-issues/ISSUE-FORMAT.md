@@ -13,7 +13,8 @@ the decision; the plan is
 - An issue whose title starts with an ID (`A4.`, `PLP-3.`) gets the commit
   subject and the pull request title `<ID> (#N): ...`, for example
   `PLP-3 (#N): ...`. Any other issue gets `#N: ...`. A `#N` there is
-  always an issue.
+  always an issue. So `git log --grep "(#N)"` or `--grep "^#N:"` finds the
+  change.
 
 ## Body
 
@@ -38,8 +39,40 @@ with nothing to say:
   A relative link breaks: an issue resolves it against `/issues/`.
 
 Text is copied from the source item unchanged, apart from the `Blocked by`
-line (it becomes a dependency) and the checkbox. Names, not line numbers;
-snippets only for interfaces.
+line (it becomes a dependency) and the checkbox.
+
+## Rules for writing one
+
+These hold for every issue, whoever writes it:
+
+- **One commit, one session.** An item that needs more is split, or becomes
+  a design doc.
+- **One owner.** A piece of work is described in one place; other places link
+  to it by its issue number.
+- **Done when** is behaviour ("a POST from a foreign Origin gets 403"), not
+  an activity ("add a check"). The session that takes the item writes it as
+  a test first and watches it fail. For a pure refactor it is "the existing
+  tests pass, and the conflict counts of `scripts/solver_timings.py` are
+  unchanged".
+- **An agent or a skill is run.** An item that changes an agent in
+  `.claude/agents/`, or the steps of a skill so that the agent does
+  something else, has a "Done when" that includes one run of that agent or
+  skill on a test branch or fixture. The pull request shows the run's output. A test of the wording may stay as a guard. It does not replace
+  the run (#487, #543).
+- **Names, not line numbers.** Refer to files, functions, settings and
+  behaviour. Line numbers are stale after the first edit.
+- **Snippets only for interfaces:** a setting name, a JSON shape, a function
+  signature, a command to run. No implementation code: it goes stale and gets
+  copied even when wrong.
+
+## An issue about the review tool
+
+An issue about a **fault of the review tool** (the `reviewer` agent, the
+`code-review` levels it runs, or a check in "Before you finish") names the date
+the fault started. It also lists the pull requests merged with a review since
+that date. The issue closes only when each of those pull requests has a second
+review, or when an audit issue that lists them exists. A fixed fault does not
+make the earlier reviews good (#554).
 
 ## Labels
 
@@ -82,14 +115,7 @@ colour, `type:` one shared colour, `needs-decision` yellow,
 
 ## Statuses
 
-| Status | On GitHub |
-|---|---|
-| open | open issue |
-| waiting | open, with a `blocked by` dependency or `needs-decision` |
-| in progress | open, with the `in progress` label |
-| done | closed as completed, by the merged pull request's `Fixes #N` |
-| dropped | closed as not planned, with the reason in a closing comment |
-
+The table is in `docs/plans/README.md`, "Statuses and closing an item".
 An issue may start when it is open, every issue it is blocked by is closed,
 and it has no `needs-decision` or `in progress` label.
 

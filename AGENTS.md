@@ -215,8 +215,7 @@ needs a routine edit.
 5. The docs for the area are updated (table above).
 6. The pull request body starts with `Fixes #N` (a documentation-only
    change pushed straight to `main`: its commit body), and the commit
-   subject names the issue (`A4 (#N): ...` or `#N: ...`), as
-   `docs/plans/README.md` describes.
+   subject names the issue (`A4 (#N): ...` or `#N: ...`).
 
 State a result only from output you have just seen: "tests pass" means the
 command ran in this session after the last edit.

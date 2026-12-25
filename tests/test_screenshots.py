@@ -21,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import process_table
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "screenshots.py"
 
 
@@ -591,6 +593,9 @@ class ServerTests(unittest.TestCase):
             with script.server(root, Path(data)) as (url, pid):
                 with urllib.request.urlopen(f"{url}/api/health", timeout=5) as reply:
                     self.assertEqual(reply.status, 200)
+                # The pid is the server's own, not a launcher's: server() waits for that process only.
+                started = [args for _, parent, args in process_table.process_table() if parent == pid and "sat_web" in args]
+                self.assertEqual(started, [])
                 # The shots must stay out of the owner's output/wizsat.db.
                 self.assertTrue((Path(data) / "wizsat.db").is_file())
             if os.name != "nt":

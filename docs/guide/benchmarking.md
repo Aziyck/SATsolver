@@ -547,7 +547,7 @@ at a time: it never holds the whole zip, and holds the formula of one case at
 a time. Its inputs are one `ExportSource` per benchmark (label, id, the full
 stored request with the text of each pasted formula and the job's title as
 `title` when the request has none and a person gave the title, not the server
-(`JobManager.export_sources`), the features version, the
+(`export_sources` in `sat_web/export_snapshot.py`), the features version, the
 rows and the job's environment), the features table entries, the files the
 owner chose (`instances`, `dictionary`, `cnf`; `runs.csv` and `manifest.json`
 are always in) and the fingerprint of the snapshot.

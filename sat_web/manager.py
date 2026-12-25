@@ -16,35 +16,21 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import logging
 import multiprocessing as mp
 from multiprocessing import connection
-import os
 import queue as queue_module
 import shutil
 import sqlite3
-import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from problems import get_problem
-from sat_core.benchmark import DEFAULT_TITLE_PATTERN
 from sat_core.environment import machine_facts
-from sat_core.export import (
-    EXPORT_FORMAT_VERSION,
-    PARTIAL_ZIP,
-    SNAPSHOT_FILE,
-    ZIP_FILE,
-    csv_columns,
-    csv_pieces,
-    estimate_export,
-    write_snapshot,
-)
+from sat_core.export import SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces
 from sat_core.jobs import error_text, recorded_interpreter, run_job
 from sat_core.params import ParamError
 from sat_core.runtime import (
@@ -61,8 +47,11 @@ from sat_core.runtime import (
     EVENT_ROW,
     RunEvent,
 )
+from sat_web import export_snapshot
 from sat_web.config import Settings
-from sat_web.lifecycle import ACTIVE, FINISHED, Happening, Status, next_status
+from sat_web.formula_files import split_cnf_text, with_cnf_text, without_cnf_text, write_inputs
+from sat_web.job import Job
+from sat_web.lifecycle import ACTIVE, FINISHED, Happening, next_status
 from sat_web.store import Store, stored_params
 
 log = logging.getLogger(__name__)
@@ -82,259 +71,11 @@ def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
-# A pasted or dropped formula is kept in its job's folder, not in the database (#255):
-# the stored request holds {name, text_length, file} where the text was.
-INPUTS_DIR = "inputs"
-# An export's snapshot while "Start export" looks for a done export of the same data: a file in the jobs folder.
-SNAPSHOT_PREFIX = ".export-snapshot-"
-
-
-class MissingFormula(Exception):
-    """A job's formula file is gone (its folder was deleted by hand)."""
-
-
 def disk_full(exc: BaseException | None) -> bool:
     """SQLite found no room. It says "disk I/O error" when a quota is used up, or when it cannot make its
     own files. The text is compared because Python 3.10 gives no error code."""
 
     return isinstance(exc, sqlite3.OperationalError) and any(text in str(exc) for text in ("disk is full", "disk I/O error"))
-
-
-def _cnf_fields(request: dict[str, Any]) -> set[str]:
-    """Names of the request's `cnf`-kind fields: only their values are formulas."""
-
-    keys = request.get("problems") or ([request["problem"]] if request.get("problem") else [])
-    names: set[str] = set()
-    for key in keys:
-        try:
-            names |= {field.name for field in get_problem(key).fields if field.kind == "cnf"}
-        except ValueError:
-            pass  # a problem removed since the job was saved
-    return names
-
-
-def _map_cnf(request: dict[str, Any], change: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
-    """`request` with `change` applied to each CNF value of its params and benchmark segments; `request` itself when it has none.
-
-    A value is a DIMACS string (accepted from API callers in benchmark segments), {name, text}, or the
-    stored {name, text_length, file}; a benchmark field may hold a list of them.
-    """
-
-    found = False
-
-    def visit(value: Any) -> Any:
-        nonlocal found
-        if isinstance(value, list):
-            return [visit(item) for item in value]
-        if isinstance(value, str):
-            value = {"name": "", "text": value}
-        if isinstance(value, dict) and (isinstance(value.get("text"), str) or "file" in value):
-            found = True
-            return change(value)
-        return value
-
-    names = _cnf_fields(request)
-    if not names:
-        return request
-    mapped = dict(request)
-    if isinstance(request.get("params"), dict):
-        mapped["params"] = {name: visit(value) if name in names else value for name, value in request["params"].items()}
-    if isinstance(request.get("segments"), list):
-        mapped["segments"] = [
-            {name: visit(value) if name in names else value for name, value in segment.items()} if isinstance(segment, dict) else segment
-            for segment in request["segments"]
-        ]
-    return mapped if found else request
-
-
-def without_cnf_text(request: dict[str, Any]) -> dict[str, Any]:
-    """`request` with each CNF value as {name, text_length}: what job details and memory hold (A4, #256)."""
-
-    def trim(value: dict[str, Any]) -> dict[str, Any]:
-        text = value.get("text")
-        return {"name": value.get("name", ""), "text_length": len(text) if isinstance(text, str) else value.get("text_length")}
-
-    return _map_cnf(request, trim)
-
-
-def split_cnf_text(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
-    """The request to store (each CNF text replaced by a file name) and the files to write."""
-
-    files: dict[str, str] = {}
-
-    def to_file(value: dict[str, Any]) -> dict[str, Any]:
-        if not isinstance(value.get("text"), str):
-            return value
-        name = f"{len(files)}.cnf"
-        files[name] = value["text"]
-        return {"name": value.get("name", ""), "text_length": len(value["text"]), "file": name}
-
-    return _map_cnf(request, to_file), files
-
-
-def write_inputs(workdir: Path, files: dict[str, str]) -> None:
-    folder = workdir / INPUTS_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        # newline="": the text comes back byte for byte (CRLF included) when Edit reads it.
-        with open(folder / name, "w", encoding="utf-8", newline="") as handle:
-            handle.write(text)
-
-
-def _read_formula(workdir: Path, file: str, name: str) -> str:
-    try:
-        with open(workdir / INPUTS_DIR / Path(file).name, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except OSError:
-        raise MissingFormula(name or file) from None
-
-
-def with_cnf_text(stored: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    """The stored request with each file name replaced by the file's text; raises MissingFormula."""
-
-    def from_file(value: dict[str, Any]) -> dict[str, Any]:
-        if "file" not in value:
-            return value  # text kept in the request: a job saved before #255, or one whose folder could not be written
-        return {"name": value.get("name", ""), "text": _read_formula(workdir, value["file"], value.get("name", ""))}
-
-    return _map_cnf(stored, from_file)
-
-
-# Stands in for a stored formula's text while a benchmark's cases are listed without validation (#260):
-# a NUL never starts a formula that passed the DIMACS parser at submit.
-_FILE_MARK = "\0wizsat-file:"
-
-
-def with_file_marks(stored: dict[str, Any]) -> dict[str, Any]:
-    """The stored request with each formula file as a marked file name in place of its text, for parse_cases(validate=False)."""
-
-    def mark(value: dict[str, Any]) -> dict[str, Any]:
-        return {"name": value.get("name", ""), "text": _FILE_MARK + str(value["file"])} if "file" in value else value
-
-    return _map_cnf(stored, mark)
-
-
-def with_case_text(params: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    """One case's params with each marked file name replaced by that file's text; raises MissingFormula."""
-
-    def fill(value: Any) -> Any:
-        text = value.get("text") if isinstance(value, dict) else None
-        if isinstance(text, str) and text.startswith(_FILE_MARK):
-            return {**value, "text": _read_formula(workdir, text[len(_FILE_MARK):], value.get("name", ""))}
-        return value
-
-    return {name: fill(value) for name, value in params.items()}
-
-
-@dataclass
-class Job:
-    id: int
-    kind: str
-    title: str
-    status: Status
-    request: dict[str, Any]
-    created_at: str
-    workdir: Path
-    started_at: str | None = None
-    finished_at: str | None = None
-    progress: dict[str, Any] = field(default_factory=lambda: {"current": None, "total": None, "message": ""})
-    instance: dict[str, Any] | None = None
-    result: dict[str, Any] | None = None
-    error: str | None = None
-    errors: dict[str, str] | None = None
-    # sat_core.environment.run_environment() as the worker reported it; None
-    # for jobs that never started and for jobs stored before it was recorded.
-    environment: dict[str, Any] | None = None
-    # A benchmark's tag (GLOSSARY.md): beside the request, because it can change after the run (ADR 0020).
-    tag: str | None = None
-    # The request with its CNF texts, for the worker; dropped once the job starts, so memory keeps
-    # only without_cnf_text(request) (full_request() reads the store and the folder).
-    launch_request: dict[str, Any] | None = None
-    logs: deque = field(default_factory=lambda: deque(maxlen=5000))
-    # The number of logs[0]. Lines are numbered from 1 and kept in order, so
-    # logs[i] is line log_first + i; a client merges the full log and the
-    # live lines by number (#401). A restored job numbers its stored lines from 1.
-    log_first: int = 1
-    # Only the count: the rows are in the store, also while the job runs (#578).
-    row_count: int = 0
-    process: Any = None
-    reader: Any = None
-    cancel_event: Any = None
-    skip_event: Any = None
-    terminal_seen: bool = False
-    dirty: bool = False
-    # The write of its end failed; shutdown() tries it once more.
-    end_unsaved: bool = False
-    # Bumped every time a summary is published, so clients can drop stale copies
-    # (an HTTP response can arrive after newer WebSocket events).
-    rev: int = 0
-    log_window: float = 0.0
-    log_sent: int = 0
-    log_suppressed: int = 0
-
-    @property
-    def label(self) -> str:
-        return f"J{self.id}"
-
-    @property
-    def outdated(self) -> bool:
-        """An outdated export (GLOSSARY.md): a done one, marked in its result or made in another export format.
-
-        The format is compared here and not stored as a mark. A stored mark is never removed, so a
-        start of an older WizSAT on the same data folder would leave a wrong one.
-        An export made before #647 has no version in its result.
-        """
-
-        if self.kind != "export" or self.status != "done" or not self.result:
-            return False
-        return bool(self.result.get("outdated")) or self.result.get("format_version") != EXPORT_FORMAT_VERSION
-
-    def summary(self) -> dict[str, Any]:
-        result = self.result or {}
-        request = self.request or {}
-        return {
-            "id": self.id,
-            "rev": self.rev,
-            "label": self.label,
-            "kind": self.kind,
-            "title": self.title,
-            "status": self.status,
-            "created_at": self.created_at,
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "progress": self.progress,
-            "row_count": self.row_count,
-            "problems": request.get("problems") or ([request["problem"]] if request.get("problem") else []),
-            "solver": request.get("solver"),
-            # From the request, which a job keeps from submit to end; only a job saved before
-            # INTERP-2 needs the environment, and that job finished long ago, so a summary
-            # published before the environment event arrives is never wrong.
-            "interpreter": recorded_interpreter(self.kind, request, self.environment),
-            "tag": self.tag,
-            "result_status": result.get("status"),
-            "verified": result.get("verified"),
-            "elapsed": result.get("elapsed"),
-            "error": self.error,
-            # An export's choice and its mark, so the Results page's dialog finds earlier exports in the job list.
-            "export": request if self.kind == "export" else None,
-            "outdated": self.outdated,
-        }
-
-    def detail(self, log_tail: int = 400) -> dict[str, Any]:
-        data = self.summary()
-        data.update(
-            {
-                "request": self.request,
-                "instance": self.instance,
-                "result": self.result,
-                "errors": self.errors,
-                "environment": self.environment,
-                "logs": list(self.logs)[-log_tail:],
-                "log_first": self.log_first + max(0, len(self.logs) - log_tail),
-                "log_count": len(self.logs),
-            }
-        )
-        return data
 
 
 class JobManager:
@@ -399,10 +140,10 @@ class JobManager:
             )
             job.logs = deque(record.get("logs") or [], maxlen=self.settings.log_lines_per_job)
             # A worker that died or was terminated left them; a half-written zip is never served.
-            self._drop_export_leftovers(job)
+            export_snapshot._drop_export_leftovers(job)
             self.jobs[job.id] = job
         # Snapshots of a "Start export" that a crash interrupted before its job was created.
-        for leftover in self.settings.jobs_dir.glob(SNAPSHOT_PREFIX + "*"):
+        for leftover in self.settings.jobs_dir.glob(export_snapshot.SNAPSHOT_PREFIX + "*"):
             try:
                 leftover.unlink(missing_ok=True)
             except OSError:
@@ -536,7 +277,7 @@ class JobManager:
 
         return self.store.load_request(job.id)
 
-    def _require_listed(self, job: Job) -> None:
+    def require_listed(self, job: Job) -> None:
         """KeyError once the job is deleted. Rows are read in batches, so a delete, or a new job that takes
         the number after a restart of the numbering, would leave a part of them that looks complete."""
 
@@ -548,9 +289,9 @@ class JobManager:
         error breaks the connection, so the client sees a failed request."""
 
         for batch in self.store.row_texts(job.id):
-            self._require_listed(job)
+            self.require_listed(job)
             yield batch
-        self._require_listed(job)
+        self.require_listed(job)
 
     def rows(self, job: Job) -> Iterator[dict[str, Any]]:
         """The rows as stored, parsed one by one; KeyError once the job is deleted."""
@@ -639,13 +380,13 @@ class JobManager:
             raise ParamError({"tag": NO_TAG_KIND})
         if kind != "export":
             return self._create(kind, request, title, tag=tag)
-        sources = self.export_sources(request)
+        sources = export_snapshot.export_sources(self, request)
         # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
             self.unlisted_submits += 1
         try:
             # Written before the job exists, so an export that matches a done one uses up no job number.
-            snapshot, fingerprint = self._write_snapshot(sources)
+            snapshot, fingerprint = export_snapshot._write_snapshot(self, sources)
             try:
                 with self.lock:
                     done = self._same_export(request, fingerprint)
@@ -761,72 +502,6 @@ class JobManager:
                 self.publish_job(job)
         return job
 
-    def export_sources(self, request: dict[str, Any]) -> list[dict[str, Any]]:
-        """The snapshot's line of each source benchmark; ParamError on "jobs" when one cannot be exported.
-
-        The export job (submit) and the size estimate (POST /api/exports/estimate) both call it, so both
-        refuse the same sources in the same words. submit can still fail later, while it writes the snapshot.
-        """
-
-        sources = []
-        for job_id in request["jobs"]:
-            with self.lock:
-                source = self.jobs.get(job_id)
-                if source is None or source.kind != "benchmark":
-                    raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
-                if source.status in ACTIVE:
-                    raise ParamError({"jobs": f"{source.label} is {source.status}: export it once it has finished"})
-                version = (source.result or {}).get("cnf_features_version")
-                if version is None:
-                    raise ParamError({"jobs": f"{source.label} has no CNF features: it ran before they were computed"})
-                header = {"label": source.label, "id": source.id, "cnf_features_version": version, "environment": source.environment}
-                title = source.title
-            try:
-                # With the formula texts: the zip rebuilds the cases from it, and the manifest keeps it.
-                full = self.full_request(source)
-            except MissingFormula as exc:
-                raise ParamError({"jobs": f"{source.label}: the formula file {exc} is missing from its folder"}) from None
-            if full is None:
-                raise ParamError({"jobs": f"J{job_id} is not a benchmark job"})
-            # The builder sends the name beside the request, so most stored requests have a blank title.
-            # The manifest carries the job's title, or an import would only know the job label "J4" (#480).
-            # A title the server made (DEFAULT_TITLE_PATTERN) would name an edited copy by the old case count.
-            if not str(full.get("title") or "").strip() and not DEFAULT_TITLE_PATTERN.fullmatch(title):
-                full = {**full, "title": title}
-            sources.append({**header, "request": full})
-        return sources
-
-    def export_estimate(self, request: dict[str, Any]) -> dict[str, Any]:
-        """The size of each file of an export of these benchmarks (sat_core.export.estimate_export).
-
-        Call it off the event loop: it reads every row, in batches, so other requests go on (#629).
-        """
-
-        sources = self.export_sources(request)
-        jobs: dict[int, Job] = {}
-
-        def deleted(job_id: int) -> ParamError:
-            return ParamError({"jobs": f"J{job_id} was deleted while the estimate was being made"})
-
-        def load_rows(job_id: int) -> Iterator[dict[str, Any]]:
-            try:
-                jobs[job_id] = self.get(job_id)
-                yield from self.rows(jobs[job_id])
-            except KeyError:
-                raise deleted(job_id) from None
-
-        def load_row(job_id: int, index: int) -> dict[str, Any]:
-            row = self.row(jobs[job_id], index)
-            try:
-                self._require_listed(jobs[job_id])  # after the read: a delete holds the lock until the rows and the job are gone
-            except KeyError:
-                raise deleted(job_id) from None
-            assert row is not None  # rows are deleted only with their job, which is still listed
-            return row
-
-        # Each formula's entry at its benchmark's version, as the export's snapshot reads it.
-        return estimate_export(sources, load_rows, load_row, self.cnf_features, request["files"])
-
     def _same_export(self, request: dict[str, Any], fingerprint: str) -> Job | None:
         """The done export of the same sources, files and data, if its zip is there (MUST 14). Call it under the lock.
 
@@ -857,42 +532,6 @@ class JobManager:
         self.publish({"type": "result", "job_id": job.id, "result": result})
         # The summary carries the outdated mark too (EXP-7): the job list updates live.
         self.publish_job(job)
-
-    def _write_snapshot(self, sources: list[dict[str, Any]]) -> tuple[Path, str]:
-        """The export job's snapshot, in a temporary file, and its fingerprint (ADR 0010).
-
-        It holds the rows as stored and their features table entries.
-        """
-
-        def load_rows(job_id: int) -> Iterator[dict[str, Any]]:
-            # One by one: a list of the rows of a very large benchmark takes hundreds of MB (#710).
-            try:
-                yield from self.rows(self.get(job_id))
-            except KeyError:
-                # Deleted since export_sources checked it: a part of its rows may be gone already.
-                raise ParamError({"jobs": f"J{job_id} was deleted while the export was being created"}) from None
-
-        def load_entry(sha256: str, version: int) -> dict[str, Any] | None:
-            with self.lock:
-                return self.store.load_cnf_features(sha256, version)
-
-        self.settings.jobs_dir.mkdir(parents=True, exist_ok=True)
-        # A file, not a folder, so reset_numbering leaves it; the next start deletes one left by a crash.
-        handle, name = tempfile.mkstemp(prefix=SNAPSHOT_PREFIX, dir=self.settings.jobs_dir)
-        os.close(handle)
-        path = Path(name)
-        return path, write_snapshot(path, sources, load_rows, load_entry)
-
-    @staticmethod
-    def _drop_export_leftovers(job: Job) -> None:
-        """Delete the snapshot and the partial zip of an export job that ended without its own clean-up."""
-
-        if job.kind == "export":
-            for name in (SNAPSHOT_FILE, PARTIAL_ZIP):
-                try:
-                    (job.workdir / name).unlink(missing_ok=True)
-                except OSError:
-                    pass  # the next start tries again
 
     def _schedule(self) -> None:
         with self.lock:
@@ -998,7 +637,7 @@ class JobManager:
             self._log(job, f"Job {job.status}.")
             self._persist_end(job)
             self.publish_job(job)
-            self._drop_export_leftovers(job)
+            export_snapshot._drop_export_leftovers(job)
             return False
         return True
 
@@ -1183,7 +822,7 @@ class JobManager:
             else:
                 self._record_end(job, exitcode)
         # A worker terminated after a Stop, or killed, did not delete them itself.
-        self._drop_export_leftovers(job)
+        export_snapshot._drop_export_leftovers(job)
         self._schedule()
 
     def _record_end(self, job: Job, exitcode: int | None) -> None:
@@ -1218,7 +857,7 @@ class JobManager:
                 self._log(job, "Cancelled before it started.")
                 self._persist_end(job)  # never raises: open pages must still see the end (#732)
                 self.publish_job(job)
-                self._drop_export_leftovers(job)
+                export_snapshot._drop_export_leftovers(job)
                 return job
             job.cancel_event.set()
             self._log(job, "Cancel requested; stopping at the next solver checkpoint.")

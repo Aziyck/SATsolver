@@ -33,7 +33,7 @@ from sat_core.environment import run_environment
 from sat_core.export import SNAPSHOT_FILE, write_snapshot
 from sat_core.jobs import execute_job, parse_solve_request
 from sat_core.runtime import EVENT_INSTANCE, EVENT_RESULT, EVENT_ROW, RunToken
-from sat_web.manager import Job
+from sat_web.job import Job
 
 SAMPLES_FILE = Path(__file__).parent.parent / "frontend" / "src" / "api" / "wireSamples.ts"
 

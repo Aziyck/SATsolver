@@ -30,6 +30,7 @@ from sat_core.models import BenchmarkRow
 from sat_core.params import ParamError
 from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ENVIRONMENT, EVENT_ERROR, EVENT_INSTANCE, EVENT_LOG, EVENT_RESULT, EVENT_ROW, RunEvent
 from sat_web.config import Settings
+from sat_web.export_snapshot import _write_snapshot, export_estimate, export_sources
 from sat_web.manager import START_RETRY_SECONDS, JobManager
 from sat_web.store import ROW_BATCH, Store, stored_params
 
@@ -1479,7 +1480,7 @@ class ExportEstimateTests(ManagerCase):
         self.manager.store._db.executemany("INSERT INTO rows (job_id, idx, data) VALUES (?, ?, ?)", rows)
 
     def estimate(self):
-        return self.manager.export_estimate({"jobs": [self.job.id], "files": ["instances"]})
+        return export_estimate(self.manager, {"jobs": [self.job.id], "files": ["instances"]})
 
     def test_it_never_holds_more_than_one_batch_of_rows(self):
         class Params(dict):  # counted in place of the row: a copy of the row ({**row}) keeps them alive too
@@ -1552,11 +1553,11 @@ class SnapshotTests(ManagerCase):
 
     def test_a_large_benchmark_needs_little_memory_and_gives_the_same_bytes(self):
         self.store_rows(self.ROWS)
-        sources = self.manager.export_sources({"jobs": [self.job.id]})
+        sources = export_sources(self.manager, {"jobs": [self.job.id]})
 
         tracemalloc.start()
         try:
-            path, fingerprint = self.manager._write_snapshot(sources)
+            path, fingerprint = _write_snapshot(self.manager, sources)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
@@ -1571,7 +1572,7 @@ class SnapshotTests(ManagerCase):
 
     def test_a_benchmark_deleted_between_two_batches_is_refused_and_leaves_no_file(self):
         self.store_rows(5)
-        sources = self.manager.export_sources({"jobs": [self.job.id]})
+        sources = export_sources(self.manager, {"jobs": [self.job.id]})
         read = self.manager.store.row_texts
 
         def delete_after_the_first_batch(job_id):
@@ -1582,7 +1583,7 @@ class SnapshotTests(ManagerCase):
 
         with mock.patch("sat_web.store.ROW_BATCH", 2), mock.patch.object(self.manager.store, "row_texts", delete_after_the_first_batch):
             with self.assertRaises(ParamError) as caught:
-                self.manager._write_snapshot(sources)
+                _write_snapshot(self.manager, sources)
 
         self.assertIn("was deleted while the export was being created", caught.exception.errors["jobs"])
         self.assertEqual([path for path in self.manager.settings.jobs_dir.iterdir() if path.is_file()], [])

@@ -323,7 +323,7 @@ job. Otherwise it creates the job and moves the file into the job's folder. A
 matched export so uses up no job number. The next start deletes a temporary
 file that a crash left. The server reads the rows in batches and writes them
 one by one, so a very large benchmark does not fill its memory
-(`JobManager._write_snapshot`).
+(`_write_snapshot` in `sat_web/export_snapshot.py`).
 
 Before the body runs, `execute_job` sends one environment event. This event
 records the machine and the software that the job process runs on
@@ -980,10 +980,10 @@ lines and sends them batch by batch. Both reads run in the endpoint thread
 pool, not on the event loop.
 
 The size estimate of the export dialog also goes through the rows one batch
-at a time (`JobManager.export_estimate`). It keeps the place of each row, the
-size of each formula and the parameter names, not the rows. Then it chooses
-its sample and reads only those rows again, at most 200 for `runs.csv` and
-200 for `instances.csv`. The sample is chosen after the read, because
+at a time (`export_estimate` in `sat_web/export_snapshot.py`). It keeps the
+place of each row, the size of each formula and the parameter names, not the
+rows. Then it chooses its sample and reads only those rows again, at most 200
+for `runs.csv` and 200 for `instances.csv`. The sample is chosen after the read, because
 `instances.csv` has one line per distinct formula, and their number is known
 only then.
 

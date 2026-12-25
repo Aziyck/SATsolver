@@ -310,7 +310,13 @@ Loading another file, or reloading the page, clears the list.
 ### Build your own
 
 1. **Name** (optional) and **Problem**. Select several graph problems to run
-   them on exactly the same graphs (a graph suite).
+   them on exactly the same graphs (a graph suite). **Tag** (optional) puts
+   the benchmark in a group. The field lists the tags in use and accepts a new
+   one: one line of 1 to 60 characters. Capital letters count, so "Encodings"
+   and "encodings" are two tags. The benchmarks of one tag have one
+   interpreter; a start that would mix them is refused. **Load a preset**
+   keeps the tag you typed; "Use this preset" on the Benchmarks page starts
+   without one.
 2. **Parameters**: every field that can vary accepts a list or a range:
    - `10, 20, 30` (commas, semicolons or spaces);
    - `1..20` (whole numbers from 1 to 20);
@@ -382,7 +388,8 @@ with a name of only spaces, gets the label "Benchmark". Send the
 file to a colleague, or keep it. "Import manifest" on the Benchmarks page lists
 the benchmark, and "Open in builder" fills the form with the saved settings.
 A form that came from an import does not keep the origin line in the file:
-the file is a new benchmark.
+the file is a new benchmark. The file does not hold the tag: type it again
+after "Open in builder".
 
 ### While it runs
 
@@ -393,8 +400,11 @@ benchmark and keeps the rows so far.
 
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
-it. For now, only the API can start [a benchmark](api.md#post-apijobs---201) or
-[a group of them](api.md#post-apibenchmarksgroup---201) with a tag.
+it. The builder's **Tag** field gives one benchmark a tag. For now, only the
+API can start [a group of them](api.md#post-apibenchmarksgroup---201).
+
+The page shows the tag of a queued or running benchmark, and you cannot change
+it until the benchmark ends.
 
 ### Results
 
@@ -477,8 +487,13 @@ not give (the job number or the date) is left out. A benchmark that was not
 imported shows no such line, and neither does a copy made with **Edit as
 new**: the copy is a new benchmark.
 
+Under the title, the **Tag** field sets or changes the tag of a finished
+benchmark: type it and press **Save tag**. To remove the tag, empty the field
+and save. When the server refuses the change, its message shows under the
+field.
+
 Header buttons: **Rerun** (same request again), **Edit as new** (open the
-request in the builder), **Export**, and delete. A click on **Export** shows
+request in the builder, with the same tag in the **Tag** field), **Export**, and delete. A click on **Export** shows
 two buttons. A second click on **Export**, or a click anywhere else on the
 page, hides them.
 
@@ -522,7 +537,9 @@ changes when a new version of WizSAT adds or changes a column or a file.
 Every solve, encoding, benchmark and export, newest first, with status,
 result, duration and start time. A job set to run on PyPy carries a *PyPy* badge,
 here and in the Jobs drawer; the *Machine* block of the job says which
-interpreter really ran it. Filter by kind or search by title; click a row to
+interpreter really ran it. A benchmark with a tag shows it as a badge, here,
+in the Jobs drawer and on the Benchmarks page. Filter by kind, or search by job
+number, title or tag; click a row to
 open it: benchmarks on their results page, solves, encodings and exports on
 their job page. **Delete finished** removes the finished jobs that the list
 shows, and their files. The number on the button counts them: with

@@ -40,7 +40,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { jobOptions, rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
 import type { BenchmarkRequest, BenchmarkRow, Catalog, JobDetail } from "../api/types";
@@ -57,6 +57,7 @@ import { ExportButtons } from "../components/ExportButtons";
 import { LogViewer, StatTile } from "../components/Display";
 import { ImportOrigin } from "../components/ImportOrigin";
 import { RowDrawer } from "../components/BenchmarkRowDrawer";
+import { TagBadge, TagInput } from "../components/Tag";
 import { draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
@@ -151,7 +152,8 @@ export default function BenchmarkResults() {
       return;
     }
     try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draftForCopy(catalog, request, `${job.title} (copy)`)));
+      const copy = { ...draftForCopy(catalog, request, `${job.title} (copy)`), tag: job.tag ?? undefined };
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(copy));
     } catch {
       // ignore storage errors
     }
@@ -170,9 +172,11 @@ export default function BenchmarkResults() {
               {job.label}
             </Text>
             <JobStatusBadge status={job.status} />
+            {active ? <TagBadge tag={job.tag} /> : null}
           </Group>
           <Title order={2}>{job.title}</Title>
           <ImportOrigin origin={job.request.imported_from} />
+          {active ? null : <TagEditor key={job.id} id={job.id} tag={job.tag} />}
         </Stack>
         <Group gap="xs">
           {active ? (
@@ -301,6 +305,43 @@ export default function BenchmarkResults() {
 
       <RowDrawer row={selectedRow} missing={selectedMissing} jobId={jobId} request={job.request} catalog={catalog} onClose={() => setSelectedRow(null)} />
     </Stack>
+  );
+}
+
+/** Set, change or remove the tag of a finished benchmark: an empty field removes it. */
+function TagEditor({ id, tag }: { id: number; tag: string | null }) {
+  const { setTag } = useJobActions();
+  // null: nothing typed, so the field follows the saved tag, also when another tab changes it.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? tag ?? "";
+  const next = value.trim() || null;
+  const { error, isPending } = setTag;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (next !== tag && !isPending) setTag.mutate({ id, tag: next }, { onSuccess: () => setTyped(null) });
+      }}
+    >
+      <Group gap="xs" align="flex-start">
+        <TagInput
+          size="xs"
+          aria-label="Tag"
+          placeholder="No tag"
+          w={260}
+          value={value}
+          readOnly={isPending}
+          onChange={(text) => {
+            setTag.reset();
+            setTyped(text);
+          }}
+          error={error ? (error instanceof ApiError && error.errors.tag) || error.message : undefined}
+        />
+        <Button type="submit" size="xs" variant="default" disabled={next === tag} loading={isPending}>
+          Save tag
+        </Button>
+      </Group>
+    </form>
   );
 }
 

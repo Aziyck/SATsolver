@@ -43,4 +43,9 @@ describe("JobCard", () => {
     renderWithApp(<JobCard job={jobSummary as JobSummary} onOpen={() => {}} />);
     expect(screen.queryByLabelText("Cancel J7")).toBeNull();
   });
+
+  it("shows the tag as a badge", () => {
+    renderWithApp(<JobCard job={{ ...running, tag: "encodings" }} onOpen={() => {}} />);
+    expect(screen.getByTitle("Tag: encodings").textContent).toBe("encodings");
+  });
 });

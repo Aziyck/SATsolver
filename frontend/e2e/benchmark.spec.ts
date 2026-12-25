@@ -225,3 +225,21 @@ test("an imported benchmark opens in the builder, starts, and its request record
   await page.getByRole("button", { name: "Benchmarks" }).click();
   await expect(page.getByText("Unknown solver: minisat")).toBeVisible();
 });
+
+test("a tag typed in the builder marks the benchmark, and its Results page removes it", async ({ page }) => {
+  const tag = "e2e Group";
+  await page.goto("/benchmarks/new?preset=3sat_phase_transition");
+  await page.getByRole("textbox", { name: "Tag" }).fill(tag);
+  await expect(page.getByText("Solver runs").first()).toBeVisible();
+  await page.getByRole("button", { name: "Start benchmark" }).click();
+  await expect(page).toHaveURL(/\/benchmarks\/\d+$/);
+  const id = page.url().split("/").pop();
+
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 120_000 });
+  const field = page.getByRole("textbox", { name: "Tag" });
+  await expect(field).toHaveValue(tag);
+  await field.fill("");
+  await page.getByRole("button", { name: "Save tag" }).click();
+  await expect.poll(async () => (await (await page.request.get(`/api/jobs/${id}`)).json()).tag).toBeNull();
+  await expect(field).toHaveValue("");
+});

@@ -66,6 +66,103 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("the tag", () => {
+  /** The page of benchmark 1 with `partial` over its detail; a PATCH answers `status`. */
+  function renderTagged(partial: Partial<JobDetail>, status = 200) {
+    const { queryClient } = renderPage();
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, ...partial }));
+    });
+    const patches: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return new Response("{}", { status: 404 });
+      patches.push(`${url} ${init.body}`);
+      const reply = status === 200 ? { ...summary(1, "2026-12-01T10:00:00Z"), rev: 99 } : { message: "J1 is running" };
+      return new Response(JSON.stringify(reply), { status });
+    });
+    return patches;
+  }
+
+  it.each([
+    ["sets", null, "encodings", '{"tag":"encodings"}'],
+    ["changes", "encodings", "other", '{"tag":"other"}'],
+    ["removes", "encodings", " ", '{"tag":null}'],
+  ])("%s the tag of a finished benchmark", async (_name, tag, typed, body) => {
+    const patches = renderTagged({ status: "done", tag });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", tag ?? ""));
+    const input = screen.getByRole("textbox", { name: "Tag" });
+    const save = screen.getByRole("button", { name: "Save tag" });
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(save);
+    await waitFor(() => expect(patches).toEqual([`/api/jobs/1 ${body}`]));
+  });
+
+  it("shows the saved tag without a live event, keeps the focus, and takes no text during the save", async () => {
+    renderPage();
+    let answer = () => {};
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      const saved = { ...benchmarkJobDetail, id: 1, status: "done", tag: "b", rev: 99 };
+      if (init?.method !== "PATCH") return Promise.resolve(new Response(JSON.stringify(saved)));
+      return new Promise<Response>((resolve) => {
+        answer = () => resolve(new Response(JSON.stringify({ ...summary(1, "2026-12-01T10:00:00Z"), tag: "b", rev: 99 })));
+      });
+    });
+    const input = await screen.findByRole("textbox", { name: "Tag" });
+    input.focus();
+    fireEvent.change(input, { target: { value: " b " } });
+    fireEvent.submit(input);
+    await waitFor(() => expect(input).toHaveProperty("readOnly", true));
+    answer();
+    await waitFor(() => expect(input).toHaveProperty("value", "b")); // trimmed: the saved tag, not the typed text
+    expect(input).toHaveProperty("readOnly", false);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole("button", { name: "Save tag" })).toHaveProperty("disabled", true);
+  });
+
+  it("offers the other tags while the field holds the saved one", async () => {
+    useLive.getState().upsertJob({ ...summary(2, "2026-12-01T11:00:00Z"), tag: "queens" });
+    useLive.getState().upsertJob({ ...summary(3, "2026-12-01T12:00:00Z"), tag: "encodings" });
+    renderTagged({ status: "done", tag: "encodings" });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", "encodings"));
+    const input = screen.getByRole("textbox", { name: "Tag" });
+    fireEvent.click(input);
+    expect(screen.getByRole("option", { name: "queens" })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "enc" } });
+    expect(screen.queryByRole("option", { name: "queens" })).toBeNull();
+  });
+
+  it("shows the message of a refused change", async () => {
+    renderTagged({ status: "done", tag: null }, 409);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Tag" }), { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save tag" }));
+    await screen.findByText("J1 is running");
+  });
+
+  it.each(["queued", "running", "cancelling"] as const)("shows the tag of a %s benchmark without a way to change it", async (status) => {
+    renderTagged({ status, tag: "encodings" });
+    await screen.findByTitle("Tag: encodings");
+    expect(screen.queryByRole("textbox", { name: "Tag" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save tag" })).toBeNull();
+  });
+
+  it("fills the builder's Tag field on Edit as new and changes no tag", async () => {
+    const { queryClient } = renderPage();
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done", tag: "encodings" }));
+    });
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response(JSON.stringify(benchmarkJobDetail.request));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit as new" }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("wizsat.benchmark.draft") ?? "{}").tag).toBe("encodings"));
+    expect(calls).toEqual(["GET /api/jobs/1/request"]);
+    window.localStorage.clear();
+  });
+});
+
 describe("the text of a queued benchmark", () => {
   it.each([
     [null, "Waiting for a free worker..."],

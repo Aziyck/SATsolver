@@ -10,6 +10,7 @@ import { jobPath, jobProgress, KindIcon } from "../components/JobsDrawer";
 import { duration, formatSeconds, formatTime } from "../lib/format";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { InterpreterBadge } from "../components/InterpreterBadge";
+import { TagBadge } from "../components/Tag";
 
 export default function JobsPage() {
   const jobs = useLive((state) => state.jobs);
@@ -20,7 +21,7 @@ export default function JobsPage() {
   const list = useMemo(
     () =>
       sortedJobs(jobs).filter(
-        (job) => (kind === "all" || job.kind === kind) && (!query || `${job.label} ${job.title}`.toLowerCase().includes(query.toLowerCase())),
+        (job) => (kind === "all" || job.kind === kind) && (!query || `${job.label} ${job.title} ${job.tag ?? ""}`.toLowerCase().includes(query.toLowerCase())),
       ),
     [jobs, kind, query],
   );
@@ -91,9 +92,12 @@ export default function JobsPage() {
                       </Group>
                     </Table.Td>
                     <Table.Td maw={380}>
-                      <Text size="sm" truncate>
-                        {job.title}
-                      </Text>
+                      <Group gap={6} wrap="nowrap">
+                        <Text size="sm" truncate>
+                          {job.title}
+                        </Text>
+                        <TagBadge tag={job.tag} />
+                      </Group>
                       {active && progress !== null ? <Progress value={progress} size="xs" mt={4} /> : null}
                     </Table.Td>
                     <Table.Td>

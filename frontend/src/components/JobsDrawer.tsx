@@ -8,6 +8,7 @@ import type { JobSummary } from "../api/types";
 import { formatSeconds, formatTime } from "../lib/format";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { InterpreterBadge } from "./InterpreterBadge";
+import { TagBadge } from "./Tag";
 
 /** Where a job opens: benchmarks have their results page, solves, encodings and exports the job page. */
 export function jobPath(job: Pick<JobSummary, "id" | "kind" | "problems">): string {
@@ -53,6 +54,7 @@ export function JobCard({ job, onOpen }: { job: JobSummary; onOpen: () => void }
           <JobStatusBadge status={job.status} />
           {job.result_status ? <RunStatusBadge status={job.result_status} /> : null}
           <InterpreterBadge interpreter={job.interpreter} />
+          <TagBadge tag={job.tag} />
           {job.kind === "benchmark" && job.row_count ? (
             <Badge variant="default" radius="sm">
               {job.row_count} runs

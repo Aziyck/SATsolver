@@ -77,3 +77,14 @@ describe("Delete finished", () => {
     await waitFor(() => expect(Object.keys(useLive.getState().jobs)).toEqual(["8"]));
   });
 });
+
+describe("the tag", () => {
+  it("shows as a badge, and the search matches it", () => {
+    useLive.getState().setJobs([job(1, { kind: "benchmark", tag: "Encodings" }), job(2, { kind: "benchmark", tag: null })]);
+    renderWithApp(<JobsPage />);
+    expect(screen.getByTitle("Tag: Encodings")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search jobs"), { target: { value: "encod" } });
+    expect(screen.getByText("Job 1")).toBeTruthy();
+    expect(screen.queryByText("Job 2")).toBeNull();
+  });
+});

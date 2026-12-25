@@ -49,6 +49,7 @@ import { benchmarkFields, defaultValues, errorsUnder } from "../lib/params";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
 import { InterpreterSwitch } from "../components/InterpreterSwitch";
+import { TagInput } from "../components/Tag";
 
 export const DRAFT_KEY = "wizsat.benchmark.draft";
 
@@ -120,7 +121,7 @@ export default function BenchmarkBuilder() {
 
   const start = () =>
     createJob.mutate(
-      { kind: "benchmark", body: request, title: draft.title || undefined },
+      { kind: "benchmark", body: request, title: draft.title || undefined, tag: draft.tag?.trim() || undefined },
       {
         onSuccess: (job) => navigate(`/benchmarks/${job.id}`),
         onError: (error) => setSubmitErrors(error instanceof ApiError ? { ...error.errors, _: error.message } : { _: String(error) }),
@@ -145,7 +146,8 @@ export default function BenchmarkBuilder() {
               {catalog.presets.map((preset) => (
                 <Menu.Item key={preset.key} onClick={() => {
                     setSubmitErrors({});
-                    setDraft({ ...draftFromRequest(catalog, preset.request), title: preset.title });
+                    // A preset has no tag: the one already typed stays.
+                    setDraft((current) => ({ ...draftFromRequest(catalog, preset.request), title: preset.title, tag: current.tag }));
                   }}>
                   <Text size="sm" fw={600}>
                     {preset.title}
@@ -244,6 +246,7 @@ export default function BenchmarkBuilder() {
             <Card>
               <Stack gap="sm">
                 <TextInput label="Name" placeholder="Optional, e.g. 'Phase transition, n=50'" value={draft.title} onChange={(event) => update({ title: event.currentTarget.value })} error={errors.title} />
+                <TagInput label="Tag" description="Optional. Benchmarks with a tag run one at a time, and a tag groups them." value={draft.tag ?? ""} onChange={(tag) => update({ tag })} error={errors.tag} />
                 <ProblemChooser catalog={catalog} draft={draft} onChange={update} error={errors.problems} />
               </Stack>
             </Card>

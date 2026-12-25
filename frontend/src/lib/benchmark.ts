@@ -1,4 +1,4 @@
-import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, Rule, SolverEntry } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, JobSummary, Rule, SolverEntry } from "../api/types";
 import { formatSeconds } from "./format";
 import { cloneValue, defaultValues, isNumericKind, type Values } from "./params";
 
@@ -11,6 +11,8 @@ export interface SolverDraft {
 
 export interface BenchmarkDraft {
   title: string;
+  /** The tag to start the benchmark with. Not part of its request, so not of its manifest. Drafts saved before tags have none. */
+  tag?: string;
   problems: string[];
   segments: Values[];
   solvers: SolverDraft[];
@@ -144,8 +146,13 @@ export function importedTitle(imported: { label: string; request: BenchmarkReque
  */
 export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
   const comparable = (item: BenchmarkDraft) =>
-    JSON.stringify({ ...item, measureMemory: item.measureMemory ?? false, solvers: item.solvers.map((solver) => ({ ...solver, id: 0 })) });
+    JSON.stringify({ ...item, tag: item.tag || undefined, measureMemory: item.measureMemory ?? false, solvers: item.solvers.map((solver) => ({ ...solver, id: 0 })) });
   return comparable(draft) === comparable(emptyDraft(catalog));
+}
+
+/** The tags that jobs have now, each once, for a Tag field to offer. */
+export function tagsInUse(jobs: readonly Pick<JobSummary, "tag">[]): string[] {
+  return [...new Set(jobs.flatMap((job) => job.tag ?? []))].sort((a, b) => a.localeCompare(b));
 }
 
 /** The draft of "Edit as new": a copy is a new benchmark, so it does not carry the origin of an imported one. */

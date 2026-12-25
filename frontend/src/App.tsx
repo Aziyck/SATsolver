@@ -61,13 +61,21 @@ function ThemeToggle() {
 function ConnectionDot() {
   const connected = useLive((state) => state.connected);
   return (
-    <Tooltip label={connected ? "Live updates connected" : "Reconnecting to the server..."}>
+    <Tooltip
+      multiline
+      maw={300}
+      label={
+        connected
+          ? "Live updates connected"
+          : "Live updates are paused, and this page may be out of date. Reconnecting... If this does not go away, check that WizSAT is still running."
+      }
+    >
       <Group gap={6} wrap="nowrap">
         <Indicator color={connected ? "green" : "red"} processing={!connected} size={8} position="middle-center">
           <span />
         </Indicator>
         <Text size="xs" c="dimmed" visibleFrom="sm">
-          {connected ? "Live" : "Offline"}
+          {connected ? "Live" : "Reconnecting"}
         </Text>
       </Group>
     </Tooltip>

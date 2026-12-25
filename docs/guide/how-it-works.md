@@ -1093,8 +1093,9 @@ The job process never talks to the browser. The events go this way:
    details are fetched again. The first `resync` reconnects at once. Another
    one can come before a connection has lasted five minutes. The tab then
    waits before it reconnects: 1 s, then 2 s, 4 s, and at most 8 s. During
-   the wait it has no connection, and the page header shows "Offline". After
-   a connection of five minutes, the next `resync` reconnects at once again.
+   the wait it has no connection, and the page header shows "Reconnecting".
+   After a connection of five minutes, the next `resync` reconnects at once
+   again.
 
 The WebSocket handler waits for a disconnect next to its event sender. When
 either side sees a close, the handler cancels the other side and drops the

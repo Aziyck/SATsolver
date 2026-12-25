@@ -1,6 +1,7 @@
 # 0005. One item skill; the difficulty picks the model, and hard is set by triggers
 
-- **Status:** Accepted (2026-11-20)
+- **Status:** Accepted (2026-11-20); the model pins and
+  `/do-item-hard` superseded by [ADR 0028](0028-one-item-skill-the-owner-switches-the-model.md)
 - **Decided by:** the repository owner
 - **Replaces:** point 6 of [ADR 0001](0001-agent-workflow.md) (two skills,
   `/fix-item` and `/do-plan-step`)

@@ -62,30 +62,26 @@
 ## Difficulty and models
 
 Every item carries a difficulty (`docs/plans/README.md` defines the levels
-and the hard triggers). This table maps it to a model. The `model:` lines of
-`.claude/skills/do-item/SKILL.md`, `.claude/skills/do-item-hard/SKILL.md` and
-`.claude/agents/reviewer.md` set it, and the two skills name their model in
-their text: change them together.
+and the hard triggers). This table maps it to a model. The model gate in
+`.claude/skills/do-item/SKILL.md` names the build models, and the `model:`
+line of `.claude/agents/reviewer.md` sets the review model: change them
+together.
 
 | Difficulty | Built by | Review before the item is closed |
 |---|---|---|
-| easy | `/do-item`: Sonnet, high effort | the checks in "Before you finish" |
-| medium | `/do-item`: Sonnet, high effort | plus the `reviewer` agent at level `medium` (Opus, fresh context); fix what it confirms |
-| hard | `/do-item-hard`: Opus, high effort | plus the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
+| easy | Sonnet, high effort | the checks in "Before you finish" |
+| medium | Sonnet, high effort | plus the `reviewer` agent at level `medium` (Opus, fresh context); fix what it confirms |
+| hard | Opus, high effort | plus the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
 
-- The two skills pin their model and effort in their frontmatter. The pin
-  holds only when the owner types the skill, and only for that turn. Later
-  turns (a CI event, "merge it") run on the session's model, so the owner
-  starts a `/do-item` session on Sonnet and a `/do-item-hard` session on Opus.
-  A session may also start the skill through the Skill tool
-  (for "do A8 too"); it then runs on the session's model, and its model
-  gate stops when that model is below the item's level
-  ([ADR 0016](docs/adr/0016-item-skills-start-from-the-skill-tool.md)).
-  `/do-item` re-rates the item against the hard triggers, and at a hard item it
-  stops and names `/do-item-hard <ID>`. A pinned skill's `/code-review` would
-  run on the skill's model, so the review always goes through
-  `.claude/agents/reviewer.md` (its `model:` is the review model above):
-  a fresh context that did not watch the change being built.
+- `/do-item` runs on the session's model, and the owner sets the model and the
+  effort. Its model gate re-rates the item against the hard triggers, and
+  asks the owner to switch when the model is below the item's level
+  ([ADR 0028](docs/adr/0028-one-item-skill-the-owner-switches-the-model.md)).
+  Skills carry no `model:` or `effort:` line: it holds for one turn only, and
+  the app keeps showing the session's model.
+- The review always goes through `.claude/agents/reviewer.md`, whose `model:`
+  line holds on every run: a fresh context that did not watch the change being
+  built.
 - Outside the skills, if the session's model is below the item's level, say
   so before starting and let the owner choose: switch model, or proceed and
   dispatch `reviewer` for the review.

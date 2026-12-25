@@ -76,3 +76,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0025](0025-plan-headers-are-pushed-with-a-deploy-key.md) | Required checks guard `main`; the owner bypasses them, and a job without AI pushes plan headers with a deploy key |
 | [0026](0026-the-query-cache-owns-the-in-flight-event-stash.md) | The React Query cache decides when live events are stashed and merged into a reply; a query function only fetches |
 | [0027](0027-the-server-alone-opens-the-database.md) | The server alone opens the database while it runs: SQLite's exclusive locking mode refuses every other program |
+| [0028](0028-one-item-skill-the-owner-switches-the-model.md) | One item skill, `/do-item`, with no model pin; its gate asks the owner to switch the session's model |

@@ -2,8 +2,6 @@
 name: do-item
 description: "Work one item: a GitHub issue (#12, or an old ID such as A4 that its title starts with), a plan name, a pasted bug report, or the next item in the work queue. Test-first, reviewed, closed."
 argument-hint: "[#N, old item ID, plan name or bug report; empty for the next item]"
-model: sonnet
-effort: high
 ---
 
 Work exactly one item: $ARGUMENTS
@@ -12,8 +10,7 @@ The rules live elsewhere and are not repeated here: the order of work, the
 difficulty rules and the closing rule in `docs/plans/README.md`; the issue
 format in `.claude/skills/to-issues/ISSUE-FORMAT.md`; branches and the final checks in `AGENTS.md`
 ("Working on items", "Before you finish"); the model and review for each
-difficulty in `CLAUDE.md`. This skill is the order to work in. `/do-item-hard`
-runs the same steps on Opus.
+difficulty in `CLAUDE.md`. This skill is the order to work in.
 
 ## 1. Pick the item
 
@@ -77,18 +74,18 @@ then `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>
 and add a comment
 `**Claude:** Re-rated <date>: <trigger>`. A small change in a hard area is hard.
 
-**The model gate.** The `model:` line pins the model only when the owner
-types the skill. Started through the Skill tool, the skill runs on the
-session's model (ADR 0016). So first read the model that runs you: the
-system prompt names it. An easy or medium item needs Sonnet or Opus; a hard
-item needs Opus. When your model is below that, stop: tell the owner
-"<ID> needs <model>: type `/do-item <ID>`" (`/do-item-hard` for a hard
-item), and change nothing else. Then:
+**The model gate.** The skill runs on the session's model, which only the
+owner can switch (ADR 0028). Read the model that runs you: the system prompt
+names it, and a later system message about a switch wins. Compare it with
+the item's level:
 
-- In `/do-item`, stop at a hard item: tell the owner "<ID> is hard: run
-  `/do-item-hard <ID>`", and change nothing else.
-- In `/do-item-hard`, an easy or medium item belongs to `/do-item`: say so,
-  and go on only when the owner confirms.
+- **Too small** (an easy or medium item needs Sonnet or larger, a hard item
+  Opus or larger): end your turn with "<ID> is <difficulty>: switch this
+  session to <model>, then say go", and change nothing else. After the
+  owner's answer, read your model again, and go on from the step that stopped
+  only when it is large enough. Otherwise say which model still runs.
+- **Larger than needed** (Opus on an easy or medium item): say in one line
+  that Sonnet is enough, and go on.
 
 **Claim it**, once the model gate lets you go on: read the item's labels
 again, stop when another session claimed it meanwhile, add the `in progress`
@@ -177,9 +174,9 @@ and file one issue that lists all the places that are left. Hold the cause
 against the filing bar once, not once for each place. A hit of the search with
 another cause is left alone. A hit that an open issue names is that issue's:
 claim it and add its `Fixes #N` line only when it can start (step 1) and is no
-harder than this skill takes, else leave it and name it in the report. When a
-place is in a hard trigger file, `/do-item` stops and names `/do-item-hard`, as
-step 4 does. Keep the search command and what you did with
+harder than the session's model may build (the model gate), else leave it and name it in the report. When a
+place is in a hard trigger file, re-rate the item and pass the model gate
+(step 1) again. Keep the search command and what you did with
 each hit, for the pull request.
 
 **Done when** you can point at the lines that produce the symptom, and each
@@ -203,9 +200,9 @@ issue that names it, or named with its other cause. A plan task skips this step.
   continue. The cost of the change, a difficulty level or a hard trigger is
   never the reason for a ruling.
 - **A fix in a hard area.** When the right fix needs a file that matches a
-  hard trigger, do not design around it. In `/do-item`, stop before building
-  it and name `/do-item-hard <ID>`, as step 5 does; the work done so far
-  stays in the tree. In `/do-item-hard`, build the right fix.
+  hard trigger, do not design around it. Re-rate the item and pass the model
+  gate (step 1) again before you build the right fix; the work done so far
+  stays in the tree.
 - **Three failed attempts** to turn the loop green end the build. Stop, and
   follow the rule of that name in `docs/plans/README.md` ("Statuses and
   closing an item"): it re-rates the item and says who takes it over.
@@ -231,8 +228,9 @@ baseline, the tests pass and the conflicts column matches it.
 1. **Re-rate from the diff.** `git add -N .`, then
    `git merge-base origin/main HEAD`, then `git diff --stat <that ID>`: the
    whole branch, committed or not. If a file in it matches a hard trigger
-   and the item is not hard, re-rate it as in step 1. In `/do-item`, stop there and hand over
-   to `/do-item-hard`; the work stays in the tree for it.
+   and the item is not hard, re-rate it and pass the model gate as in step 1;
+   the work stays in the tree. After a switch, read the whole diff again
+   before the review, because a smaller model built it.
 2. **Review** a medium or hard item: dispatch the `reviewer` agent with the
    level (`medium` or `high`, as `CLAUDE.md` gives), the `Ruling:` lines of
    step 4 and no `model` argument, and leave the working tree alone until it

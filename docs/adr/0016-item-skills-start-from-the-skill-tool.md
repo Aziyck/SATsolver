@@ -1,6 +1,7 @@
 # 0016. The item skills start from the Skill tool; a model gate guards the build
 
-- **Status:** Accepted (2026-12-11)
+- **Status:** Accepted (2026-12-11); the hand-over of the model gate superseded
+  by [ADR 0028](0028-one-item-skill-the-owner-switches-the-model.md)
 - **Decided by:** the repository owner
 - **Issue:** #486
 - **Refines:** the model-pin point of [ADR 0005](0005-one-item-skill-model-by-difficulty.md): the pin holds only when the owner types the skill

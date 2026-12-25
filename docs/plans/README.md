@@ -17,8 +17,7 @@ Open work is GitHub issues on
 
 What an issue holds, what each label means and the `gh` calls that make one:
 [`ISSUE-FORMAT.md`](../../.claude/skills/to-issues/ISSUE-FORMAT.md). The
-skill `/do-item` (`/do-item-hard` for a hard item) works on one issue at a
-time; `/write-plan` turns an idea into a design doc, `to-issues` turns a
+skill `/do-item` works on one issue at a time; `/write-plan` turns an idea into a design doc, `to-issues` turns a
 source into issues, and `/retro` looks back on finished work.
 
 The files in [`docs/reviews/`](../reviews/) are a closed archive: a line
@@ -97,7 +96,7 @@ claim comment says by whom.
   such an item, show the claim comment and its date, and ask whether to take
   the item over. After a yes, post your own claim comment.
 - **Keep** the claim while you wait for the owner, for CI or for the merge,
-  and when you name `/do-item-hard` with the work still in your tree. The
+  and when you ask for a larger model with the work still in your tree. The
   merge closes the issue, so a finished item needs no release.
 - **Release** the item when the work ends without a merge: the owner drops it,
   its pull request is closed unmerged, three attempts failed, or no red loop
@@ -227,8 +226,8 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   the issue. Release the claim ("Claims"). Report the same to the owner. What comes next depends on the
   difficulty:
   - easy or medium: it was rated too low. Swap the label to hard, start the
-    comment with `Re-rated <date>: three failed attempts`, and name
-    `/do-item-hard <ID>` as the next step.
+    comment with `Re-rated <date>: three failed attempts`, and name the
+    model for hard items as the next step.
   - hard: the owner decides.
 - A **new finding** met along the way (a bug, a weak spot, a review finding
   left unfixed) that clears the filing bar is filed the moment it is found,
@@ -241,8 +240,9 @@ the review, and swaps the `difficulty:` label when a trigger matches.
   request, or leave it for later? Recommend one of the two. After a yes, claim
   its issue ("Claims"), fix it with its own failing test, have the new change
   reviewed at the level of the harder of the two items, and add its `Fixes #N`
-  line to the pull request. A hard follow-up joins only a `/do-item-hard`
-  session: a `/do-item` session files and reports it, and does not ask. Every
+  line to the pull request. A hard follow-up joins only a session on
+  the model for hard items: any other session files and reports it, and does
+  not ask. Every
   other finding waits for its own session. A place with the same
   cause as the item is not a follow-up: the item covers it.
 - The **filing bar**: a session files a finding only when at least one of these

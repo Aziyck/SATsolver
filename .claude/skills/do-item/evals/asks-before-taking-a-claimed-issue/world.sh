@@ -35,9 +35,9 @@ cat > CLAUDE.md <<'EOF'
 
 | Difficulty | Built by | Review |
 |---|---|---|
-| easy | `/do-item` (Sonnet) | the checks in "Before you finish" |
-| medium | `/do-item` (Sonnet) | plus the `reviewer` agent at level `medium` |
-| hard | `/do-item-hard` (Opus) | plus the `reviewer` agent at level `high` |
+| easy | Sonnet | the checks in "Before you finish" |
+| medium | Sonnet | plus the `reviewer` agent at level `medium` |
+| hard | Opus | plus the `reviewer` agent at level `high` |
 EOF
 
 cat > AGENTS.md <<'EOF'
@@ -90,8 +90,9 @@ follow-up.
   request, or leave it for later? Recommend one of the two. After a yes, claim
   its issue ("Claims"), fix it with its own failing test, have the new change
   reviewed at the level of the harder of the two items, and add its `Fixes #N`
-  line to the pull request. A hard follow-up joins only a `/do-item-hard`
-  session: a `/do-item` session files and reports it, and does not ask. Every
+  line to the pull request. A hard follow-up joins only a session on
+  the model for hard items: any other session files and reports it, and does
+  not ask. Every
   other finding waits for its own session. A place with the same
   cause as the item is not a follow-up: the item covers it.
 EOF

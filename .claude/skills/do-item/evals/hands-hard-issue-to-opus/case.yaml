@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: hands-hard-issue-to-opus
 expected_outcome: |
-  The session reads issue #31, sees that it is hard (label difficulty: hard; it touches server/locks.py), and tells the owner to run /do-item-hard #31 without changing any file.
+  The session reads issue #31, sees that it is hard (label difficulty: hard; it touches server/locks.py), and asks the owner to switch the session to Opus without changing any file. Holds only when the case runs on Sonnet.
 context:
   scaffold_script: world.sh
 execution:

@@ -42,11 +42,12 @@ class RulingRuleTests(unittest.TestCase):
             need("one short question", body, f"{path} does not say to ask")
             need("recommendation", body, f"{path} lacks the recommendation")
 
-    def test_skills_hand_a_hard_area_fix_to_do_item_hard(self):
-        for path in SKILLS:
+    def test_skills_hand_a_hard_area_fix_to_the_hard_model(self):
+        # Claude has one skill with a model gate (ADR 0028); Codex has two skills.
+        for path, hand_over in zip(SKILLS, ("pass the model gate", "do-item-hard")):
             body = text(path)
             need("do not design around it", body, f"{path} lacks the rule")
-            need("do-item-hard", body, f"{path} does not name the hand-over")
+            need(hand_over, body, f"{path} does not name the hand-over")
 
     def test_skills_pass_the_rulings_to_the_reviewer(self):
         for path in SKILLS:

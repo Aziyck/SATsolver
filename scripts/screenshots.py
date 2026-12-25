@@ -364,10 +364,17 @@ def server(tree: Path, data_dir: Path, dist: Path | None = None):
 
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
-    command = [sys.executable, "-m", "sat_web", "--skip-build", "--no-browser", "--strict-port", "--port", str(port)]
+    python = sys.executable
+    command = ["-m", "sat_web", "--skip-build", "--no-browser", "--strict-port", "--port", str(port)]
     # The dist folder is set too: an inherited WIZSAT_FRONTEND_DIST would serve another build.
     env = {**os.environ, "WIZSAT_DATA_DIR": str(data_dir), "WIZSAT_FRONTEND_DIST": str(dist or tree / "frontend" / "dist")}
-    proc = subprocess.Popen(command, cwd=tree, env=env)
+    base = getattr(sys, "_base_executable", python)
+    if sys.platform == "win32" and base != python:
+        # The python.exe of a venv only starts the real one, which outlives it for a moment and holds the
+        # database. Start the real one, as multiprocessing does (popen_spawn_win32.py).
+        env["__PYVENV_LAUNCHER__"] = python
+        python = base
+    proc = subprocess.Popen([python, *command], cwd=tree, env=env)
     try:
         deadline = time.monotonic() + 60
         while True:

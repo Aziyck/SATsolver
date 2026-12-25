@@ -270,7 +270,8 @@ label, and a second click unticks them. The dialog asks for:
 
 Benchmarks with a tag run one after another. Another job that runs at the same
 time disturbs their times. When the server refuses one benchmark, none starts:
-the dialog stays open, names it and keeps your ticks.
+the dialog stays open, names it and keeps your ticks. After **Start**, the
+fields stay locked until the server answers.
 
 | Preset | What it shows |
 |---|---|

@@ -1,13 +1,14 @@
 # Plan: run tagged benchmarks one after another and export them together
 
 - **Written:** 2026-12-21
+- **Status:** done (2026-12-25; TAG-1 to TAG-11)
 - **Related:** idea #595,
-  [ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md) (the decision of
-  this plan), [repeat-rule](done/repeat-rule.md) (came first),
-  [benchmark-export](done/benchmark-export.md) and
-  [benchmark-import-manifest](done/benchmark-import-manifest.md) (the export
+  [ADR 0020](../../adr/0020-a-tag-orders-its-benchmarks.md) (the decision of
+  this plan), [repeat-rule](repeat-rule.md) (came first),
+  [benchmark-export](benchmark-export.md) and
+  [benchmark-import-manifest](benchmark-import-manifest.md) (the export
   and the import this plan reuses),
-  [Benchmarking](../guide/benchmarking.md)
+  [Benchmarking](../../guide/benchmarking.md)
 - **Issues:** #607
 
 ## Problem statement
@@ -249,7 +250,7 @@ beside a tagged one and disturbing its times.
 The tag is a column and not a field of the request, because it changes after
 the run. A changed request would give the export another fingerprint and change
 the record of how the data was made. The decision is recorded in
-[ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md).
+[ADR 0020](../../adr/0020-a-tag-orders-its-benchmarks.md).
 
 ## Considered and rejected
 

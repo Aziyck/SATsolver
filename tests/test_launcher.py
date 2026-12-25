@@ -292,6 +292,7 @@ class FailedStartTests(unittest.TestCase):
             # #741: what SQLite says when its -wal and -shm files get no space, and when the disk takes no new file.
             ("database", "sqlite3.OperationalError('disk I/O error')"),
             ("database", "sqlite3.OperationalError('unable to open database file')"),
+            ("database", "sqlite3.OperationalError('database or disk is full')"),
             # #754: the first start on a full disk makes the folders and the lock file.
             ("sat_web.config.Settings.ensure_dirs", no_space),
             ("sat_web.data_lock.open", no_space),

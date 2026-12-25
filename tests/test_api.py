@@ -2426,8 +2426,10 @@ class ManifestImportTests(ApiTestCase):
         def entry(recorded, **request):
             return {"interpreter": recorded, "request": {**self.REQUEST, **request}}
 
-        manifest = {"format_version": 2, "benchmarks": [entry("pypy"), entry("pypy", interpreter="python")]}
-        taken, kept = read_manifest(manifest, pypy_available=True)["benchmarks"]
+        # A value that is no interpreter changes nothing for a request with its own, so nothing was dropped.
+        manifest = {"format_version": 2, "benchmarks": [entry("pypy"), entry("pypy", interpreter="python"), entry("PyPy", interpreter="python")]}
+        taken, kept, odd = read_manifest(manifest, pypy_available=True)["benchmarks"]
+        self.assertEqual((odd["request"]["interpreter"], odd["dropped"]), ("python", []))
         self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("pypy", []))
         self.assertEqual((kept["request"]["interpreter"], kept["dropped"]), ("python", []))
         missing = read_manifest(manifest, pypy_available=False)

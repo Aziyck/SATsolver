@@ -1176,6 +1176,27 @@ class GroupTests(ManagerCase):
 
         self.assert_nothing_left()
 
+    def test_the_clean_up_on_a_full_disk_accepts_a_job_without_a_folder(self):
+        # A benchmark without a pasted formula has no folder before it starts.
+        delete, tried = self.manager.store.delete_job, set()
+
+        def full_at_the_first_try(job_id, *args):
+            if job_id not in tried:
+                tried.add(job_id)
+                raise sqlite3.OperationalError("database or disk is full")
+            return delete(job_id, *args)
+
+        def fail():
+            raise sqlite3.OperationalError("database or disk is full")
+
+        starts = [({"problems": ["n_queens"], "interpreter": "python"}, title) for title in ("one", "two", "three")]
+        with self.before_the_third_record(fail), mock.patch.object(self.manager.store, "delete_job", side_effect=full_at_the_first_try):
+            with self.assertNoLogs("sat_web.manager", "ERROR"), self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                self.manager.submit_group("a", starts)
+
+        self.assertEqual(tried, {1, 2})
+        self.assert_nothing_left()
+
     def test_a_tag_taken_by_another_interpreter_meanwhile_refuses_the_whole_group(self):
         def take_the_tag():
             self.manager.submit("benchmark", {"problems": ["n_queens"], "interpreter": "pypy"}, "other", tag="a")
@@ -1295,7 +1316,7 @@ class RerunTagTests(ManagerCase):
 
     def test_only_the_unfinished_benchmarks_of_the_tag_are_rerun(self):
         self.benchmarks("queued", "running", "done")
-        self.benchmarks("failed", tag="b")
+        self.benchmarks("failed", "cancelling", tag="b")
         self.benchmarks("failed", tag=None)
 
         self.assertEqual(self.manager.unfinished("a"), [])
@@ -1361,6 +1382,13 @@ class TagQueueTests(ManagerCase):
         jobs = self.queue("a", "b", None, None, slots=2)
 
         self.assert_statuses(jobs, "running", "queued", "running", "queued")
+
+    def test_a_running_tagged_benchmark_takes_one_slot(self):
+        # As with a job that is submitted later: its pass finds the tagged one running already.
+        jobs = self.queue("a", "a", slots=2)
+        jobs += self.queue(None, slots=2)
+
+        self.assert_statuses(jobs, "running", "queued", "running")
 
     def test_the_end_of_an_untagged_job_starts_no_second_tagged_benchmark(self):
         jobs = self.queue("a", None, "a")
@@ -1575,6 +1603,36 @@ class EventPipeTests(ManagerCase):
         with mock.patch("sat_web.manager.connection.wait") as wait:
             self.manager._read_events(self.job_in("running"), events, process)
         wait.assert_called_once_with([process.sentinel])
+
+    def ended_as_hanging(self, *events, alive):
+        """Whether _read_events ends the worker. Each event comes with its time, and None is a read that found nothing.
+
+        `alive` tells for each such read whether the worker still runs.
+        """
+
+        def get(timeout):
+            seconds, event = next(times, (clock.return_value, None))
+            clock.return_value = seconds
+            if event is None:
+                raise queue.Empty
+            return event
+
+        times, process = iter(events), mock.Mock()
+        process.is_alive.side_effect = alive
+        with mock.patch("time.monotonic", return_value=0.0) as clock, mock.patch("sat_web.manager.CANCEL_GRACE_SECONDS", 3.0):
+            self.manager._read_events(self.job_in("running"), mock.Mock(get=get), process)
+        return process.terminate.called
+
+    def test_only_a_worker_that_outlives_its_final_event_by_the_limit_is_ended(self):
+        done, line = RunEvent(EVENT_DONE, "end"), RunEvent(EVENT_LOG, "line")
+        for case, events, alive, ended in (
+            ("it exits within the limit", [(0, done), (2, None)], [True, False], False),
+            ("it has exited when the limit is over", [(0, done), (4, None)], [False], False),
+            ("the job still runs", [(0, line), (4, None)], [True, False], False),
+            ("a later event does not extend the limit", [(0, done), (2, line), (4, None)], [True, False], True),
+        ):
+            with self.subTest(case):
+                self.assertEqual(self.ended_as_hanging(*events, alive=alive), ended)
 
     def test_a_tagged_benchmark_whose_worker_hangs_after_its_end_does_not_hold_the_next_one(self):
         # Review of #609: Stop does nothing on a finished job, so the tagged queue would wait for good.

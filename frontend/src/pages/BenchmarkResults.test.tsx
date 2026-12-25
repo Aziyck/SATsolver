@@ -230,6 +230,22 @@ describe("opened by a tag's Export (TAG-10)", () => {
     await waitFor(() => expect(screen.queryByText(/Left out of the tag/)).toBeNull());
   });
 
+  it("takes the tag off the old benchmark after a rerun while the live connection is down, without a second request (#618)", async () => {
+    useLive.setState({ jobs: jobs(), connected: false });
+    const { queryClient } = openByTag();
+    act(() => queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done", tag: "a b" })));
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      urls.push(url);
+      return url.endsWith("/rerun") ? new Response(JSON.stringify(tagged(6, "queued"))) : new Response("{}", { status: 404 });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Rerun" }));
+    await waitFor(() => expect(useLive.getState().jobs[6]?.tag).toBe("a b"));
+    expect(useLive.getState().jobs[1].tag).toBeNull();
+    expect(queryClient.getQueryData<JobDetail>(["job", 1])?.tag).toBeNull();
+    expect(urls).not.toContain("/api/jobs");
+  });
+
   it("ignores the tag when the page's benchmark does not have it", async () => {
     useLive.setState({ jobs: { ...jobs(), 1: { ...tagged(1, "done"), tag: null } } });
     openByTag();

@@ -85,8 +85,8 @@ Add presets that sweep every encoding of a problem, on the same instances:
 - Separate presets for the complete solvers (CDCL, DPLL, 1 repeat) and for
   the local-search solvers (WalkSAT, ProbSAT, 5 repeats). A repeat gives a
   complete solver nothing new, and local search needs several seeds.
-- All presets share the tag `encodings`, so the preset list shows them
-  together.
+- All presets share the preset label `encodings`, so the preset list shows
+  them together.
 - A short pilot run chooses the sizes. The slowest solver reaches the time
   limit on some cases, but not on all of them.
 

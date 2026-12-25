@@ -30,6 +30,15 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
   // Empty keeps each request's own number, which only a file's requests have to offer.
   const sharedWorkers = typeof workers === "number" ? workers : file && workers === "" ? null : undefined;
   const start = useStartGroup();
+  // No edit during the call: start.reset() would drop its reply and allow a second start. A read-only number field
+  // still corrects its value when the user leaves it.
+  const edit =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      if (start.isPending) return;
+      set(value);
+      start.reset();
+    };
   const trimmed = tag.trim();
   const joined = useLive((state) => Object.values(state.jobs).filter((job) => job.tag === trimmed).length);
 
@@ -59,16 +68,12 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             {benchmarks.length} {benchmarks.length === 1 ? "benchmark runs" : "benchmarks run one after another"} with this tag. Another job
             that runs at the same time as a tagged benchmark disturbs its times.
           </Text>
-          {/* The fields are read-only during the call: start.reset() would drop its reply and allow a second start. */}
           <TagInput
             label="Tag"
             readOnly={start.isPending}
             required
             value={tag}
-            onChange={(value) => {
-              setTag(value);
-              start.reset();
-            }}
+            onChange={edit(setTag)}
             error={fields.tag}
             description={
               // During the call, the new benchmarks can arrive before the reply.
@@ -76,12 +81,8 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             }
           />
           <InterpreterSwitch
-            readOnly={start.isPending}
             value={interpreter}
-            onChange={(value) => {
-              setInterpreter(value);
-              start.reset();
-            }}
+            onChange={edit(setInterpreter)}
             pypy={catalog.interpreters.pypy}
           />
           {file?.dropped.map((entry) => (
@@ -104,10 +105,7 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             allowDecimal={false}
             value={workers}
             error={fields.workers}
-            onChange={(value) => {
-              setWorkers(value);
-              start.reset();
-            }}
+            onChange={edit(setWorkers)}
           />
           {messages.length > 0 && (
             <Alert color="red" title={noReply ? "No reply from the server" : "Nothing was started"}>

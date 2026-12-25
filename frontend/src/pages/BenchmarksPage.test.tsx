@@ -194,15 +194,18 @@ describe("Run selected", () => {
     renderPresets({ interpreters: { pypy: { available: true, version: "7.3" } } });
     clickLabel("encodings");
     openDialog();
+    await waitFor(() => expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true)); // the opening dialog moves the focus
     const workers = screen.getByRole("textbox", { name: "Parallel cases" }) as HTMLInputElement;
     expect([tagField().readOnly, workers.readOnly]).toEqual([false, false]);
+    fireEvent.change(workers, { target: { value: "99" } }); // above the maximum: leaving the field corrects it
     fireEvent.click(start());
     await waitFor(() => expect(start().disabled).toBe(true));
+    fireEvent.blur(workers);
     expect([tagField().readOnly, workers.readOnly]).toEqual([true, true]);
     fireEvent.click(screen.getByRole("radio", { name: /^PyPy/ }));
     expect((screen.getByRole("radio", { name: "Python" }) as HTMLInputElement).checked).toBe(true);
     await act(async () => {}); // a reset() shows up only after the mutation has told the page
-    expect(start().disabled).toBe(true);
+    expect([start().disabled, workers.value]).toEqual([true, "99"]);
   });
 
   it("ticks every preset with a label on a click, and unticks them on the second", () => {

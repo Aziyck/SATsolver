@@ -10,7 +10,7 @@ type PypyFacts = Catalog["interpreters"]["pypy"];
  * The server says whether it found PyPy; without it the option is off and the text says how to install it.
  * The form does not remember the choice between visits: CPython stays the interpreter of reported results.
  */
-export function InterpreterSwitch({ value, onChange, pypy, readOnly }: { value: Interpreter; onChange: (choice: Interpreter) => void; pypy: PypyFacts; readOnly?: boolean }) {
+export function InterpreterSwitch({ value, onChange, pypy }: { value: Interpreter; onChange: (choice: Interpreter) => void; pypy: PypyFacts }) {
   const labelId = useId();
   return (
     <Stack gap={4}>
@@ -19,7 +19,6 @@ export function InterpreterSwitch({ value, onChange, pypy, readOnly }: { value: 
       </Text>
       <SegmentedControl
         aria-labelledby={labelId}
-        readOnly={readOnly}
         value={effectiveInterpreter(value, pypy.available)}
         // A disabled option can still fire a change event (keyboard, assistive tools): never pass PyPy up when there is none.
         onChange={(choice) => (choice === "pypy" && !pypy.available ? undefined : onChange(choice as Interpreter))}

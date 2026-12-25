@@ -98,19 +98,6 @@ export function useStartGroup() {
   return useMutation({ mutationFn: api.startGroup, onSuccess: ({ jobs }) => jobs.forEach(upsertJob) });
 }
 
-/**
- * A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a connection no event
- * brings them (#418), so the job list does. Never raises: the rerun happened.
- */
-async function refreshOldTags(queryClient: QueryClient) {
-  if (useLive.getState().connected) return;
-  try {
-    applyEvents((await api.jobs()).map((job) => ({ type: "job" as const, job })), queryClient);
-  } catch {
-    // The next hello brings it.
-  }
-}
-
 /** Stop all and Rerun unfinished of one tag group. */
 export function useGroupAction() {
   const queryClient = useQueryClient();
@@ -119,7 +106,12 @@ export function useGroupAction() {
     mutationFn: ({ action, tag }: { action: "stopGroup" | "rerunGroup"; tag: string }) => api[action](tag),
     onSuccess: async ({ jobs }, { action }) => {
       applyEvents(jobs.map((job) => ({ type: "job" as const, job })), queryClient);
-      if (action === "rerunGroup") await refreshOldTags(queryClient);
+      // A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a
+      // connection no event brings them (#418). A failure here is not one of the rerun: the next hello brings the list.
+      if (action === "rerunGroup" && !useLive.getState().connected) {
+        const list = await api.jobs().catch(() => []);
+        applyEvents(list.map((job) => ({ type: "job" as const, job })), queryClient);
+      }
     },
   });
 }
@@ -135,9 +127,11 @@ export function useJobActions() {
   const skip = useMutation({ mutationFn: api.skip, onSuccess: patchJob, onError: notifyError("Could not skip") });
   const rerun = useMutation({
     mutationFn: api.rerun,
-    onSuccess: (job) => {
+    onSuccess: (job, id) => {
       upsertJob(job);
-      if (job.tag) return refreshOldTags(queryClient);
+      // The tag moved to the new benchmark. Without a connection no event says so of the old one (#418).
+      const old = useLive.getState().jobs[id];
+      if (job.tag && old) patchJob({ ...old, tag: null });
     },
     onError: notifyError("Could not rerun"),
   });

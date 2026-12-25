@@ -27,7 +27,7 @@ class BenchmarkPreset:
     title: str
     description: str
     request: dict[str, Any]
-    tags: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         plan = parse_request(self.request)
@@ -35,7 +35,7 @@ class BenchmarkPreset:
             "key": self.key,
             "title": self.title,
             "description": self.description,
-            "tags": list(self.tags),
+            "labels": list(self.labels),
             "request": self.request,
             "cases": len(plan.cases),
             "runs": plan.total_runs,
@@ -51,7 +51,7 @@ PRESETS: list[BenchmarkPreset] = [
             "Satisfiable-by-construction formulas across sizes and densities. Compares complete "
             "and local-search solvers where every answer should be SAT."
         ),
-        tags=("random 3-sat", "report"),
+        labels=("random 3-sat", "report"),
         request={
             "problems": ["random_3sat"],
             "segments": [
@@ -75,7 +75,7 @@ PRESETS: list[BenchmarkPreset] = [
             "Formulas with a small unsatisfiable core. Only complete solvers can prove UNSAT, so "
             "this compares CDCL with the DPLL baseline."
         ),
-        tags=("random 3-sat", "report"),
+        labels=("random 3-sat", "report"),
         request={
             "problems": ["random_3sat"],
             "segments": [
@@ -101,7 +101,7 @@ PRESETS: list[BenchmarkPreset] = [
             "probability and forced UNSAT otherwise. Local search is capped at 1 s because it "
             "cannot finish on UNSAT formulas."
         ),
-        tags=("random 3-sat", "report"),
+        labels=("random 3-sat", "report"),
         request={
             "problems": ["random_3sat"],
             "segments": [
@@ -125,7 +125,7 @@ PRESETS: list[BenchmarkPreset] = [
             "Plain random formulas from ratio 3 to 6. Plot the SAT share and the median time "
             "against the ratio to see the easy-hard-easy pattern peaking near 4.26."
         ),
-        tags=("random 3-sat", "classic"),
+        labels=("random 3-sat", "classic"),
         request={
             "problems": ["random_3sat"],
             "segments": [{"variables": "30, 50", "ratio": "3..6:0.25", "mode": "random", "seed": "1..10"}],
@@ -140,7 +140,7 @@ PRESETS: list[BenchmarkPreset] = [
         key="cdcl_heuristics",
         title="CDCL branching heuristics",
         description="The same hard random formulas solved by CDCL with four branching heuristics.",
-        tags=("solvers",),
+        labels=("solvers",),
         request={
             "problems": ["random_3sat"],
             "segments": [{"variables": "60", "ratio": "4.26", "mode": "random", "seed": "1..10"}],
@@ -161,7 +161,7 @@ PRESETS: list[BenchmarkPreset] = [
         key="graph_suite",
         title="Graph suite: Clique vs Independent Set",
         description="Clique and Independent Set on exactly the same random graphs, for two target sizes.",
-        tags=("graphs",),
+        labels=("graphs",),
         request={
             "problems": ["clique", "independent_set"],
             "segments": [{"graph_mode": "gnp", "nodes": "10, 20, 30", "probability": "0.3, 0.5", "target": "3, 4", "seed": "1..5"}],
@@ -179,7 +179,7 @@ PRESETS: list[BenchmarkPreset] = [
             "Graph 3-coloring on G(n,d) graphs with growing average degree; random graphs stop "
             "being 3-colorable around d = 4.7."
         ),
-        tags=("graphs", "classic"),
+        labels=("graphs", "classic"),
         request={
             "problems": ["graph_coloring"],
             "segments": [{"graph_mode": "gnd", "nodes": "20, 40", "average_degree": "2..6:0.5", "colors": 3, "seed": "1..5"}],
@@ -194,7 +194,7 @@ PRESETS: list[BenchmarkPreset] = [
         key="sudoku_sizes",
         title="Sudoku sizes",
         description="Generated puzzles of growing size with fewer or more givens, CDCL against DPLL.",
-        tags=("puzzles",),
+        labels=("puzzles",),
         request={
             "problems": ["sudoku"],
             "segments": [{"source": "generated", "size": "4, 9, 16", "givens": "30, 50", "seed": "1..3"}],
@@ -237,7 +237,7 @@ def _encoding_presets(
             key=f"encodings_{name}_{kind}",
             title=f"Encodings, {title}: {about}",
             description=f"{what} Solved by {about}.",
-            tags=("encodings",),
+            labels=("encodings",),
             request={
                 "problems": problems,
                 "segments": segments,

@@ -296,7 +296,7 @@ class PresetTests(unittest.TestCase):
             with self.subTest(preset=key):
                 preset = get_preset(key)
                 request = preset.request
-                self.assertIn("encodings", preset.tags)
+                self.assertIn("encodings", preset.labels)
                 local = key.endswith("_local")
                 solvers = [(s["solver"], s.get("options", {}).get("random_seed")) for s in request["solvers"]]
                 if local:

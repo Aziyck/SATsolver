@@ -6,6 +6,7 @@ import type {
   CnfFeatures,
   ExportEstimate,
   ExportRequest,
+  GroupStart,
   JobDetail,
   JobKind,
   JobSummary,
@@ -88,6 +89,7 @@ export const api = {
   logs: (id: number) => request<{ first: number; logs: LogLine[] }>(`/api/jobs/${id}/logs`),
   createJob: (kind: JobKind, body: unknown, title?: string, tag?: string) =>
     post<JobSummary>("/api/jobs", { kind, request: body, title, tag }),
+  startGroup: (body: GroupStart) => post<{ jobs: JobSummary[] }>("/api/benchmarks/group", body),
   /** Set the tag of a finished benchmark, or remove it with null. */
   setTag: (id: number, tag: string | null) => request<JobSummary>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ tag }) }),
   cancel: (id: number) => post<JobSummary>(`/api/jobs/${id}/cancel`),

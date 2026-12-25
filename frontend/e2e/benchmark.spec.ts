@@ -243,3 +243,18 @@ test("a tag typed in the builder marks the benchmark, and its Results page remov
   await expect.poll(async () => (await (await page.request.get(`/api/jobs/${id}`)).json()).tag).toBeNull();
   await expect(field).toHaveValue("");
 });
+
+test("a click on a preset label ticks its presets, and Run selected starts them as one tag group", async ({ page }) => {
+  await page.goto("/benchmarks");
+  await page.getByRole("button", { name: "graphs", exact: true }).first().click();
+  await page.getByRole("button", { name: "Run selected (2)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Run selected" });
+  await expect(dialog.getByRole("textbox", { name: "Tag" })).toHaveValue("graphs");
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog).toBeHidden();
+
+  const { jobs } = await (await page.request.get("/api/jobs")).json();
+  expect(jobs.filter((job: { tag: string | null }) => job.tag === "graphs")).toHaveLength(2);
+  // Stop them: these presets take long, and the tests after this one use the same server.
+  await page.request.post("/api/benchmarks/group/stop", { data: { tag: "graphs" } });
+});

@@ -251,8 +251,23 @@ and collects one row per solver run.
 
 ### Start from a preset
 
-The Benchmarks page lists presets with their size. Opening one fills the
-builder, where you can change anything before starting.
+The Benchmarks page lists presets with their size. **Use this preset** fills
+the builder, where you can change anything before starting.
+
+To start several presets as they are, tick them and press **Run selected**. A
+click on a preset label, such as `encodings`, ticks every preset with that
+label, and a second click unticks them. The dialog asks for:
+
+- **Tag** (required). All the benchmarks get it. After a click on a preset
+  label, the field holds that label, or the next free name (`encodings 2`) when
+  a benchmark has it already. When you type a tag in use, the dialog says how
+  many benchmarks have it, and the new ones join them.
+- **Run with** and **Parallel cases**, one choice for all of them. They start
+  at Python and 1.
+
+Benchmarks with a tag run one after another. Another job that runs at the same
+time disturbs their times. When the server refuses one benchmark, none starts:
+the dialog stays open, names it and keeps your ticks.
 
 | Preset | What it shows |
 |---|---|
@@ -400,9 +415,9 @@ benchmark and keeps the rows so far.
 
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
-it. The builder's **Tag** field gives one benchmark a tag. For now, only the
-API can start [a group of them](api.md#post-apibenchmarksgroup---201),
-[stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
+it. The builder's **Tag** field gives one benchmark a tag, and **Run selected**
+starts [several presets with one tag](#start-from-a-preset). For now, only the
+API can [stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
 [rerun](api.md#post-apibenchmarksgrouprerun---201) its unfinished benchmarks.
 
 The page shows the tag of a queued or running benchmark, and you cannot change

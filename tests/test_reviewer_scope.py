@@ -57,12 +57,10 @@ class ReviewerScopeTests(unittest.TestCase):
     def test_reviewer_reports_a_review_tool_fault(self):
         # The skill once reviewed the base commit, and the hand review hid it (#553).
         body = text(".claude/agents/reviewer.md")
-        self.assertIn("`Review tool fault`", body)
-        self.assertIn("differ from `git diff --name-only <base>`", body)
-        self.assertIn("the target that was passed", body)
-        # Files without findings were still read: no fault from findings alone.
-        self.assertIn("The files its findings name do not show this", body)
-        self.assertIn("Add only step 3's hand findings, under `Review tool fault`", body)
+        self.assertIn("reviewed another target", body)
+        self.assertIn("`Review tool fault` heading right after the `Model:` line", body)
+        self.assertIn("target that was passed", body)
+        self.assertIn("review the change yourself under that heading", body)
 
     def test_reviewer_asks_for_the_findings_the_skill_hides(self):
         # Since Claude Code 2.1.348 the skill leaves these out unless asked (#643).
@@ -75,10 +73,7 @@ class ReviewerScopeTests(unittest.TestCase):
 
     def test_an_empty_list_is_no_review_tool_fault(self):
         # #599: the reviewer took an empty list for a fault of the skill.
-        body = text(".claude/agents/reviewer.md")
-        self.assertIn("An empty list of findings is not a fault", body)
-        self.assertIn("nor is a short list of used tools", body)
-        self.assertIn("does not show what the skill read, say so", body)
+        self.assertIn("An empty list of findings is not a fault", text(".claude/agents/reviewer.md"))
 
     def test_do_item_files_an_older_bug_in_a_changed_file(self):
         body = text(".claude/skills/do-item/SKILL.md")

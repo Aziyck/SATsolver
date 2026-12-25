@@ -432,14 +432,14 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main", "cancel-flag"],
       },
       {
-        what: "The benchmark sees that a case did not finish and adds a cancelled event. The job then reports that some runs are missing, and the code that runs every job adds a second cancelled event. The event queue feeder sends both, and the job process ends.",
+        what: "The benchmark sees that a case did not finish and returns the rows it has. The job then reports that some runs are missing, and the code that runs every job adds the cancelled event. The event queue feeder sends it, and the job process ends.",
         where: ["sat_core/benchmark.py:run_benchmark", "sat_core/jobs.py:benchmark_job", "sat_core/jobs.py:execute_job"],
         light: ["job-main", "put", "job-feeder"],
         fill: { "event-queue": 0.4 },
         move: [{ on: "event-queue", item: "cancelled" }],
       },
       {
-        what: "The job event reader applies the cancelled events; they only record that a final event arrived, so the status stays cancelling. It reads the pipe to its end. Cancelling plus process exited gives cancelled: the server saves it, keeps the log tail and tells every page.",
+        what: "The job event reader applies the cancelled event; it only records that a final event arrived, so the status stays cancelling. It reads the pipe to its end. Cancelling plus process exited gives cancelled: the server saves it, keeps the log tail and tells every page.",
         where: ["sat_web/manager.py:JobManager._apply", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
         why: {
           text: "After a Stop the Stop decides the status, not the events: a cancelling job whose process ends is cancelled even when no final event arrived (a cancelled worker often ends without one), and done only when a done event came first because the work was already finished. The force stop below depends on this rule.",
@@ -814,15 +814,15 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "Each worker's solver notices the event at its next check: the run ends cancelled, without a row for the interrupted run, and the worker reports that it did not finish. In the job, queued cases are cancelled and never run; running cases are collected as they return.",
+        what: "Each worker's solver notices the event at its next check: the run ends cancelled, without a row for the interrupted run, and the worker returns the rows it has. In the job, queued cases are cancelled and never run; running cases are collected as they return.",
         where: ["sat_core/benchmark.py:run_case", "sat_core/parallel.py:_solve_case", "sat_core/parallel.py:run_cases_in_pool"],
         light: ["w1-main", "w2-main", "tasks-1", "tasks-2", "job-main"],
         fill: { "tasks-1": 0, "tasks-2": 0 },
         badge: { on: "w1-main", text: "CANCELLED" },
       },
       {
-        what: "When the pool is closed, the workers end. The relay is stopped and waited for, up to 1 s. The benchmark and the job each add a cancelled event, and the job process ends. The job event reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
+        what: "When the pool is closed, the workers end. The relay is stopped and waited for, up to 1 s. The job adds one cancelled event, and the job process ends. The job event reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
+        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/jobs.py:execute_job", "sat_web/manager.py:JobManager._finalize"],
         fade: [
           "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
           "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog", "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
@@ -1013,7 +1013,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         what: "The pool shuts down and the workers and the relay end. The job process reports cancelled and ends. The job event reader then finishes the job as in \"Stop, and the force stop\": cancelling plus process exited is cancelled.",
-        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_benchmark", "sat_web/manager.py:JobManager._finalize"],
+        where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/jobs.py:execute_job", "sat_web/manager.py:JobManager._finalize"],
         fade: [
           "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
           "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog", "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",

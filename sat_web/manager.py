@@ -862,7 +862,7 @@ class JobManager:
                 self._log(job, f"ERROR: {event.message}")
                 return
             if kind == EVENT_CANCELLED:
-                # Sent by benchmarks when they stop, and by the job wrapper at the end.
+                # Sent once, by the job wrapper at the end (execute_job).
                 job.terminal_seen = True
                 self._transition(job, "cancelled_event")
                 self._log(job, event.message or "Cancelled.")

@@ -104,7 +104,7 @@ def _init_worker(request: dict[str, Any], cancel_event, skip_generation) -> None
 
 
 def _solve_case(case_index: int, label: str):
-    """Worker task: run one case, return (finished, rows, the log and CNF features events in order)."""
+    """Worker task: run one case, return (rows, the log and CNF features events in order)."""
     from sat_core.benchmark import run_case
 
     assert _PLAN is not None  # _init_worker runs before any case
@@ -113,14 +113,14 @@ def _solve_case(case_index: int, label: str):
         raise RuntimeError(f"worker plan differs from the job's plan at case {case_index + 1}")
     rows: list[BenchmarkRow] = []
     events: list[RunEvent] = []
-    finished = run_case(_PLAN, case, rows.append, events.append, CaseToken(_CANCEL, _SKIP_GENERATION))
+    run_case(_PLAN, case, rows.append, events.append, CaseToken(_CANCEL, _SKIP_GENERATION))
     forwarded = [event for event in events if event.type in (EVENT_LOG, EVENT_CNF_FEATURES)]
-    return finished, rows, forwarded
+    return rows, forwarded
 
 
-def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: RunToken | None = None) -> bool:
+def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: RunToken | None = None) -> None:
     """
-    Run the plan's cases on plan.workers processes. Returns False if cancelled.
+    Run the plan's cases on plan.workers processes, until all are done or a Stop.
 
     add(row) is called in the job process for every row, in completion
     order; rows carry their final index, so the order does not matter.
@@ -149,7 +149,6 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
     emit(event_callback, EVENT_LOG, f"Starting {workers} worker processes")
     cases = plan.cases
     next_case = 0
-    finished = True
     try:
         with ProcessPoolExecutor(
             max_workers=workers,
@@ -173,7 +172,7 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
                 pending.update(still_running)
                 for future in done:
                     try:
-                        case_finished, rows, forwarded = future.result()
+                        rows, forwarded = future.result()
                     except BaseException:
                         # A worker failed (or died): stop the others quickly
                         # instead of waiting for their cases, then report it.
@@ -183,12 +182,9 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
                         emit(event_callback, event.type, event.message, payload=event.payload)
                     for row in rows:
                         add(row)
-                    if not case_finished:
-                        finished = False
                 if cancel_requested(cancel_token):
                     cancel_event.set()
                 if cancel_event.is_set():
-                    finished = False
                     # Queued cases never start; running ones stop at their
                     # next check and are collected by the loop.
                     for future in list(pending):
@@ -199,4 +195,3 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
     finally:
         stop_mirror.set()
         mirror_thread.join(1.0)
-    return finished

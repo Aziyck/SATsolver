@@ -806,6 +806,8 @@ export const benchmarkRow = {
 
 export const manifestImport = {
   "format_version": 1,
+  "interpreter": "python",
+  "dropped": [],
   "benchmarks": [
     {
       "label": "J8",

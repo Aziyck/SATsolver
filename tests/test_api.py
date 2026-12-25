@@ -48,7 +48,7 @@ from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import MAX_SWEEP_VALUES, ParamError
-from sat_web.api import CnfLineIndex, create_app
+from sat_web.api import CnfLineIndex, create_app, read_manifest
 from sat_web.config import Settings
 from sat_web.formula_files import write_inputs
 
@@ -2179,6 +2179,63 @@ class ManifestImportTests(ApiTestCase):
             {"label": "J5", "id": 5, "exported_at": "2026-12-01T10:00:00+00:00", "fingerprint": "f" * 64,
              "dropped": ["solvers.0.options.noise"]},
         )
+
+    def test_the_import_gives_one_interpreter_for_the_file(self):
+        def entries(*interpreters):
+            return [{"request": {**self.REQUEST, **({"interpreter": name} if name else {})}} for name in interpreters]
+
+        for case, extra, benchmarks, expected in (
+            ("the key wins", {"interpreter": "pypy"}, entries("python"), "pypy"),
+            ("shared, no key", {}, entries("pypy", "pypy"), "pypy"),
+            ("mixed", {}, entries("pypy", "python"), "python"),
+            ("an old manifest", {}, entries(None, None), "python"),
+            ("an entry with no request", {}, [*entries("pypy"), {}], "pypy"),
+            ("a blocked entry", {}, [*entries("pypy"), {"request": {**self.REQUEST, "solvers": ["minisat"]}}], "pypy"),
+        ):
+            with self.subTest(case):
+                manifest = {"format_version": 2, **extra, "benchmarks": benchmarks}
+                found = read_manifest(manifest, pypy_available=True)
+                self.assertEqual((found["interpreter"], found["dropped"]), (expected, []))
+                # A server without PyPy gives Python and says so.
+                missing = read_manifest(manifest, pypy_available=False)
+                self.assertEqual(
+                    (missing["interpreter"], missing["dropped"]),
+                    ("python", ["interpreter=pypy"] if expected == "pypy" else []),
+                )
+        self.assertEqual(self.read({"format_version": 2, "benchmarks": entries(None)}).json()["interpreter"], "python")
+
+    def test_a_file_interpreter_that_is_not_one_is_listed_as_dropped(self):
+        # Text that is no choice, a wrong type, and a broken character that the reply must still carry.
+        for value, shown in (("PyPy", "PyPy"), (["pypy"], "['pypy']"), ("\ud800", "\ud800")):
+            with self.subTest(value=ascii(value)):
+                manifest = {"format_version": 2, "interpreter": value, "benchmarks": [{"request": self.REQUEST}]}
+                response = self.client.post(
+                    "/api/benchmarks/manifest", content=json.dumps(manifest), headers={"content-type": "application/json"}
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                body = response.json()
+                self.assertEqual((body["interpreter"], body["dropped"]), ("python", [f"interpreter={shown}"]))
+        # The shared interpreter still counts, and both notes are kept.
+        shared = {"format_version": 2, "interpreter": "ruby", "benchmarks": [{"request": {**self.REQUEST, "interpreter": "pypy"}}]}
+        found = read_manifest(shared, pypy_available=False)
+        self.assertEqual((found["interpreter"], found["dropped"]), ("python", ["interpreter=ruby", "interpreter=pypy"]))
+
+    def test_a_request_without_an_interpreter_takes_the_one_of_the_file(self):
+        # #809: "Open in builder" reads the entry's request, not the file's key.
+        own = {**self.REQUEST, "interpreter": "python"}
+        blocked = {**self.REQUEST, "solvers": ["minisat"]}
+        manifest = {
+            "format_version": 2, "interpreter": "pypy",
+            "benchmarks": [{"request": self.REQUEST}, {"request": own}, {"request": blocked}],
+        }
+        taken, kept, refused = read_manifest(manifest, pypy_available=True)["benchmarks"]
+        self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("pypy", []))
+        self.assertEqual((kept["request"]["interpreter"], kept["dropped"]), ("python", []))
+        self.assertEqual(refused["request"], blocked, "a blocked request stays as the file gives it")
+        # Without PyPy the entry itself says so, and the page shows its note.
+        taken, kept, _ = read_manifest(manifest, pypy_available=False)["benchmarks"]
+        self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("python", ["interpreter=pypy"]))
+        self.assertEqual(kept["dropped"], [])
 
     def test_a_missing_or_newer_format_version_is_refused(self):
         benchmarks = [{"label": "Queens", "request": self.REQUEST}]

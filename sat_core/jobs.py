@@ -332,8 +332,10 @@ def export_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, t
 
         # The commit of the code that writes the zip, as runs.csv writes it ("-dirty" for changed code).
         commit = machine_cells(run_environment({}))[MACHINE_COLUMNS.index("wizsat_commit")]
+        used = {recorded_interpreter("benchmark", source.request, source.environment) for source in sources}
         manifest = write_export_zip(
-            partial, sources, features, files, commit=commit, fingerprint=fingerprint, token=token, progress=progress
+            partial, sources, features, files, commit=commit, fingerprint=fingerprint, token=token, progress=progress,
+            interpreter=used.pop() if len(used) == 1 else None,
         )
         if manifest is None:
             return False  # stopped: write_export_zip deleted the partial zip

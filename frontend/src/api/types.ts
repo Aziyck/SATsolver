@@ -111,6 +111,10 @@ export type ManifestBenchmark = { label: string; dropped: string[] } & (
 /** The answer of POST /api/benchmarks/manifest. */
 export interface ManifestImport {
   format_version: number;
+  /** The one interpreter of the file. */
+  interpreter: Interpreter;
+  /** "interpreter=<value>": a top-level value that is no interpreter, or "pypy" when the server found no PyPy. */
+  dropped: string[];
   benchmarks: ManifestBenchmark[];
 }
 

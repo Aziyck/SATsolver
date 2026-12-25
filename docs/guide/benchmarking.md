@@ -576,7 +576,9 @@ are always in) and the fingerprint of the snapshot.
   `fingerprint`, `files` (the files chosen, by their names in the list of
   files), `benchmarks` (label, id, `cnf_features_version` and the full request
   of each), `runs` (one entry per run: its benchmark's label and id, its row
-  index and its `cnf_sha256`) and `mismatched_cases`.
+  index and its `cnf_sha256`) and `mismatched_cases`. It also has
+  `interpreter` when all its benchmarks ran on the same one. A benchmark
+  saved without the field counts with the interpreter that it ran on.
 - **Stop and failure.** The writer checks the token between cases and between
   files. A stop deletes the partial zip and returns `None`; a failed write
   deletes it and raises.
@@ -616,6 +618,10 @@ starts no benchmark: it fills the builder, and you start the benchmark there.
 **The minimal shape.** A manifest needs two keys. The import also reads
 `exported_at` and `fingerprint` of the manifest and `id` of each benchmark
 into the origin of the new benchmark (`imported_from`, [API](api.md#post-apibenchmarksmanifest)).
+It reads the top-level `interpreter` as the one interpreter of the file. Without
+it, or with a value other than `python` or `pypy`, the file has the interpreter
+that all its open benchmarks share, else Python. A request that names no
+interpreter gets the top-level one.
 It ignores every other key.
 
 ```json
@@ -657,7 +663,10 @@ curl -X POST http://127.0.0.1:8000/api/benchmarks/manifest \
 ```
 
 The answer has one entry per benchmark: its `label`, the normalized `request` (every default filled in, except the seed and the solver labels),
-`dropped` and `blocked`.
+`dropped` and `blocked`. Beside the entries, the answer has the `interpreter` of
+the file and a `dropped` list of its own. That list holds `interpreter=pypy` when
+the file asks for PyPy and the server found none. It also holds a top-level value
+that is not an interpreter: `interpreter=PyPy` for a wrong capital letter.
 
 - `dropped` lists each key that this WizSAT does not know, for example
   `segments.0.sizee` for a misspelled field. The benchmark still opens, and the

@@ -23,6 +23,8 @@ documents; this file only pins the meaning.
 | readable variable numbers | The encoders' numbering where the digits spell the meaning (`10203` = row 1, column 2, value 3). Sparse on purpose. |
 | at-most-one encoding | The clauses that allow at most one true literal in a group: pairwise, sequential counter, commander, product or binary. Chosen per problem with `amo_encoding`. See [encodings](docs/algorithms/encodings.md). |
 | helper variable | A variable an encoding adds that is not part of the answer. Numbered after the readable variables; the decoder ignores it. |
+| implied clause | A clause an encoding adds that follows from the other clauses. The solutions stay the same. Not "redundant clause". |
+| symmetry-breaking clause | A clause an encoding adds to remove solutions that are copies of a solution that stays, such as a coloring with two colors swapped. SAT stays SAT and UNSAT stays UNSAT. |
 
 ## Answers
 

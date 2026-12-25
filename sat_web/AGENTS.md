@@ -1,7 +1,9 @@
 # Rules for `sat_web/`
 
-How jobs, locks and live updates work: `docs/guide/how-it-works.md` ("Jobs",
-"Live updates"). The rules code must keep:
+How jobs, locks and live updates work: one section of
+`docs/guide/how-it-works.md` for each question.
+`sed -n '/^## Where to read more/,$p' docs/guide/architecture.md` prints the
+table that names the section. The rules code must keep:
 
 - Jobs run in `spawn` worker processes, at most `WIZSAT_MAX_JOBS` at once,
   and at most one tagged benchmark among them (`JobManager._schedule`).

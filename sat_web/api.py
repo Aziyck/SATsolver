@@ -306,8 +306,9 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
     app can read. Each benchmark gets its label, its cleaned request carrying
     `imported_from`, the dropped settings, and a blocking message or None;
     a blocked one keeps the request as given. The file has one `interpreter`: its
-    own key; else the one its open benchmarks share; else Python. Without PyPy a
-    PyPy file gets Python, and the file's `dropped` says so. Keys of the manifest
+    own key; else the one its open benchmarks share; else Python. A
+    request that names none gets the file's own key. The file's `dropped` lists a
+    key that is no interpreter, and PyPy when the server has none. Keys of the manifest
     other than format_version, exported_at, fingerprint, interpreter and the
     benchmarks' label, id and request are ignored, so a hand-written manifest
     needs only the first and the last.
@@ -323,6 +324,12 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
     if not isinstance(manifest.get("benchmarks"), list):
         raise ManifestError("This file is not a WizSAT manifest: it has no benchmarks list.")
 
+    dropped: list[str] = []
+    interpreter = manifest.get("interpreter")
+    if interpreter not in (None, "python", "pypy"):
+        dropped.append(f"interpreter={interpreter}")
+        interpreter = None
+
     benchmarks: list[dict[str, Any]] = []
     for index, item in enumerate(manifest["benchmarks"]):
         item = item if isinstance(item, dict) else {}
@@ -332,7 +339,11 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
             benchmarks.append({"label": label, "request": request, "dropped": [], "blocked": "This benchmark has no request."})
             continue
         # An earlier import's origin is replaced, never nested (MUST 10), so it is not a dropped setting.
-        result = clean_benchmark_request({key: value for key, value in request.items() if key != "imported_from"}, pypy_available=pypy_available)
+        given = {key: value for key, value in request.items() if key != "imported_from"}
+        if interpreter is not None:
+            # A request from before the field ran on the interpreter that the file names (#809).
+            given.setdefault("interpreter", interpreter)
+        result = clean_benchmark_request(given, pypy_available=pypy_available)
         cleaned = result.request
         if result.blocked is None:
             job_id = item.get("id")
@@ -346,17 +357,16 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
         else:
             cleaned = request
         benchmarks.append({"label": label, "request": cleaned, "dropped": result.dropped, "blocked": result.blocked})
-    interpreter = manifest.get("interpreter")
-    if interpreter not in ("python", "pypy"):
+    if interpreter is None:
         # From the requests as the file gives them: the cleaning above already replaced a missing PyPy.
         used = {
             recorded_interpreter("benchmark", item["request"], None)
             for item, entry in zip(manifest["benchmarks"], benchmarks) if entry["blocked"] is None
         }
         interpreter = used.pop() if len(used) == 1 else "python"
-    dropped = []
     if interpreter == "pypy" and not pypy_available:
-        interpreter, dropped = "python", ["interpreter=pypy"]
+        interpreter = "python"
+        dropped.append("interpreter=pypy")
     return {"format_version": version, "interpreter": interpreter, "dropped": dropped, "benchmarks": benchmarks}
 
 

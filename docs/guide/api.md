@@ -175,9 +175,13 @@ other key.
 `interpreter` is the one interpreter of the file, `"python"` or `"pypy"`. It
 is the manifest's top-level `interpreter`; else the one that all its open
 benchmarks share (a request without the field counts as Python); else
-`"python"`. A top-level value other than these two is ignored. When
-that is `"pypy"` and the server found no PyPy, the answer gives `"python"`,
-and the top-level `dropped` is `["interpreter=pypy"]`. Otherwise it is `[]`.
+`"python"`. A request that names no interpreter gets the top-level one.
+
+The top-level `dropped` is `[]`, or it lists what the server did not use:
+
+- `interpreter=<value>` for a top-level value other than `python` or `pypy`.
+- `interpreter=pypy` when the file is a PyPy one and the server found no PyPy.
+  The answer then gives `"python"`.
 
 The entries come in the order of the manifest. Each request is cleaned with
 the rule Rerun uses: a key this server does not know (a top-level key, a

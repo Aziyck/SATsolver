@@ -113,7 +113,7 @@ export interface ManifestImport {
   format_version: number;
   /** The one interpreter of the file. */
   interpreter: Interpreter;
-  /** ["interpreter=pypy"] when the file is a PyPy one and the server found no PyPy; else empty. */
+  /** "interpreter=<value>": a top-level value that is no interpreter, or "pypy" when the server found no PyPy. */
   dropped: string[];
   benchmarks: ManifestBenchmark[];
 }

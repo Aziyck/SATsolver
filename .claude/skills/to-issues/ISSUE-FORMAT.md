@@ -49,8 +49,8 @@ issue has only the `idea` label (see "Idea issues").
 
 | Label | Means |
 |---|---|
-| `difficulty: easy` | a local change covered by existing tests, with a clear "done when" and no hard trigger |
-| `difficulty: medium` | several files or new tests, or a behaviour users see, but no hard trigger |
+| `difficulty: easy` | a local change with a clear "done when" and no hard trigger, also when it adds a test or users see it |
+| `difficulty: medium` | several parts must change together, or other code depends on what changes, but no hard trigger |
 | `difficulty: hard` | matches a hard trigger or has an open design question; sets Opus and the review at level `high` (`docs/plans/README.md`, "Difficulty") |
 | `area: solvers` | the fix touches `solvers/` most |
 | `area: problems` | `problems/` |

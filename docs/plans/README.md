@@ -161,8 +161,8 @@ change is. `CLAUDE.md` maps it to a model and a review.
 
 | Level | Means |
 |---|---|
-| easy | A local change, covered by existing tests, with a clear "done when". Nothing subtle, and no hard trigger. |
-| medium | Several files or new tests, or a behaviour users see, but no subtle interaction and no hard trigger. |
+| easy | A local change with a clear "done when" and no hard trigger, also when it adds a test or users see it. |
+| medium | Several parts must change together, or other code depends on what changes, but no hard trigger. |
 | hard | The change matches a hard trigger below, or has an open design question. |
 
 **Hard triggers.** An item is hard when its fix matches any of these, however

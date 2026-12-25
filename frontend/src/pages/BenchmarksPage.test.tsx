@@ -375,10 +375,17 @@ describe("Your benchmarks by tag", () => {
     expect(section("graphs").getByText("0 of 1 done")).toBeTruthy();
     expect(section("Without a tag").getByRole("button", { name: "Open J4" })).toBeTruthy();
     expect(section("Without a tag").queryByRole("button", { name: "Stop all" })).toBeNull();
-    // Export is wired in TAG-10.
-    expect(button("enc", "Export").disabled).toBe(true);
     expect([button("enc", "Stop all").disabled, button("enc", "Rerun unfinished").disabled]).toEqual([true, false]);
     expect([button("graphs", "Stop all").disabled, button("graphs", "Rerun unfinished").disabled]).toEqual([false, true]);
+  });
+
+  it("links a tag's Export to its first done benchmark, and greys it out with none (TAG-10)", async () => {
+    hold(bench(3, "a b", "done"), bench(2, "a b", "done"), bench(1, "a b", "failed"), bench(4, "none", "failed"));
+    renderPage();
+    expect(section("a b").getByRole("link", { name: "Export" }).getAttribute("href")).toBe("/benchmarks/2?tag=a%20b");
+    expect(button("none", "Export").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.focus(button("none", "Export")); // a keyboard user gets the reason too
+    expect(await screen.findByText("No benchmark of this tag is done yet")).toBeTruthy();
   });
 
   it("gives no heading to the untagged ones when no benchmark has a tag", () => {

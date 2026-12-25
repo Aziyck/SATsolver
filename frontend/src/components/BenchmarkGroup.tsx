@@ -1,10 +1,11 @@
-import { Alert, Button, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Group, SimpleGrid, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconDownload, IconPlayerStop, IconRefresh } from "@tabler/icons-react";
 import { useId } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useGroupAction } from "../api/queries";
 import type { JobSummary } from "../api/types";
+import { doneOfTag } from "../lib/benchmark";
 import { isActive } from "../lib/status";
 import { JobCard } from "./JobsDrawer";
 
@@ -16,6 +17,7 @@ export function BenchmarkGroup({ tag, jobs, heading }: { tag: string | null; job
   const done = jobs.filter((job) => job.status === "done").length;
   const running = (action: "stopGroup" | "rerunGroup") => run.isPending && run.variables.action === action;
   const statuses = jobs.map((job) => job.status);
+  const first = tag === null ? undefined : doneOfTag(jobs, tag).done[0];
   // The server refuses a rerun while one is still being stopped.
   const stopping = statuses.includes("cancelling");
   // Status 0: no reply came, and the server may have done the action.
@@ -38,10 +40,17 @@ export function BenchmarkGroup({ tag, jobs, heading }: { tag: string | null; job
           </Group>
           {tag !== null && (
             <Group gap="xs">
-              {/* shortcut: TAG-10 wires it to the Results page. */}
-              <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} disabled title="Not available yet">
-                Export
-              </Button>
+              {first ? (
+                <Button component={Link} to={`/benchmarks/${first.id}?tag=${encodeURIComponent(tag)}`} size="xs" variant="default" leftSection={<IconDownload size={14} />}>
+                  Export
+                </Button>
+              ) : (
+                <Tooltip label="No benchmark of this tag is done yet" events={{ hover: true, focus: true, touch: true }}>
+                  <Button size="xs" variant="default" leftSection={<IconDownload size={14} />} data-disabled aria-disabled onClick={(event) => event.preventDefault()}>
+                    Export
+                  </Button>
+                </Tooltip>
+              )}
               <Button
                 size="xs"
                 variant="light"

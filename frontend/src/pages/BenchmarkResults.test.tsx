@@ -22,7 +22,7 @@ function rowsOf(id: number, rows: BenchmarkRow[]) {
 }
 
 /** The results page of benchmark 1, with benchmark 2 in the live list; fetches of rows answer `serverRows`. */
-function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] | null = [row({ index: 0 })], repeats = 1, shownCatalog = catalog()) {
+function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: BenchmarkRow[] | null = [row({ index: 0 })], repeats = 1, shownCatalog = catalog(), address = "/benchmarks/1") {
   const fetched: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     fetched.push(url);
@@ -36,7 +36,7 @@ function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: Be
       <Route path="/benchmarks/:id" element={<BenchmarkResults />} />
     </Routes>,
     {
-      initialEntries: ["/benchmarks/1"],
+      initialEntries: [address],
       queryData: [
         [["catalog"], shownCatalog],
         [["job", 1], job],
@@ -173,6 +173,83 @@ describe("the text of a queued benchmark", () => {
       queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "queued", tag }));
     });
     await screen.findByText(text); // throws when it is not there
+  });
+});
+
+describe("opened by a tag's Export (TAG-10)", () => {
+  const tagged = (id: number, status: JobSummary["status"]): JobSummary => ({ ...summary(id, `2026-12-01T1${id}:00:00Z`), tag: "a b", status });
+  const jobs = () => ({ 1: tagged(1, "done"), 2: tagged(2, "done"), 3: tagged(3, "failed"), 4: { ...summary(4, "2026-12-01T14:00:00Z"), tag: "other", status: "done" as const } });
+  const openByTag = (rows: Record<number, BenchmarkRow[]> = { 2: [row({ index: 0 })] }) =>
+    renderPage(rows, [row({ index: 0 })], 1, catalog(), "/benchmarks/1?tag=a%20b");
+  const csv = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    return screen.getByRole("link", { name: "Benchmark CSV" }).getAttribute("href");
+  };
+
+  it("chooses the other done benchmarks of the tag and names the ones it left out", async () => {
+    useLive.setState({ jobs: jobs() });
+    openByTag();
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+    expect(screen.getByText(/J3 \(failed\)/)).toBeTruthy();
+    expect(screen.queryByText(/J4 \(/)).toBeNull();
+    expect(csv()).toBe("/api/export.csv?jobs=1,2");
+  });
+
+  it("waits for the job list, then leaves the choice to the user", async () => {
+    useLive.setState({ loaded: false, jobs: {} });
+    openByTag();
+    act(() => useLive.getState().setJobs(Object.values(jobs())));
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+    compareWith(/J2: Benchmark 2/); // a second pick removes it
+    act(() => useLive.getState().setJobs(Object.values(jobs())));
+    expect(runsTab().textContent).toContain("Runs (1)");
+  });
+
+  it("names the tag's benchmarks of now: not one that lost the tag, and the one a rerun added", async () => {
+    useLive.setState({ jobs: jobs() });
+    openByTag();
+    await screen.findByText(/J3 \(failed\)/);
+    act(() => {
+      useLive.getState().upsertJob({ ...tagged(3, "failed"), tag: null, rev: 99 });
+      useLive.getState().upsertJob({ ...tagged(5, "queued"), rev: 99 });
+    });
+    expect(screen.queryByText(/J3 \(/)).toBeNull();
+    expect(screen.getByText(/J5 \(queued\)/)).toBeTruthy();
+  });
+
+  it("drops the note on the page of another benchmark", async () => {
+    useLive.setState({ jobs: jobs() });
+    const { queryClient } = renderPage({ 2: [row({ index: 0 })], 4: [row({ index: 0 })] }, [row({ index: 0 })], 1, catalog(), "/benchmarks/1?tag=a%20b");
+    act(() => queryClient.setQueryData(["job", 4], { ...benchmarkJobDetail, id: 4, label: "J4", status: "done" }));
+    await screen.findByText(/J3 \(failed\)/);
+    act(() => queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done" })));
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/rerun") ? new Response(JSON.stringify({ ...tagged(4, "done"), rev: 99 })) : new Response("{}", { status: 404 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Rerun" }));
+    await waitFor(() => expect(screen.queryByText(/Left out of the tag/)).toBeNull());
+  });
+
+  it("ignores the tag when the page's benchmark does not have it", async () => {
+    useLive.setState({ jobs: { ...jobs(), 1: { ...tagged(1, "done"), tag: null } } });
+    openByTag();
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (1)"));
+    expect(screen.queryByText(/Left out of the tag/)).toBeNull();
+  });
+
+  it("names a benchmark without CNF features in the greyed-out Extended export", async () => {
+    useLive.setState({ jobs: jobs() });
+    const { queryClient } = openByTag();
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done", result: { cnf_features_version: 1 } }));
+      queryClient.setQueryData(["job", 2], { ...benchmarkJobDetail, id: 2, label: "J2", status: "done", result: null });
+    });
+    await waitFor(() => expect(runsTab().textContent).toContain("Runs (2)"));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    const extended = screen.getByRole("button", { name: "Extended export" });
+    expect(extended.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.mouseEnter(extended);
+    expect(await screen.findByText("J2 has no CNF features: it ran before they were computed")).toBeTruthy();
   });
 });
 

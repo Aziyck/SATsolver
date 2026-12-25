@@ -218,6 +218,11 @@ another job that runs beside a tagged benchmark disturbs its times. The
 benchmarks of an [imported manifest](user-guide.md#import-manifest) start the
 same way.
 
+To export a tag group in one file, press **Export** on its section of the
+Benchmarks page (see the [user guide](user-guide.md#while-it-runs)). The
+results page then opens with the done benchmarks of the tag, and its
+**Export** button covers all of them ([extended export](#extended-export)).
+
 ### Random 3-SAT A: Planted SAT (350 cases, 1,400 runs)
 
 Formulas satisfiable by construction, so every correct answer is SAT.

@@ -313,3 +313,27 @@ test("Stop all cancels the running and the waiting benchmark of a tag", async ({
   await expect(section.getByText("0 of 2 done")).toBeVisible();
   await expect(section.getByRole("button", { name: "Stop all" })).toBeDisabled();
 });
+
+test("Export on a tag opens its done benchmarks together, and both downloads cover them", async ({ page }, testInfo) => {
+  // One server for every test and repeat: a tag of its own keeps the counts exact.
+  const tag = `e2e export ${testInfo.repeatEachIndex}-${testInfo.retry}`;
+  const request = { problems: ["n_queens"], segments: [{ size: "4..5" }], solvers: ["cdcl"] };
+  const benchmarks = ["First", "Second"].map((title) => ({ title, request }));
+  const created = await page.request.post("/api/benchmarks/group", { data: { tag, interpreter: "python", workers: 1, benchmarks } });
+  const ids = (await created.json()).jobs.map((job: { id: number }) => job.id).sort((a: number, b: number) => a - b);
+
+  await page.goto("/benchmarks");
+  const section = page.getByRole("region", { name: tag, exact: true });
+  await expect(section.getByText("2 of 2 done")).toBeVisible({ timeout: 60_000 });
+  await section.getByRole("link", { name: "Export" }).click();
+  await expect(page).toHaveURL(new RegExp(`/benchmarks/${ids[0]}\\?tag=`));
+  await expect(page.getByRole("tab", { name: "Runs (4)" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("link", { name: "Benchmark CSV" })).toHaveAttribute("href", `/api/export.csv?jobs=${ids.join(",")}`);
+  await page.getByRole("button", { name: "Extended export" }).click();
+  const dialog = page.getByRole("dialog", { name: "Extended export" });
+  await expect(dialog.getByText(/^4 runs/)).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Start export" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/_export\.zip$/);
+});

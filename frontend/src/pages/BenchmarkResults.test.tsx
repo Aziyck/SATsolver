@@ -6,8 +6,10 @@ import type { BenchmarkRow, JobDetail, JobSummary } from "../api/types";
 import { benchmarkJobDetail, jobSummary } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
+import { emptyDraft } from "../lib/benchmark";
 import { renderWithApp } from "../test/render";
 import { row } from "../test/rows";
+import BenchmarkBuilder, { DRAFT_KEY } from "./BenchmarkBuilder";
 import BenchmarkResults from "./BenchmarkResults";
 
 // jsdom has no canvas: the charts are not what these tests read.
@@ -33,6 +35,7 @@ function renderPage(serverRows: Record<number, BenchmarkRow[]> = {}, ownRows: Be
   const job: JobDetail = { ...benchmarkJobDetail, id: 1, label: "J1", request: { ...benchmarkJobDetail.request, repeats } };
   const view = renderWithApp(
     <Routes>
+      <Route path="/benchmarks/new" element={<BenchmarkBuilder />} />
       <Route path="/benchmarks/:id" element={<BenchmarkResults />} />
     </Routes>,
     {
@@ -146,8 +149,11 @@ describe("the tag", () => {
     expect(screen.queryByRole("button", { name: "Save tag" })).toBeNull();
   });
 
+  /** A catalog with the solver of the job: the builder needs it. */
+  const withCdcl = () => catalog({ solvers: [{ key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] }] });
+
   it("fills the builder's Tag field on Edit as new and changes no tag", async () => {
-    const { queryClient } = renderPage();
+    const { queryClient } = renderPage({}, [row({ index: 0 })], 1, withCdcl());
     act(() => {
       queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done", tag: "encodings" }));
     });
@@ -157,8 +163,32 @@ describe("the tag", () => {
       return new Response(JSON.stringify(benchmarkJobDetail.request));
     });
     fireEvent.click(await screen.findByRole("button", { name: "Edit as new" }));
-    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("wizsat.benchmark.draft") ?? "{}").tag).toBe("encodings"));
-    expect(calls).toEqual(["GET /api/jobs/1/request"]);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", "encodings"));
+    expect(calls.filter((call) => !call.endsWith("/api/benchmarks/plan"))).toEqual(["GET /api/jobs/1/request"]);
+    window.localStorage.clear();
+  });
+
+  it("opens the copy in the builder when the browser cannot save it, not an older draft (#842)", async () => {
+    const shown = withCdcl();
+    window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(shown), title: "Older", tag: "old-tag", repeats: 9 }));
+    const { queryClient } = renderPage({}, [row({ index: 0 })], 1, shown);
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "done", title: "Sweep", tag: "encodings" }));
+    });
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "/api/jobs/1/request"
+        ? new Response(JSON.stringify({ ...benchmarkJobDetail.request, repeats: 4 }))
+        : new Response("{}", { status: 404 }),
+    );
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit as new" }));
+
+    expect(await screen.findByRole("heading", { name: "New benchmark" })).toBeTruthy();
+    await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Sweep (copy)"));
+    expect((screen.getByLabelText("Repeats") as HTMLInputElement).value).toBe("4");
+    expect((screen.getByRole("textbox", { name: "Tag" }) as HTMLInputElement).value).toBe("encodings");
     window.localStorage.clear();
   });
 });

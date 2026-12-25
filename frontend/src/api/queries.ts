@@ -98,6 +98,19 @@ export function useStartGroup() {
   return useMutation({ mutationFn: api.startGroup, onSuccess: ({ jobs }) => jobs.forEach(upsertJob) });
 }
 
+/**
+ * A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a connection no event
+ * brings them (#418), so the job list does. Never raises: the rerun happened.
+ */
+async function refreshOldTags(queryClient: QueryClient) {
+  if (useLive.getState().connected) return;
+  try {
+    applyEvents((await api.jobs()).map((job) => ({ type: "job" as const, job })), queryClient);
+  } catch {
+    // The next hello brings it.
+  }
+}
+
 /** Stop all and Rerun unfinished of one tag group. */
 export function useGroupAction() {
   const queryClient = useQueryClient();
@@ -106,11 +119,7 @@ export function useGroupAction() {
     mutationFn: ({ action, tag }: { action: "stopGroup" | "rerunGroup"; tag: string }) => api[action](tag),
     onSuccess: async ({ jobs }, { action }) => {
       applyEvents(jobs.map((job) => ({ type: "job" as const, job })), queryClient);
-      // A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a
-      // connection no event brings them (#418).
-      if (action === "rerunGroup" && !useLive.getState().connected) {
-        applyEvents((await api.jobs()).map((job) => ({ type: "job" as const, job })), queryClient);
-      }
+      if (action === "rerunGroup") await refreshOldTags(queryClient);
     },
   });
 }
@@ -124,7 +133,14 @@ export function useJobActions() {
   const patchJob = (job: JobSummary) => applyEvents([{ type: "job", job }], queryClient);
   const cancel = useMutation({ mutationFn: api.cancel, onSuccess: patchJob, onError: notifyError("Could not cancel") });
   const skip = useMutation({ mutationFn: api.skip, onSuccess: patchJob, onError: notifyError("Could not skip") });
-  const rerun = useMutation({ mutationFn: api.rerun, onSuccess: upsertJob, onError: notifyError("Could not rerun") });
+  const rerun = useMutation({
+    mutationFn: api.rerun,
+    onSuccess: (job) => {
+      upsertJob(job);
+      if (job.tag) return refreshOldTags(queryClient);
+    },
+    onError: notifyError("Could not rerun"),
+  });
   // No notification: the Tag field shows the message. The page reads the tag from the job detail, which the live
   // event patches; the refetch brings it when the connection is down, and the save is pending until then.
   const setTag = useMutation({

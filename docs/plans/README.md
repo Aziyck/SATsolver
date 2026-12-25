@@ -57,8 +57,7 @@ every issue it is blocked by is closed, and it has no `needs-decision` or
 A plan whose tasks are open is listed here, with its place in the order,
 until its closing task closes.
 
-1. [tagged-benchmarks](tagged-benchmarks.md): benchmarks with the same tag start together, run one at a time and are exported together.
-2. [implied-and-symmetry-clauses](implied-and-symmetry-clauses.md): encoders add implied and symmetry-breaking clauses, as options of the problem.
+1. [implied-and-symmetry-clauses](implied-and-symmetry-clauses.md): encoders add implied and symmetry-breaking clauses, as options of the problem.
 
 Free to do at any point: the open `type: fix` issues, whole-repo and solver
 clean-up alike.

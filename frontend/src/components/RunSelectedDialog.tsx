@@ -59,8 +59,10 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             {benchmarks.length} {benchmarks.length === 1 ? "benchmark runs" : "benchmarks run one after another"} with this tag. Another job
             that runs at the same time as a tagged benchmark disturbs its times.
           </Text>
+          {/* The fields are read-only during the call: start.reset() would drop its reply and allow a second start. */}
           <TagInput
             label="Tag"
+            readOnly={start.isPending}
             required
             value={tag}
             onChange={(value) => {
@@ -74,6 +76,7 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             }
           />
           <InterpreterSwitch
+            readOnly={start.isPending}
             value={interpreter}
             onChange={(value) => {
               setInterpreter(value);
@@ -93,6 +96,7 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
           )}
           <NumberInput
             label="Parallel cases"
+            readOnly={start.isPending}
             description="1 gives the cleanest times."
             placeholder={file ? "as in the file" : undefined}
             min={1}

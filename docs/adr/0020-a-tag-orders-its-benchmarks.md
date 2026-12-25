@@ -1,6 +1,6 @@
 # 0020. A tag orders its benchmarks; it lives beside the request
 
-- **Status:** Accepted (2026-12-21, when the pull request of the plan [tagged-benchmarks](../plans/tagged-benchmarks.md) merges)
+- **Status:** Accepted (2026-12-21, when the pull request of the plan [tagged-benchmarks](../plans/done/tagged-benchmarks.md) merges)
 - **Decided by:** the repository owner
 
 ## Context

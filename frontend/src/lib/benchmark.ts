@@ -192,6 +192,12 @@ export function groupByTag<J extends Pick<JobSummary, "tag">>(jobs: readonly J[]
   return [...groups].map(([tag, list]) => ({ tag, jobs: list })).sort((a, b) => Number(a.tag === null) - Number(b.tag === null));
 }
 
+/** The done benchmarks of a tag and the others, each in the order of their job numbers (the tag's export). */
+export function doneOfTag<J extends Pick<JobSummary, "id" | "tag" | "status">>(jobs: readonly J[], tag: string): { done: J[]; rest: J[] } {
+  const tagged = jobs.filter((job) => job.tag === tag).sort((a, b) => a.id - b.id);
+  return { done: tagged.filter((job) => job.status === "done"), rest: tagged.filter((job) => job.status !== "done") };
+}
+
 /** The draft of "Edit as new": a copy is a new benchmark, so it does not carry the origin of an imported one. */
 export function draftForCopy(catalog: Catalog, request: BenchmarkRequest, title: string): BenchmarkDraft {
   return { ...draftFromRequest(catalog, request), title, importedFrom: undefined };

@@ -447,7 +447,12 @@ group:
 - **Rerun unfinished** runs again each failed, cancelled or interrupted
   benchmark of the tag, as **Rerun** does. When the server refuses one, none
   starts, and the section shows the message.
-- **Export** is not available yet.
+- **Export** opens the results page of the first done benchmark of the tag,
+  with the other done ones chosen under
+  [Compare with other benchmarks](#results). The page names each benchmark of
+  the tag that it left out, with its status. Then you can change the choice.
+  Both downloads under the page's **Export** button cover the chosen
+  benchmarks. With no done benchmark, the tag's **Export** is greyed out.
 
 The results page shows the tag of a queued or running benchmark, and you cannot
 change it until the benchmark ends.

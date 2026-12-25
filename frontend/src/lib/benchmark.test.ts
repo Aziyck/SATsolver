@@ -11,7 +11,7 @@ import {
   entryForRow,
   importedTitle,
   isEmptyDraft,
-  groupByTag,
+  doneOfTag, groupByTag,
   groupErrors,
   nextFreeTag,
   tagsInUse,
@@ -313,5 +313,13 @@ describe("groupByTag", () => {
       ["a", [2]],
       [null, [0]],
     ]);
+  });
+});
+
+describe("doneOfTag", () => {
+  it("parts the tag's benchmarks into done and the rest, in job number order", () => {
+    const job = (id: number, tag: string | null, status: "done" | "failed") => ({ id, tag, status });
+    const { done, rest } = doneOfTag([job(9, "t", "done"), job(3, "t", "failed"), job(2, "t", "done"), job(1, "u", "done"), job(4, null, "done")], "t");
+    expect([done.map((item) => item.id), rest.map((item) => item.id)]).toEqual([[2, 9], [3]]);
   });
 });

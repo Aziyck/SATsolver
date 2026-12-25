@@ -39,11 +39,11 @@ import { notifications } from "@mantine/notifications";
 import { useQueries } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type PointerEvent as ReactPointerEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { jobOptions, rowsOptions, useCatalog, useJob, useJobActions, useRows } from "../api/queries";
-import type { BenchmarkRequest, BenchmarkRow, Catalog, JobDetail } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, JobDetail, JobSummary } from "../api/types";
 import {
   AggregateTable,
   FacetedCharts,
@@ -58,7 +58,7 @@ import { LogViewer, StatTile } from "../components/Display";
 import { ImportOrigin } from "../components/ImportOrigin";
 import { RowDrawer } from "../components/BenchmarkRowDrawer";
 import { TagBadge, TagInput } from "../components/Tag";
-import { draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
+import { doneOfTag, draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
 import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { incompleteRuns, missingInformation } from "../lib/incomplete";
@@ -78,6 +78,10 @@ function loadedPlans(results: { data?: JobDetail }[]) {
   return results.flatMap(({ data }) => (data?.kind === "benchmark" ? [{ label: data.label, repeats: data.request.repeats, problems: data.request.problems }] : []));
 }
 
+// A picked benchmark is named by its number and creation time: a deleted one leaves the
+// live list, and a new job that takes its number after a numbering reset has another time (#133).
+const compareKey = (job: JobSummary) => `${job.id}@${job.created_at}`;
+
 export default function BenchmarkResults() {
   const { id } = useParams();
   const jobId = Number(id);
@@ -95,11 +99,30 @@ export default function BenchmarkResults() {
     () => sortedJobs(liveJobs).filter((item) => item.kind === "benchmark" && item.id !== jobId),
     [liveJobs, jobId],
   );
-  // A picked benchmark is named by its number and creation time: a deleted one leaves the
-  // live list, and a new job that takes its number after a numbering reset has another time (#133).
-  const compareOptions = otherBenchmarks.map((item) => ({ value: `${item.id}@${item.created_at}`, label: `${item.label}: ${item.title}` }));
+  const compareOptions = otherBenchmarks.map((item) => ({ value: compareKey(item), label: `${item.label}: ${item.title}` }));
   const shownCompare = compare.filter((key) => compareOptions.some((option) => option.value === key));
   const compareIds = shownCompare.map((key) => Number(key.split("@")[0]));
+
+  // "Export" on a tag opens this page at ?tag=<tag>. It chooses the compared benchmarks once, when
+  // the job list is there; after that the choice is the user's.
+  const [search] = useSearchParams();
+  const listLoaded = useLive((state) => state.loaded);
+  const [openTag, setOpenTag] = useState(() => search.get("tag"));
+  // The tag that chose them, and the benchmark whose page it did that on: the route keeps this
+  // component for another benchmark.
+  const [chosen, setChosen] = useState<{ tag: string; jobId: number } | null>(null);
+  if (openTag !== null && listLoaded) {
+    setOpenTag(null);
+    // An old address: this benchmark lost the tag, for example to its rerun.
+    if (liveJobs[jobId]?.tag === openTag) {
+      setCompare(doneOfTag(otherBenchmarks, openTag).done.map(compareKey));
+      setChosen({ tag: openTag, jobId });
+    }
+  }
+  const leftOut =
+    chosen?.jobId === jobId
+      ? otherBenchmarks.filter((item) => item.tag === chosen.tag && !shownCompare.includes(compareKey(item))).sort((x, y) => x.id - y.id)
+      : [];
   const compareBenchmarks = useQueries({
     queries: compareIds.map((compareId) => rowsOptions(compareId)),
     combine: loadedBenchmarks,
@@ -262,6 +285,11 @@ export default function BenchmarkResults() {
           style={{ flex: 1, maxWidth: 560 }}
         />
       </Group>
+      {chosen && leftOut.length ? (
+        <Alert color="yellow" icon={<IconInfoCircle />}>
+          Left out of the tag "{chosen.tag}": {leftOut.map((item) => `${item.label} (${item.status})`).join(", ")}.
+        </Alert>
+      ) : null}
 
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List>

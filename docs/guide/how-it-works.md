@@ -1037,7 +1037,8 @@ The job process never talks to the browser. The events go this way:
    The environment is not part of the summary, but the manager publishes it
    as its own `environment` event. A page that opened while the job was
    queued fetched the detail before the job process reported the
-   environment. That page never fetches the detail again.
+   environment. While its WebSocket stays connected, that page does not
+   fetch the detail again.
 
    The CNF features that a job sends go to the `cnf_features` table, one
    entry for each formula. A job sends them in a `cnf_features` event, or as
@@ -1107,8 +1108,11 @@ Two mechanisms make the result correct in any order:
   So while a fetch of a job or its rows is in flight, `live.ts` also stashes
   the incoming `environment`, `instance`, `result` and `row` events for that
   job. It merges them into the reply when the reply arrives. Nothing is
-  delayed: this happens in the browser, only during the fetch. The merge
-  uses the row index, so a row that arrives twice is stored once.
+  delayed: this happens in the browser, only during the fetch. An
+  event's environment, instance or result wins over the one in the reply. If
+  the reply is newer, the event of its change is still to come. If the
+  connection was lost meanwhile, the next `hello` fetches the job again. For rows, the
+  merge uses the row index, so a row that arrives twice is stored once.
 
   The React Query cache decides when to stash and when to merge
   ([ADR 0026](../adr/0026-the-query-cache-owns-the-in-flight-event-stash.md)).
@@ -1119,6 +1123,18 @@ Two mechanisms make the result correct in any order:
   with an empty stash, also when React Query retries. So a failed or
   cancelled request leaves nothing for the next reply. The stash belongs to one query in the cache, so it goes when a
   delete or a numbering restart removes that query.
+
+  The stash holds only what arrives after the WebSocket has connected. On a
+  page that has just opened, the first fetch can start before that. A change
+  between the read and the connection then comes neither with the reply nor
+  as an event. React Query does not restart a first fetch, so the `hello`
+  marks the stash of each request in flight. When the reply of a marked
+  request arrives, `watchQueryCache()` fetches the job or the rows once more
+  when something can be missing. While the job is active, that is always the
+  case: log lines and some events come without a new `rev`, and a row stored
+  later can hide a missing one from the count. For a finished job, the reply
+  must have the newest `rev`. For finished rows, the list must have
+  `row_count` rows.
 
   `fetchQuery()` and `ensureQueryData()` return the raw reply; only the
   cache holds the merged one. Read a job or its rows with `useQuery` or

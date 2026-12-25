@@ -98,6 +98,8 @@ interface Stash {
   instance?: JobDetail["instance"];
   result?: JobDetail["result"];
   rows: BenchmarkRow[];
+  /** The WebSocket connected during the request: what happened before that came as no event (#625). */
+  connected?: boolean;
 }
 const stashes = new WeakMap<Query, Stash>();
 
@@ -129,6 +131,7 @@ export function watchQueryCache(queryClient: QueryClient): () => void {
     } else if (action.type === "success" && !action.manual) {
       // Taken before the writes below, which arrive here again as manual ones.
       stashes.delete(query);
+      const incomplete = entry?.connected && mayMissEvents(kind, id, query.state.data, entry);
       if (kind === "job") {
         const job = query.state.data as JobDetail;
         queryClient.setQueryData<JobDetail>(["job", id], (old) => old && mergeJob(old, entry));
@@ -136,8 +139,24 @@ export function watchQueryCache(queryClient: QueryClient): () => void {
       } else if (entry) {
         patchRows(queryClient, id, entry.rows);
       }
+      if (incomplete) void queryClient.invalidateQueries({ queryKey: [kind, id], exact: true });
     }
   });
+}
+
+/** Whether a reply that was in flight when the WebSocket connected can lack something no event brought. */
+function mayMissEvents(kind: "job" | "rows", id: number, reply: unknown, entry: Stash): boolean {
+  const summary = useLive.getState().jobs[id];
+  if (!summary) return true;
+  if (kind === "job") {
+    // Until the job has its end time, `rev` cannot tell: log lines, an environment and an instance come without a new one.
+    const job = reply as JobDetail;
+    return !job.finished_at || !isNewer(job, summary);
+  }
+  // The count is final once the job has finished. Before that, a row stored later can stand in the
+  // reply for a missing one.
+  const { rows } = reply as { rows: BenchmarkRow[] };
+  return ACTIVE.has(summary.status) || appendRows(rows, entry.rows).length < summary.row_count;
 }
 
 /** Copy a newer summary over a job detail. A job never changes kind, so the detail keeps its own: its request matches it. */
@@ -151,11 +170,13 @@ function mergeJob(job: JobDetail, extra: Stash | undefined): JobDetail {
   const summary = useLive.getState().jobs[job.id];
   const merged = summary && (summary.rev ?? 0) > (job.rev ?? 0) ? withSummary(job, summary) : job;
   if (!extra) return merged;
+  // An event wins over the reply (#761). When the reply is the newer one, the event of its change is
+  // still to come, or the connection was lost and the next hello fetches the job again.
   return {
     ...merged,
-    environment: merged.environment ?? extra.environment ?? null,
-    instance: merged.instance ?? extra.instance ?? null,
-    result: merged.result ?? extra.result ?? null,
+    environment: extra.environment ?? merged.environment,
+    instance: extra.instance ?? merged.instance,
+    result: extra.result ?? merged.result,
   };
 }
 
@@ -271,6 +292,12 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
       const data = parseJson(message.data as string) as ServerMessage;
       if (data.type === "hello") {
         useLive.getState().setJobs(data.jobs);
+        // React Query does not restart a first fetch, so its reply is checked when it lands (watchQueryCache).
+        for (const query of queryClient.getQueryCache().getAll()) {
+          const [kind, id] = query.queryKey;
+          const entry = kind === "job" || kind === "rows" ? stash(queryClient, [kind, id as number]) : undefined;
+          if (entry) entry.connected = true;
+        }
         // Anything cached may be stale after a reconnect.
         void queryClient.invalidateQueries({ queryKey: ["job"] });
         void queryClient.invalidateQueries({ queryKey: ["rows"] });

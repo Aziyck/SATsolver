@@ -1,5 +1,8 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useLive } from "../api/live";
+import { jobSummary } from "../api/wireSamples";
+import type { Catalog } from "../api/types";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
@@ -7,7 +10,10 @@ import BenchmarkBuilder from "./BenchmarkBuilder";
 
 const testCatalog = catalog({ solvers: [{ key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] }] });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 it("says under Repeats that a repeat keeps the instance and takes a new solver seed (#603)", () => {
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
@@ -36,4 +42,41 @@ it("marks the name and the solver label that the server refused (#731)", async (
   expect(await screen.findByText("broken character in the label")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Solver label" }).getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("textbox", { name: "Name" }).getAttribute("aria-invalid")).toBe("true");
+});
+
+it("offers the tags in use and starts the benchmark with the typed tag, trimmed", async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api/jobs") return new Promise<Response>(() => {}); // a refused plan would disable the Start button
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ message: "refused", errors: { tag: "the benchmarks run on PyPy" } }), { status: 422 });
+  });
+  useLive.getState().setJobs([{ ...jobSummary, id: 1, kind: "benchmark", tag: "encodings" }]);
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], testCatalog]] });
+  const tag = screen.getByRole("textbox", { name: "Tag" });
+  const start = screen.getByRole("button", { name: "Start benchmark" });
+
+  fireEvent.click(start);
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].tag).toBeUndefined();
+  await screen.findByText("the benchmarks run on PyPy", { selector: ".mantine-InputWrapper-error" }); // the Start button is free again
+
+  fireEvent.click(tag);
+  expect(screen.getByRole("option", { name: "encodings" })).toBeTruthy();
+  fireEvent.change(tag, { target: { value: " new group " } });
+  fireEvent.click(start);
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1].tag).toBe("new group");
+  expect(await screen.findByText("the benchmarks run on PyPy", { selector: ".mantine-InputWrapper-error" })).toBeTruthy();
+});
+
+it("keeps the typed tag when a preset loads from the menu", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const preset = { key: "p", title: "Preset P", description: "", tags: [], cases: 1, runs: 1, request: {} } as unknown as Catalog["presets"][number];
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], { ...testCatalog, presets: [preset] }]] });
+  fireEvent.change(screen.getByRole("textbox", { name: "Tag" }), { target: { value: "encodings" } });
+  fireEvent.click(screen.getByRole("button", { name: "Load a preset" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Preset P/ }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Preset P");
+  expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", "encodings");
 });

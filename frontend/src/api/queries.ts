@@ -87,7 +87,7 @@ function notifyError(title: string) {
 export function useCreateJob() {
   const upsertJob = useLive((state) => state.upsertJob);
   return useMutation({
-    mutationFn: ({ kind, body, title }: { kind: JobKind; body: unknown; title?: string }) => api.createJob(kind, body, title),
+    mutationFn: ({ kind, body, title, tag }: { kind: JobKind; body: unknown; title?: string; tag?: string }) => api.createJob(kind, body, title, tag),
     onSuccess: (job) => upsertJob(job),
   });
 }
@@ -100,6 +100,15 @@ export function useJobActions() {
   const cancel = useMutation({ mutationFn: api.cancel, onSuccess: upsertJob, onError: notifyError("Could not cancel") });
   const skip = useMutation({ mutationFn: api.skip, onSuccess: upsertJob, onError: notifyError("Could not skip") });
   const rerun = useMutation({ mutationFn: api.rerun, onSuccess: upsertJob, onError: notifyError("Could not rerun") });
+  // No notification: the Tag field shows the message. The page reads the tag from the job detail, which the live
+  // event patches; the refetch brings it when the connection is down, and the save is pending until then.
+  const setTag = useMutation({
+    mutationFn: ({ id, tag }: { id: number; tag: string | null }) => api.setTag(id, tag),
+    onSuccess: (job) => {
+      upsertJob(job);
+      return queryClient.invalidateQueries({ queryKey: ["job", job.id], exact: true });
+    },
+  });
   const forget = (id: number) => {
     removeJob(id);
     queryClient.removeQueries({ queryKey: ["job", id] });
@@ -115,5 +124,5 @@ export function useJobActions() {
   });
   const forgetDeleted = useLive((state) => state.forgetDeleted);
   const resetNumbering = useMutation({ mutationFn: api.resetNumbering, onSuccess: forgetDeleted, onError: notifyError("Could not restart the numbering") });
-  return { cancel, skip, rerun, remove, clear, resetNumbering };
+  return { cancel, skip, rerun, setTag, remove, clear, resetNumbering };
 }

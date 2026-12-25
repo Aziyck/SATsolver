@@ -11,6 +11,7 @@ import {
   entryForRow,
   importedTitle,
   isEmptyDraft,
+  tagsInUse,
   isGraphSuite,
   isVisibleSweep,
   manifestFromDraft,
@@ -174,6 +175,8 @@ describe("benchmark drafts", () => {
     // A draft saved before measureMemory existed is still empty.
     expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), measureMemory: undefined })).toBe(true);
     expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), title: "My sweep" })).toBe(false);
+    expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), tag: "" })).toBe(true);
+    expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), tag: "encodings" })).toBe(false);
     expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), repeats: 2 })).toBe(false);
     const draft = emptyDraft(catalog);
     expect(isEmptyDraft(catalog, { ...draft, solvers: [{ ...draft.solvers[0], options: { restarts: true } }] })).toBe(false);
@@ -274,4 +277,8 @@ describe("ruleText", () => {
   it("falls back to the solver key when the catalog does not know it", () => {
     expect(ruleText({ solver: "mystery", action: "skip", min_variables: 1, seconds: null }, cat)).toBe("mystery: skip from 1 variables");
   });
+});
+
+it("lists each tag in use once, sorted, and keeps tags that differ by case apart", () => {
+  expect(tagsInUse([{ tag: "b" }, { tag: null }, { tag: "B" }, { tag: "b" }, { tag: "a" }])).toEqual(["a", "b", "B"]);
 });

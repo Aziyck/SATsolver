@@ -152,12 +152,15 @@ Body: `{"request": BenchmarkRequest}`. Expands the plan without running it:
 Body: a manifest, as an extended export writes it (`manifest.json`) or as
 written by hand. Reads each benchmark and starts no job. The minimal manifest
 is `{"format_version": 1, "benchmarks": [{"label": "...", "request":
-BenchmarkRequest}]}`. The server also reads `exported_at` and `fingerprint`
-of the manifest and `id` of each benchmark, and ignores every other key.
+BenchmarkRequest}]}`. The server also reads `exported_at`, `fingerprint` and
+`interpreter` of the manifest and `id` of each benchmark, and ignores every
+other key.
 
 ```json
 {
   "format_version": 1,
+  "interpreter": "python",
+  "dropped": [],
   "benchmarks": [
     {
       "label": "Sudoku sweep",
@@ -168,6 +171,13 @@ of the manifest and `id` of each benchmark, and ignores every other key.
   ]
 }
 ```
+
+`interpreter` is the one interpreter of the file, `"python"` or `"pypy"`. It
+is the manifest's top-level `interpreter`; else the one that all its open
+benchmarks share (a request without the field counts as Python); else
+`"python"`. A top-level value other than these two is ignored. When
+that is `"pypy"` and the server found no PyPy, the answer gives `"python"`,
+and the top-level `dropped` is `["interpreter=pypy"]`. Otherwise it is `[]`.
 
 The entries come in the order of the manifest. Each request is cleaned with
 the rule Rerun uses: a key this server does not know (a top-level key, a

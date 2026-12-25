@@ -305,10 +305,12 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
     Raises ManifestError with one message when the file is not a manifest this
     app can read. Each benchmark gets its label, its cleaned request carrying
     `imported_from`, the dropped settings, and a blocking message or None;
-    a blocked one keeps the request as given. Keys of the manifest other than
-    format_version, exported_at, fingerprint and the benchmarks' label, id and
-    request are ignored, so a hand-written manifest needs only the first and
-    the last.
+    a blocked one keeps the request as given. The file has one `interpreter`: its
+    own key; else the one its open benchmarks share; else Python. Without PyPy a
+    PyPy file gets Python, and the file's `dropped` says so. Keys of the manifest
+    other than format_version, exported_at, fingerprint, interpreter and the
+    benchmarks' label, id and request are ignored, so a hand-written manifest
+    needs only the first and the last.
     """
 
     if not isinstance(manifest, dict):
@@ -344,7 +346,18 @@ def read_manifest(manifest: Any, *, pypy_available: bool) -> dict[str, Any]:
         else:
             cleaned = request
         benchmarks.append({"label": label, "request": cleaned, "dropped": result.dropped, "blocked": result.blocked})
-    return {"format_version": version, "benchmarks": benchmarks}
+    interpreter = manifest.get("interpreter")
+    if interpreter not in ("python", "pypy"):
+        # From the requests as the file gives them: the cleaning above already replaced a missing PyPy.
+        used = {
+            recorded_interpreter("benchmark", item["request"], None)
+            for item, entry in zip(manifest["benchmarks"], benchmarks) if entry["blocked"] is None
+        }
+        interpreter = used.pop() if len(used) == 1 else "python"
+    dropped = []
+    if interpreter == "pypy" and not pypy_available:
+        interpreter, dropped = "python", ["interpreter=pypy"]
+    return {"format_version": version, "interpreter": interpreter, "dropped": dropped, "benchmarks": benchmarks}
 
 
 def without_removed_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:

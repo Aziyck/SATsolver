@@ -125,6 +125,32 @@ class SnapshotTests(SnapshotCase):
         self.assertNotEqual(read_snapshot(self.snapshot)[2], first)
 
 
+class ManifestInterpreterTests(SnapshotCase):
+    """The manifest's top-level interpreter (plan tagged-benchmarks, requirement 21)."""
+
+    def manifest(self, *benchmarks):
+        headers = []
+        for job_id, (interpreter, implementation) in enumerate(benchmarks, 1):
+            entry = header(job_id)
+            entry["request"].pop("interpreter", None)
+            if interpreter:
+                entry["request"]["interpreter"] = interpreter
+            entry["environment"]["python_implementation"] = implementation
+            headers.append(entry)
+        self.write(headers)
+        self.run_job(files=())
+        return json.loads(self.zip_read("manifest.json"))
+
+    def test_one_shared_interpreter_is_named_and_each_request_stays_as_it_is(self):
+        # The second benchmark is from before the field: its environment says that it ran on PyPy.
+        manifest = self.manifest(("pypy", "PyPy"), (None, "PyPy"))
+        self.assertEqual(manifest["interpreter"], "pypy")
+        self.assertEqual([item["request"].get("interpreter") for item in manifest["benchmarks"]], ["pypy", None])
+
+    def test_mixed_interpreters_give_no_key(self):
+        self.assertNotIn("interpreter", self.manifest(("python", "CPython"), ("pypy", "PyPy")))
+
+
 class RequestTests(unittest.TestCase):
     def test_a_request_is_normalized_and_bad_ones_name_their_field(self):
         self.assertEqual(

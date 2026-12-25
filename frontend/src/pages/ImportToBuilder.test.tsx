@@ -27,6 +27,8 @@ const openEntry: ManifestBenchmark & { blocked: null } = {
 };
 const manifest: ManifestImport = {
   format_version: 1,
+  interpreter: "python",
+  dropped: [],
   benchmarks: [
     openEntry,
     { label: "Old solver", request: { problems: ["n_queens"] }, dropped: [], blocked: "Unknown solver: minisat" },

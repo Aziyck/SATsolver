@@ -1,11 +1,12 @@
 ---
 name: retro
 description: "Retrospective on finished work: find what made the agents slow or wrong, and turn each fix into a check, a pointer or a finding."
-argument-hint: "[empty for this session; a plan, PR numbers or session IDs]"
+argument-hint: "[empty for this session; a plan, PR numbers or session IDs; trim <file>]"
 disable-model-invocation: true
 ---
 
-Run a retrospective on: $ARGUMENTS (empty: this session).
+Run a retrospective on: $ARGUMENTS (empty: this session). For `trim <file>`,
+go straight to "Trim a file".
 
 You improve the **environment** the next agent works in, not the code of
 this change. Run it after a plan or a run of items is finished, not after
@@ -156,12 +157,61 @@ with its pull requests.
 - **Missing information:** something the agent needed and could not see
   (a log, a server output). Fix: a way to reach it.
 
-## 3. Report
+## 3. Choose the smallest fix
+
+Take the first of these that would have prevented the problem:
+
+1. **Once is a note.** A problem seen for the first time gets one line in the
+   report, and a note that the next retro can count (step 4). Look for an
+   earlier one first, of any date:
+   `gh api -X GET search/issues -f q='repo:Aziyck/SATsolver "Notes for retro" in:comments is:issue' --jq '.items[].number'`,
+   the same with `is:pr`, and the issues that say `Found by retro`. It goes on
+   to a fix at once only when it lost data, opened a security hole, or gave a
+   wrong result without a sign.
+2. **A check:** a test, a lint rule or a hook. It costs no reading.
+3. **An existing rule, changed.** Search `AGENTS.md`, `CLAUDE.md` and the skills
+   for the rule that almost covers it, and sharpen that one.
+4. **A new rule**, when 2 and 3 do not work. The candidate says why, and puts
+   it where only the sessions that need it read it.
+
+## 4. Report
 
 Candidates ranked by how much they cost, each with the evidence (session,
-PR, line) and the fix. A new skill is never the fix unless it replaces one
+PR, line), the fix and its number in step 3. List the first-time problems last,
+one line each. A new skill is never the fix unless it replaces one
 (root `AGENTS.md`, "Conventions"). For each candidate the owner accepts,
 call the Skill tool for `to-issues` with the accepted candidates as its
 findings: each is a standalone `type: fix` issue with a Problem, a Fix, a
 Done when and a difficulty (the owner's acceptance is the go-ahead), and its
 origin line says `Found by retro (<date>)`. Fix nothing in this session.
+
+After the owner has read the report, post each first-time problem as a comment
+that starts `**Claude:** Notes for retro`, on the pull request where it
+happened (on the issue when there is none): what happened, in two lines.
+
+End the report with the growth of `AGENTS.md`, `CLAUDE.md`, each `SKILL.md` and
+`reviewer.md` since the last commit whose subject starts with `Trim`. Recommend
+`/retro trim <file>` for a file that grew by a quarter or more.
+
+## Trim a file
+
+Files that agents read grow with every fix. Trim one file at a time: when the
+owner asks, after a new model, or when a retro recommends it. The commit
+subject starts with `Trim <file>`.
+
+1. **List** every rule of the file in a table: the rule, why it exists
+   (`git log -S'<words>' -- <file>` finds the change), and a verdict: keep,
+   shorten, move to where only its readers load it, or delete. Delete a rule
+   that a test now covers, that another file states, or that the model follows
+   without it ("Pruning" in the `writing-for-agents` skill).
+2. **Stop** and show the owner the table. Go on with what the owner accepts.
+3. **Compare** the old and the new version on the same work, and say first what
+   the runs will cost:
+   - `do-item`: its evals (`.claude/skills/do-item/evals/README.md`);
+   - `reviewer`: `scripts/review_check.py`, and a larger change with defects you
+     plant;
+   - any other file: one finished item, done again from the commit before it.
+   Show the final messages side by side, with the tokens of each. Read a failed
+   check before you believe it: many fail on the wording of a report.
+4. **Review** the branch with the `reviewer` agent. Ask it for each cut rule
+   that is now written nowhere, and put back the ones that matter.

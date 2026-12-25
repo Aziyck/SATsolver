@@ -216,15 +216,18 @@ search does not change. PyPy has no `gc.freeze`, and a PyPy child runs as
 before. CPython 3.14 collects incrementally, so its gain may differ; it was
 not measured.
 
-Only the input's lists are frozen. Each solver copies the formula into its
-own structures when it starts (CDCL cleans every clause into a new list,
+That freeze covers the input's lists only. Each solver then copies the
+formula into its own structures (CDCL cleans every clause into a new list,
 then wraps it in a `Clause` object with its watches, or for a clause of
-two literals adds it to the two-literal lists), and those copies are
-made after the freeze, so the collector still scans them
-([F14](../reviews/findings.md)).
+two literals adds it to the two-literal lists). Since F14 (#142) the
+collector is off while a solver builds that copy. The solver calls
+`search_starts()` (`sat_core/runtime.py`) when the copy is complete, which
+freezes the copy too and turns the collector on for the search. A run that
+ends during the setup gets its collector back from `run_solver`. The numbers
+are [below](#the-collector-is-off-during-the-setup-f14-142).
 
-Measured on 2026-11-24: Windows 11, AMD Ryzen 7 4800H, CPython 3.13.14,
-one run at a time with nothing else running. First
+The input's freeze alone (F13), measured on 2026-11-24: Windows 11, AMD
+Ryzen 7 4800H, CPython 3.13.14, one run at a time with nothing else running. First
 `scripts/solver_timings.py` (60 s limit) before and after the change:
 
 | Instance | Before | After | Conflicts |
@@ -263,7 +266,7 @@ What the numbers say:
   clauses, runs about 17% faster on both repeats. The threefold gain F13
   measured came from building a million new lists right after a formula of
   2,000,000 clauses, with nothing else tracked; in a real solve the
-  solver's own copies of the formula are still scanned, it spends most of
+  solver's own copies of the formula were still scanned (until F14, below), it spends most of
   its time elsewhere, and on smaller formulas each full collection costs
   less.
 - **Everything else is within the noise** of this machine, which is wider
@@ -272,6 +275,34 @@ What the numbers say:
 - **The other tables on this page still hold.** Their instances are the
   ones above, where the change is lost in the noise, so they were not
   measured again.
+
+### The collector is off during the setup (F14, #142)
+
+F14 first proposed to freeze the solver's copy after the setup and nothing
+else. That gains nothing, because every full collection of a CDCL run falls
+inside the setup. The collector's own callbacks counted six in the setup and
+none in the search, on 100-Queens and on Sudoku 25x25 alike.
+
+Measured on 2026-12-25 with CDCL: a Linux cloud container with 4 cores,
+CPython 3.13.18, each run alone in a fresh process, the variants in turn. The
+times are averages of three runs (100-Queens) and two runs (Sudoku), made
+with a prototype of the change:
+
+| Instance | Input freeze only | Plus a freeze after the setup | Collector off during the setup | Conflicts |
+|---|---:|---:|---:|---:|
+| 100-Queens | 2.76 s | 2.76 s | 2.19 s (21% faster) | 829 |
+| Sudoku 25x25, 40% givens | 13.09 s | 13.07 s | 12.61 s (4% faster) | 40,804 |
+
+The finished code was timed later the same day, when the container was
+busier and the same run varied by a factor of two. Over 13 pairs of
+100-Queens runs, old and new in turn, the median went from 3.61 s to 3.28 s,
+the fastest run from 2.82 s to 2.23 s, and the new code won 10 pairs. The
+conflicts of `scripts/solver_timings.py` did not change in any row.
+
+The gain is the time of the collections in the setup, about 0.6 s for the 1.6
+million clauses of 100-Queens. A long search hides it. The peak memory of the
+process did not change: 468 MiB on 100-Queens and 295 MiB on Sudoku 25x25,
+because the setup makes no cycles that only the collector could free.
 
 ## Local search: why WalkSAT and ProbSAT used to lose
 
@@ -557,7 +588,7 @@ The same CPython measure with `gc.freeze()` right after the parse took
   windows only within one sitting.
 - **`gc.freeze()` once the formula is built** does help CPython, mostly
   after the parse: every later full collection skips the formula's lists,
-  so new lists are built three times faster. `run_solver` now does it for
+  so new lists are built three times faster. `run_solver` does it for
   every run, in-process and in the child
   ([the collector and big formulas](#the-garbage-collector-and-big-formulas)).
 

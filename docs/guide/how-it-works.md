@@ -169,7 +169,8 @@ tells how the page reconciles the two.
 The layer rule gives three benefits:
 
 - You can test a solver with a hand-written CNF and nothing else. A solver
-  uses only `sat_core.runtime`, for events and cancellation.
+  uses only `sat_core.runtime`, for events, cancellation and the
+  end of its setup (`search_starts()`).
 - A problem does not know which solver will run it.
 - A command-line script or a notebook can use `problems` and `sat_core`
   directly, without the server.

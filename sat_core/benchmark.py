@@ -54,7 +54,6 @@ from sat_core.models import (
 )
 from sat_core.params import ParamError, non_default_params, refuse_broken_character
 from sat_core.runtime import (
-    EVENT_CANCELLED,
     EVENT_CNF_FEATURES,
     EVENT_LOG,
     EVENT_PLAN,
@@ -632,6 +631,9 @@ def run_benchmark(
     With plan.workers == 1 the cases run one after another in this process.
     With more workers they run in a process pool (sat_core.parallel); the
     rows are the same, only their arrival order and the timings differ.
+
+    A Stop returns the rows finished so far. No event says so here:
+    execute_job sends the one final event of a job, from the missing rows.
     """
 
     rows: list[BenchmarkRow] = []
@@ -657,16 +659,12 @@ def run_benchmark(
         if plan.workers > 1 and len(plan.cases) > 1:
             from sat_core.parallel import run_cases_in_pool
 
-            finished = run_cases_in_pool(plan, add, event_callback, cancel_token)
+            run_cases_in_pool(plan, add, event_callback, cancel_token)
         else:
-            finished = True
             for case in plan.cases:
                 if not run_case(plan, case, add, event_callback, cancel_token):
-                    finished = False
                     break
 
-    if not finished:
-        emit(event_callback, EVENT_CANCELLED, "Benchmark cancelled.", current=len(rows), total=total)
     return rows
 
 

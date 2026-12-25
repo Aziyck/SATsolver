@@ -384,7 +384,7 @@ class RunTests(unittest.TestCase):
         rows = run_benchmark(parse_request(request()), event_callback=events.append, cancel_token=token)
 
         self.assertEqual(rows, [])
-        self.assertTrue(any(event.type == EVENT_CANCELLED for event in events))
+        self.assertFalse(any(event.type == EVENT_CANCELLED for event in events))  # execute_job sends it (A27)
 
 
 class SolverSeedTests(unittest.TestCase):
@@ -661,7 +661,7 @@ class CnfFeatureTests(unittest.TestCase):
             rows = run_benchmark(parse_request(request()), event_callback=events.append, cancel_token=token)
 
         self.assertEqual(rows, [])
-        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+        self.assertFalse(any(event.type == EVENT_CANCELLED for event in events))
 
     def test_feature_time_is_in_no_run_elapsed_nor_its_timeout(self):
         def slow(instance, cancel_token=None, event_callback=None):
@@ -769,7 +769,7 @@ class ParallelTests(unittest.TestCase):
         # the start give a row: 2 workers * 2 cases queued per worker
         # (QUEUE_PER_WORKER in sat_core/parallel.py), one solver each.
         self.assertLessEqual(len(rows), 4)
-        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+        self.assertFalse(any(event.type == EVENT_CANCELLED for event in events))
 
     def test_skip_only_affects_cases_already_running(self):
         from multiprocessing import get_context

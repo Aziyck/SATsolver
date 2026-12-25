@@ -668,11 +668,21 @@ class StopTimingTests(unittest.TestCase):
 
         self.assertLess(len(of_type(events, EVENT_ROW)), 3)
         self.assertEqual(events[-1].type, EVENT_CANCELLED)
+        # execute_job sends the final event of every job kind; a second one is a second line in the job log (A27).
+        self.assertEqual(len(of_type(events, EVENT_CANCELLED)), 1)
 
     def test_stop_after_the_last_benchmark_row_ends_done(self):
         events = stop_on("benchmark", self.benchmark, lambda event: event.type == EVENT_ROW and event.current == event.total)
 
         self.assertEqual(len(of_type(events, EVENT_ROW)), 3)
+        self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_stop_after_the_last_row_of_a_parallel_benchmark_logs_no_cancel(self):
+        # The pool loop sees this Stop after it has every row: the job ends done, so its log must not say cancelled.
+        events = stop_on("benchmark", {**self.benchmark, "workers": 2}, lambda event: event.type == EVENT_ROW and event.current == event.total)
+
+        self.assertEqual(len(of_type(events, EVENT_ROW)), 3)
+        self.assertEqual(of_type(events, EVENT_CANCELLED), [])
         self.assertEqual(events[-1].type, EVENT_DONE)
 
 

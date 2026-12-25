@@ -8,11 +8,11 @@ disable-model-invocation: true
 Run a retrospective on: $ARGUMENTS (empty: this session). For `trim ...`, go
 straight to "Trim".
 
-**The retro log** is the open issue with the title `Retro log`. Each retro adds
-one comment to it (step 4), so it holds every problem seen once, and "since
-the last retro" starts on the `<last day>` of its newest comment. Read it first:
-`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.title == "Retro log") | .number'`,
-then `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments --jq '.[] | "\(.created_at)\n\(.body)"'`.
+**The retro log** is the open issue with the title `Retro log`. Its text is the
+list of problems seen once, and the last day that a retro covered: "since the
+last retro" starts there. Its comments are the history, one for each retro.
+Read the text first, and a comment only for a problem that came back:
+`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.title == "Retro log") | "\(.number)\n\(.body)"'`.
 With no such issue, this is the first retro with a log: ask for the start date
 when the owner said "since the last retro".
 
@@ -191,16 +191,29 @@ findings: each is a standalone `type: fix` issue with a Problem, a Fix, a
 Done when and a difficulty (the owner's acceptance is the go-ahead), and its
 origin line says `Found by retro (<date>)`. Fix nothing in this session.
 
-After the owner has read the report, add one comment to the retro log, also
-when the list is empty. Without the issue, make it: the title `Retro log`, the
-label `area: workflow` alone, and one sentence that says what it is.
+After the owner has read the report, update the retro log. Without the issue,
+make it: the title `Retro log`, the label `area: workflow` alone.
 
-```text
-**Claude:** Retro of <first day> to <last day>: <pull requests or sessions read>.
-Seen once:
-- <what happened, in one or two lines> - <link to the pull request, issue or commit where it happened>
-Now a fix: <links to the issues filed; "seen before in <date>" for a repeated problem>
-```
+- **Its text** (`gh api -X PATCH repos/{owner}/{repo}/issues/<n> -F body=@log.md`):
+  add a line for each problem seen once. Take out a line whose problem got a
+  fix, and a line first seen more than 60 days ago.
+
+  ```text
+  Problems that a retro saw once. `/retro` keeps this list; nobody works on this issue.
+  Last day covered: <last day>
+
+  | First seen | Problem | Where |
+  |---|---|---|
+  | <date> | <what happened, in one line> | <link to the pull request, issue or commit> |
+  ```
+- **One comment**, the history:
+
+  ```text
+  **Claude:** Retro of <first day> to <last day>: <pull requests or sessions read>.
+  Seen once: <each new problem, with what the next retro needs to recognise it>
+  Now a fix: <links to the issues filed; "first seen <date>" for a problem that came back>
+  Taken out after 60 days: <problems>
+  ```
 
 End the report with the growth of `AGENTS.md`, `CLAUDE.md`, each `SKILL.md` and
 `reviewer.md` since the last commit whose subject starts with `Trim`

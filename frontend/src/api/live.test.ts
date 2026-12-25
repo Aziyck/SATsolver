@@ -396,6 +396,7 @@ describe("live connection", () => {
     useLive.setState({ jobs: {}, logs: {}, deleted: {} });
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -534,6 +535,101 @@ describe("live connection", () => {
     const jobs = useLive.getState().jobs;
     expect(Object.keys(jobs).map(Number)).toEqual([1, 2]);
     expect(jobs[1].status).toBe("running");
+    stop();
+  });
+
+  // #418: a tab that keeps falling behind loaded every open job again after each resync, without a pause.
+  const RESYNC: ServerMessage = { type: "batch", events: [{ type: "resync" }] };
+  const newest = () => FakeSocket.opened.at(-1)!;
+
+  /** The newest connection opens: a tab is in step from then on. */
+  const open = () => newest().onopen!();
+
+  it("waits longer before each reconnect when the resyncs follow each other", () => {
+    vi.useFakeTimers();
+    const stop = startLiveConnection(new QueryClient());
+    open();
+    newest().send(RESYNC);
+    expect(FakeSocket.opened).toHaveLength(2); // the first one reconnects at once
+
+    for (const wait of [1000, 2000, 4000, 8000, 8000]) {
+      const old = newest();
+      open();
+      expect(useLive.getState().connected).toBe(true);
+      old.send(RESYNC);
+      expect(old.closed).toBe(true); // the server stops sending to a tab that waits
+      expect(useLive.getState().connected).toBe(false);
+      vi.advanceTimersByTime(wait - 1);
+      expect(newest()).toBe(old);
+      vi.advanceTimersByTime(1);
+      expect(newest()).not.toBe(old);
+    }
+
+    open();
+    newest().send(RESYNC);
+    const opened = FakeSocket.opened.length;
+    stop();
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.opened).toHaveLength(opened);
+  });
+
+  it("reconnects at once again after a connection that stayed in step for five minutes", () => {
+    vi.useFakeTimers();
+    const stop = startLiveConnection(new QueryClient());
+    const inStepFor = (time: number) => {
+      open();
+      vi.advanceTimersByTime(time);
+      const old = newest();
+      old.send(RESYNC);
+      return newest() !== old; // true: it reconnected at once
+    };
+    expect(inStepFor(0)).toBe(true);
+    expect(inStepFor(299_999)).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(inStepFor(300_000)).toBe(true);
+
+    // The time counts for a connection that the server closed, too.
+    open();
+    vi.advanceTimersByTime(300_000);
+    newest().onclose!();
+    vi.advanceTimersByTime(1000);
+    expect(inStepFor(0)).toBe(true);
+    stop();
+  });
+
+  it("does not count the time without a connection as in step", () => {
+    vi.useFakeTimers();
+    const stop = startLiveConnection(new QueryClient());
+    open();
+    newest().send(RESYNC);
+    // The reconnect fails for more than five minutes (or a hidden tab's timer runs late).
+    for (let i = 0; i < 12; i += 1) {
+      newest().onclose!();
+      vi.advanceTimersByTime(32_000);
+    }
+    open();
+    const old = newest();
+    old.send(RESYNC);
+    expect(newest()).toBe(old);
+    stop();
+  });
+
+  it("takes a deleted number again during the pause, whose resync may have dropped a numbering restart", () => {
+    const stop = startLiveConnection(new QueryClient());
+    newest().send(RESYNC);
+    newest().send({ type: "batch", events: [{ type: "deleted", job_id: 1 }] });
+    newest().send(RESYNC);
+    useLive.getState().upsertJob(summary({ title: "the new J1" }));
+    expect(useLive.getState().jobs[1]).toBeDefined();
+    stop();
+  });
+
+  it("fetches a case again after a reconnect, which may have missed a numbering restart", () => {
+    const client = new QueryClient();
+    client.setQueryData(["case", 1, 0], { problem: "the old J1" });
+    const stop = startLiveConnection(client);
+    newest().send({ type: "hello", version: "", jobs: [] });
+    expect(client.getQueryState(["case", 1, 0])!.isInvalidated).toBe(true);
     stop();
   });
 });

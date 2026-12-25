@@ -4,6 +4,13 @@ import { parseJson } from "../lib/json";
 import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
+/**
+ * A resync after a connection this long is a new problem, not a tab that keeps falling behind. The
+ * server's queue holds 20,000 messages, so a tab that lags by about 70 a second fills it in this time.
+ */
+const IN_STEP_MS = 5 * 60_000;
+/** The longest resync pause is backoff(4), 8 s: the server is up, so the user can start and stop jobs meanwhile. */
+const MAX_RESYNC_BACKOFF = 4;
 const ACTIVE = new Set<JobSummary["status"]>(["queued", "running", "cancelling"]);
 
 interface LiveState {
@@ -32,7 +39,9 @@ export const useLive = create<LiveState>((set) => ({
   jobs: {},
   deleted: {},
   logs: {},
-  setConnected: (connected) => set({ connected }),
+  // The record of deleted jobs ends with the connection: the numbering_reset event that clears it may
+  // be among the lost events, and a late event for a deleted job cannot come any more (#418).
+  setConnected: (connected) => set(connected ? { connected } : { connected, deleted: {} }),
   // The server's full list starts a connection. No summary of a deleted job follows it (publish_job
   // checks), and the numbering may have restarted while this browser was offline: the record starts again.
   // The streamed lines go too: a restarted server numbers a stored log from 1 again, and the
@@ -259,8 +268,8 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         queryClient.removeQueries({ queryKey: ["case"] });
         break;
       case "resync":
-        // startLiveConnection connects again, and that hello refetches the job and row queries.
-        void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "job" && query.queryKey[0] !== "rows" });
+        // startLiveConnection connects again, and that hello refetches the job, row and case queries.
+        void queryClient.invalidateQueries({ predicate: (query) => !["job", "rows", "case"].includes(query.queryKey[0] as string) });
         break;
     }
   }
@@ -272,13 +281,25 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
   });
 }
 
+/** The pause before reconnect number `attempt` of a series: 1 s, 2 s, 4 s, ... up to 32 s. */
+const backoff = (attempt: number) => 500 * 2 ** Math.min(attempt, 6);
+
 /** Connect to the event stream and keep reconnecting. Returns a cleanup function. */
 export function startLiveConnection(queryClient: QueryClient): () => void {
   const unwatch = watchQueryCache(queryClient);
   let socket: WebSocket | null = null;
   let stopped = false;
   let retry = 0;
+  /** Resyncs since a connection last stayed in step. */
+  let resyncs = 0;
+  /** When the current connection opened; Infinity without one. */
+  let openedAt = Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const connectionEnded = () => {
+    if (performance.now() - openedAt >= IN_STEP_MS) resyncs = 0;
+    openedAt = Infinity;
+  };
 
   const connect = () => {
     if (stopped) return;
@@ -286,6 +307,7 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
     socket = new WebSocket(`${protocol}://${window.location.host}/api/ws`);
     socket.onopen = () => {
       retry = 0;
+      openedAt = performance.now();
       useLive.getState().setConnected(true);
     };
     socket.onmessage = (message) => {
@@ -301,30 +323,37 @@ export function startLiveConnection(queryClient: QueryClient): () => void {
         // Anything cached may be stale after a reconnect.
         void queryClient.invalidateQueries({ queryKey: ["job"] });
         void queryClient.invalidateQueries({ queryKey: ["rows"] });
+        void queryClient.invalidateQueries({ queryKey: ["case"] });
       } else if (data.type === "batch") {
         applyEvents(data.events, queryClient);
         // The server dropped this tab's queued events, a numbering restart or a deletion among them
         // perhaps. A new connection starts with the full job list (hello), which a REST fetch could not
         // give in order with the events. The old socket is silenced first: its late events are older.
-        if (data.events.some((event) => event.type === "resync")) reconnectNow();
+        if (data.events.some((event) => event.type === "resync")) reconnectAfterResync();
       }
     };
     socket.onclose = () => {
+      connectionEnded();
       useLive.getState().setConnected(false);
       if (stopped) return;
-      retry = Math.min(retry + 1, 6);
-      timer = setTimeout(connect, 500 * 2 ** retry);
+      timer = setTimeout(connect, backoff(++retry));
     };
   };
 
-  const reconnectNow = () => {
+  const reconnectAfterResync = () => {
     const old = socket;
     if (old) {
       old.onmessage = null;
       old.onclose = null;
       old.close();
     }
-    connect();
+    // Each reconnect loads every open job again. A tab that cannot keep up gets a longer pause each
+    // time, without a connection, so that it does not fall behind again at once (#418).
+    connectionEnded();
+    resyncs += 1;
+    if (resyncs === 1) return connect();
+    useLive.getState().setConnected(false);
+    timer = setTimeout(connect, backoff(Math.min(resyncs - 1, MAX_RESYNC_BACKOFF)));
   };
 
   connect();

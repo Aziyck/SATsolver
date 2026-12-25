@@ -1090,7 +1090,11 @@ The job process never talks to the browser. The events go this way:
    client falls too far behind, the server replaces its queue with a single
    `resync`. `live.ts` answers it with a new connection: the `hello` of
    that connection gives the full job list again, and the cached job
-   details are fetched again.
+   details are fetched again. The first `resync` reconnects at once. Another
+   one can come before a connection has lasted five minutes. The tab then
+   waits before it reconnects: 1 s, then 2 s, 4 s, and at most 8 s. During
+   the wait it has no connection, and the page header shows "Offline". After
+   a connection of five minutes, the next `resync` reconnects at once again.
 
 The WebSocket handler waits for a disconnect next to its event sender. When
 either side sees a close, the handler cancels the other side and drops the
@@ -1179,8 +1183,11 @@ A deleted job stays deleted in the browser. `live.ts` records the id of each
 `deleted` event and of each delete this browser made. A later `job` event
 or `log` event for that id is ignored, and a fetch of its detail or rows
 fails at once without a request. The record starts again when the WebSocket connects
-(the server then sends its full list) and when the numbering restarts;
-both also drop the stored live lines. A reconnect keeps the lines of a job
+(the server then sends its full list), when the connection is lost, and when
+the numbering restarts. A tab learns of a restart from the `numbering_reset`
+event. A tab without a connection gets no event, so the reply to its own
+"Restart numbering" does the same work there. A connect and a restart
+also drop the stored live lines. A reconnect keeps the lines of a job
 that is still active (queued, running or cancelling) and has the same
 `created_at`: a restored job is never active, so its numbers still hold.
 When a fetched log starts after a gap in the stored lines, `seedLogs` puts

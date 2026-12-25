@@ -167,13 +167,16 @@ with its pull requests.
 
 ## 3. Choose the smallest fix
 
-Take the first of these that would have prevented the problem:
+Take the first of these that would have prevented the problem. A problem in the
+code itself is no candidate for them: report it as a finding.
 
 1. **Once is a note.** A problem seen for the first time gets one line in the
    report and in the retro log (step 4). Before you call it the first time, look
    in the log and in the issues that say `Found by retro`. It goes on to a fix
    at once only when it lost data, opened a security hole, or gave a wrong
-   result without a sign.
+   result without a sign, or when the owner asks for it. Count sessions and
+   pull requests, not failed calls; a problem that could happen and did not is
+   a note too.
 2. **A check:** a test, a lint rule or a hook. It costs no reading.
 3. **An existing rule, changed.** Search `AGENTS.md`, `CLAUDE.md` and the skills
    for the rule that almost covers it, and sharpen that one.

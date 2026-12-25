@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, replace
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import Any, Collection, Iterable, Literal
+from typing import Any, Callable, Collection, Iterable, Literal, Sequence
 from urllib.parse import urlsplit
 
 from anyio import create_task_group
@@ -54,6 +54,7 @@ from sat_web.data_lock import DataFolderBusy, holding
 from sat_web.export_snapshot import export_estimate
 from sat_web.formula_files import MissingFormula, with_case_text, with_file_marks
 from sat_web.job import Job
+from sat_web.lifecycle import FINISHED
 from sat_web.manager import JobManager, disk_full
 from sat_web.store import Store
 
@@ -106,6 +107,10 @@ class GroupBody(BaseModel):
     interpreter: str  # for every benchmark, in place of the one in its request
     workers: int | None  # the same; null: as in each request
     benchmarks: list[GroupBenchmark]
+
+
+class GroupTagBody(BaseModel):
+    tag: str
 
 
 class ParamsBody(BaseModel):
@@ -426,6 +431,14 @@ def parse_tag(tag: str | None) -> str | None:
     if not 1 <= len(tag) <= MAX_TAG_LENGTH or not tag.isprintable():
         raise ParamError({"tag": f"must be one line of 1 to {MAX_TAG_LENGTH} visible characters"})
     return tag
+
+
+def group_tag(tag: str) -> str:
+    """The tag of a call for a tag group, where it is required."""
+
+    parsed = parse_tag(tag)
+    assert parsed is not None  # only a missing tag gives None
+    return parsed
 
 
 def validate_job(
@@ -841,8 +854,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def start_group(request: Request, body: GroupBody) -> dict[str, Any]:
         """Start benchmarks with one tag: all of them, or none when one is refused."""
 
-        tag = parse_tag(body.tag)
-        assert tag is not None  # only a missing tag gives None
+        tag = group_tag(body.tag)
         if not body.benchmarks:
             raise ParamError({"benchmarks": "choose at least one benchmark"})
         shared: dict[str, Any] = {"interpreter": body.interpreter}
@@ -858,14 +870,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise exc.under(f"benchmarks.{place}") from None
             return starts
 
-        starts = await run_in_threadpool(validated)
+        return await submit_group(request, tag, validated)
+
+    async def submit_group(
+        request: Request, tag: str, validated: Callable[[], list[tuple[dict[str, Any], str]]], rerun_of: Sequence[Job] = ()
+    ) -> dict[str, Any]:
         manager = manager_of(request)
         try:
-            jobs = await run_in_threadpool(manager.submit_group, tag, starts)
+            jobs = await run_in_threadpool(lambda: manager.submit_group(tag, validated(), rerun_of))
         except sqlite3.Error as exc:
             log.error("The benchmarks could not be created: %s", exc)
             raise write_failure(exc, f"The benchmarks could not be created: {error_text(exc)}") from None
         return {"jobs": [manager.summary(job) for job in jobs]}
+
+    @app.post("/api/benchmarks/group/stop")
+    async def stop_group(request: Request, body: GroupTagBody) -> dict[str, Any]:
+        """Cancel the waiting benchmarks of a tag and stop its running one."""
+
+        manager = manager_of(request)
+        jobs = await run_in_threadpool(manager.stop_group, group_tag(body.tag))
+        return {"jobs": [manager.summary(job) for job in jobs]}
+
+    @app.post("/api/benchmarks/group/rerun", status_code=201)
+    async def rerun_group(request: Request, body: GroupTagBody) -> dict[str, Any]:
+        """Rerun the failed, cancelled and interrupted benchmarks of a tag: all of them, or none when one is refused."""
+
+        tag = group_tag(body.tag)
+        manager = manager_of(request)
+        unfinished = manager.unfinished(tag)
+        if not unfinished:
+            raise ParamError({"tag": f'no benchmark with the tag "{tag}" is failed, cancelled or interrupted'})
+
+        def validated() -> list[tuple[dict[str, Any], str]]:
+            starts = []
+            for job in unfinished:
+                try:
+                    stored = manager.full_request(job)
+                    if stored is None:
+                        raise ParamError({"": "it was deleted meanwhile"})
+                    starts.append(validate_rerun(job, stored))
+                except MissingFormula as exc:
+                    raise ParamError({job.label: f"its formula file is missing ({exc})"}) from None
+                except ParamError as exc:
+                    raise exc.under(job.label) from None
+            return starts
+
+        return await submit_group(request, tag, validated, unfinished)
 
     # -- jobs -----------------------------------------------------------------
 
@@ -880,13 +930,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await submit(request, body.kind, normalized, title, tag=tag)
 
     async def submit(
-        request: Request, kind: str, normalized: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None
+        request: Request, kind: str, normalized: dict[str, Any], title: str, tag: str | None = None, rerun_of: Job | None = None
     ) -> dict[str, Any]:
         manager = manager_of(request)
         try:
             # On the endpoint pool: a write can wait for a slow disk (#751), and an export
             # reads its sources' rows and writes its snapshot (megabytes).
-            job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
+            job = await run_in_threadpool(manager.submit, kind, normalized, title, tag, rerun_of)
         except sqlite3.Error as exc:
             log.error("The job could not be created: %s", exc)
             raise write_failure(exc, f"The job could not be created: {error_text(exc)}") from None
@@ -946,14 +996,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         manager = manager_of(request)
         return manager.summary(manager.skip(job_id))
 
+    def validate_rerun(job: Job, stored: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))
+        return validate_job(job.kind, saved, job.title, pypy_available())
+
     @app.post("/api/jobs/{job_id}/rerun", status_code=201)
     async def rerun_job(request: Request, job_id: int) -> dict[str, Any]:
         job = job_or_404(request, job_id)
+        # Read before the request: a benchmark that ends during the call was active, and its tag stays.
+        before = manager_of(request).summary(job)
+        tag = before["tag"] if before["status"] in FINISHED else None
         stored = await saved_request(request, job)
-        saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))
-        normalized, title = await run_in_threadpool(validate_job, job.kind, saved, job.title, pypy_available())
+        normalized, title = await run_in_threadpool(validate_rerun, job, stored)
         # Rerun makes the export again even when a done one of the same data exists (plan MUST 13).
-        return await submit(request, job.kind, normalized, title, reuse=False)
+        return await submit(request, job.kind, normalized, title, tag=tag, rerun_of=job)
 
     @app.patch("/api/jobs/{job_id}")
     async def change_tag(request: Request, job_id: int, body: TagBody) -> dict[str, Any]:

@@ -27,7 +27,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, Sequence
 
 from sat_core.environment import machine_facts
 from sat_core.export import SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces
@@ -362,13 +362,16 @@ class JobManager:
 
     # -- lifecycle ------------------------------------------------------------
 
-    def submit(self, kind: str, request: dict[str, Any], title: str, reuse: bool = True, tag: str | None = None) -> Job:
+    def submit(self, kind: str, request: dict[str, Any], title: str, tag: str | None = None, rerun_of: Job | None = None) -> Job:
         """Store, list and queue a job.
 
         Call it off the event loop: a write can wait for a slow disk (#751),
         and an export reads its sources' rows and writes its snapshot here.
 
-        An export returns the done export of the same data instead, unless `reuse` is False (Rerun).
+        An export returns the done export of the same data instead, unless it is a Rerun.
+
+        `rerun_of` is the job that a Rerun repeats. With a `tag`, that job gives its tag to the new one:
+        ParamError when it has the tag no more.
 
         A `tag` on another kind than a benchmark raises ParamError, and so does one whose benchmarks run on
         another interpreter; no job is left behind.
@@ -380,7 +383,7 @@ class JobManager:
         if tag is not None and kind != "benchmark":
             raise ParamError({"tag": NO_TAG_KIND})
         if kind != "export":
-            return self._create(kind, request, title, tag=tag)
+            return self._create(kind, request, title, tag=tag, rerun_of=() if rerun_of is None else (rerun_of,))
         sources = export_snapshot.export_sources(self, request)
         # Until the job is listed, reset_numbering must not delete its snapshot: unlisted_submits stops it.
         with self.lock:
@@ -391,7 +394,7 @@ class JobManager:
             try:
                 with self.lock:
                     done = self._same_export(request, fingerprint)
-                if done is not None and reuse:
+                if done is not None and rerun_of is None:
                     return done
                 # Moved into the folder before the job is listed, so _schedule cannot start it without it.
                 return self._create(kind, request, title, lambda workdir: snapshot.replace(workdir / SNAPSHOT_FILE))
@@ -401,25 +404,53 @@ class JobManager:
             with self.lock:
                 self.unlisted_submits -= 1
 
-    def submit_group(self, tag: str, starts: list[tuple[dict[str, Any], str]]) -> list[Job]:
+    def submit_group(self, tag: str, starts: list[tuple[dict[str, Any], str]], rerun_of: Sequence[Job] = ()) -> list[Job]:
         """Store, list and queue a benchmark with `tag` for each (request, title), all of them or none.
 
         The requests all name the same interpreter. ParamError when the benchmarks of `tag` run on another
         one. Call it off the event loop, as submit().
+
+        The benchmarks in `rerun_of` give `tag` to the new ones. ParamError when one of them has it no more.
         """
 
-        return self._create_all("benchmark", starts, tag=tag)
+        return self._create_all("benchmark", starts, tag=tag, rerun_of=rerun_of)
+
+    def unfinished(self, tag: str) -> list[Job]:
+        """The benchmarks of `tag` that Rerun unfinished runs again, by job number.
+
+        ParamError while one is being stopped: it is unfinished in a moment, and would be left out unseen.
+        """
+
+        with self.lock:
+            for job in self.jobs.values():
+                if job.tag == tag and job.status == "cancelling":
+                    raise ParamError({"tag": f"{job.label} is still being stopped: try again in a moment"})
+            return sorted(
+                (job for job in self.jobs.values() if job.tag == tag and job.status in FINISHED and job.status != "done"),
+                key=lambda job: job.id,
+            )
 
     def _create(
-        self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None, tag: str | None = None
+        self,
+        kind: str,
+        request: dict[str, Any],
+        title: str,
+        prepare: Callable[[Path], object] | None = None,
+        tag: str | None = None,
+        rerun_of: Sequence[Job] = (),
     ) -> Job:
         """_create_all for one job."""
 
-        [job] = self._create_all(kind, [(request, title)], prepare, tag)
+        [job] = self._create_all(kind, [(request, title)], prepare, tag, rerun_of)
         return job
 
     def _create_all(
-        self, kind: str, starts: list[tuple[dict[str, Any], str]], prepare: Callable[[Path], object] | None = None, tag: str | None = None
+        self,
+        kind: str,
+        starts: list[tuple[dict[str, Any], str]],
+        prepare: Callable[[Path], object] | None = None,
+        tag: str | None = None,
+        rerun_of: Sequence[Job] = (),
     ) -> list[Job]:
         """Store, list and queue a job for each (request, title); `prepare(workdir)` fills a folder before its job is listed.
 
@@ -465,16 +496,23 @@ class JobManager:
                     launch_request=request,
                     created_at=created,
                     workdir=workdir,
-                    tag=tag,
                 )
                 job.logs = deque(maxlen=self.settings.log_lines_per_job)
                 jobs.append(job)
             with self.lock:
                 if tag is not None:
+                    if any(self.jobs.get(old.id) is not old or old.tag != tag for old in rerun_of):
+                        # Another Rerun, a tag change or a delete came first: this one would make a second copy.
+                        raise ParamError({"tag": f'the benchmarks with the tag "{tag}" changed meanwhile: look at them and try again'})
                     # Another start or a tag change can have taken the tag since the first check. The tag is
                     # saved only now, so a record whose clean-up fails below never belongs to a tag group.
                     self._refuse_mixed_tag(tag, interpreter)
-                    self.store.tag_jobs(made, tag)
+                    self.store.tag_jobs(made, tag, untagged=[old.id for old in rerun_of])
+                    for job in jobs:
+                        job.tag = tag
+                    for old in rerun_of:
+                        old.tag = None
+                        self.publish_job(old)
                 self.jobs.update((job.id, job) for job in jobs)
         except BaseException:
             for job_id in made:
@@ -918,6 +956,18 @@ class JobManager:
             # No thread to spare, and a wait here would block the event loop: end the worker now (#726).
             force_stop(f"The worker gets no time to stop by itself ({error_text(exc)})")
         return job
+
+    def stop_group(self, tag: str) -> list[Job]:
+        """Stop the running benchmark of `tag` and cancel the waiting ones; return them by job number.
+
+        Call it off the event loop: each cancelled one is a write.
+        """
+
+        # One hold for all of them: between two, the running one could end and the queue start the next one of the tag.
+        # shortcut: one write for each waiting one, while every other request waits; one transaction if large groups on a slow disk need it.
+        with self.lock:
+            active = sorted((job for job in self.jobs.values() if job.tag == tag and job.status in ACTIVE), key=lambda job: job.id)
+            return [self.cancel(job.id) for job in active]
 
     def skip(self, job_id: int) -> Job:
         job = self.get(job_id)

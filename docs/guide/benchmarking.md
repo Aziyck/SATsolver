@@ -736,6 +736,12 @@ curl -X POST http://127.0.0.1:8000/api/benchmarks/group \
   `"workers": null`, each benchmark keeps its own.
 
 The [API reference](api.md#post-apibenchmarksgroup---201) has the full answer.
+Two more calls take only the tag, as `{"tag": "queens"}`:
+
+- `POST /api/benchmarks/group/stop` cancels the waiting benchmarks of the group
+  and stops the running one.
+- `POST /api/benchmarks/group/rerun` runs the failed, cancelled and interrupted
+  ones again. The new benchmarks take over the tag.
 
 Without the server, the same engine is available in Python:
 

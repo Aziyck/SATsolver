@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 import sqlite3
 import threading
-from typing import Any, Iterator
+from typing import Any, Iterator, Sequence
 
 
 log = logging.getLogger(__name__)
@@ -199,10 +199,19 @@ class Store:
             [self._encode(name, values[name]) for name in names] + [job_id],
         )
 
-    def tag_jobs(self, job_ids: list[int], tag: str) -> None:
-        """Save the tag of these jobs in one statement: all of them get it or none."""
+    def tag_jobs(self, job_ids: list[int], tag: str, untagged: Sequence[int] = ()) -> None:
+        """Save the tag of these jobs and remove the tag of the `untagged` ones: all of it or nothing.
 
-        self._execute(f"UPDATE jobs SET tag = ? WHERE id IN ({', '.join('?' for _ in job_ids)})", [tag, *job_ids])
+        One statement, and SQLite runs a statement outside BEGIN as one transaction.
+        """
+
+        def marks(ids: Sequence[int]) -> str:
+            return ", ".join("?" for _ in ids)
+
+        self._execute(
+            f"UPDATE jobs SET tag = CASE WHEN id IN ({marks(job_ids)}) THEN ? END WHERE id IN ({marks([*job_ids, *untagged])})",
+            [*job_ids, tag, *job_ids, *untagged],
+        )
 
     def add_row(self, job_id: int, index: int, data: dict[str, Any]) -> None:
         self._execute(

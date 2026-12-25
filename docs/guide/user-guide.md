@@ -394,7 +394,9 @@ benchmark and keeps the rows so far.
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
 it. For now, only the API can start [a benchmark](api.md#post-apijobs---201) or
-[a group of them](api.md#post-apibenchmarksgroup---201) with a tag.
+[a group of them](api.md#post-apibenchmarksgroup---201) with a tag. The API can
+also [stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
+[rerun](api.md#post-apibenchmarksgrouprerun---201) its unfinished benchmarks.
 
 ### Results
 
@@ -477,7 +479,8 @@ not give (the job number or the date) is left out. A benchmark that was not
 imported shows no such line, and neither does a copy made with **Edit as
 new**: the copy is a new benchmark.
 
-Header buttons: **Rerun** (same request again), **Edit as new** (open the
+Header buttons: **Rerun** (same request again; the tag, if there is one, moves
+to the new benchmark), **Edit as new** (open the
 request in the builder), **Export**, and delete. A click on **Export** shows
 two buttons. A second click on **Export**, or a click anywhere else on the
 page, hides them.

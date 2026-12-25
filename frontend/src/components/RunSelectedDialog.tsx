@@ -3,25 +3,32 @@ import { useState } from "react";
 import { ApiError } from "../api/client";
 import { useLive } from "../api/live";
 import { useCatalog, useStartGroup } from "../api/queries";
-import type { GroupStart, Interpreter } from "../api/types";
+import type { GroupStart, Interpreter, ManifestImport } from "../api/types";
 import { groupErrors } from "../lib/benchmark";
-import { effectiveInterpreter } from "../lib/interpreter";
+import { droppedInterpreterNote, effectiveInterpreter } from "../lib/interpreter";
 import { InterpreterSwitch } from "./InterpreterSwitch";
 import { TagInput } from "./Tag";
 
 interface Props {
   benchmarks: GroupStart["benchmarks"];
   initialTag: string;
+  /** The imported manifest the benchmarks come from; presets have none. */
+  file?: Pick<ManifestImport, "interpreter" | "dropped">;
   onClose: () => void;
   onStarted: () => void;
 }
 
-/** Start the ticked benchmarks as one tag group: one tag, one interpreter and one number of parallel cases for all. */
-export function RunSelectedDialog({ benchmarks, initialTag, onClose, onStarted }: Props) {
+/**
+ * Start the ticked benchmarks as one tag group: one tag and one interpreter for all, and one number of parallel
+ * cases for all, or, for a manifest, each benchmark's own.
+ */
+export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onStarted }: Props) {
   const catalog = useCatalog().data!;
   const [tag, setTag] = useState(initialTag);
-  const [interpreter, setInterpreter] = useState<Interpreter>("python");
-  const [workers, setWorkers] = useState<number | string>(1);
+  const [interpreter, setInterpreter] = useState<Interpreter>(file?.interpreter ?? "python");
+  const [workers, setWorkers] = useState<number | string>(file ? "" : 1);
+  // Empty keeps each request's own number, which only a file's requests have to offer.
+  const sharedWorkers = typeof workers === "number" ? workers : file && workers === "" ? null : undefined;
   const start = useStartGroup();
   const trimmed = tag.trim();
   const joined = useLive((state) => Object.values(state.jobs).filter((job) => job.tag === trimmed).length);
@@ -42,8 +49,8 @@ export function RunSelectedDialog({ benchmarks, initialTag, onClose, onStarted }
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!trimmed || typeof workers !== "number" || start.isPending) return;
-          const body = { tag: trimmed, interpreter: effectiveInterpreter(interpreter, catalog.interpreters.pypy.available), workers, benchmarks };
+          if (!trimmed || sharedWorkers === undefined || start.isPending) return;
+          const body = { tag: trimmed, interpreter: effectiveInterpreter(interpreter, catalog.interpreters.pypy.available), workers: sharedWorkers, benchmarks };
           start.mutate(body, { onSuccess: onStarted });
         }}
       >
@@ -74,6 +81,11 @@ export function RunSelectedDialog({ benchmarks, initialTag, onClose, onStarted }
             }}
             pypy={catalog.interpreters.pypy}
           />
+          {file?.dropped.map((entry) => (
+            <Text size="sm" c="dimmed" key={entry}>
+              {droppedInterpreterNote(entry)}
+            </Text>
+          ))}
           {fields.interpreter && (
             <Text size="sm" c="red">
               {fields.interpreter}
@@ -82,6 +94,7 @@ export function RunSelectedDialog({ benchmarks, initialTag, onClose, onStarted }
           <NumberInput
             label="Parallel cases"
             description="1 gives the cleanest times."
+            placeholder={file ? "as in the file" : undefined}
             min={1}
             max={catalog.limits.max_workers}
             allowDecimal={false}
@@ -105,7 +118,7 @@ export function RunSelectedDialog({ benchmarks, initialTag, onClose, onStarted }
             <Button variant="default" onClick={onClose} disabled={start.isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!trimmed || typeof workers !== "number"} loading={start.isPending}>
+            <Button type="submit" disabled={!trimmed || sharedWorkers === undefined} loading={start.isPending}>
               Start
             </Button>
           </Group>

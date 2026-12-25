@@ -214,7 +214,9 @@ use a 30 s time limit per run and benchmark seed 1.
 To run several presets one after another, tick them on the Benchmarks page and
 press **Run selected** (see the [user guide](user-guide.md#start-from-a-preset)).
 They run as one tag group. Start nothing else during a run whose times count:
-another job that runs beside a tagged benchmark disturbs its times.
+another job that runs beside a tagged benchmark disturbs its times. The
+benchmarks of an [imported manifest](user-guide.md#import-manifest) start the
+same way.
 
 ### Random 3-SAT A: Planted SAT (350 cases, 1,400 runs)
 
@@ -619,7 +621,8 @@ are always in) and the fingerprint of the snapshot.
 The Benchmarks page can open a `manifest.json` ("Import manifest"). The file
 can come from an [extended export](#extended-export) or you can write it
 yourself, for example to prepare an experiment for a colleague. The import
-starts no benchmark: it fills the builder, and you start the benchmark there.
+starts no benchmark. You open one in the builder and start it there, or you
+tick several and [start them as a group](user-guide.md#import-manifest).
 
 **The minimal shape.** A manifest needs two keys. The import also reads
 `exported_at` and `fingerprint` of the manifest and `id` of each benchmark

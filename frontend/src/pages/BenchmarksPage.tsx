@@ -9,7 +9,7 @@ import { useCatalog } from "../api/queries";
 import type { ManifestBenchmark, ManifestImport } from "../api/types";
 import { JobCard } from "../components/JobsDrawer";
 import { RunSelectedDialog } from "../components/RunSelectedDialog";
-import { nextFreeTag, tagsInUse } from "../lib/benchmark";
+import { importedTitle, nextFreeTag, tagsInUse } from "../lib/benchmark";
 import { formatCount } from "../lib/format";
 import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { parseJson } from "../lib/json";
@@ -42,6 +42,15 @@ async function importFile(file: File) {
  */
 const MANIFEST_KEY = ["manifestImport"];
 
+function RunSelectedButton({ count, disabled, onClick }: { count: number; disabled: boolean; onClick: () => void }) {
+  return (
+    // `disabled` is for a job list that is not there yet: a tag in use would look free.
+    <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={disabled || count === 0} onClick={onClick}>
+      Run selected{count > 0 ? ` (${count})` : ""}
+    </Button>
+  );
+}
+
 export default function BenchmarksPage() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
@@ -51,7 +60,10 @@ export default function BenchmarksPage() {
   const manifest = useMutation({
     mutationFn: importFile,
     // A failed file shows its message alone: the list of an earlier file goes first.
-    onMutate: () => queryClient.removeQueries({ queryKey: MANIFEST_KEY }),
+    onMutate: () => {
+      queryClient.removeQueries({ queryKey: MANIFEST_KEY });
+      setTickedEntries(new Set());
+    },
     onSuccess: (data) => queryClient.setQueryData(MANIFEST_KEY, data),
   });
   const imported = useQuery<ManifestImport>({ queryKey: MANIFEST_KEY, queryFn: skipToken, staleTime: Infinity, gcTime: Infinity }).data;
@@ -59,6 +71,19 @@ export default function BenchmarksPage() {
     navigate("/benchmarks/new", { state: { imported: { label: entry.label, request: entry.request }, interpreter: interpreterOf({ interpreter: entry.request.interpreter }) } });
   // The browser fires no change event when the same file is picked again (a fixed hand-written manifest): clear the input.
   const resetFile = useRef<() => void>(null);
+  // The ticked benchmarks of the imported list, by their place in it.
+  const [tickedEntries, setTickedEntries] = useState<ReadonlySet<number>>(new Set());
+  const [manifestDialog, setManifestDialog] = useState(false);
+  // A blocked benchmark cannot be ticked.
+  const openEntries = (imported?.benchmarks ?? []).flatMap((entry, index) => (entry.blocked === null ? [{ entry, index }] : []));
+  const selectedEntries = openEntries.filter(({ index }) => tickedEntries.has(index));
+  const allEntriesTicked = openEntries.length > 0 && selectedEntries.length === openEntries.length;
+  const tickEntry = (index: number, on: boolean) => {
+    const next = new Set(tickedEntries);
+    if (on) next.add(index);
+    else next.delete(index);
+    setTickedEntries(next);
+  };
   const benchmarks = useMemo(() => sortedJobs(jobs).filter((job) => job.kind === "benchmark"), [jobs]);
 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -119,14 +144,40 @@ export default function BenchmarksPage() {
         </Alert>
       )}
       {imported && (
-        <Stack gap="xs">
-          <Title order={4}>Imported benchmarks</Title>
+        <Stack gap="xs" component="section" aria-labelledby="imported-benchmarks">
+          <Group justify="space-between">
+            <Group gap="md">
+              <Title order={4} id="imported-benchmarks">
+                Imported benchmarks
+              </Title>
+              {openEntries.length > 0 && (
+                <Checkbox
+                  size="xs"
+                  label="Select all"
+                  checked={allEntriesTicked}
+                  indeterminate={!allEntriesTicked && selectedEntries.length > 0}
+                  onChange={(event) => setTickedEntries(new Set(event.currentTarget.checked ? openEntries.map(({ index }) => index) : []))}
+                />
+              )}
+            </Group>
+            {openEntries.length > 0 && <RunSelectedButton count={selectedEntries.length} disabled={!jobsLoaded} onClick={() => setManifestDialog(true)} />}
+          </Group>
           {imported.benchmarks.length === 0 && <Text c="dimmed">This manifest lists no benchmarks.</Text>}
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
             {imported.benchmarks.map((entry, index) => (
               <Card key={index} padding="md" data-manifest-entry data-blocked={entry.blocked !== null}>
                 <Stack gap={4}>
-                  <Text fw={650}>{entry.label}</Text>
+                  <Group gap={6} wrap="nowrap" align="flex-start">
+                    {entry.blocked === null && (
+                      <Checkbox
+                        size="xs"
+                        aria-label={`Select ${entry.label}`}
+                        checked={tickedEntries.has(index)}
+                        onChange={(event) => tickEntry(index, event.currentTarget.checked)}
+                      />
+                    )}
+                    <Text fw={650}>{entry.label}</Text>
+                  </Group>
                   {entry.blocked !== null && (
                     <Text size="sm" c="red">
                       {entry.blocked}
@@ -157,18 +208,14 @@ export default function BenchmarksPage() {
       <Stack gap="xs">
         <Group justify="space-between">
           <Title order={4}>Start from a preset</Title>
-          <Button
-            size="xs"
-            leftSection={<IconPlayerPlay size={14} />}
-            // Before the job list is there, a tag in use looks free.
-            disabled={selected.length === 0 || !jobsLoaded}
+          <RunSelectedButton
+            count={selected.length}
+            disabled={!jobsLoaded}
             onClick={() => {
               const label = clickedLabels.at(-1);
               setDialogTag(label === undefined ? "" : nextFreeTag(label, tagsInUse(Object.values(jobs))));
             }}
-          >
-            Run selected{selected.length > 0 ? ` (${selected.length})` : ""}
-          </Button>
+          />
         </Group>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
           {catalog.presets.map((preset) => (
@@ -224,6 +271,19 @@ export default function BenchmarksPage() {
             setDialogTag(null);
             setTicked(new Set());
             setClickedLabels([]);
+          }}
+        />
+      )}
+
+      {manifestDialog && imported && (
+        <RunSelectedDialog
+          benchmarks={selectedEntries.map(({ entry }) => ({ title: importedTitle(entry), request: entry.request }))}
+          initialTag=""
+          file={imported}
+          onClose={() => setManifestDialog(false)}
+          onStarted={() => {
+            setManifestDialog(false);
+            setTickedEntries(new Set());
           }}
         />
       )}

@@ -122,7 +122,8 @@ export interface ManifestImport {
 export interface GroupStart {
   tag: string;
   interpreter: Interpreter;
-  workers: number;
+  /** Null: each request keeps its own. */
+  workers: number | null;
   benchmarks: Array<{ title: string; request: BenchmarkRequest }>;
 }
 

@@ -324,6 +324,21 @@ brings you back to it for the next benchmark. Loading a preset or "Reset the
 form" removes the note, because the form is then no longer that benchmark.
 Loading another file, or reloading the page, clears the list.
 
+To start several benchmarks of the file as they are, tick them and press
+**Run selected** above the list. **Select all** ticks every benchmark that is
+not blocked. The dialog is the one for [presets](#start-from-a-preset), with
+these differences:
+
+- **Tag** starts empty.
+- **Run with** starts at the interpreter of the file, and one choice holds for
+  all of them. A file whose benchmarks ran on different interpreters, and that
+  names none, starts at Python. When that is PyPy and the
+  server has none, it starts at Python and says so. The dialog also shows an
+  interpreter that does not exist, such as `"PyPy"`, and says that it was not
+  used.
+- **Parallel cases** starts empty, "as in the file": each benchmark keeps its
+  own number. A number replaces all of them.
+
 ### Build your own
 
 1. **Name** (optional) and **Problem**. Select several graph problems to run
@@ -418,7 +433,8 @@ benchmark and keeps the rows so far.
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
 it. The builder's **Tag** field gives one benchmark a tag, and **Run selected**
-starts [several presets with one tag](#start-from-a-preset). For now, only the
+starts several [presets](#start-from-a-preset) or
+[imported benchmarks](#import-manifest) with one tag. For now, only the
 API can [stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
 [rerun](api.md#post-apibenchmarksgrouprerun---201) its unfinished benchmarks.
 

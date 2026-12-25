@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLive } from "../api/live";
 import type { Catalog, JobSummary } from "../api/types";
@@ -245,5 +245,114 @@ describe("Run selected", () => {
     expect(await screen.findByText("Preset b: solvers: unknown solver")).toBeTruthy();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(ticked()).toEqual(["a", "b"]);
+  });
+});
+
+describe("Run selected from a manifest", () => {
+  const request = (interpreter: string) => ({ problems: ["n_queens"], workers: 2, interpreter });
+  const file = (extra: object = {}) => ({
+    format_version: 1,
+    interpreter: "python",
+    dropped: [] as string[],
+    benchmarks: [
+      { label: "J8", request: request("python"), dropped: [], blocked: null },
+      { label: "Old solver", request: {}, dropped: [], blocked: "Unknown solver: minisat" },
+      { label: "J9", request: { ...request("python"), title: "Own title" }, dropped: [], blocked: null },
+    ],
+    ...extra,
+  });
+  const withPypy = { interpreters: { pypy: { available: true, version: "7.3" } }, limits: { max_clauses: 1, max_benchmark_runs: 1, max_workers: 4 } };
+
+  async function importList(manifest: object, extra: Partial<Catalog> = withPypy) {
+    const calls: Array<{ url: string; body: string }> = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string });
+      const group = url === "/api/benchmarks/group";
+      return new Response(JSON.stringify(group ? { jobs: [] } : manifest), { status: group ? 201 : 200 });
+    });
+    renderWithApp(<BenchmarksPage />, { queryData: [[["catalog"], catalog(extra)]] });
+    pickFile('{"format_version": 1, "benchmarks": []}');
+    await screen.findByText("J8");
+    return calls;
+  }
+
+  const list = () => within(screen.getByRole("region", { name: "Imported benchmarks" }));
+  const box = (name: string) => list().getByRole("checkbox", { name }) as HTMLInputElement;
+  const run = () => list().getByRole("button", { name: /^Run selected/ }) as HTMLButtonElement;
+  const dialog = () => within(screen.getByRole("dialog"));
+  const startWithTag = () => {
+    fireEvent.change(dialog().getByRole("textbox", { name: "Tag" }), { target: { value: "file" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Start" }));
+  };
+
+  beforeEach(() => useLive.setState({ loaded: true }));
+  afterEach(() => useLive.setState({ jobs: {}, loaded: false }));
+
+  it("ticks one by one or all at once, and never a blocked benchmark", async () => {
+    await importList(file());
+    expect(run().disabled).toBe(true);
+    expect(list().queryByRole("checkbox", { name: "Select Old solver" })).toBeNull();
+
+    fireEvent.click(box("Select J8"));
+    expect(run().textContent).toBe("Run selected (1)");
+    expect(box("Select all").indeterminate).toBe(true);
+    fireEvent.click(box("Select all"));
+    expect([box("Select J8").checked, box("Select J9").checked, box("Select all").checked]).toEqual([true, true, true]);
+    expect(run().textContent).toBe("Run selected (2)");
+    fireEvent.click(box("Select all"));
+    expect([box("Select J8").checked, box("Select J9").checked]).toEqual([false, false]);
+    expect(run().disabled).toBe(true);
+  });
+
+  it("starts at the file's interpreter and workers, with an empty tag, then clears the ticks", async () => {
+    const calls = await importList(file({ interpreter: "pypy" }));
+    fireEvent.click(box("Select all"));
+    fireEvent.click(run());
+    expect((dialog().getByRole("textbox", { name: "Tag" }) as HTMLInputElement).value).toBe("");
+    const workers = dialog().getByRole("textbox", { name: "Parallel cases" }) as HTMLInputElement;
+    expect([workers.value, workers.placeholder]).toEqual(["", "as in the file"]);
+    startWithTag();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    expect(JSON.parse(calls[1].body)).toEqual({
+      tag: "file",
+      interpreter: "pypy",
+      workers: null,
+      benchmarks: [
+        { title: "J8", request: request("python") },
+        { title: "Own title", request: { ...request("python"), title: "Own title" } },
+      ],
+    });
+    expect(box("Select J8").checked).toBe(false);
+  });
+
+  it("replaces the file's workers with one number for all", async () => {
+    const calls = await importList(file());
+    fireEvent.click(box("Select J8"));
+    fireEvent.click(run());
+    fireEvent.change(dialog().getByRole("textbox", { name: "Parallel cases" }), { target: { value: "3" } });
+    startWithTag();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(JSON.parse(calls[1].body).workers).toBe(3);
+  });
+
+  it.each([
+    ["PyPy that the server did not find", ["interpreter=pypy"], /PyPy was not found on this server/],
+    ["an interpreter that does not exist", ["interpreter=PyPy"], /The file names the interpreter "PyPy", which does not exist, so it was not used/],
+  ])("starts at Python and says so for %s", async (_case, dropped, message) => {
+    const calls = await importList(file({ dropped }), { limits: withPypy.limits });
+    fireEvent.click(box("Select J8"));
+    fireEvent.click(run());
+    expect(dialog().getByText(message)).toBeTruthy();
+    startWithTag();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(JSON.parse(calls[1].body).interpreter).toBe("python");
+  });
+
+  it("drops the ticks when another file is imported", async () => {
+    await importList(file());
+    fireEvent.click(box("Select J8"));
+    pickFile('{"format_version": 1, "benchmarks": []}');
+    await waitFor(() => expect(box("Select J8").checked).toBe(false));
   });
 });

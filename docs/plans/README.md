@@ -24,29 +24,6 @@ The files in [`docs/reviews/`](../reviews/) are a closed archive: a line
 that says `Moved to #N` names its issue.
 Old IDs (A4, F14, MEM-4) stay at the start of their issue's title.
 
-## Working in Codex
-
-Type `$do-item B1`, `$do-item-hard F11`, or `$write-plan <idea>`, or select
-a skill from `/skills`. [Repository skills](../../.agents/skills/) use the
-same queue, labels, area rules and done-when checks as Claude Code.
-
-The skills in `.agents/skills/` may lag behind `.claude/skills/`. Before you
-use one, compare the two, and rewrite it for what Codex can do.
-
-| Work | Model | Reasoning |
-| --- | --- | --- |
-| Easy and medium items | GPT-6.2 Sol | High |
-| Hard items | GPT-6.2 Astra | Extra high |
-| Independent review of medium and hard items | GPT-6.2 Astra | High |
-
-The [project config](../../.codex/config.toml) sets the Sol default, and the
-[reviewer](../../.codex/agents/wizsat-reviewer.toml) uses Astra. For a hard
-item, select Astra before invoking the skill. In the CLI, start with
-`codex -m gpt-6.2-astra -c 'model_reasoning_effort="xhigh"'`.
-
-Run the [Codex do-item evals](../../.agents/skills/do-item/evals/README.md)
-separately when assessing changes to skill behaviour.
-
 ## Order of work
 
 Take the first issue, going down this list, that can start: it is open,
@@ -82,8 +59,7 @@ claim comment says by whom.
 - **Claim** the item after the pick and before any work. Read its labels again
   first: another session may have claimed it since the pick. Then add the
   label and post the comment, with the footer when the session's instructions
-  give one. A session without a link writes `local session`. Codex starts the
-  comment with `**Codex:**`.
+  give one. A session without a link writes `local session`.
 
   ```bash
   gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=in progress"

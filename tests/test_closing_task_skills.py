@@ -1,8 +1,4 @@
-"""Every plan and every audit ends with a closing task (#489, #738); an ordinary task never closes either.
-
-The Codex copies in .agents/skills/ may lag behind, so only the Claude copies
-are pinned here, and the Codex copy of to-issues.
-"""
+"""Every plan and every audit ends with a closing task (#489, #738); an ordinary task never closes either."""
 
 import unittest
 from pathlib import Path
@@ -72,8 +68,7 @@ class ClosingTaskTests(unittest.TestCase):
             self.assertIn("closing task", text(path), path)
 
     def test_to_issues_makes_it_hard_and_blocked_by_every_other_task(self):
-        # The Codex copy too: its do-item copy already relies on the task.
-        for path in (".claude/skills/to-issues/SKILL.md", ".agents/skills/to-issues/SKILL.md"):
+        for path in (".claude/skills/to-issues/SKILL.md",):
             body = text(path)
             for needle in (
                 "closing task",
@@ -84,7 +79,7 @@ class ClosingTaskTests(unittest.TestCase):
 
     def test_to_issues_makes_a_closing_task_for_an_audit(self):
         # #738: three audits in a row got none, because step 2 was for a design doc only.
-        for path in (".claude/skills/to-issues/SKILL.md", ".agents/skills/to-issues/SKILL.md"):
+        for path in (".claude/skills/to-issues/SKILL.md",):
             body = text(path)
             pick = body[body.index("## 1. Pick the source"):body.index("## 2. ")]
             slice_step = body[body.index("## 2. "):body.index("## 3. ")]

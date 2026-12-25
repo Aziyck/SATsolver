@@ -20,9 +20,6 @@ class FilingBarTests(unittest.TestCase):
             (".claude/skills/to-issues/SKILL.md", 3),
             (".claude/skills/to-issues/ISSUE-FORMAT.md", 2),
             (".claude/skills/write-pr/SKILL.md", 2),
-            (".agents/skills/write-pr/SKILL.md", 2),
-            (".agents/skills/to-issues/SKILL.md", 1),
-            (".agents/skills/do-item/references/workflow.md", 2),
         ):
             body = " ".join((ROOT / path).read_text(encoding="utf-8").split())
             self.assertGreaterEqual(body.count("filing bar"), times, path)

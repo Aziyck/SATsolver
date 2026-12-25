@@ -17,9 +17,7 @@ RULE = "docs/plans/README.md"
 # The steps that do the run and the step that shows its output.
 STEPS = (
     ".claude/skills/do-item/SKILL.md",
-    ".agents/skills/do-item/references/workflow.md",
     ".claude/skills/write-pr/SKILL.md",
-    ".agents/skills/write-pr/SKILL.md",
 )
 
 

@@ -27,7 +27,7 @@ class DoItemSkillTests(unittest.TestCase):
             rules,
         )
         self.assertNotIn("below the bar, drop the item", rules)
-        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+        for path in (".claude/skills/do-item/SKILL.md",):
             self.assertIn('"Worth it when" in `docs/plans/README.md`', words(path), path)
 
 

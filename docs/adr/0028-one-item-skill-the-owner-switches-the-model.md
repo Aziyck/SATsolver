@@ -43,3 +43,4 @@ session starts the skill through the Skill tool.
   which costs more; the gate's one line is the reminder.
 - The owner also sets the effort. The skill does not check it.
 - The Codex skills keep `$do-item-hard`: the pin problem is Claude Code's.
+  (The owner removed the Codex skills on 2026-12-25.)

@@ -126,9 +126,9 @@ class ConflictCommentTests(unittest.TestCase):
 
 
 class SkillRuleTests(unittest.TestCase):
-    def test_both_do_item_copies_say_how_to_answer_the_comment(self):
+    def test_do_item_says_how_to_answer_the_comment(self):
         root = SCRIPT.parent.parent
-        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+        for path in (".claude/skills/do-item/SKILL.md",):
             body = " ".join((root / path).read_text(encoding="utf-8").split())
             for phrase in ("conflicts with `main`", "Merge `origin/main` into the branch", "no rebase, no force-push"):
                 self.assertIn(phrase, body, f"{path} lacks {phrase!r}")

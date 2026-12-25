@@ -204,6 +204,45 @@ in `detail`, and no list: a body that is not JSON, a missing or invalid
 file was made by a newer WizSAT (format 3). Update WizSAT to load it."), or
 no `benchmarks` list.
 
+### `POST /api/benchmarks/group` -> 201
+
+Starts a [tag group](../../GLOSSARY.md): many benchmarks with one tag, all of
+them or none.
+
+```json
+{
+  "tag": "encodings",
+  "interpreter": "pypy",
+  "workers": 1,
+  "benchmarks": [{"title": "optional", "request": BenchmarkRequest}]
+}
+```
+
+- `tag` follows [the rules of a tag](#post-apijobs---201), and is required.
+- `interpreter` (`python` or `pypy`) replaces the one in each request.
+- `workers` replaces the one in each request too. `null` means "as in each
+  request".
+
+The answer is `{"jobs": [job summary, ...]}`, in the order of `benchmarks`. The
+job numbers have the same order, so the benchmarks run in it, one at a time
+([The queue](how-it-works.md#the-queue)).
+
+A refused call creates no job:
+
+- 422 for a benchmark that is not valid. The key in `errors` names the
+  first such benchmark by its place in the list, counted from 0:
+  `benchmarks.2.solvers`. The message is the one that `POST /api/jobs` gives.
+  `"interpreter": "pypy"` on a server without PyPy is refused in this way too.
+- 422 on `tag` for a tag that is not valid, or whose benchmarks run on another
+  interpreter.
+- 422 on `benchmarks` for an empty list. A body with a missing key is also a
+  422.
+- 507 when the disk is full, and 500 for another database error, with the cause
+  in the message.
+
+If the server stops during the call, the next start can show a part of the
+benchmarks as `interrupted`, without the tag.
+
 ### `GET /api/cnf-features/{sha256}`
 
 The stored CNF features of one formula, by its CNF hash (`cnf_sha256`):

@@ -697,9 +697,9 @@ Several threads in the server use the same `Job` objects:
 - The event loop, which is the main thread of the server. It runs the job
   endpoints (`GET /api/jobs/7`, cancel, skip), and it publishes the
   throttled summaries.
-- The pool threads. They run the slow endpoints (validation, submit, reading
-  rows, delete, clear, a tag change) through `run_in_threadpool`, by default up
-  to 40 at the same time. A submit can outlive the shutdown of the server.
+- The pool threads. They run the slow endpoints (validation, submit, the start
+  of a tag group, reading rows, delete, clear, a tag change) through
+  `run_in_threadpool`, by default up to 40 at the same time. A submit can outlive the shutdown of the server.
   `_schedule()` then starts no worker, and the next start shows the job as
   interrupted.
 - One reader thread for each running job, which applies the events of that
@@ -747,8 +747,8 @@ locks cannot deadlock.
 
 ### The queue
 
-`JobManager._schedule()` starts the queued jobs. It runs after each submit,
-after the end of each job, and after a failed start (the start retry timer).
+`JobManager._schedule()` starts the queued jobs. It runs after each submit (once
+for a whole tag group), after the end of each job, and after a failed start (the start retry timer).
 It goes through the queued jobs by job number, and starts each one while fewer
 than `WIZSAT_MAX_JOBS` jobs are running or cancelling.
 
@@ -773,6 +773,15 @@ times:
 - A worker that hangs on exit does not hold back the others for good: the
   reader thread terminates it, as for every job
   ([Locks and threads](#locks-and-threads)).
+
+`POST /api/benchmarks/group` starts a whole tag group, all of it or nothing.
+The server first validates every request. `JobManager.submit_group()` then
+saves every job, and lists them together under one hold of the lock. No job of
+the group can start before that, so when a write fails, the server deletes the
+records and the folders that this call made. The tag is saved last, in one
+statement for all of them. If the server stops during the call, the next start
+shows the jobs that were already saved as interrupted. They can be without
+their tag.
 
 ### Statuses
 

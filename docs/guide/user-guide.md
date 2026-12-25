@@ -393,8 +393,8 @@ benchmark and keeps the rows so far.
 
 At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
-it. For now, only the [API](api.md#post-apijobs---201) can start a benchmark
-with a tag.
+it. For now, only the API can start [a benchmark](api.md#post-apijobs---201) or
+[a group of them](api.md#post-apibenchmarksgroup---201) with a tag.
 
 ### Results
 

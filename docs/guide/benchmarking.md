@@ -702,6 +702,32 @@ Then fetch `GET /api/jobs/<id>/export.csv` when it is done. Invalid requests
 come back as `422` with one message per field. The [API reference](api.md)
 lists every endpoint.
 
+To run several benchmarks one after another, start them as a
+[tag group](../../GLOSSARY.md) with one call:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/benchmarks/group \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tag": "queens",
+    "interpreter": "python",
+    "workers": 1,
+    "benchmarks": [
+      {"title": "Queens, CDCL", "request": {"problems": ["n_queens"], "segments": [{"size": "4..8"}], "solvers": ["cdcl"]}},
+      {"title": "Queens, DPLL", "request": {"problems": ["n_queens"], "segments": [{"size": "4..8"}], "solvers": ["dpll"]}}
+    ]
+  }'
+```
+
+- All of them start, or none does. When one is refused, the message names it by
+  its place in the list, counted from 0 (`benchmarks.1.solvers`).
+- They run one at a time, in the order of the list. Another job that runs at the
+  same time still disturbs their times.
+- The interpreter and the workers replace those of each request. With
+  `"workers": null`, each benchmark keeps its own.
+
+The [API reference](api.md#post-apibenchmarksgroup---201) has the full answer.
+
 Without the server, the same engine is available in Python:
 
 ```python

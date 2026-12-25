@@ -968,6 +968,83 @@ def by_file(estimate):
     return {file["name"]: file["bytes"] for file in estimate["files"]}
 
 
+
+class GroupTests(ApiTestCase):
+    """Many tagged benchmarks from one call (plan tagged-benchmarks, requirements 11 and 15)."""
+
+    BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": 4}], "solvers": ["cdcl"], "seed": 3}
+
+    def start(self, *requests, status=201, **fields):
+        benchmarks = [{"title": f"B{place}", "request": request} for place, request in enumerate(requests)]
+        body = {"tag": "a", "interpreter": "python", "workers": 1, "benchmarks": benchmarks, **fields}
+        response = self.client.post("/api/benchmarks/group", json=body)
+        self.assertEqual(response.status_code, status, response.text)
+        return response.json()
+
+    def jobs(self):
+        return self.client.get("/api/jobs").json()["jobs"]
+
+    def test_a_group_starts_and_runs_one_after_another(self):
+        started = self.start(self.BENCHMARK, self.BENCHMARK, self.BENCHMARK, tag=" encodings ")["jobs"]
+
+        self.assertEqual([(job["id"], job["title"], job["tag"]) for job in started], [(1, "B0", "encodings"), (2, "B1", "encodings"), (3, "B2", "encodings")])
+        ended = [self.wait(job["id"]) for job in started]
+        self.assertEqual([job["status"] for job in ended], ["done"] * 3)
+        manager = self.client.app.state.manager
+        for before, after in zip(ended, ended[1:]):
+            self.assertGreaterEqual(after["started_at"], manager.get(before["id"]).finished_at)
+
+    def test_the_interpreter_and_the_workers_of_the_group_replace_those_of_each_request(self):
+        self.pretend_pypy_is_available()
+        self.client.app.state.manager.settings.max_parallel_jobs = 0
+        requests = [{**self.BENCHMARK, "interpreter": "python", "workers": 2}, self.BENCHMARK]
+
+        def stored(**fields):
+            started = self.start(*requests, interpreter="pypy", **fields)["jobs"]
+            details = [self.client.get(f"/api/jobs/{job['id']}").json()["request"] for job in started]
+            return [(request["interpreter"], request["workers"]) for request in details]
+
+        with mock.patch("sat_core.benchmark.max_workers", return_value=4):
+            self.assertEqual(stored(workers=3), [("pypy", 3), ("pypy", 3)])
+            self.assertEqual(stored(workers=None), [("pypy", 2), ("pypy", 1)])  # as in each request
+
+    def test_one_refused_benchmark_is_named_by_its_place_and_no_job_exists(self):
+        alone = self.client.post("/api/jobs", json={"kind": "benchmark", "request": {**self.BENCHMARK, "solvers": []}}).json()["errors"]
+        refused = self.start(self.BENCHMARK, self.BENCHMARK, {**self.BENCHMARK, "solvers": []}, status=422)
+
+        self.assertEqual(refused["errors"], {"benchmarks.2.solvers": alone["solvers"]})
+        self.assertEqual(self.jobs(), [])
+        self.assertEqual(self.start(self.BENCHMARK)["jobs"][0]["id"], 1)  # the refused start used up no job number
+
+        # This server has no PyPy (setUp).
+        self.assertEqual(list(self.start(self.BENCHMARK, interpreter="pypy", tag="b", status=422)["errors"]), ["benchmarks.0.interpreter"])
+
+    def test_a_group_needs_a_tag_and_a_benchmark(self):
+        for tag in ("", "  ", "two\nlines", "x" * 61):
+            self.assertEqual(list(self.start(self.BENCHMARK, tag=tag, status=422)["errors"]), ["tag"])
+        self.start(self.BENCHMARK, tag=None, status=422)
+        self.assertEqual(list(self.start(status=422)["errors"]), ["benchmarks"])
+        self.assertEqual(self.jobs(), [])
+
+    def test_a_tag_in_use_on_another_interpreter_is_refused_by_name(self):
+        self.pretend_pypy_is_available()
+        self.start(self.BENCHMARK)
+
+        refused = self.start(self.BENCHMARK, self.BENCHMARK, interpreter="pypy", status=422)["errors"]
+
+        self.assertEqual(list(refused), ["tag"])
+        self.assertIn('"a"', refused["tag"])
+        self.assertIn("Python", refused["tag"])
+        self.assertEqual(len(self.jobs()), 1)
+
+    def test_a_group_that_the_database_cannot_store_says_why(self):
+        for reason, status in (("database or disk is full", 507), ("database is locked", 500)):
+            refused = mock.patch.object(self.client.app.state.manager.store, "insert_job", side_effect=sqlite3.OperationalError(reason))
+            with refused, self.assertLogs("sat_web.api", "ERROR"):
+                self.assertIn(reason, self.start(self.BENCHMARK, status=status)["detail"])
+        self.assertEqual(self.jobs(), [])
+
+
 class ExportJobTests(ApiTestCase):
     BENCHMARK = {"problems": ["n_queens"], "segments": [{"size": "4..6"}], "solvers": ["cdcl", "dpll"]}
 

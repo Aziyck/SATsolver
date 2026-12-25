@@ -349,7 +349,8 @@ def commit_images(repo: Path, issue: int, names: list[str]) -> None:
     paths = [p for p in (f"docs/images/{name}" for name in names) if (repo / p).exists() or _git(repo, "ls-files", "--", p)]
     if not paths:
         return
-    _git(repo, "add", "-A", "--", *paths)
+    # --sparse: a checkout may hide the before and after images, and a plain `git add` refuses hidden paths.
+    _git(repo, "add", "-A", "--sparse", "--", *paths)
     if _git(repo, "status", "--porcelain", "--", *paths):
         _git(repo, "commit", "-q", "-m", f"#{issue}: screenshots", "--", *paths)
 

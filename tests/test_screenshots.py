@@ -548,6 +548,21 @@ class CommitImagesTests(TempRepo):
         script.commit_images(self.repo, 7, ["7-a-before.png", "7-a-after.png"])
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
 
+    def test_images_that_a_sparse_checkout_hides_are_committed(self):
+        script = load()
+        git(self.repo, "sparse-checkout", "set", "--no-cone", "/*", "!/docs/images/*-before.png", "!/docs/images/*-after.png")
+        images = self.repo / "docs" / "images"
+        images.mkdir(parents=True, exist_ok=True)
+        (images / "7-a-before.png").write_bytes(b"1")
+        (images / "7-a-after.png").write_bytes(b"2")
+
+        script.commit_images(self.repo, 7, ["7-a-before.png", "7-a-after.png"])
+
+        self.assertEqual(
+            sorted(git(self.repo, "show", "--name-only", "--format=", "HEAD").splitlines()),
+            ["docs/images/7-a-after.png", "docs/images/7-a-before.png"],
+        )
+
     def test_removed_images_are_committed_as_deleted(self):
         script = load()
         self.add("7-a-before.png", "7-a-after.png")

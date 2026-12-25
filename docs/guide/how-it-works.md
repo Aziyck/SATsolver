@@ -31,7 +31,9 @@ The reader thread does three things:
   the job: the job puts an event on the queue when it has one, and the `get`
   returns at once. After a normal end or a crash, the pipe ends: the reader
   gets the events that are left, and the next `get` raises an error. The
-  reader then waits until the process has exited. The timeout is a second way
+  reader then waits until the process has exited. After a `done` or `error`
+  event, it waits at most 3 s ([Locks and threads](#locks-and-threads)).
+  The timeout is a second way
   to notice the exit: the `get` finds nothing, and the process is no longer
   alive.
 - It gives each event to `JobManager._apply`. This method updates the job
@@ -701,15 +703,19 @@ Several threads in the server use the same `Job` objects:
   `_schedule()` then starts no worker, and the next start shows the job as
   interrupted.
 - One reader thread for each running job, which applies the events of that
-  job.
+  job. A job gets its end time only when its process has ended, and Stop does
+  nothing on a finished job. So the reader terminates a process that still
+  runs `CANCEL_GRACE_SECONDS` (3 s) after a `done` or `error` event. The
+  results are already saved then.
 - One timer thread for each Stop. It ends the process if the process is
   still alive after `CANCEL_GRACE_SECONDS`. It checks the job and the process
   and writes its log line under the lock. It terminates the process after it
   releases the lock.
-  - The reader's join can time out on a worker that hangs on exit. The job
-    then ends while its worker runs. The timer still terminates that worker,
-    but it writes no log line: the log is saved, so a later line would show
-    live but not after a reload.
+  - The reader waits at most 2 s for the process when it can read no more
+    events. A worker can still run after that, for example when its last
+    event was cut off. The job then ends while its worker runs. The timer
+    still terminates that worker, but it writes no log line: the log is
+    saved, so a later line would show live but not after a reload.
   - When the timer thread cannot start (no thread to spare), Stop ends the
     process at once.
   - The timer reads the process sentinel and does not call `is_alive()`. The
@@ -764,10 +770,9 @@ times:
   So the next one never starts before the end time of the one before it. This
   also holds when the user removes the tag or deletes the job in that moment.
   With all slots taken, an untagged job waits for that recorded end too.
-- A worker that hangs on exit would hold back all the others. So the reader
-  thread terminates the worker of a tagged benchmark when it still runs
-  `CANCEL_GRACE_SECONDS` (3 s) after its final event. The results are already
-  saved then.
+- A worker that hangs on exit does not hold back the others for good: the
+  reader thread terminates it, as for every job
+  ([Locks and threads](#locks-and-threads)).
 
 ### Statuses
 

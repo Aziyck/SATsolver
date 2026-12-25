@@ -1017,8 +1017,8 @@ class JobManager:
     def _read_events(self, job: Job, event_queue, process) -> None:
         """Apply the worker's events until its process has ended and the queue is empty.
 
-        A tagged benchmark holds back the next one until then, and Stop does nothing on a finished job.
-        So its worker gets CANCEL_GRACE_SECONDS to exit after the final event.
+        The job gets its end time only then, a tagged benchmark holds back the next one until then, and Stop
+        does nothing on a finished job. So the worker gets CANCEL_GRACE_SECONDS to exit after the final event.
         """
 
         draining = False
@@ -1045,7 +1045,7 @@ class JobManager:
             except OSError:  # also an event that was cut off
                 return
             self._apply(job, event)  # outside the try: an OSError from a write is not a closed queue
-            if exit_by is None and job is self._tagged and job.status in FINISHED:
+            if exit_by is None and job.status in FINISHED:
                 exit_by = time.monotonic() + CANCEL_GRACE_SECONDS
 
     def _end_hanging_worker(self, job: Job, process) -> None:

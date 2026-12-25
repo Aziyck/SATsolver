@@ -6,6 +6,7 @@ max_parallel_jobs=0 a submitted job stays queued, and the tests put it into the
 status they need and call the same methods the reader thread calls.
 """
 
+import _thread
 import csv
 import dataclasses
 import io
@@ -1194,6 +1195,132 @@ class GroupTests(ManagerCase):
         self.assertEqual([job.id for job in self.manager.submit_group("b", self.STARTS)], [2, 3, 4])
 
 
+class RerunTagTests(ManagerCase):
+    """A Rerun moves the tag to the new benchmark (plan tagged-benchmarks, requirements 18 and 19)."""
+
+    REQUEST = {"problems": ["n_queens"], "interpreter": "python"}
+
+    def benchmarks(self, *statuses, tag="a"):
+        jobs = [self.manager.submit("benchmark", self.REQUEST, f"t{place}", tag=tag) for place in range(len(statuses))]
+        for job, status in zip(jobs, statuses):
+            job.status = status
+        return jobs
+
+    def rerun(self, job):
+        return self.manager.submit("benchmark", self.REQUEST, job.title, tag=job.tag, rerun_of=job)
+
+    def rerun_group(self, jobs, tag="a"):
+        return self.manager.submit_group(tag, [(self.REQUEST, job.title) for job in jobs], rerun_of=jobs)
+
+    def tags(self):
+        """The tag of each job by number, checked to be the same in memory and in the database."""
+
+        stored = {job["id"]: job["tag"] for job in self.manager.store.load_jobs()}
+        self.assertEqual({job.id: job.tag for job in self.manager.jobs.values()}, stored)
+        return stored
+
+    def no_tag_for(self, job_id):
+        """The database refuses to change the tag of this record, whatever statement does it."""
+
+        self.manager.store._db.execute(
+            f"CREATE TEMP TRIGGER fixed_tag BEFORE UPDATE OF tag ON jobs WHEN NEW.id = {job_id} BEGIN SELECT RAISE(ABORT, 'fixed tag'); END"
+        )
+
+    def before_the_first_record(self, change, job):
+        """Run change(job) once, after the request is read and before the new benchmark is saved."""
+
+        insert, changes = self.manager.store.insert_job, [change]
+
+        def call(values):
+            if changes:
+                changes.pop()(job)
+            return insert(values)
+
+        return mock.patch.object(self.manager.store, "insert_job", side_effect=call)
+
+    def test_a_rerun_moves_the_tag_to_the_new_benchmark(self):
+        [old, other] = self.benchmarks("done", "done")
+        rev = old.rev
+
+        new = self.rerun(old)
+
+        self.assertEqual(self.tags(), {old.id: None, other.id: "a", new.id: "a"})
+        self.assertGreater(old.rev, rev)  # published, so open pages show it
+
+    def test_the_tag_moves_in_one_transaction(self):
+        # Whichever of the two records the database refuses, neither changes and no new job is left.
+        [old] = self.benchmarks("failed")
+        for refused in (old.id, old.id + 1):
+            self.no_tag_for(refused)
+            for start in (lambda: self.rerun(old), lambda: self.rerun_group([old])):
+                with self.assertRaisesRegex(sqlite3.Error, "fixed tag"):
+                    start()
+                self.assertEqual(self.tags(), {old.id: "a"})
+                self.manager.store._db.execute("DELETE FROM sqlite_sequence")  # the next try takes the same number
+            self.manager.store._db.execute("DROP TRIGGER fixed_tag")
+
+    def test_a_rerun_that_cannot_be_saved_leaves_the_tag(self):
+        [old] = self.benchmarks("done")
+        with mock.patch.object(self.manager.store, "insert_job", side_effect=sqlite3.OperationalError("database or disk is full")):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                self.rerun(old)
+
+        self.assertEqual(self.tags(), {old.id: "a"})
+
+    def test_a_rerun_of_an_untagged_benchmark_moves_nothing(self):
+        [untagged] = self.benchmarks("done", tag=None)
+        self.assertIsNone(self.rerun(untagged).tag)
+        self.tags()
+
+    def test_a_rerun_whose_benchmark_lost_its_tag_meanwhile_leaves_nothing(self):
+        # As when Rerun is pressed twice: a copy without the tag would run beside the one with it.
+        for change in (lambda job: self.manager.set_tag(job.id, "b"), lambda job: self.manager.set_tag(job.id, None), lambda job: self.manager.delete(job.id)):
+            [old] = self.benchmarks("done")
+            before = list(self.manager.jobs)
+            with self.before_the_first_record(change, old), self.assertRaisesRegex(ParamError, "changed meanwhile"):
+                self.rerun(old)
+            self.assertLessEqual(set(self.manager.jobs), set(before))
+            self.tags()
+
+    def test_a_group_rerun_moves_every_tag_in_the_order_of_the_jobs(self):
+        jobs = self.benchmarks("failed", "done", "cancelled", "interrupted")
+
+        unfinished = self.manager.unfinished("a")
+        new = self.rerun_group(unfinished)
+
+        self.assertEqual([job.id for job in unfinished], [1, 3, 4])
+        self.assertEqual([(job.id, job.title) for job in new], [(5, "t0"), (6, "t2"), (7, "t3")])
+        self.assertEqual(self.tags(), {1: None, 2: "a", 3: None, 4: None, 5: "a", 6: "a", 7: "a"})
+        self.assertEqual(jobs[1].status, "done")
+
+    def test_only_the_unfinished_benchmarks_of_the_tag_are_rerun(self):
+        self.benchmarks("queued", "running", "done")
+        self.benchmarks("failed", tag="b")
+        self.benchmarks("failed", tag=None)
+
+        self.assertEqual(self.manager.unfinished("a"), [])
+
+    def test_a_benchmark_that_is_still_being_stopped_is_not_left_out_silently(self):
+        # Review of #611: Rerun unfinished right after Stop all left out the one that was running.
+        self.benchmarks("failed", "cancelling", "cancelled")
+
+        with self.assertRaisesRegex(ParamError, "J2 is still being stopped"):
+            self.manager.unfinished("a")
+
+    def test_a_group_rerun_whose_benchmarks_changed_meanwhile_leaves_nothing(self):
+        # As when Rerun unfinished is pressed twice: the second call would make copies without a tag.
+        for change in (lambda job: self.manager.set_tag(job.id, None), lambda job: self.manager.delete(job.id)):
+            first, second = jobs = self.benchmarks("failed", "failed")
+            before = len(self.manager.jobs)
+            with self.before_the_first_record(change, second), self.assertRaises(ParamError) as refused:
+                self.rerun_group(jobs)
+            self.assertEqual(list(refused.exception.errors), ["tag"])
+            self.assertEqual(first.tag, "a")
+            self.assertLessEqual(len(self.manager.jobs), before)
+            self.assertEqual(len(self.tags()), len(self.manager.jobs))
+            self.manager.set_tag(first.id, None)
+
+
 class TagQueueTests(ManagerCase):
     """At most one tagged benchmark at a time, by job number (plan tagged-benchmarks, 6 to 8; ADR 0020)."""
 
@@ -1328,6 +1455,65 @@ class TagQueueTests(ManagerCase):
 
         self.assert_statuses(restarted.jobs.values(), "interrupted", "running")
         self.assertEqual(job.status, "running")
+
+    def test_stop_all_starts_no_waiting_benchmark_of_the_tag(self):
+        # At the worst moment, just after each benchmark is stopped, the worker of the running one ends and the queue goes on.
+        jobs = self.queue("a", "a", "b", "a", None)
+        cancel, ended = self.manager.cancel, []
+
+        def cancel_and_end(job_id):
+            job = cancel(job_id)
+            if not ended:
+                # A real thread: threading.Thread is a mock here, and _finalize must wait for the lock as the reader does.
+                ended.append(True)
+                _thread.start_new_thread(end, ())
+                over.wait(0.5)
+            return job
+
+        def end():
+            self.manager._finalize(jobs[0], 0)
+            over.set()
+
+        over = threading.Event()
+        with mock.patch.object(self.manager, "cancel", side_effect=cancel_and_end):
+            stopped = self.manager.stop_group("a")
+        self.assertTrue(over.wait(10))
+
+        self.assertEqual([job.id for job in stopped], [jobs[0].id, jobs[1].id, jobs[3].id])
+        self.assert_statuses(jobs, "cancelled", "cancelled", "running", "cancelled", "running")
+        self.assertEqual([jobs[1].started_at, jobs[3].started_at], [None, None])
+
+    def test_stop_all_leaves_the_finished_benchmarks_alone(self):
+        jobs = self.queue("a", "a", "a")
+        jobs[0].terminal_seen = True
+        self.manager._finalize(jobs[0], 0)
+
+        self.assertEqual(self.manager.stop_group("a"), jobs[1:])
+        self.assert_statuses(jobs, "done", "cancelling", "cancelled")
+        self.assertEqual(self.manager.stop_group("a"), [jobs[1]])  # pressed again: it is still being stopped
+        self.assertEqual(self.manager.stop_group("no such tag"), [])
+
+    def test_a_server_that_dies_during_stop_all_leaves_the_rest_interrupted(self):
+        class Died(BaseException):
+            pass
+
+        jobs = self.queue("a", "a", "a", "a")
+        update = self.manager.store.update_job
+
+        def die_at_the_third(job_id, **values):
+            if job_id == jobs[2].id:
+                raise Died
+            update(job_id, **values)
+
+        with mock.patch.object(self.manager.store, "update_job", side_effect=die_at_the_third), self.assertRaises(Died):
+            self.manager.stop_group("a")
+
+        restarted = self.new_manager(max_parallel_jobs=4)
+        self.addCleanup(restarted.store.close)
+        restarted.context = mock.Mock()
+        restarted._schedule()
+        self.assert_statuses(restarted.jobs.values(), "interrupted", "cancelled", "interrupted", "interrupted")
+        self.assertEqual([job.tag for job in restarted.jobs.values()], ["a"] * 4)
 
 
 def send_done_and_hang(kind, request, workdir, event_queue, *_):

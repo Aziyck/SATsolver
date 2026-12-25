@@ -298,6 +298,7 @@ channel("cache-read", "buffer", ["cache", "l"], ["page", "l"], { label: "read", 
 
 channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
 // The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
+// Not drawn: Stop of a tag group (JobManager.stop_group) calls cancel on the endpoint pool, under one hold of the lock.
 channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4, labelDy: -5 });
 channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6, labelDy: 5 });
 // Drawn for the usual case. The reader also ends a job whose events it cannot record (_reader) and one that hangs after
@@ -307,7 +308,7 @@ channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });
 
 // Every server thread that reads or changes jobs takes JobManager.lock first
-// (sat_web/manager.py: cancel on the event loop, submit, submit_group, delete and set_tag
+// (sat_web/manager.py: cancel on the event loop, submit, submit_group, stop_group, delete and set_tag
 // on the endpoint pool, _apply on the reader thread, force_stop on the Stop timer, _retry_start on the start retry timer).
 channel("lock-loop", "lock", ["event-loop", "l"], ["lock", "l"], { offset: 12 });
 channel("lock-pool", "lock", ["endpoint-pool", "l"], ["lock", "l"], { offset: 18 });

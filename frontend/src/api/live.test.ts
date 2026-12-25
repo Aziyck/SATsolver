@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver, type QueryCacheNotifyEvent } from "@tanstac
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyEvents, startLiveConnection, useLive, watchQueryCache } from "./live";
 import { api } from "./client";
-import { rowsOptions } from "./queries";
+import { jobOptions, rowsOptions } from "./queries";
 import type { ServerMessage } from "./types";
 import { exportJobDetail } from "./wireSamples";
 import type { BenchmarkRow, JobDetail, JobSummary, RunEnvironment, SolveResult } from "./types";
@@ -132,6 +132,28 @@ describe("live events", () => {
     const job = client.getQueryData<JobDetail>(["job", 1])!;
     expect(job.status).toBe("done");
     expect(job.result).toEqual(RESULT);
+  });
+
+  it("keeps the event's result, environment and instance when a refetch replies with older ones", async () => {
+    const client = watchedClient();
+    const older = detail({ result: { status: "UNKNOWN" } as SolveResult, environment: { ...ENVIRONMENT, os: "old" }, instance: { name: "old" } as unknown as SolveJob["instance"] });
+    client.setQueryData(["job", 1], older);
+    const reply = deferred<JobDetail>();
+    const fetched = client.fetchQuery({ queryKey: ["job", 1], queryFn: () => reply.promise });
+
+    const instance = { name: "new" } as unknown as NonNullable<SolveJob["instance"]>;
+    applyEvents(
+      [
+        { type: "result", job_id: 1, result: RESULT },
+        { type: "environment", job_id: 1, environment: ENVIRONMENT },
+        { type: "instance", job_id: 1, instance },
+      ],
+      client,
+    );
+    reply.resolve(older);
+    await fetched;
+
+    expect(client.getQueryData<JobDetail>(["job", 1])).toMatchObject({ result: RESULT, environment: ENVIRONMENT, instance });
   });
 
   it("puts an export's live result on its open page", () => {
@@ -418,6 +440,81 @@ describe("live connection", () => {
 
     expect(cachedRows(client)).toEqual([0]);
     stop();
+  });
+
+  // The WebSocket connects while the page's first fetch runs: what the server stored between the
+  // read and the hello came neither with the reply nor as an event (#625).
+  const helloDuringFirstRows = async (job: Partial<JobSummary>, ...replies: RowsReply[]) => {
+    const client = new QueryClient();
+    const stop = startLiveConnection(client);
+    const first = deferred<RowsReply>();
+    const load = vi.spyOn(api, "rows").mockReturnValueOnce(first.promise);
+    replies.slice(1).forEach((reply) => load.mockResolvedValueOnce(reply));
+    const leave = new QueryObserver(client, rowsOptions(7)).subscribe(() => {});
+
+    FakeSocket.opened[0].send({ type: "hello", version: "", jobs: [summary({ id: 7, kind: "benchmark", ...job })] });
+    expect(load).toHaveBeenCalledTimes(1); // the first fetch goes on: a big benchmark must not load twice
+    first.resolve(replies[0]);
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    leave();
+    stop();
+    return { rows: cachedRows(client), requests: load.mock.calls.length };
+  };
+
+  it("fetches the rows once more when the connection opened during their first fetch", async () => {
+    expect(await helloDuringFirstRows({ status: "running", row_count: 2 }, rowsReply(0), rowsReply(0, 1))).toEqual({ rows: [0, 1], requests: 2 });
+  });
+
+  it("does not trust the row count of a running benchmark, whose rows arrive out of order", async () => {
+    // Rows 0 and 1 were stored at the hello. The reply missed row 1 and has row 2, stored later.
+    expect(await helloDuringFirstRows({ status: "running", row_count: 2 }, rowsReply(0, 2), rowsReply(0, 1, 2))).toEqual({ rows: [0, 1, 2], requests: 2 });
+  });
+
+  it("fetches the rows of a finished benchmark once more only when some are missing", async () => {
+    expect(await helloDuringFirstRows({ status: "done", row_count: 2 }, rowsReply(0), rowsReply(0, 1))).toEqual({ rows: [0, 1], requests: 2 });
+    FakeSocket.opened = [];
+    vi.restoreAllMocks();
+    expect(await helloDuringFirstRows({ status: "done", row_count: 2 }, rowsReply(0, 1))).toEqual({ rows: [0, 1], requests: 1 });
+  });
+
+  it("fetches a job once more when the connection opened during its first fetch", async () => {
+    const client = new QueryClient();
+    const stop = startLiveConnection(client);
+    const first = deferred<JobDetail>();
+    const load = vi
+      .spyOn(api, "job")
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(detail({ rev: 2, status: "done", result: RESULT }));
+    const leave = new QueryObserver(client, jobOptions(1)).subscribe(() => {});
+
+    // The job finished after the read. The server can count up `rev` a moment later than the status.
+    FakeSocket.opened[0].send({ type: "hello", version: "", jobs: [summary({ rev: 2, status: "done" })] });
+    first.resolve(detail({ rev: 2, status: "running" }));
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(client.getQueryData<JobDetail>(["job", 1])).toMatchObject({ status: "done", result: RESULT });
+    expect(load).toHaveBeenCalledTimes(2);
+    leave();
+    stop();
+  });
+
+  it("fetches a finished job once more only when the reply is older than the job list", async () => {
+    for (const [rev, requests] of [[4, 1], [3, 2]]) {
+      const client = new QueryClient();
+      const stop = startLiveConnection(client);
+      const finished = (value: number) => detail({ rev: value, status: "done", finished_at: "t", result: RESULT });
+      const first = deferred<JobDetail>();
+      const load = vi.spyOn(api, "job").mockReset().mockReturnValueOnce(first.promise).mockResolvedValueOnce(finished(4));
+      const leave = new QueryObserver(client, jobOptions(1)).subscribe(() => {});
+
+      FakeSocket.opened.at(-1)!.send({ type: "hello", version: "", jobs: [summary({ rev: 4, status: "done", finished_at: "t" })] });
+      first.resolve(finished(rev));
+      await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+
+      expect(load).toHaveBeenCalledTimes(requests);
+      leave();
+      stop();
+    }
   });
 
   it("loads the server's job list again after a resync, which may have dropped a numbering restart", () => {

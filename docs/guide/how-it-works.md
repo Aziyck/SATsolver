@@ -31,7 +31,9 @@ The reader thread does three things:
   the job: the job puts an event on the queue when it has one, and the `get`
   returns at once. After a normal end or a crash, the pipe ends: the reader
   gets the events that are left, and the next `get` raises an error. The
-  reader then waits until the process has exited. The timeout is a second way
+  reader then waits until the process has exited. After a `done` or `error`
+  event, it waits at most 3 s ([Locks and threads](#locks-and-threads)).
+  The timeout is a second way
   to notice the exit: the `get` finds nothing, and the process is no longer
   alive.
 - It gives each event to `JobManager._apply`. This method updates the job
@@ -701,15 +703,19 @@ Several threads in the server use the same `Job` objects:
   `_schedule()` then starts no worker, and the next start shows the job as
   interrupted.
 - One reader thread for each running job, which applies the events of that
-  job.
+  job. A job gets its end time only when its process has ended, and Stop does
+  nothing on a finished job. So the reader terminates a process that still
+  runs `CANCEL_GRACE_SECONDS` (3 s) after a `done` or `error` event. The
+  results are already saved then.
 - One timer thread for each Stop. It ends the process if the process is
   still alive after `CANCEL_GRACE_SECONDS`. It checks the job and the process
   and writes its log line under the lock. It terminates the process after it
   releases the lock.
-  - The reader's join can time out on a worker that hangs on exit. The job
-    then ends while its worker runs. The timer still terminates that worker,
-    but it writes no log line: the log is saved, so a later line would show
-    live but not after a reload.
+  - The reader waits at most 2 s for the process when it can read no more
+    events. A worker can still run after that, for example when its last
+    event was cut off. The job then ends while its worker runs. The timer
+    still terminates that worker, but it writes no log line: the log is
+    saved, so a later line would show live but not after a reload.
   - When the timer thread cannot start (no thread to spare), Stop ends the
     process at once.
   - The timer reads the process sentinel and does not call `is_alive()`. The
@@ -764,10 +770,9 @@ times:
   So the next one never starts before the end time of the one before it. This
   also holds when the user removes the tag or deletes the job in that moment.
   With all slots taken, an untagged job waits for that recorded end too.
-- A worker that hangs on exit would hold back all the others. So the reader
-  thread terminates the worker of a tagged benchmark when it still runs
-  `CANCEL_GRACE_SECONDS` (3 s) after its final event. The results are already
-  saved then.
+- A worker that hangs on exit does not hold back the others for good: the
+  reader thread terminates it, as for every job
+  ([Locks and threads](#locks-and-threads)).
 
 ### Statuses
 
@@ -1037,7 +1042,8 @@ The job process never talks to the browser. The events go this way:
    The environment is not part of the summary, but the manager publishes it
    as its own `environment` event. A page that opened while the job was
    queued fetched the detail before the job process reported the
-   environment. That page never fetches the detail again.
+   environment. While its WebSocket stays connected, that page does not
+   fetch the detail again.
 
    The CNF features that a job sends go to the `cnf_features` table, one
    entry for each formula. A job sends them in a `cnf_features` event, or as
@@ -1107,8 +1113,11 @@ Two mechanisms make the result correct in any order:
   So while a fetch of a job or its rows is in flight, `live.ts` also stashes
   the incoming `environment`, `instance`, `result` and `row` events for that
   job. It merges them into the reply when the reply arrives. Nothing is
-  delayed: this happens in the browser, only during the fetch. The merge
-  uses the row index, so a row that arrives twice is stored once.
+  delayed: this happens in the browser, only during the fetch. An
+  event's environment, instance or result wins over the one in the reply. If
+  the reply is newer, the event of its change is still to come. If the
+  connection was lost meanwhile, the next `hello` fetches the job again. For rows, the
+  merge uses the row index, so a row that arrives twice is stored once.
 
   The React Query cache decides when to stash and when to merge
   ([ADR 0026](../adr/0026-the-query-cache-owns-the-in-flight-event-stash.md)).
@@ -1119,6 +1128,18 @@ Two mechanisms make the result correct in any order:
   with an empty stash, also when React Query retries. So a failed or
   cancelled request leaves nothing for the next reply. The stash belongs to one query in the cache, so it goes when a
   delete or a numbering restart removes that query.
+
+  The stash holds only what arrives after the WebSocket has connected. On a
+  page that has just opened, the first fetch can start before that. A change
+  between the read and the connection then comes neither with the reply nor
+  as an event. React Query does not restart a first fetch, so the `hello`
+  marks the stash of each request in flight. When the reply of a marked
+  request arrives, `watchQueryCache()` fetches the job or the rows once more
+  when something can be missing. While the job is active, that is always the
+  case: log lines and some events come without a new `rev`, and a row stored
+  later can hide a missing one from the count. For a finished job, the reply
+  must have the newest `rev`. For finished rows, the list must have
+  `row_count` rows.
 
   `fetchQuery()` and `ensureQueryData()` return the raw reply; only the
   cache holds the merged one. Read a job or its rows with `useQuery` or

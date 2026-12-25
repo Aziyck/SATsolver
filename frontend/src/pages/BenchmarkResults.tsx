@@ -66,7 +66,6 @@ import { interpreterOf } from "../lib/interpreter";
 import { CASE_X, defaultAxes, filterRows, runNumbers, sortByNumber, sortRows, statusCounts, suspiciousRows, formatMetric, TIME_METRIC, varyingParams, type Aggregate, type RepeatPlan, type SortKey } from "../lib/stats";
 import { isActive, JobStatusBadge, RunStatusBadge } from "../lib/status";
 import { usePersistentState } from "../lib/storage";
-import { DRAFT_KEY } from "./BenchmarkBuilder";
 
 // Module level: React Query reruns a combine whose reference is stable only when a result
 // changes, and shares the structure of its output, so `rows` below is rebuilt only then.
@@ -174,13 +173,9 @@ export default function BenchmarkResults() {
       notifications.show({ color: "red", title: `Could not copy ${job.label}`, message: error instanceof Error ? error.message : String(error) });
       return;
     }
-    try {
-      const copy = { ...draftForCopy(catalog, request, `${job.title} (copy)`), tag: job.tag ?? undefined };
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(copy));
-    } catch {
-      // ignore storage errors
-    }
-    navigate("/benchmarks/new", { state: { interpreter: interpreterOf(job) } });
+    // The copy goes in the navigation state: the storage can refuse a large one, and an older draft would show (#842).
+    const copy = { ...draftForCopy(catalog, request, `${job.title} (copy)`), tag: job.tag ?? undefined };
+    navigate("/benchmarks/new", { state: { copy, interpreter: interpreterOf(job) } });
   };
 
   return (

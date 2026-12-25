@@ -81,12 +81,14 @@ export default function BenchmarkBuilder() {
     [catalog, setDraft],
   );
   useEffect(() => {
-    const imported = (location.state as { imported?: ImportedBenchmark } | null)?.imported;
+    const { imported, copy } = (location.state ?? {}) as { imported?: ImportedBenchmark; copy?: BenchmarkDraft };
+    // "Edit as new" replaces the form without a question.
+    if (copy) setDraft(copy);
     if (imported && isEmptyDraft(catalog, draft)) openImport(imported);
     if (location.state) navigate(location.pathname, { replace: true, state: null });
-    // Only a new navigation state opens an import: an edit of the draft must not run this again.
+    // Only a new navigation state opens an import or a copy: an edit of the draft must not run this again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- draft is read once, when the import arrives
-  }, [location.state, location.pathname, navigate, catalog, openImport]);
+  }, [location.state, location.pathname, navigate, catalog, openImport, setDraft]);
 
   // ?preset=key loads a preset into the draft once.
   useEffect(() => {

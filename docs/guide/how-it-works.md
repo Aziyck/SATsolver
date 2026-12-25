@@ -428,7 +428,7 @@ the GIL costs them nothing: they sleep almost all the time.
 
 | Process | Lives | Its threads besides the main one | What they wait on |
 |---|---|---|---|
-| server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; at most one start retry timer; the pool threads of slow endpoints | the job's event queue; `CANCEL_GRACE_SECONDS`; `START_RETRY_SECONDS`; requests |
+| server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; at most one start retry timer; the pool threads of slow endpoints; one console writer | the job's event queue; `CANCEL_GRACE_SECONDS`; `START_RETRY_SECONDS`; requests; the console |
 | job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop and Skip to pass on |
 | pool worker (`workers` > 1) | one benchmark | `parent-watchdog` | the job process ending |
 | solver child (PyPy jobs, and benchmarks with Measure memory) | one run | `stdin-lifeline` | its stdin reaching its end |
@@ -741,6 +741,18 @@ between any two steps. For example, the reader thread reads the status.
 Then the cancel handler changes the status. Then the reader thread writes
 its new status over that change. The lock is re-entrant (`threading.RLock`),
 because methods that hold it call other methods that take it again.
+
+One more thread, the console writer, uses no `Job` and no lock. It writes the
+log lines of the server's own code (`sat_web`) to the console
+(`console_writer` in `sat_web/api.py`). The other threads only put a line in
+its queue. A console can stop taking output, for example while text is
+selected in a Windows console window. Then only this thread waits. The end of
+the server waits until every line is written.
+
+Two kinds of lines do not go through this thread. Uvicorn writes the
+traceback of an unhandled error in a request on the event loop. A job process
+writes the stderr of a failed solver child itself. Such a line still waits
+for the console, and the event loop or that job waits with it.
 
 The store has a second lock of its own (see [Persistence](#persistence)).
 The manager calls the store while it holds its own lock, but the store never

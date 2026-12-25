@@ -90,6 +90,10 @@ export const api = {
   createJob: (kind: JobKind, body: unknown, title?: string, tag?: string) =>
     post<JobSummary>("/api/jobs", { kind, request: body, title, tag }),
   startGroup: (body: GroupStart) => post<{ jobs: JobSummary[] }>("/api/benchmarks/group", body),
+  /** Cancel the waiting benchmarks of a tag and stop its running one. */
+  stopGroup: (tag: string) => post<{ jobs: JobSummary[] }>("/api/benchmarks/group/stop", { tag }),
+  /** Rerun the failed, cancelled and interrupted benchmarks of a tag. */
+  rerunGroup: (tag: string) => post<{ jobs: JobSummary[] }>("/api/benchmarks/group/rerun", { tag }),
   /** Set the tag of a finished benchmark, or remove it with null. */
   setTag: (id: number, tag: string | null) => request<JobSummary>(`/api/jobs/${id}`, { method: "PATCH", body: JSON.stringify({ tag }) }),
   cancel: (id: number) => post<JobSummary>(`/api/jobs/${id}/cancel`),

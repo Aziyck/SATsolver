@@ -435,12 +435,22 @@ At most one benchmark with a tag runs at a time. Another tagged one waits,
 and its page says so. Benchmarks without a tag and other jobs do not wait for
 it. The builder's **Tag** field gives one benchmark a tag, and **Run selected**
 starts several [presets](#start-from-a-preset) or
-[imported benchmarks](#import-manifest) with one tag. For now, only the
-API can [stop](api.md#post-apibenchmarksgroupstop---200) such a group, and
-[rerun](api.md#post-apibenchmarksgrouprerun---201) its unfinished benchmarks.
+[imported benchmarks](#import-manifest) with one tag.
 
-The page shows the tag of a queued or running benchmark, and you cannot change
-it until the benchmark ends.
+"Your benchmarks" on the Benchmarks page has one section for each tag, and one
+for the benchmarks without a tag. A tag's section shows how many of its
+benchmarks are done, such as "3 of 8 done". Its buttons act on the whole
+group:
+
+- **Stop all** cancels every waiting benchmark of the tag and stops the running
+  one.
+- **Rerun unfinished** runs again each failed, cancelled or interrupted
+  benchmark of the tag, as **Rerun** does. When the server refuses one, none
+  starts, and the section shows the message.
+- **Export** is not available yet.
+
+The results page shows the tag of a queued or running benchmark, and you cannot
+change it until the benchmark ends.
 
 ### Results
 

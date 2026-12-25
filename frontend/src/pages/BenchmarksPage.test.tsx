@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLive } from "../api/live";
-import type { Catalog, JobSummary } from "../api/types";
+import type { Catalog, JobStatus, JobSummary } from "../api/types";
 import { manifestImport } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
 import { renderWithApp } from "../test/render";
@@ -354,5 +354,100 @@ describe("Run selected from a manifest", () => {
     fireEvent.click(box("Select J8"));
     pickFile('{"format_version": 1, "benchmarks": []}');
     await waitFor(() => expect(box("Select J8").checked).toBe(false));
+  });
+});
+
+describe("Your benchmarks by tag", () => {
+  const bench = (id: number, tag: string | null, status: JobStatus, kind: JobSummary["kind"] = "benchmark") =>
+    ({ id, rev: 1, tag, status, kind, label: `J${id}`, title: `Bench ${id}`, problems: [], progress: {}, row_count: 0, elapsed: null, result_status: null, interpreter: null, created_at: "2026-12-25T10:00:00" }) as unknown as JobSummary;
+  const hold = (...list: JobSummary[]) => useLive.setState({ jobs: Object.fromEntries(list.map((job) => [job.id, job])) });
+  const section = (name: string) => within(screen.getByRole("region", { name }));
+  const button = (tag: string, name: string) => section(tag).getByRole("button", { name }) as HTMLButtonElement;
+
+  beforeEach(() => useLive.setState({ loaded: true, connected: true }));
+  afterEach(() => useLive.setState({ jobs: {}, loaded: false, connected: false, deleted: {} }));
+
+  it("has one section per tag with its progress, and a section for the untagged ones", () => {
+    hold(bench(1, "enc", "done"), bench(2, "enc", "failed"), bench(3, "graphs", "running"), bench(4, null, "done"), bench(5, "enc", "done", "export"));
+    renderPage();
+    expect(section("enc").getByText("1 of 2 done")).toBeTruthy();
+    expect(section("enc").getByRole("button", { name: "Open J2" })).toBeTruthy();
+    expect(section("graphs").getByText("0 of 1 done")).toBeTruthy();
+    expect(section("Without a tag").getByRole("button", { name: "Open J4" })).toBeTruthy();
+    expect(section("Without a tag").queryByRole("button", { name: "Stop all" })).toBeNull();
+    // Export is wired in TAG-10.
+    expect(button("enc", "Export").disabled).toBe(true);
+    expect([button("enc", "Stop all").disabled, button("enc", "Rerun unfinished").disabled]).toEqual([true, false]);
+    expect([button("graphs", "Stop all").disabled, button("graphs", "Rerun unfinished").disabled]).toEqual([false, true]);
+  });
+
+  it("gives no heading to the untagged ones when no benchmark has a tag", () => {
+    hold(bench(1, null, "done"));
+    renderPage();
+    expect(screen.queryByText("Without a tag")).toBeNull();
+    expect(screen.getByRole("button", { name: "Open J1" })).toBeTruthy();
+  });
+
+  it("follows a deleted benchmark out of its group", () => {
+    hold(bench(1, "enc", "done"), bench(2, "enc", "failed"));
+    renderPage();
+    act(() => useLive.getState().removeJob(2));
+    expect(section("enc").getByText("1 of 1 done")).toBeTruthy();
+  });
+
+  it.each([
+    ["Stop all", "running", "/api/benchmarks/group/stop", "cancelled"],
+    ["Rerun unfinished", "failed", "/api/benchmarks/group/rerun", "queued"],
+  ] as const)("%s posts the tag and takes the jobs of the reply", async (name, status, url, after) => {
+    hold(bench(1, "enc", status));
+    const calls = stubServer({ status: 200, body: { jobs: [{ ...bench(after === "queued" ? 2 : 1, "enc", after), rev: 2 }] } });
+    renderPage();
+    fireEvent.click(button("enc", name));
+    await waitFor(() => expect(Object.values(useLive.getState().jobs).some((job) => job.status === after)).toBe(true));
+    expect(calls.map((call) => [call.method, call.url, JSON.parse(call.body as string)])).toEqual([["POST", url, { tag: "enc" }]]);
+  });
+
+  it("shows the message of a refused rerun in its section", async () => {
+    hold(bench(1, "enc", "failed"), bench(2, "graphs", "failed"));
+    stubServer({ status: 422, body: { message: "J1.solvers: unknown solver", errors: { "J1.solvers": "unknown solver" } } });
+    renderPage();
+    fireEvent.click(button("enc", "Rerun unfinished"));
+    expect((await section("enc").findByRole("alert")).textContent).toContain("J1.solvers: unknown solver");
+    expect(section("graphs").queryByRole("alert")).toBeNull();
+  });
+
+  it("moves the tag off the old benchmarks after a rerun while the live connection is down", async () => {
+    useLive.setState({ connected: false });
+    hold(bench(1, "enc", "failed"));
+    const rerun = bench(2, "enc", "queued");
+    vi.stubGlobal("fetch", async (url: string) =>
+      new Response(JSON.stringify({ jobs: url === "/api/jobs" ? [{ ...bench(1, null, "failed"), rev: 2 }, rerun] : [rerun] }), { status: 200 }),
+    );
+    renderPage();
+    fireEvent.click(button("enc", "Rerun unfinished"));
+    await waitFor(() => expect(useLive.getState().jobs[1].tag).toBeNull());
+    expect(section("enc").getByText("0 of 1 done")).toBeTruthy();
+  });
+
+  it("offers neither action while a benchmark of the tag is stopping and none waits or runs", () => {
+    hold(bench(1, "enc", "cancelling"), bench(2, "enc", "cancelled"));
+    renderPage();
+    expect([button("enc", "Stop all").disabled, button("enc", "Rerun unfinished").disabled]).toEqual([true, true]);
+  });
+
+  it("allows one action at a time, so no reply is lost", async () => {
+    hold(bench(1, "enc", "running"), bench(2, "enc", "failed"));
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    renderPage();
+    fireEvent.click(button("enc", "Rerun unfinished"));
+    await waitFor(() => expect(button("enc", "Stop all").disabled).toBe(true));
+  });
+
+  it("does not say that an action failed when the connection was cut", async () => {
+    hold(bench(1, "enc", "failed"));
+    vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("cut")));
+    renderPage();
+    fireEvent.click(button("enc", "Rerun unfinished"));
+    expect((await section("enc").findByRole("alert")).textContent).toContain("may have happened");
   });
 });

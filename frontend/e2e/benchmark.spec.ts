@@ -289,3 +289,27 @@ test("a click on a preset label ticks its presets, and Run selected starts them 
   // Stop them: these presets take long, and the tests after this one use the same server.
   await page.request.post("/api/benchmarks/group/stop", { data: { tag: "graphs" } });
 });
+
+test("Stop all cancels the running and the waiting benchmark of a tag", async ({ page }, testInfo) => {
+  // One server for every test and repeat: a tag of its own keeps the counts exact.
+  const tag = `e2e stop ${testInfo.repeatEachIndex}-${testInfo.retry}`;
+  // 3-Queens has no solution, so WalkSAT runs until somebody stops it.
+  const request = {
+    problems: ["n_queens"],
+    segments: [{ size: "3" }],
+    solvers: [{ solver: "walksat", options: { max_tries: 1_000_000, max_flips: 1_000_000_000 } }],
+    timeout: null,
+  };
+  const benchmarks = ["First", "Second"].map((title) => ({ title, request }));
+  const created = await page.request.post("/api/benchmarks/group", { data: { tag, interpreter: "python", workers: 1, benchmarks } });
+  expect(created.ok()).toBe(true);
+
+  await page.goto("/benchmarks");
+  const section = page.getByRole("region", { name: tag, exact: true });
+  await expect(section.getByText("Running", { exact: true })).toBeVisible();
+  await expect(section.getByText("Queued", { exact: true })).toBeVisible();
+  await section.getByRole("button", { name: "Stop all" }).click();
+  await expect(section.getByText("Cancelled", { exact: true })).toHaveCount(2);
+  await expect(section.getByText("0 of 2 done")).toBeVisible();
+  await expect(section.getByRole("button", { name: "Stop all" })).toBeDisabled();
+});

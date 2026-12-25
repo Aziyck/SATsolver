@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import time
 
-from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, search_starts, stop_requested
 from solvers.formula import (
     DebugLog,
     array_numbering,
@@ -142,6 +142,7 @@ def dpll(
     lengths = [len(clause) for clause in formula]
     true_count = [0] * len(formula)
     false_count = [0] * len(formula)
+    search_starts()
 
     # The trail lists assigned literals in order. Literals before qhead have
     # had their effect on the clause counters applied.

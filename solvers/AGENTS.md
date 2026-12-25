@@ -22,6 +22,9 @@ Solvers know nothing about problems, files or the web. They take
   per-step debug guards (each flip in `walksat()`, each decision and conflict
   in `cdcl()`) check `log_mode` and `log_debug.emitted` first on purpose, to
   skip building the message on every step.
+- A solver calls `search_starts()` (`sat_core/runtime.py`) once, between the
+  setup and the search: `run_solver` keeps the garbage collector off until
+  then ([why](../docs/guide/performance.md#the-garbage-collector-and-big-formulas)).
 - Every solver is in `tests/test_solver_agreement.py`: complete solvers must
   agree with brute force; incomplete ones must find every model and never
   claim one for an UNSAT formula (give them a small budget there).

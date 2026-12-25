@@ -25,7 +25,7 @@ ALLOWED = {
     "engine": {"engine", "problems", "solvers", "base"},
     "web": {"web", "engine", "problems", "base"},
 }
-# Solvers use one base module only, for events and cancellation.
+# Solvers use one base module only, for events, cancellation and the end of their setup.
 SOLVERS_BASE_MODULES = {"sat_core.runtime"}
 
 

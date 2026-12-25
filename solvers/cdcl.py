@@ -18,7 +18,7 @@ import gc
 import sys
 import time
 
-from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, search_starts, stop_requested
 from solvers.formula import (
     DebugLog,
     array_numbering,
@@ -607,6 +607,7 @@ def cdcl(
     # The setup loop was the last reader. A two-literal clause lives on only as
     # partner entries in binary_watches, so its list can go now (#545).
     del normalised
+    search_starts()
 
     def propagate():
         """

@@ -289,13 +289,14 @@ Put the algorithm in `solvers/<name>.py`. Follow the shape of the existing
 solvers:
 
 ```python
-from sat_core.runtime import EVENT_LOG, cancellation_status, emit, stop_requested
+from sat_core.runtime import EVENT_LOG, cancellation_status, emit, search_starts, stop_requested
 
 
 def my_solver(clauses, *, return_stats=False, event_callback=None, cancel_token=None, options=None):
     options = options or {}
     stats = {"status": None, "decisions": 0}
-    ...
+    ...                                          # the setup: copy the formula
+    search_starts()
     for step in ...:
         if stop_requested(cancel_token):          # cancel, skip or timeout
             stats["status"] = cancellation_status(cancel_token)
@@ -369,6 +370,12 @@ register_solver(
 no longer reads `clauses`; only CDCL uses it, and a runner that does not may
 ignore it, as `_run_my_solver` does.
 
+`run_solver()` turns Python's garbage collector off before it calls the
+runner. Call `search_starts()` (`sat_core/runtime.py`) in the solver once its
+copy of the formula is built and before the search starts. It turns the
+collector on again. A solver that does not call it runs without the collector
+to its end ([why](performance.md#the-garbage-collector-and-big-formulas)).
+
 `run_solver()` wraps the runner: it applies the time limit, turns exceptions
 into `ERROR` results, fills in SAT/UNSAT/UNKNOWN from `complete` when the
 stats carry no status, and keeps only scalar stats. The solver now
@@ -379,6 +386,8 @@ text), with reset-to-default buttons in the forms.
 
 ### 3. Test it
 
+- Add the solver to `SEARCHES` in `tests/test_runtime.py`, which checks that it
+  calls `search_starts()`.
 - Add `tests/test_<name>.py`: small SAT and UNSAT formulas, a formula with
   unit clauses and duplicates, cancellation (a token cancelled up front
   returns `CANCELLED`), and a timeout.

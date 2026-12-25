@@ -504,6 +504,13 @@ def origin_host(origin: str) -> str | None:
     return f"[{host}]" if ":" in host else host
 
 
+def write_failure(cause: BaseException | None, reply: str) -> HTTPException:
+    """The reply to a write that failed: 507 when the disk is full, otherwise 500 (#799)."""
+
+    full = disk_full(cause) or (isinstance(cause, OSError) and cause.errno in (errno.ENOSPC, errno.EDQUOT))
+    return HTTPException(507 if full else 500, reply)
+
+
 def start_failure(exc: BaseException | None, settings: Settings) -> str | None:
     """What the user can do about a failed start; None for an error whose traceback is the best report."""
 
@@ -817,12 +824,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job = await run_in_threadpool(manager.submit, kind, normalized, title, reuse, tag)
         except sqlite3.Error as exc:
             log.error("The job could not be created: %s", exc)
-            raise HTTPException(507 if disk_full(exc) else 500, f"The job could not be created: {error_text(exc)}") from None
+            raise write_failure(exc, f"The job could not be created: {error_text(exc)}") from None
         except OSError as exc:  # only an export raises one: the manager handles a failed input file itself
-            full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
             # The reply names the file without its folder (#501); the server's console gets the full text.
             log.error("The export's snapshot could not be written: %s", exc)
-            raise HTTPException(507 if full else 500, f"The export's snapshot could not be written: {error_text(exc)}") from None
+            raise write_failure(exc, f"The export's snapshot could not be written: {error_text(exc)}") from None
         return manager.summary(job)
 
     @app.get("/api/jobs/{job_id}")
@@ -896,7 +902,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from None
         except sqlite3.Error as exc:
             log.error("The tag of J%s could not be saved: %s", job_id, exc)
-            raise HTTPException(507 if disk_full(exc) else 500, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
+            raise write_failure(exc, f"The tag of J{job_id} could not be saved: {error_text(exc)}") from None
 
     @app.delete("/api/jobs/{job_id}", status_code=204)
     async def delete_job(request: Request, job_id: int) -> Response:
@@ -909,7 +915,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from None
         except sqlite3.Error as exc:
             log.error("J%s could not be deleted: %s", job_id, exc)
-            raise HTTPException(500, f"J{job_id} could not be deleted: {error_text(exc)}") from None
+            raise write_failure(exc, f"J{job_id} could not be deleted: {error_text(exc)}") from None
         return Response(status_code=204)
 
     @app.post("/api/jobs/clear")
@@ -918,7 +924,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             deleted = await run_in_threadpool(manager_of(request).clear_finished, body.kinds, body.ids)
         except RuntimeError as exc:
             log.error("Delete finished: %s", exc)
-            raise HTTPException(500, str(exc)) from None
+            raise write_failure(exc.__cause__, str(exc)) from None
         return {"deleted": deleted}
 
     @app.post("/api/jobs/reset-numbering", status_code=204)
@@ -929,7 +935,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from None
         except sqlite3.Error as exc:
             log.error("The numbering could not be restarted: %s", exc)
-            raise HTTPException(507 if disk_full(exc) else 500, f"The numbering could not be restarted: {error_text(exc)}") from None
+            raise write_failure(exc, f"The numbering could not be restarted: {error_text(exc)}") from None
         return Response(status_code=204)
 
     @app.get("/api/jobs/{job_id}/files/{name}")

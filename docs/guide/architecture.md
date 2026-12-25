@@ -283,7 +283,7 @@ Who imports whom:
 ```mermaid
 flowchart TD
     frontend["frontend/"]
-    web["sat_web/<br/>api, manager, store, config"]
+    web["sat_web/<br/>api, manager, job, lifecycle, export_snapshot, formula_files, store, data_lock, config"]
     engine["sat_core engine<br/>answers, jobs, benchmark, export, solver_registry, solver_process, solver_protocol, parallel, presets"]
     problems["problems/"]
     solvers["solvers/"]

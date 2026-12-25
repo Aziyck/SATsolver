@@ -76,7 +76,10 @@ sat_core/
 sat_web/
   api.py           FastAPI app factory, REST endpoints, WebSocket, static files
   lifecycle.py     next_status(): the job status rule, pure (the manager's only source of job.status)
+  job.py           Job: what the server holds about one job (summary, detail, outdated)
   manager.py       JobManager: worker processes, queue, event fan-out, persistence
+  formula_files.py the files of pasted formulas in a job's folder (ADR 0013)
+  export_snapshot.py  an export's source check, size estimate and snapshot
   store.py         SQLite store (jobs and benchmark rows)
   data_lock.py     the lock on a data folder: one server per folder (ADR 0017)
   config.py        Settings from environment variables
@@ -181,7 +184,7 @@ needs a routine edit.
 | a page or a component (`frontend/src/`) | `docs/guide/user-guide.md`; "Frontend" in `docs/guide/how-it-works.md` if the structure changed |
 | launcher, settings, dependencies | `README.md`, this file |
 | a GitHub workflow (`.github/workflows/`) | `docs/guide/github.md`; `README.md` ("GitHub workflows"); "Before you finish" here when a check is added or removed |
-| the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
+| the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `export_snapshot.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
 | a term's meaning, or a new term | `GLOSSARY.md`; when a term is renamed, rename it in the open issues that use it (list them with the call in `docs/guide/github.md`) |
 | the workflow | `docs/plans/README.md`; `docs/plans/CLOSING.md` for how a plan or an audit closes |

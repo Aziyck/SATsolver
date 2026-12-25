@@ -50,7 +50,7 @@ from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import MAX_SWEEP_VALUES, ParamError
 from sat_web.api import CnfLineIndex, create_app
 from sat_web.config import Settings
-from sat_web.manager import JobManager, write_inputs
+from sat_web.formula_files import write_inputs
 
 
 MACHINE_COLUMNS = ["python", "cpu", "cores", "ram_gb", "os", "wizsat_commit"]
@@ -1057,7 +1057,7 @@ class ExportJobTests(ApiTestCase):
         name = str(self.client.app.state.manager.settings.jobs_dir / "wizsat-snapshot-abcd")
         data_dir = str(self.client.app.state.manager.settings.data_dir)
         for failure, status in ((PermissionError(13, "Permission denied", name), 500), (OSError(28, "No space left on device", name), 507)):
-            with self.subTest(status=status), mock.patch.object(JobManager, "_write_snapshot", side_effect=failure), self.assertLogs("sat_web.api", "ERROR") as server_log:
+            with self.subTest(status=status), mock.patch("sat_web.export_snapshot._write_snapshot", side_effect=failure), self.assertLogs("sat_web.api", "ERROR") as server_log:
                 response = self.client.post("/api/jobs", json={"kind": "export", "request": {"jobs": [source["id"]]}})
             self.assertEqual(response.status_code, status, response.text)
             self.assertIn(f"{failure.strerror}: 'wizsat-snapshot-abcd'", response.json()["detail"])
@@ -1360,7 +1360,7 @@ class ExportJobTests(ApiTestCase):
     def test_the_estimate_and_the_export_refuse_through_the_same_check(self):
         source = self.benchmark()
         refusal = ParamError({"jobs": "refused by the one check"})
-        with mock.patch.object(type(self.client.app.state.manager), "export_sources", side_effect=refusal):
+        with mock.patch("sat_web.export_snapshot.export_sources", side_effect=refusal):
             estimate = self.client.post("/api/exports/estimate", json={"jobs": [source["id"]]})
             self.assertEqual(estimate.status_code, 422)
             self.assertEqual(estimate.json()["errors"]["jobs"], "refused by the one check")

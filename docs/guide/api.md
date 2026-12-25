@@ -319,8 +319,9 @@ because the zip rebuilds every case and writes its file anyway.
 The texts of pasted formulas count in the manifest and the snapshot, as there.
 `unknown_formulas` counts the formulas that have no usable entry: they add
 nothing to the CNF files. The estimate checks the sources with the export
-job's own check (`JobManager.export_sources`): a source that cannot be
-exported, also one whose formula file is missing, gets the same 422 on `jobs`.
+job's own check (`export_sources` in `sat_web/export_snapshot.py`): a source
+that cannot be exported, also one whose formula file is missing, gets the same
+422 on `jobs`.
 
 A **SolveRequest**:
 

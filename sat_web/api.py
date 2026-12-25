@@ -51,7 +51,10 @@ from sat_core.presets import all_presets
 from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
 from sat_web.config import Settings
 from sat_web.data_lock import DataFolderBusy, holding
-from sat_web.manager import Job, JobManager, MissingFormula, disk_full, with_case_text, with_file_marks
+from sat_web.export_snapshot import export_estimate
+from sat_web.formula_files import MissingFormula, with_case_text, with_file_marks
+from sat_web.job import Job
+from sat_web.manager import JobManager, disk_full
 from sat_web.store import Store
 
 log = logging.getLogger(__name__)
@@ -747,7 +750,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """The size of each file of an extended export, for the dialog. It rebuilds no case and starts no job."""
 
         normalized = parse_export_request(body.model_dump())
-        return await run_in_threadpool(manager_of(request).export_estimate, normalized)
+        return await run_in_threadpool(export_estimate, manager_of(request), normalized)
 
     @app.post("/api/problems/{key}/preview")
     async def preview(key: str, body: ParamsBody) -> dict[str, Any]:

@@ -23,7 +23,7 @@ export function extendedExportBlocker(sources: readonly ExportSourceState[]): st
     if (source.cnfFeaturesVersion === undefined) {
       return source.failed ? `${source.label} could not be loaded: it may have been deleted` : `Loading ${source.label}...`;
     }
-    // The same two refusals as the server's, in the same order (JobManager._export_sources).
+    // The same two refusals as the server's, in the same order (export_sources in sat_web/export_snapshot.py).
     if (isActive(source.status)) return `${source.label} is ${source.status}: it can be exported once it has finished`;
     if (source.cnfFeaturesVersion === null) return `${source.label} has no CNF features: it ran before they were computed`;
   }

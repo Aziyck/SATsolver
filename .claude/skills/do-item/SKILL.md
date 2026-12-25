@@ -84,15 +84,21 @@ Read the code the item names and confirm its claim, with the conditions
 around each call it quotes. When the claim is wrong, tell the owner and stop
 before you write a test.
 
-Then get one fast command that fails because of this item, and see it fail
-for that reason:
+Then build a **tight red loop**: one command that fails because of this exact
+item, in seconds, with the same verdict on every run. Everything after this
+step consumes it.
 
 - **A bug, a finding or a plan task:** a failing test from the "done when".
-  When no test can reach the problem, a script against a running server. When nothing can show it,
-  say what you tried and stop.
-- **A refactor, or a speed or memory item:** the baseline output of the
-  tests and `python scripts/solver_timings.py`, saved before you touch code.
-  "Worth it when" in `docs/plans/README.md` says what to do with the numbers.
+  When no test can reach the problem, a script against a running server.
+- **A refactor, or a speed or memory item:** the loop is a **baseline**, the
+  output of the tests and `python scripts/solver_timings.py`, saved before you
+  touch code. "Worth it when" in `docs/plans/README.md` says what to do with
+  the numbers.
+
+Before trusting a test, name one wrong implementation it would catch: a
+flipped comparison, a skipped case, an answer that is off by one. If none
+comes to mind, the assertion is too loose. A test of a checker or a
+validator includes an input it must reject.
 
 A **visible change** (the rule at the top of `scripts/check_pull_request.py`
 decides) also gets its before screenshots now, because the before state is
@@ -100,6 +106,11 @@ gone after the fix:
 `python scripts/screenshots.py shoot main <dir> <path>...`, with
 `--setup <file.json>` for a page that needs data and `--script <file.mjs>`
 for one that needs clicks. Keep the addresses for `write-pr`.
+
+**Done when** you have seen the command fail for the item's reason (not for
+a typo or a missing import), or saved the baseline, and a visible change has
+its before screenshots. If no loop can be built after a real attempt, say
+what you tried and what you would need, and stop.
 
 ## 3. Find the cause (bugs and findings)
 

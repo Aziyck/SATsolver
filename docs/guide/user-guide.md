@@ -4,7 +4,9 @@ WizSAT has four pages, listed in the left sidebar: **Solve**, **Benchmarks**,
 **Jobs** and **Learn**. The **Jobs** button in the top bar opens a drawer with
 the running and recent jobs from any page, and the moon/sun button switches
 between light and dark mode. The green "Live" dot means the page is receiving
-live updates from the server.
+live updates from the server. The red "Reconnecting" dot means the live
+updates are paused, and the page connects again by itself. If the dot stays
+red, check that WizSAT is still running.
 
 Start the app with `python -m sat_web` (see the [README](../../README.md)).
 

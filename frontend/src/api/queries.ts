@@ -1,8 +1,8 @@
 import { QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import { api, ApiError } from "./client";
-import { useLive } from "./live";
-import type { JobKind, ProblemSpec, SolverSpec, StatSpec } from "./types";
+import { applyEvents, useLive } from "./live";
+import type { JobKind, JobSummary, ProblemSpec, SolverSpec, StatSpec } from "./types";
 
 export function createQueryClient(): QueryClient {
   // The server is usually on this machine: a browser that reports "offline" can still reach it (#758).
@@ -103,8 +103,10 @@ export function useJobActions() {
   const upsertJob = useLive((state) => state.upsertJob);
   const removeJob = useLive((state) => state.removeJob);
 
-  const cancel = useMutation({ mutationFn: api.cancel, onSuccess: upsertJob, onError: notifyError("Could not cancel") });
-  const skip = useMutation({ mutationFn: api.skip, onSuccess: upsertJob, onError: notifyError("Could not skip") });
+  // As the live event does: a job page reads the detail, and a tab without a connection gets no event (#418).
+  const patchJob = (job: JobSummary) => applyEvents([{ type: "job", job }], queryClient);
+  const cancel = useMutation({ mutationFn: api.cancel, onSuccess: patchJob, onError: notifyError("Could not cancel") });
+  const skip = useMutation({ mutationFn: api.skip, onSuccess: patchJob, onError: notifyError("Could not skip") });
   const rerun = useMutation({ mutationFn: api.rerun, onSuccess: upsertJob, onError: notifyError("Could not rerun") });
   // No notification: the Tag field shows the message. The page reads the tag from the job detail, which the live
   // event patches; the refetch brings it when the connection is down, and the save is pending until then.
@@ -128,7 +130,15 @@ export function useJobActions() {
     onSuccess: ({ deleted }) => deleted.forEach(forget),
     onError: notifyError("Could not delete the finished jobs"),
   });
-  const forgetDeleted = useLive((state) => state.forgetDeleted);
-  const resetNumbering = useMutation({ mutationFn: api.resetNumbering, onSuccess: forgetDeleted, onError: notifyError("Could not restart the numbering") });
+  // The numbering_reset live event clears what the browser holds under the old numbers, in order with
+  // the other events. A tab without a connection does not get it, and would refuse the new J1 as a
+  // deleted job (#418).
+  const resetNumbering = useMutation({
+    mutationFn: api.resetNumbering,
+    onSuccess: () => {
+      if (!useLive.getState().connected) applyEvents([{ type: "numbering_reset" }], queryClient);
+    },
+    onError: notifyError("Could not restart the numbering"),
+  });
   return { cancel, skip, rerun, setTag, remove, clear, resetNumbering };
 }

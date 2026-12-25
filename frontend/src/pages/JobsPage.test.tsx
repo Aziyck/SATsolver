@@ -1,6 +1,6 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useLive } from "../api/live";
+import { applyEvents, useLive } from "../api/live";
 import type { JobSummary } from "../api/types";
 import { jobSummary } from "../api/wireSamples";
 import { isActive } from "../lib/status";
@@ -75,6 +75,47 @@ describe("Delete finished", () => {
 
     // J8 went in another tab: its own deleted event removes it from this list.
     await waitFor(() => expect(Object.keys(useLive.getState().jobs)).toEqual(["8"]));
+  });
+});
+
+describe("Restart numbering", () => {
+  const restart = async (connected: boolean) => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+    useLive.setState({ connected, loaded: true, deleted: { 1: true } });
+    const { queryClient } = renderWithApp(<JobsPage />, { queryData: [[["case", 1, 0], { problem: "the old J1" }]] });
+    fireEvent.click(screen.getByRole("button", { name: "Restart numbering" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restart at J1" }));
+    await waitFor(() => expect(queryClient.getMutationCache().getAll().map((mutation) => mutation.state.status)).toEqual(["success"]));
+    return queryClient;
+  };
+  afterEach(() => useLive.setState({ connected: false }));
+
+  it("leaves the record of deleted jobs to the live event, not to the reply (#418)", async () => {
+    const queryClient = await restart(true);
+    expect(useLive.getState().deleted).toEqual({ 1: true });
+
+    applyEvents([{ type: "numbering_reset" }], queryClient);
+    expect(useLive.getState().deleted).toEqual({});
+  });
+
+  it("shows the new J1 in a tab without a connection, which gets no live event", async () => {
+    const queryClient = await restart(false);
+    expect(queryClient.getQueryData(["case", 1, 0])).toBeUndefined();
+    act(() => useLive.getState().upsertJob(job(1, { title: "the new J1" })));
+    expect(screen.getByText("the new J1")).toBeTruthy();
+  });
+});
+
+describe("Cancel", () => {
+  it("puts the new status into the open job's detail without a live event (#418)", async () => {
+    const running = job(1, { status: "running" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ ...running, rev: 2, status: "cancelling" }), { status: 200 }));
+    useLive.getState().setJobs([running]);
+    const { queryClient } = renderWithApp(<JobsPage />, { queryData: [[["job", 1], { ...running, logs: [] }]] });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel J1" }));
+
+    await waitFor(() => expect(queryClient.getQueryData(["job", 1])).toMatchObject({ status: "cancelling" }));
+    expect(useLive.getState().jobs[1].status).toBe("cancelling");
   });
 });
 

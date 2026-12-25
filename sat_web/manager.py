@@ -401,31 +401,52 @@ class JobManager:
             with self.lock:
                 self.unlisted_submits -= 1
 
+    def submit_group(self, tag: str, starts: list[tuple[dict[str, Any], str]]) -> list[Job]:
+        """Store, list and queue a benchmark with `tag` for each (request, title), all of them or none.
+
+        The requests all name the same interpreter. ParamError when the benchmarks of `tag` run on another
+        one. Call it off the event loop, as submit().
+        """
+
+        return self._create_all("benchmark", starts, tag=tag)
+
     def _create(
         self, kind: str, request: dict[str, Any], title: str, prepare: Callable[[Path], object] | None = None, tag: str | None = None
     ) -> Job:
-        """Store, list and queue a job; `prepare(workdir)` fills its folder before it is listed.
+        """_create_all for one job."""
 
-        A failed write raises, and the job is not listed. When its record cannot be deleted either,
+        [job] = self._create_all(kind, [(request, title)], prepare, tag)
+        return job
+
+    def _create_all(
+        self, kind: str, starts: list[tuple[dict[str, Any], str]], prepare: Callable[[Path], object] | None = None, tag: str | None = None
+    ) -> list[Job]:
+        """Store, list and queue a job for each (request, title); `prepare(workdir)` fills a folder before its job is listed.
+
+        A failed write raises, and none of the jobs is listed. When a record cannot be deleted either,
         the next start shows it as interrupted.
         """
 
         created = now_iso()
-        interpreter = recorded_interpreter(kind, request, None)
+        interpreter = recorded_interpreter(kind, starts[0][0], None)
         with self.lock:
             # Refused here, a start uses up no job number; the check that counts is the one at the listing below.
             self._refuse_mixed_tag(tag, interpreter)
-        stored, files = split_cnf_text(request)
         with self.lock:
             self.unlisted_submits += 1
+        made: list[int] = []
+        jobs: list[Job] = []
+        # Filled before a job is listed, and all of them before the first one is: another thread's _schedule could
+        # start a listed job, and then a failed write could not take it back (#736). Outside the lock, so a large
+        # text holds up nobody.
         try:
-            job_id = self.store.insert_job(
-                {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
-            )
-            workdir = self.settings.jobs_dir / str(job_id)
-            # Filled before the job is listed: another thread's _schedule could start a listed job, and then
-            # a failed write could not take it back (#736). Outside the lock, so a large text holds up nobody.
-            try:
+            for request, title in starts:
+                stored, files = split_cnf_text(request)
+                job_id = self.store.insert_job(
+                    {"kind": kind, "title": title, "status": "queued", "created_at": created, "request": stored}
+                )
+                made.append(job_id)
+                workdir = self.settings.jobs_dir / str(job_id)
                 if prepare is not None:
                     workdir.mkdir(parents=True, exist_ok=True)
                     prepare(workdir)
@@ -447,26 +468,37 @@ class JobManager:
                     tag=tag,
                 )
                 job.logs = deque(maxlen=self.settings.log_lines_per_job)
-                with self.lock:
-                    if tag is not None:
-                        # Another start or a tag change can have taken the tag since the first check. The tag is
-                        # saved only now, so a record whose clean-up fails below never belongs to a tag group.
-                        self._refuse_mixed_tag(tag, interpreter)
-                        self.store.update_job(job_id, tag=tag)
-                    self.jobs[job_id] = job
-            except BaseException:
-                shutil.rmtree(workdir, ignore_errors=True)
+                jobs.append(job)
+            with self.lock:
+                if tag is not None:
+                    # Another start or a tag change can have taken the tag since the first check. The tag is
+                    # saved only now, so a record whose clean-up fails below never belongs to a tag group.
+                    self._refuse_mixed_tag(tag, interpreter)
+                    self.store.tag_jobs(made, tag)
+                self.jobs.update((job.id, job) for job in jobs)
+        except BaseException:
+            for job_id in made:
+                folder = self.settings.jobs_dir / str(job_id)
                 try:
-                    self.store.delete_job(job_id)
+                    try:
+                        deleted = self.store.delete_job(job_id)
+                    except Exception as exc:
+                        if not disk_full(exc):
+                            raise
+                        shutil.rmtree(folder, ignore_errors=True)  # its files can make the space, as in delete()
+                        deleted = self.store.delete_job(job_id)
+                    if deleted:  # a record that stays (the server stops) keeps its formula files
+                        shutil.rmtree(folder, ignore_errors=True)
                 except Exception as exc:  # noqa: BLE001 - the first error says why the submit failed
                     log.error("J%s: the record of a failed submit could not be deleted: %s", job_id, exc)
-                raise
+            raise
         finally:
             with self.lock:
                 self.unlisted_submits -= 1
-        self.publish_job(job)
+        for job in jobs:
+            self.publish_job(job)
         self._schedule()
-        return job
+        return jobs
 
     def _refuse_mixed_tag(self, tag: str | None, interpreter: str | None) -> None:
         """ParamError when the benchmarks of `tag` run on another interpreter. Call it under the lock,

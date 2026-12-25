@@ -76,6 +76,7 @@ VALID = (
     ("/api/jobs", {"kind": "solve", "request": SOLVE, "title": "odd values"}),
     ("/api/jobs", {"kind": "benchmark", "request": BENCHMARK, "tag": "odd"}),
     ("/api/jobs", {"kind": "benchmark", "request": GRAPHS}),
+    ("/api/benchmarks/group", {"tag": "group", "interpreter": "python", "workers": 1, "benchmarks": [{"title": "one", "request": BENCHMARK}, {"title": "two", "request": GRAPHS}]}),
     ("/api/benchmarks/plan", {"request": BENCHMARK}),
     ("/api/benchmarks/plan", {"request": GRAPHS}),
     ("/api/benchmarks/manifest", MANIFEST),

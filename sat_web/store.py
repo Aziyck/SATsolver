@@ -199,6 +199,11 @@ class Store:
             [self._encode(name, values[name]) for name in names] + [job_id],
         )
 
+    def tag_jobs(self, job_ids: list[int], tag: str) -> None:
+        """Save the tag of these jobs in one statement: all of them get it or none."""
+
+        self._execute(f"UPDATE jobs SET tag = ? WHERE id IN ({', '.join('?' for _ in job_ids)})", [tag, *job_ids])
+
     def add_row(self, job_id: int, index: int, data: dict[str, Any]) -> None:
         self._execute(
             "INSERT OR REPLACE INTO rows (job_id, idx, data) VALUES (?, ?, ?)",
@@ -299,12 +304,15 @@ class Store:
             records = self._db.execute("SELECT job_id, COUNT(*) AS n FROM rows GROUP BY job_id").fetchall()
         return {record["job_id"]: record["n"] for record in records}
 
-    def delete_job(self, job_id: int, results: dict[int, dict[str, Any]] | None = None) -> None:
-        """Delete a job with its rows, and save the new `results` of other jobs (its exports): all of it or nothing."""
+    def delete_job(self, job_id: int, results: dict[int, dict[str, Any]] | None = None) -> bool:
+        """Delete a job with its rows, and save the new `results` of other jobs (its exports): all of it or nothing.
+
+        False after close(): the job stays.
+        """
 
         with self._lock:
             if self._closed:
-                return
+                return False
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 self._db.execute("DELETE FROM rows WHERE job_id = ?", (job_id,))
@@ -316,6 +324,7 @@ class Store:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+        return True
 
     def reset_numbering(self) -> bool:
         """

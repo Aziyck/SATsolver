@@ -1058,6 +1058,142 @@ class TagTests(ManagerCase):
         self.assertEqual([job.tag for job in restarted.jobs.values()], ["a", None])
 
 
+class GroupTests(ManagerCase):
+    """Many tagged benchmarks from one call, all or none (plan tagged-benchmarks, requirement 15)."""
+
+    # A formula gives each benchmark a folder, so a leftover one shows.
+    REQUEST = {"problems": ["dimacs"], "segments": [{"cnf": {"name": "a.cnf", "text": "p cnf 1 1\n1 0\n"}}], "interpreter": "python"}
+    STARTS = [(REQUEST, "one"), (REQUEST, "two"), (REQUEST, "three")]
+
+    def assert_nothing_left(self):
+        self.assertEqual(self.manager.jobs, {})
+        self.assertEqual(self.manager.store.load_jobs(), [])
+        self.assertEqual(list(self.manager.settings.jobs_dir.glob("*")), [])
+        self.assertEqual(self.manager.unlisted_submits, 0)
+
+    def before_the_third_record(self, action):
+        insert, calls = self.manager.store.insert_job, []
+
+        def call(values):
+            calls.append(values)
+            if len(calls) == 3:
+                action()
+            return insert(values)
+
+        return mock.patch.object(self.manager.store, "insert_job", side_effect=call)
+
+    def test_the_jobs_are_made_in_the_order_of_the_list_and_scheduled_once(self):
+        with mock.patch.object(self.manager, "_schedule", side_effect=lambda: listed.append(list(self.manager.jobs))) as schedule:
+            listed = []
+            jobs = self.manager.submit_group("a", self.STARTS)
+
+        self.assertEqual([(job.id, job.title, job.tag, job.status) for job in jobs], [(1, "one", "a", "queued"), (2, "two", "a", "queued"), (3, "three", "a", "queued")])
+        self.assertEqual([(job["title"], job["tag"]) for job in self.manager.store.load_jobs()], [("one", "a"), ("two", "a"), ("three", "a")])
+        schedule.assert_called_once_with()
+        self.assertEqual(listed, [[1, 2, 3]])
+
+    def test_a_group_that_fails_halfway_leaves_nothing_and_starts_nothing(self):
+        # The queue is free, and another thread's _schedule runs at the worst moment: just before the failure.
+        self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=4)
+
+        def fail():
+            other = threading.Thread(target=self.manager._schedule)
+            other.start()
+            other.join(10)
+            self.assertFalse(other.is_alive())
+            raise sqlite3.OperationalError("database or disk is full")
+
+        with mock.patch.object(self.manager, "_start") as start:
+            with self.before_the_third_record(fail), self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                self.manager.submit_group("a", self.STARTS)
+
+        start.assert_not_called()
+        self.assert_nothing_left()
+
+    def test_a_tag_that_cannot_be_saved_leaves_no_job_and_no_record_with_the_tag(self):
+        # The database refuses the tag of the third job, then also the clean-up. A record left with the tag would join its group at the next start.
+        self.manager.store._db.execute(
+            "CREATE TEMP TRIGGER no_third_tag BEFORE UPDATE OF tag ON jobs WHEN NEW.id = 3 BEGIN SELECT RAISE(ABORT, 'no third tag'); END"
+        )
+        with self.assertRaisesRegex(sqlite3.Error, "no third tag"):
+            self.manager.submit_group("a", self.STARTS)
+        self.assert_nothing_left()
+
+        self.manager.store._db.execute("DROP TRIGGER no_third_tag")
+        self.manager.store._db.execute(
+            "CREATE TEMP TRIGGER no_sixth_tag BEFORE UPDATE OF tag ON jobs WHEN NEW.id = 6 BEGIN SELECT RAISE(ABORT, 'no sixth tag'); END"
+        )
+        with mock.patch.object(self.manager.store, "delete_job", side_effect=sqlite3.OperationalError("database or disk is full")):
+            with self.assertLogs("sat_web.manager", "ERROR"), self.assertRaisesRegex(sqlite3.Error, "no sixth tag"):
+                self.manager.submit_group("a", self.STARTS)
+        self.assertEqual(self.manager.jobs, {})
+        self.assertEqual([(job["id"], job["tag"]) for job in self.manager.store.load_jobs()], [(4, None), (5, None), (6, None)])
+
+    def test_a_record_that_cannot_be_deleted_does_not_keep_the_others(self):
+        delete = self.manager.store.delete_job
+
+        def fail_for_the_first(job_id, *args):
+            if job_id == 1:
+                raise sqlite3.OperationalError("database or disk is full")
+            return delete(job_id, *args)
+
+        def fail():
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with self.before_the_third_record(fail), mock.patch.object(self.manager.store, "delete_job", side_effect=fail_for_the_first):
+            with self.assertLogs("sat_web.manager", "ERROR"), self.assertRaisesRegex(sqlite3.OperationalError, "I/O"):
+                self.manager.submit_group("a", self.STARTS)
+
+        self.assertEqual(self.manager.jobs, {})
+        self.assertEqual([(job["id"], job["tag"]) for job in self.manager.store.load_jobs()], [(1, None)])
+
+    def test_a_server_that_stops_meanwhile_keeps_the_formulas_of_the_saved_jobs(self):
+        # Review of #610: a closed store deletes no record, but the clean-up removed the folder, and Rerun then found no formula.
+        with self.before_the_third_record(self.manager.store.close), self.assertRaisesRegex(RuntimeError, "closed"):
+            self.manager.submit_group("a", self.STARTS)
+
+        restarted = self.new_manager()
+        self.addCleanup(restarted.store.close)
+        self.assertEqual([(job.title, job.status, job.tag) for job in restarted.jobs.values()], [("one", "interrupted", None), ("two", "interrupted", None)])
+        for job in restarted.jobs.values():
+            self.assertEqual(restarted.full_request(job), self.REQUEST)
+
+    def test_a_full_disk_gets_the_space_of_the_files_before_the_records_are_deleted(self):
+        delete, folders = self.manager.store.delete_job, self.manager.settings.jobs_dir
+
+        def needs_space(job_id, *args):
+            if (folders / str(job_id)).exists():
+                raise sqlite3.OperationalError("database or disk is full")
+            return delete(job_id, *args)
+
+        def fail():
+            raise sqlite3.OperationalError("database or disk is full")
+
+        with self.before_the_third_record(fail), mock.patch.object(self.manager.store, "delete_job", side_effect=needs_space):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                self.manager.submit_group("a", self.STARTS)
+
+        self.assert_nothing_left()
+
+    def test_a_tag_taken_by_another_interpreter_meanwhile_refuses_the_whole_group(self):
+        def take_the_tag():
+            self.manager.submit("benchmark", {"problems": ["n_queens"], "interpreter": "pypy"}, "other", tag="a")
+
+        with self.before_the_third_record(take_the_tag), self.assertRaisesRegex(ParamError, '"a" run on PyPy'):
+            self.manager.submit_group("a", self.STARTS)
+
+        self.assertEqual([job.title for job in self.manager.jobs.values()], ["other"])
+        self.assertEqual([job["title"] for job in self.manager.store.load_jobs()], ["other"])
+
+    def test_a_tag_in_use_on_another_interpreter_uses_up_no_job_number(self):
+        self.manager.submit("benchmark", {"problems": ["n_queens"], "interpreter": "pypy"}, "t", tag="a")
+
+        with self.assertRaisesRegex(ParamError, '"a" run on PyPy'):
+            self.manager.submit_group("a", self.STARTS)
+
+        self.assertEqual([job.id for job in self.manager.submit_group("b", self.STARTS)], [2, 3, 4])
+
+
 class TagQueueTests(ManagerCase):
     """At most one tagged benchmark at a time, by job number (plan tagged-benchmarks, 6 to 8; ADR 0020)."""
 

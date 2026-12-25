@@ -96,6 +96,18 @@ class TagBody(BaseModel):
     tag: str | None  # no default: a body without it must not remove the tag
 
 
+class GroupBenchmark(BaseModel):
+    title: str | None = None
+    request: dict[str, Any]
+
+
+class GroupBody(BaseModel):
+    tag: str
+    interpreter: str  # for every benchmark, in place of the one in its request
+    workers: int | None  # the same; null: as in each request
+    benchmarks: list[GroupBenchmark]
+
+
 class ParamsBody(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
@@ -801,6 +813,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 release_parse_cache()
 
         return await run_in_threadpool(work)
+
+    @app.post("/api/benchmarks/group", status_code=201)
+    async def start_group(request: Request, body: GroupBody) -> dict[str, Any]:
+        """Start benchmarks with one tag: all of them, or none when one is refused."""
+
+        tag = parse_tag(body.tag)
+        assert tag is not None  # only a missing tag gives None
+        if not body.benchmarks:
+            raise ParamError({"benchmarks": "choose at least one benchmark"})
+        shared: dict[str, Any] = {"interpreter": body.interpreter}
+        if body.workers is not None:
+            shared["workers"] = body.workers
+
+        def validated() -> list[tuple[dict[str, Any], str]]:
+            starts = []
+            for place, benchmark in enumerate(body.benchmarks):
+                try:
+                    starts.append(validate_job("benchmark", {**benchmark.request, **shared}, benchmark.title, pypy_available()))
+                except ParamError as exc:
+                    raise exc.under(f"benchmarks.{place}") from None
+            return starts
+
+        starts = await run_in_threadpool(validated)
+        manager = manager_of(request)
+        try:
+            jobs = await run_in_threadpool(manager.submit_group, tag, starts)
+        except sqlite3.Error as exc:
+            log.error("The benchmarks could not be created: %s", exc)
+            raise write_failure(exc, f"The benchmarks could not be created: {error_text(exc)}") from None
+        return {"jobs": [manager.summary(job) for job in jobs]}
 
     # -- jobs -----------------------------------------------------------------
 

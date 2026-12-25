@@ -7,7 +7,7 @@
   (an encoding is an option of its problem),
   [Encodings](../algorithms/encodings.md),
   [Benchmarking](../guide/benchmarking.md)
-- **Issues:** none yet
+- **Issues:** #828
 
 ## Problem statement
 

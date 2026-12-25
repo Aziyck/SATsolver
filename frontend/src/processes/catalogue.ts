@@ -300,8 +300,8 @@ channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
 // The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
 channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4, labelDy: -5 });
 channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6, labelDy: 5 });
-// Drawn for the usual case. The reader also ends a job whose events it cannot record (_reader), and _start ends one whose
-// reader could not start. A Stop whose timer cannot start ends the job on the event loop (JobManager.cancel).
+// Drawn for the usual case. The reader also ends a job whose events it cannot record (_reader) and one that hangs after
+// its final event (_end_hanging_worker), and _start ends one whose reader could not start. A Stop whose timer cannot start ends the job on the event loop (JobManager.cancel).
 channel("terminate", "flag", ["stop-timer", "r"], ["job", "l"], { label: "terminate", lane: 0.2 });
 channel("event-queue", "queue", ["job-feeder", "l"], ["reader", "r"], { label: "event queue", lane: 0.6 });
 channel("watch-job", "watch", ["job-watchdog", "l"], ["server", "r"], { lane: 0.8 });

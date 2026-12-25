@@ -1196,6 +1196,11 @@ def send_done_and_hang(kind, request, workdir, event_queue, *_):
     time.sleep(60)
 
 
+def send_error_and_hang(kind, request, workdir, event_queue, *_):
+    event_queue.put(RunEvent(EVENT_ERROR, "boom"))
+    time.sleep(60)
+
+
 def send_done_close_the_queue_and_hang(kind, request, workdir, event_queue, *_):
     event_queue.put(RunEvent(EVENT_DONE, "Finished."))
     event_queue.close()
@@ -1261,6 +1266,25 @@ class EventPipeTests(ManagerCase):
                 self.assertIn("did not exit", first.logs[-2][1])
                 second.reader.join(20)
                 self.assertEqual(second.status, "done")
+
+    def test_an_untagged_job_whose_worker_hangs_after_its_end_gets_its_end_time(self):
+        # #772: only a tagged benchmark had the limit. Stop does nothing on a finished job, so the worker ran until the server stopped.
+        for worker, status in ((send_done_and_hang, "done"), (send_done_close_the_queue_and_hang, "done"), (send_error_and_hang, "failed")):
+            with self.subTest(worker=worker.__name__), mock.patch("sat_web.manager.CANCEL_GRACE_SECONDS", 0.2):
+                self.manager.settings = dataclasses.replace(self.manager.settings, max_parallel_jobs=0)
+                job = self.manager.submit("solve", {"problem": "n_queens"}, "t")
+                self.start(worker)
+                process = job.process
+                job.reader.join(10)
+
+                self.assertFalse(job.reader.is_alive(), "the reader still waits for the worker")
+                self.assertFalse(process.is_alive())
+                self.assertEqual(job.status, status)
+                self.assertIsNotNone(job.finished_at)
+                self.assertIn("did not exit", job.logs[-2][1])
+                saved = next(record for record in self.manager.store.load_jobs() if record["id"] == job.id)
+                self.assertEqual(saved["finished_at"], job.finished_at)
+                self.assertEqual(saved["logs"][-1][1], f"Job {status}.")
 
     def test_a_worker_that_closes_its_queue_before_it_exits_keeps_its_slot_and_its_exit_code(self):
         # The end of the pipe is not the end of the process.

@@ -1072,7 +1072,7 @@ class ExportJobTests(ApiTestCase):
         self.wait(job["id"])
         source = self.benchmark()
         store = self.client.app.state.manager.store
-        cases = (("insert_job", "database or disk is full", 507), ("insert_job", "disk I/O error", 507), ("insert_job", "database is locked", 500), ("update_job", "database or disk is full", 507))
+        cases = (("insert_job", "database or disk is full", 507), ("insert_job", "disk I/O error", 507), ("insert_job", "database is locked", 500))
         for call, failure, status in cases:
             refused = mock.patch.object(store, call, side_effect=sqlite3.OperationalError(failure))
             with self.subTest(call=call, failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):

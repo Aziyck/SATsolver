@@ -1203,6 +1203,7 @@ each job reply to `seedLogs`, which merges them with the live lines by number.
 A notice of held-back lines has the number of the last line it stands for. The
 page can already have some of those lines, from a job reply or the full log.
 `linesAfter` (`frontend/src/lib/logLines.ts`) then counts only the others.
+It also puts a notice before a line that follows a gap in the numbers.
 
 ## Frontend
 

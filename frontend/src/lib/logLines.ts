@@ -15,11 +15,14 @@ export function heldBackNotice(n: number, count: number, time: string): Numbered
  * The live lines numbered after `last`, the last line already shown. A held-back notice has the
  * number of the last line it stands for, so one with nothing left to stand for goes too. The server
  * counted a notice's lines without knowing `last`: a notice that comes first is counted again (#421).
+ * An ordinary line that comes first after a gap gets a notice for the gap (#822).
  */
 export function linesAfter(last: number, live: NumberedLine[]): NumberedLine[] {
   const [head, ...rest] = live.filter((entry) => entry.n > last);
   if (!head) return [];
-  return [head.synthetic ? heldBackNotice(head.n, head.n - last, head.line[0]) : head, ...rest];
+  if (head.synthetic) return [heldBackNotice(head.n, head.n - last, head.line[0]), ...rest];
+  const missing = head.n - last - 1;
+  return missing > 0 ? [heldBackNotice(head.n - 1, missing, head.line[0]), head, ...rest] : [head, ...rest];
 }
 
 /** The full log, followed by the live lines that came after it. */

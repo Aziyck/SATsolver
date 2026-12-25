@@ -222,6 +222,7 @@ The **Result** tab shows:
     loads every kept line. New lines of a running job still appear after it.
     A fast job streams only some of its lines, and a line says how many it
     held back; load the full log again to see them.
+    The same line stands for lines logged while the page had no connection.
     When the load fails, a red line under the button gives the reason.
 
 Buttons on the result: **Edit** loads the job's parameters back into the

@@ -361,6 +361,25 @@ describe("live events", () => {
     expect(shown()).toEqual(expected);
   });
 
+  it("puts a notice in a gap before a streamed line, and a later detail replaces the part it has", () => {
+    // #822: lines 501 to 899 were logged while the tab was offline.
+    const live = useLive.getState();
+    const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
+    const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ n: from + i, line: line(from + i) }));
+    const around = () => useLive.getState().logs[7].slice(499, 502).map((entry) => [entry.n, entry.line[1]]);
+    live.appendLogs(7, lines(1, 500));
+    live.appendLogs(7, lines(900, 1400));
+    const gap = [[500, "line 500"], [899, "... 399 more log lines (open the full log to see them)"], [900, "line 900"]];
+    expect(around()).toEqual(gap);
+
+    live.seedLogs(7, 1001, lines(1001, 1400).map((entry) => entry.line));
+    expect(around()).toEqual(gap);
+    expect(useLive.getState().logs[7]).toHaveLength(1002);
+
+    live.seedLogs(7, 701, lines(701, 1400).map((entry) => entry.line));
+    expect(around()).toEqual([[500, "line 500"], [700, "... 200 more log lines (open the full log to see them)"], [701, "line 701"]]);
+  });
+
   it("keeps the server's count in a notice that is a job's first line here", () => {
     applyEvents([{ type: "log", job_id: 7, n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"], synthetic: true }], new QueryClient());
     expect(useLive.getState().logs[7][0].line[1]).toBe("... 41 more log lines (open the full log to see them)");

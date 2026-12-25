@@ -70,4 +70,15 @@ describe("LogViewer", () => {
     rerender(<LogViewer jobId={2} initial={[["10:00:00", "job 2"]]} />);
     await waitFor(() => expect(shownLines()).toEqual(["job 2"]));
   });
+
+  it("loads the full log again when a reconnect drops the live lines, as a restarted server numbers from 1 again", async () => {
+    appendLive(1, [[100, "old 100"]]);
+    const logs = vi.spyOn(api, "logs").mockResolvedValueOnce(fullLog(99, ["old 99", "old 100"])).mockResolvedValue(fullLog(1, ["old 100", "end"]));
+    renderWithApp(<LogViewer jobId={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load full log" }));
+    await waitFor(() => expect(shownLines()).toEqual(["old 99", "old 100"]));
+    act(() => useLive.getState().setJobs([]));
+    await waitFor(() => expect(shownLines()).toEqual(["old 100", "end"]));
+    expect(logs).toHaveBeenCalledTimes(2);
+  });
 });

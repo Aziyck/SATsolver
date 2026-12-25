@@ -35,4 +35,14 @@ describe("withFullLog", () => {
       "... 7 more log lines (open the full log to see them)",
     ]);
   });
+
+  it("puts a notice in a gap between the full log and the first live line", () => {
+    // #822: the store keeps only the last lines, so it can start long after the full log ends.
+    expect(withFullLog(full, [numbered(9), numbered(10)])).toEqual([
+      ...full.lines,
+      ["10:00:00", "... 3 more log lines (open the full log to see them)"],
+      line(9),
+      line(10),
+    ]);
+  });
 });

@@ -74,8 +74,10 @@ their text: change them together.
 | hard | `/do-item-hard`: Opus, high effort | plus the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
 
 - The two skills pin their model and effort in their frontmatter. The pin
-  holds only when the owner types the skill: then the session's model does
-  not matter. A session may also start the skill through the Skill tool
+  holds only when the owner types the skill, and only for that turn. Later
+  turns (a CI event, "merge it") run on the session's model, so the owner
+  starts a `/do-item` session on Sonnet and a `/do-item-hard` session on Opus.
+  A session may also start the skill through the Skill tool
   (for "do A8 too"); it then runs on the session's model, and its model
   gate stops when that model is below the item's level
   ([ADR 0016](docs/adr/0016-item-skills-start-from-the-skill-tool.md)).

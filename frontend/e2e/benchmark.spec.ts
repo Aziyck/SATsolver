@@ -226,6 +226,37 @@ test("an imported benchmark opens in the builder, starts, and its request record
   await expect(page.getByText("Unknown solver: minisat")).toBeVisible();
 });
 
+test("the ticked benchmarks of an imported manifest start as one tag group", async ({ page }, testInfo) => {
+  // One server for every test and repeat: a tag of its own keeps the counts exact.
+  const tag = `e2e manifest ${testInfo.repeatEachIndex}-${testInfo.retry}`;
+  const request = { problems: ["n_queens"], segments: [{ size: "4..5" }], solvers: ["cdcl"], seed: 1, workers: 1 };
+  const manifest = {
+    format_version: 1,
+    benchmarks: [
+      { label: "First", request },
+      { label: "Second", request },
+      { label: "Old solver", request: { ...request, solvers: ["minisat"] } },
+    ],
+  };
+  await page.goto("/benchmarks");
+  await page.locator('input[type="file"]').setInputFiles({ name: "manifest.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(manifest)) });
+  const list = page.getByRole("region", { name: "Imported benchmarks" });
+  await list.getByRole("checkbox", { name: "Select all" }).check({ force: true });
+  await list.getByRole("button", { name: "Run selected (2)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Run selected" });
+  await dialog.getByRole("textbox", { name: "Tag" }).fill(tag);
+  await dialog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog).toBeHidden();
+
+  const { jobs } = await (await page.request.get("/api/jobs")).json();
+  const group = jobs.filter((job: { tag: string | null }) => job.tag === tag);
+  expect(group.map((job: { title: string }) => job.title).sort()).toEqual(["First", "Second"]);
+  await expect.poll(async () => {
+    const after = await (await page.request.get("/api/jobs")).json();
+    return after.jobs.filter((job: { tag: string | null; status: string }) => job.tag === tag && job.status === "done").length;
+  }, { timeout: 60_000 }).toBe(2);
+});
+
 test("a tag typed in the builder marks the benchmark, and its Results page removes it", async ({ page }) => {
   const tag = "e2e Group";
   await page.goto("/benchmarks/new?preset=3sat_phase_transition");

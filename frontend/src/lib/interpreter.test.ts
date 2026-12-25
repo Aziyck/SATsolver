@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveInterpreter, interpreterOf } from "./interpreter";
+import { droppedInterpreterNote, effectiveInterpreter, interpreterOf } from "./interpreter";
 
 describe("effectiveInterpreter", () => {
   it("is PyPy only when it was chosen and the server has it", () => {
@@ -13,5 +13,10 @@ describe("effectiveInterpreter", () => {
     expect(interpreterOf({ interpreter: "pypy" })).toBe("pypy");
     expect(interpreterOf({ interpreter: "python" })).toBe("python");
     expect(interpreterOf({ interpreter: null })).toBe("python");
+  });
+
+  it("tells a missing PyPy from an interpreter that does not exist", () => {
+    expect(droppedInterpreterNote("interpreter=pypy")).toMatch(/PyPy was not found/);
+    expect(droppedInterpreterNote("interpreter=PyPy")).toBe('The file names the interpreter "PyPy", which does not exist, so it was not used.');
   });
 });

@@ -15,6 +15,14 @@ export default defineConfig(
       // These two report where the React Compiler would skip a component; this app does not run it.
       "react-hooks/incompatible-library": "off",
       "react-hooks/preserve-manual-memoization": "off",
+      // Without a dependency list the listener is removed and added again on every render, and loses a key press in between (#212).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.name=/^use(Layout)?Effect$/][arguments.length=1] CallExpression[callee.property.name='addEventListener']",
+          message: "Give this effect a dependency list: it adds its listener again on every render (#212).",
+        },
+      ],
     },
   },
 );

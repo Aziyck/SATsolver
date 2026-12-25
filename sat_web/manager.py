@@ -126,7 +126,8 @@ class JobManager:
                 status=status,
                 request=without_cnf_text(record.get("request") or {}),
                 created_at=record.get("created_at") or "",
-                workdir=Path(record.get("workdir") or self.settings.jobs_dir / str(record["id"])),
+                # Not the workdir column of an older database: in a copied or moved data folder it names the old place (#804).
+                workdir=self.settings.jobs_dir / str(record["id"]),
                 started_at=record.get("started_at"),
                 finished_at=record.get("finished_at"),
                 progress=record.get("progress") or {"current": None, "total": None, "message": ""},
@@ -446,7 +447,6 @@ class JobManager:
                 )
                 made.append(job_id)
                 workdir = self.settings.jobs_dir / str(job_id)
-                self.store.update_job(job_id, workdir=str(workdir))
                 if prepare is not None:
                     workdir.mkdir(parents=True, exist_ok=True)
                     prepare(workdir)

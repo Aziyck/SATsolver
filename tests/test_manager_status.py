@@ -14,6 +14,7 @@ import multiprocessing as mp
 import os
 import queue
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -34,6 +35,7 @@ from sat_web.export_snapshot import _write_snapshot, export_estimate, export_sou
 from sat_web.manager import START_RETRY_SECONDS, JobManager
 from sat_web.store import ROW_BATCH, Store, stored_params
 
+PASTED_CNF = {"name": "pasted.cnf", "text": "p cnf 1 1\n1 0\n"}
 WEB_SOURCES = sorted((Path(__file__).resolve().parents[1] / "sat_web").glob("*.py"))
 
 
@@ -1807,6 +1809,37 @@ class StartupTests(ManagerCase):
         self.assertEqual(found["failed"].status, "failed")
         saved = {record["title"]: record["status"] for record in manager.store.load_jobs()}
         self.assertEqual(saved["running"], "interrupted")
+
+    def data_folder_with_a_pasted_formula(self):
+        """A data folder whose server has stopped, a free path for its copy or its new place, and the formula's file in it."""
+
+        first, second = Path(self.folder) / "a", Path(self.folder) / "b"
+        manager = self.new_manager(data_dir=first)
+        job = manager.submit("solve", {"problem": "dimacs", "params": {"cnf": PASTED_CNF}, "solver": "cdcl"}, "t")
+        # A database from before #804 holds the folder's path.
+        manager.store.update_job(job.id, workdir=str(job.workdir))
+        manager.store.close()
+        return first, second, Path("jobs") / str(job.id) / "inputs" / "0.cnf"
+
+    def test_a_delete_on_a_copied_data_folder_leaves_the_files_of_the_original(self):
+        original, copy, formula = self.data_folder_with_a_pasted_formula()
+        shutil.copytree(original, copy)
+        manager = self.new_manager(data_dir=copy)
+        self.addCleanup(manager.store.close)
+
+        manager.delete(1)
+
+        self.assertEqual(((original / formula).is_file(), (copy / formula).exists()), (True, False))
+
+    def test_a_moved_data_folder_still_gives_the_text_of_a_pasted_formula(self):
+        old, new, _ = self.data_folder_with_a_pasted_formula()
+        old.rename(new)
+        manager = self.new_manager(data_dir=new)
+        self.addCleanup(manager.store.close)
+
+        request = manager.full_request(manager.get(1))
+
+        self.assertEqual(request["params"]["cnf"], PASTED_CNF)
 
 
 if __name__ == "__main__":

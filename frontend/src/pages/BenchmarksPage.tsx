@@ -7,9 +7,9 @@ import { api } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { useCatalog } from "../api/queries";
 import type { ManifestBenchmark, ManifestImport } from "../api/types";
-import { JobCard } from "../components/JobsDrawer";
+import { BenchmarkGroup } from "../components/BenchmarkGroup";
 import { RunSelectedDialog } from "../components/RunSelectedDialog";
-import { importedTitle, nextFreeTag, tagsInUse } from "../lib/benchmark";
+import { groupByTag, importedTitle, nextFreeTag, tagsInUse } from "../lib/benchmark";
 import { formatCount } from "../lib/format";
 import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { parseJson } from "../lib/json";
@@ -84,7 +84,7 @@ export default function BenchmarksPage() {
     else next.delete(index);
     setTickedEntries(next);
   };
-  const benchmarks = useMemo(() => sortedJobs(jobs).filter((job) => job.kind === "benchmark"), [jobs]);
+  const groups = useMemo(() => groupByTag(sortedJobs(jobs).filter((job) => job.kind === "benchmark")), [jobs]);
 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   // The clicked preset labels that a ticked preset still has: the dialog offers the last one as the tag.
@@ -288,9 +288,9 @@ export default function BenchmarksPage() {
         />
       )}
 
-      <Stack gap="xs">
+      <Stack gap="md">
         <Title order={4}>Your benchmarks</Title>
-        {benchmarks.length === 0 ? (
+        {groups.length === 0 ? (
           <Card padding="xl">
             <Stack align="center" gap="xs">
               <IconChartDots size={40} stroke={1.3} />
@@ -298,11 +298,10 @@ export default function BenchmarksPage() {
             </Stack>
           </Card>
         ) : (
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-            {benchmarks.map((job) => (
-              <JobCard key={job.id} job={job} onOpen={() => navigate(`/benchmarks/${job.id}`)} />
-            ))}
-          </SimpleGrid>
+          groups.map((group) => (
+            // Without any tag, the one group needs no heading.
+            <BenchmarkGroup key={group.tag ?? ""} tag={group.tag} jobs={group.jobs} heading={group.tag !== null || groups.length > 1} />
+          ))
         )}
       </Stack>
     </Stack>

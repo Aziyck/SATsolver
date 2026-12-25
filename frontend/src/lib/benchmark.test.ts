@@ -11,6 +11,7 @@ import {
   entryForRow,
   importedTitle,
   isEmptyDraft,
+  groupByTag,
   groupErrors,
   nextFreeTag,
   tagsInUse,
@@ -301,5 +302,16 @@ it("names the refused benchmark of a group, and keeps the errors of the shared f
   expect(groupErrors({ tag: "too long", "benchmarks.0.workers": "too many", "benchmarks.0.interpreter": "no PyPy" }, titles)).toEqual({
     fields: { tag: "too long", workers: "too many", interpreter: "no PyPy" },
     messages: [],
+  });
+});
+
+describe("groupByTag", () => {
+  it("keeps the order of the tags' first benchmarks, and puts the untagged ones last", () => {
+    const jobs = [null, "b", "a", "b"].map((tag, id) => ({ tag, id }));
+    expect(groupByTag(jobs).map((group) => [group.tag, group.jobs.map((job) => job.id)])).toEqual([
+      ["b", [1, 3]],
+      ["a", [2]],
+      [null, [0]],
+    ]);
   });
 });

@@ -98,6 +98,23 @@ export function useStartGroup() {
   return useMutation({ mutationFn: api.startGroup, onSuccess: ({ jobs }) => jobs.forEach(upsertJob) });
 }
 
+/** Stop all and Rerun unfinished of one tag group. */
+export function useGroupAction() {
+  const queryClient = useQueryClient();
+  // No notification: the section of the tag shows a refusal.
+  return useMutation({
+    mutationFn: ({ action, tag }: { action: "stopGroup" | "rerunGroup"; tag: string }) => api[action](tag),
+    onSuccess: async ({ jobs }, { action }) => {
+      applyEvents(jobs.map((job) => ({ type: "job" as const, job })), queryClient);
+      // A rerun also takes the tag off the old benchmarks, which the reply does not name. Without a
+      // connection no event brings them (#418).
+      if (action === "rerunGroup" && !useLive.getState().connected) {
+        applyEvents((await api.jobs()).map((job) => ({ type: "job" as const, job })), queryClient);
+      }
+    },
+  });
+}
+
 export function useJobActions() {
   const queryClient = useQueryClient();
   const upsertJob = useLive((state) => state.upsertJob);

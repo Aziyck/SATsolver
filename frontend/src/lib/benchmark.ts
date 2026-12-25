@@ -178,6 +178,20 @@ export function tagsInUse(jobs: readonly Pick<JobSummary, "tag">[]): string[] {
   return [...new Set(jobs.flatMap((job) => job.tag ?? []))].sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * The groups of "Your benchmarks": one for each tag, in the order of their first benchmark in `jobs`, then the
+ * untagged benchmarks (tag null).
+ */
+export function groupByTag<J extends Pick<JobSummary, "tag">>(jobs: readonly J[]): { tag: string | null; jobs: J[] }[] {
+  const groups = new Map<string | null, J[]>();
+  for (const job of jobs) {
+    const list = groups.get(job.tag);
+    if (list) list.push(job);
+    else groups.set(job.tag, [job]);
+  }
+  return [...groups].map(([tag, list]) => ({ tag, jobs: list })).sort((a, b) => Number(a.tag === null) - Number(b.tag === null));
+}
+
 /** The draft of "Edit as new": a copy is a new benchmark, so it does not carry the origin of an imported one. */
 export function draftForCopy(catalog: Catalog, request: BenchmarkRequest, title: string): BenchmarkDraft {
   return { ...draftFromRequest(catalog, request), title, importedFrom: undefined };

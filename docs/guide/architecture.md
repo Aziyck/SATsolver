@@ -515,7 +515,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`); a benchmark's `cnf_features_version`; an export's `fingerprint`, `format_version`, files, counts and, once its sources changed, the `outdated` mark |
 | `error`, `errors` | why a job failed, and the per-field messages of a request that was refused in the job |
 | `logs` | the last 1000 log lines, written when the job ends |
-| `workdir` | the job's folder, `output/jobs/<id>/` |
+| `workdir` | not used any more: `NULL`, or the job's folder as an older version stored it. The server uses `jobs/<id>/` beside the database, so copy or move the whole data folder, not only `wizsat.db` |
 | `environment` | the machine and software the job ran on (`run_environment()` in `sat_core/environment.py`) |
 | `tag` | the tag of a benchmark, or `NULL`. It is not in `request`, because it can change after the run ([ADR 0020](../adr/0020-a-tag-orders-its-benchmarks.md)) |
 

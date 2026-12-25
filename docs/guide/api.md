@@ -153,8 +153,8 @@ Body: a manifest, as an extended export writes it (`manifest.json`) or as
 written by hand. Reads each benchmark and starts no job. The minimal manifest
 is `{"format_version": 1, "benchmarks": [{"label": "...", "request":
 BenchmarkRequest}]}`. The server also reads `exported_at`, `fingerprint` and
-`interpreter` of the manifest and `id` of each benchmark, and ignores every
-other key.
+`interpreter` of the manifest and `id` and `interpreter` of each benchmark, and
+ignores every other key.
 
 ```json
 {
@@ -174,8 +174,12 @@ other key.
 
 `interpreter` is the one interpreter of the file, `"python"` or `"pypy"`. It
 is the manifest's top-level `interpreter`; else the one that all its open
-benchmarks share (a request without the field counts as Python); else
-`"python"`. A request that names no interpreter gets the top-level one.
+benchmarks share (a request without the
+field counts with the `interpreter` beside its benchmark, else as Python); else
+`"python"`. A request that names no interpreter gets the `interpreter` beside its
+benchmark, else the top-level one. An extended export writes that key for each
+benchmark. A value other than `python` or `pypy` there is not used. It is listed in the
+`dropped` of that benchmark when its request names no interpreter.
 
 The top-level `dropped` is `[]`, or it lists what the server did not use:
 

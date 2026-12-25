@@ -2351,6 +2351,29 @@ class ManifestImportTests(ApiTestCase):
         self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("python", ["interpreter=pypy"]))
         self.assertEqual(kept["dropped"], [])
 
+    def test_a_benchmark_entry_interpreter_counts_when_its_request_names_none(self):
+        # #814: a mixed export has no top-level key, so each entry names what its benchmark ran on.
+        def entry(recorded, **request):
+            return {"interpreter": recorded, "request": {**self.REQUEST, **request}}
+
+        manifest = {"format_version": 2, "benchmarks": [entry("pypy"), entry("pypy", interpreter="python")]}
+        taken, kept = read_manifest(manifest, pypy_available=True)["benchmarks"]
+        self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("pypy", []))
+        self.assertEqual((kept["request"]["interpreter"], kept["dropped"]), ("python", []))
+        missing = read_manifest(manifest, pypy_available=False)
+        taken = missing["benchmarks"][0]
+        self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("python", ["interpreter=pypy"]))
+        self.assertEqual(taken["request"]["imported_from"]["dropped"], ["interpreter=pypy"])
+        # The entry wins over the top-level key, and counts for the one interpreter of the file.
+        found = read_manifest({**manifest, "interpreter": "python"}, pypy_available=True)
+        self.assertEqual(found["benchmarks"][0]["request"]["interpreter"], "pypy")
+        blocked = {"request": {**self.REQUEST, "solvers": ["minisat"]}}
+        shared = read_manifest({"format_version": 2, "benchmarks": [entry("pypy"), blocked]}, pypy_available=True)
+        self.assertEqual(shared["interpreter"], "pypy")
+        # A value that is no interpreter is listed, and the top-level key counts instead.
+        [bad] = read_manifest({"format_version": 2, "interpreter": "pypy", "benchmarks": [entry(["x"])]}, pypy_available=True)["benchmarks"]
+        self.assertEqual((bad["request"]["interpreter"], bad["dropped"]), ("pypy", ["interpreter=['x']"]))
+
     def test_a_missing_or_newer_format_version_is_refused(self):
         benchmarks = [{"label": "Queens", "request": self.REQUEST}]
         missing = self.read({"benchmarks": benchmarks})

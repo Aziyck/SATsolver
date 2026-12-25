@@ -760,7 +760,7 @@ def write_export_zip(
     commit: str,
     fingerprint: str,
     exported_at: str | None = None,
-    interpreter: str | None = None,
+    interpreters: Mapping[int, str] | None = None,
     build_case: Callable[[BenchmarkCase], list[list[int]]] | None = None,
     token: RunToken | None = None,
     progress: Callable[[int, int], None] | None = None,
@@ -778,12 +778,15 @@ def write_export_zip(
 
     The CNF files come first because runs.csv carries `cnf_match`. `fingerprint` is the SHA-256 of the
     snapshot, taken by the caller. `progress(done, total)` is called after each case of the CNF check, so
-    only with "cnf"; the CSV files and the rest take little time next to it. `interpreter` is the one all
-    the benchmarks ran on, for the manifest; None when they differ. When `token` asks to
+    only with "cnf"; the CSV files and the rest take little time next to it. `interpreters` gives, by
+    source id, the interpreter that each benchmark ran on: the manifest names it beside the benchmark, and
+    also at the top when all are the same. When `token` asks to
     stop, the partial zip is deleted and the result is None; a failed write deletes it and raises.
     """
 
     choices = set(files)
+    interpreters = interpreters or {}
+    shared = set(interpreters.values())
     path = Path(path)
     archive_files = [file for file in EXPORT_FILES if file.choice is None or file.choice in choices]
     try:
@@ -822,12 +825,13 @@ def write_export_zip(
                 "wizsat_commit": commit,
                 "fingerprint": fingerprint,
                 "files": [file.name for file in archive_files],
-                **({"interpreter": interpreter} if interpreter else {}),
+                **({"interpreter": next(iter(shared))} if len(shared) == 1 else {}),
                 "benchmarks": [
                     {
                         "label": source.label,
                         "id": source.id,
                         "cnf_features_version": source.cnf_features_version,
+                        **({"interpreter": interpreters[source.id]} if source.id in interpreters else {}),
                         "request": source.request,
                     }
                     for source in sources
@@ -1024,7 +1028,11 @@ def estimate_export(
         "wizsat_commit": "0" * 40,
         "fingerprint": "0" * 64,
         "files": [file.name for file in EXPORT_FILES],
-        "benchmarks": [{key: source[key] for key in ("label", "id", "cnf_features_version", "request")} for source in sources],
+        # "python" stands for either interpreter: the two names differ by two bytes.
+        "benchmarks": [
+            {**{key: source[key] for key in ("label", "id", "cnf_features_version", "request")}, "interpreter": "python"}
+            for source in sources
+        ],
         "runs": [],
         "mismatched_cases": [],
     }

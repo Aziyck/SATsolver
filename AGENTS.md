@@ -141,7 +141,7 @@ every statement is still true, the docs need no edit.
 | the parameter schema (`sat_core/params.py`) | "The parameter schema" in `docs/guide/how-it-works.md`; "Parameter fields" in `docs/guide/adding-a-problem.md` |
 | CNF features, DIMACS (`sat_core/cnf_features.py`, `dimacs.py`) | `docs/algorithms/cnf-features.md`; `docs/algorithms/encodings.md` |
 | how an answer is checked (`sat_core/verify.py`, `answers.py`) | "Is the answer right?" in `docs/guide/architecture.md` |
-| a source file added, renamed or removed | "File map" in `docs/guide/architecture.md` (`tests/test_file_map.py` checks the Python files) |
+| a source file added, renamed or removed | "File map" in `docs/guide/architecture.md` (`tests/test_file_map.py` checks the Python files, but finds no missing file of `problems/`) |
 | server, jobs, storage, events (`sat_web/`, `sat_core/jobs.py`, `runtime.py`) | `docs/guide/architecture.md` when a part, layer, rule's home, status or database column changes; `docs/guide/how-it-works.md` for how it behaves; `docs/guide/api.md` for endpoints, JSON and events |
 | a page or a component (`frontend/src/`) | `docs/guide/user-guide.md`; "Frontend" in `docs/guide/how-it-works.md` if the structure changed |
 | launcher, settings, dependencies | `README.md`, this file |

@@ -8,12 +8,12 @@ disable-model-invocation: true
 Run a retrospective on: $ARGUMENTS (empty: this session). For `trim ...`, go
 straight to "Trim".
 
-**The retro log** is the open issue with the title `Retro log`. Its text is the
+**The retro log** is the issue with the title `Retro log`. Its text is the
 list of problems seen once, and the last day that a retro covered: "since the
 last retro" starts there. Its comments are the history, one for each retro.
 Read the text first, and a comment only for a problem that came back:
-`gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.title == "Retro log") | "\(.number)\n\(.body)"'`.
-With no such issue, this is the first retro with a log: ask for the start date
+`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.title == "Retro log") | "\(.number) \(.state)\n\(.body)"'`.
+When it is closed, reopen it. With no such issue, this is the first retro with a log: ask for the start date
 when the owner said "since the last retro".
 
 You improve the **environment** the next agent works in, not the code of
@@ -199,7 +199,9 @@ make it: the title `Retro log`, the label `area: workflow` alone.
 
 - **Its text** (`gh api -X PATCH repos/{owner}/{repo}/issues/<n> -F body=@log.md`):
   add a line for each problem seen once. Take out a line whose problem got a
-  fix, and a line first seen more than 60 days ago.
+  fix, and a line first seen more than 60 days ago. Move `Last day covered` only
+  when this retro covered every day since the old value. A retro of one session
+  or one plan leaves it.
 
   ```text
   Problems that a retro saw once. `/retro` keeps this list; nobody works on this issue.
@@ -219,8 +221,8 @@ make it: the title `Retro log`, the label `area: workflow` alone.
   ```
 
 End the report with the growth of `AGENTS.md`, `CLAUDE.md`, each `SKILL.md` and
-`reviewer.md` since the last commit whose subject starts with `Trim`
-(with none, since 2026-12-25). Recommend
+`reviewer.md`, each since its own last commit `Trim <that file>: ...` (with none,
+since 2026-12-25). Recommend
 `/retro trim <files>` for the files that grew by a quarter or more.
 
 ## Trim
@@ -251,5 +253,5 @@ problem ("sessions use too many tokens", "the pull requests are too long").
 
    Show the final messages side by side, with the tokens of each. Read a failed
    check before you believe it: many fail on the wording of a report.
-5. **Review** the branch with the `reviewer` agent. Ask it for each cut rule
-   that is now written nowhere, and put back the ones that matter.
+5. **Review** the branch with the `reviewer` agent at level `medium`. Ask it for
+   each cut rule that is now written nowhere, and put back the ones that matter.

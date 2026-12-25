@@ -49,8 +49,9 @@ code. In the queue, skip an item that cannot start. When the owner named
 it, change nothing, tell the owner why, and stop:
 
 - blocked: name the blocker;
-- `needs-decision`: give the owner the question, the options and the
-  recommendation;
+- `needs-decision`: when a comment holds the owner's answer, write it into the
+  body as `Decided (<date>): ...`, remove the label and go on. Else give the
+  owner the question, the options and the recommendation;
 - claimed by another session: show the claim comment and ask whether to take
   it over. A claim with your own session or branch is yours: go on.
 
@@ -107,7 +108,7 @@ validator includes an input it must reject.
 A **visible change** (the rule at the top of `scripts/check_pull_request.py`
 decides) also gets its before screenshots now, because the before state is
 gone after the fix:
-`python scripts/screenshots.py shoot main <dir> <path>...`, with
+`python scripts/screenshots.py shoot main <scratchpad>/before <path>...`, with
 `--setup <file.json>` for a page that needs data and `--script <file.mjs>`
 for one that needs clicks. Keep the addresses for `write-pr`.
 

@@ -29,7 +29,7 @@ class ScreenshotSkillTests(unittest.TestCase):
                 "--setup",
                 "--script",
                 "## Screenshots",
-                "## Wording, before and after",
+                "### Wording, before and after",
                 "<N>-<what>-before.png",
             ):
                 self.assertIn(needle, body, f"{path} lacks {needle!r}")

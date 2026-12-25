@@ -21,7 +21,8 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    `docs/plans/CLOSING.md`), use that commit, and add `-- <paths>` to every
    `git diff` below. Write the ID itself in each command, not `$(...)`. The
    change to review is `git diff <base>`: every commit of the branch and every
-   uncommitted change.
+   uncommitted change. Git leaves out a new file that was never added: name each
+   `??` file of `git status --short` as not reviewed.
 3. **Run the review.** List the files of `git diff --name-only <base>` in your
    reply: the changed files. Write the diff to a patch file in your scratchpad
    (`mkdir -p` it first; `git diff <base> > <file>`). Run the `code-review`
@@ -31,13 +32,13 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    change (#487). Without the two options it hides its small and its older
    findings (#643).
 
-   When the reply shows that the skill reviewed another target, put a
-   `Review tool fault` heading right after the `Model:` line (#553): name the
-   target that was passed and the files it reviewed, and review the change
-   yourself under that heading. An empty list of findings is not a fault,
-   nor is a changed file with no finding or a short list of used tools (#643). When the reply shows
-   that only part of the patch was read, or does not show what was read, say so in
-   one line.
+   When the reply shows that the skill reviewed another target, or read only
+   part of the patch, put a `Review tool fault` heading right after the `Model:`
+   line (#553): name the target that was passed and the files it reviewed, and
+   review the change yourself under that heading, or the files it left out. An
+   empty list of findings is not a fault, nor is a changed file with no finding
+   or a short list of used tools (#643). When the reply does not show what was
+   read, say so in one line.
 4. **Check the checks**, when the diff touches CI (`.github/`), test fixtures
    or an environment variable a test reads (`WIZSAT_*`). Nothing tests a test,
    so answer two questions from the diff. A "no" is a finding, under
@@ -61,7 +62,9 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    file, line, summary and failure scenario, however small: the sending session
    decides which ones to fix. A finding with no severity label is `important`.
    A finding whose file is not in the list of changed files goes last, under
-   `Outside this change`. Leave out a heading that would be empty.
+   `Outside this change`. When the sender asks something of its own, such as
+   which cut rules are now written nowhere, answer it by hand under
+   `Asked by the sender`. Leave out a heading that would be empty.
 
 You review only: the commits, the working tree and the index stay exactly
 as you found them. If no level was named, the review cannot run, or it runs

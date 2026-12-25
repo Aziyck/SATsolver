@@ -15,9 +15,8 @@ CAN_START = (
     RULE,
     ".claude/skills/do-item/SKILL.md",
     ".claude/skills/to-issues/ISSUE-FORMAT.md",
-    ".agents/skills/do-item/references/workflow.md",
 )
-WRITE_PR = (".claude/skills/write-pr/SKILL.md", ".agents/skills/write-pr/SKILL.md")
+WRITE_PR = (".claude/skills/write-pr/SKILL.md",)
 
 
 def words(path: str) -> str:
@@ -38,7 +37,7 @@ class ClaimRuleTests(unittest.TestCase):
         self.assertIn("issues/N/labels/in%20progress", section)
 
     def test_the_skills_claim_the_item_they_pick(self):
-        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+        for path in (".claude/skills/do-item/SKILL.md",):
             self.assertIn("**Claim it**", words(path), path)
 
     def test_the_next_item_comes_from_a_fresh_list(self):
@@ -50,7 +49,7 @@ class ClaimRuleTests(unittest.TestCase):
 
     def test_a_session_checks_its_claim_after_a_wait(self):
         # #673: the claim can expire while the session waits, and another session can take the item.
-        for path in (".claude/skills/do-item/SKILL.md", ".agents/skills/do-item/references/workflow.md"):
+        for path in (".claude/skills/do-item/SKILL.md",):
             self.assertIn("When you continue after a wait, check that the claim is still yours", words(path), path)
         self.assertNotIn("A claim does not expire", words(RULE))
 

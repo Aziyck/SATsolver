@@ -5,9 +5,8 @@ machine. This page shows the system and its parts, which record decides each
 fact, what happens when something fails, how the code depends on itself,
 where each rule lives, and what is stored. For the reasons behind each
 choice and a step-by-step walk through one solve, read [How it
-works](how-it-works.md). The file-by-file map is in
-[AGENTS.md](../../AGENTS.md); words with a fixed meaning are in the
-[glossary](../../GLOSSARY.md).
+works](how-it-works.md). The [file map](#file-map) says what each file holds.
+Words with a fixed meaning are in the [glossary](../../GLOSSARY.md).
 
 ## The big picture
 
@@ -557,6 +556,59 @@ or a row needs no migration. A new column on `jobs` is added with
 store handles threads, the WAL files and startup is in
 [How it works](how-it-works.md#persistence).
 
+## File map
+
+```text
+problems/        one module per problem, each a registered ProblemSpec
+  base.py          ProblemSpec, register_problem, MAX_CLAUSES, RESULT_VIEWS
+  encoding.py      variable numbering helpers (sudoku_var, readable_pair_var, ...)
+  graph.py         shared graph fields (gnp/gnm/gnd/manual + seed) and GraphProblemSpec
+solvers/         dpll.py (iterative), cdcl.py, walksat.py (WalkSAT and ProbSAT)
+  formula.py       input preparation, option and log setup shared by the solvers
+sat_core/
+  params.py        ParamField schema: parsing, validation, sweeps ("1..30", "0.1..0.5:0.1")
+  models.py        ProblemInstance, SolveResult, BenchmarkRow, STATUS_* constants
+  solver_registry.py  SolverSpec registry and run_solver()
+  benchmark.py     request parsing, plan expansion, limit rules, run_benchmark/run_case
+  export.py        CSV export of benchmark rows (rows_to_csv, one format for all problems)
+  parallel.py      opt-in process pool for benchmarks ("workers" > 1), parent watchdog
+  presets.py       benchmark presets (plain request dicts)
+  jobs.py          job bodies run in worker processes (solve, generate, benchmark)
+  runtime.py       RunEvent protocol, RunToken (cancel / skip / timeout), the garbage collector during a solve
+  dimacs.py        DIMACS parser and writer (with line-numbered errors), canonical_dimacs (the CNF hash's text)
+  cnf_features.py  CNF_FEATURE_SPECS (the catalogue) and cnf_features(): hash and structural measures of a formula
+  solver_process.py  one solver run in a child process (JSON over pipes), used by a job that runs on PyPy ("interpreter": "pypy")
+  solver_protocol.py the child protocol as pure code: message shapes, parse_line
+  verify.py        check a model against the clauses
+  answers.py       judge_answer: the one rule for "verified" (model, decode, problem check)
+  seeds.py         deterministic seeding helpers
+  environment.py   the machine and the software that a run happens on
+  memory.py        peak memory of this process
+sat_web/
+  api.py           FastAPI app factory, REST endpoints, WebSocket, static files
+  lifecycle.py     next_status(): the job status rule, pure (the manager's only source of job.status)
+  job.py           Job: what the server holds about one job (summary, detail, outdated)
+  manager.py       JobManager: worker processes, queue, event fan-out, persistence
+  formula_files.py the files of pasted formulas in a job's folder (ADR 0013)
+  export_snapshot.py  an export's source check, size estimate and snapshot
+  store.py         SQLite store (jobs and benchmark rows)
+  data_lock.py     the lock on a data folder: one server per folder (ADR 0017)
+  config.py        Settings from environment variables
+  __main__.py      the launcher (running server check, build, free port, browser, uvicorn)
+frontend/src/
+  api/             types.ts (mirrors the JSON), client.ts, live.ts (WebSocket), queries.ts
+  lib/             pure helpers (params, benchmark drafts, stats, formatting) + tests
+  components/      forms (fields/ParamForm.tsx), result views (views/), charts (charts/)
+  pages/           Solve, Benchmarks, BenchmarkBuilder, BenchmarkResults, Jobs, Learn
+  test/            renderWithApp() and field() fixtures for component tests, vitest setup
+  processes/       the "How WizSAT runs" page, a second build entry (frontend/processes/index.html): catalogue of parts, React Flow map
+tests/           unittest suites
+docs/            guide/, algorithms/, visualisations/ (standalone HTML),
+                 plans/ (design docs), reviews/ (closed review archive),
+                 adr/ (decisions), report/ (thesis material)
+.claude/         skills/, agents/ (reviewer), hooks/, archive/
+```
+
 ## Where to read more
 
 | Question | Section of [How it works](how-it-works.md) |
@@ -567,8 +619,11 @@ store handles threads, the WAL files and startup is in
 | What does the lock protect? | [Locks and threads](how-it-works.md#locks-and-threads) |
 | Why is there a reader thread? | [What the big picture hides](how-it-works.md#what-the-big-picture-hides) |
 | How can the server reach a running job? | [Talking to a running job](how-it-works.md#talking-to-a-running-job) |
+| Which waiting job starts next? | [The queue](how-it-works.md#the-queue) |
 | When does a solver notice Stop, Skip or a timeout? | [Stop, Skip and timeouts](how-it-works.md#stop-skip-and-timeouts) |
 | How do jobs end when the server crashes? | [Daemons and the watchdog](how-it-works.md#daemons-and-the-watchdog) |
+| When is a job or a row saved, and what if the write fails? | [Persistence](how-it-works.md#persistence) |
+| Where do forms, checks and sweeps get their fields? | [The parameter schema](how-it-works.md#the-parameter-schema) |
 | How do parallel benchmarks keep the same rows? | [Parallel benchmark runs](how-it-works.md#parallel-benchmark-runs) |
 | How do REST and WebSocket agree? | [Consistency between REST and WebSocket](how-it-works.md#consistency-between-rest-and-websocket) |
 | How is the frontend put together? | [Frontend](how-it-works.md#frontend) |

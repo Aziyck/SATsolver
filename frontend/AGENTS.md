@@ -21,6 +21,11 @@
   fails on warnings too. Mark a deliberate exception on its line,
   `// eslint-disable-next-line <rule> -- <why>`; the rules turned off in
   `eslint.config.js` say why there.
+- A listener that an effect adds to `window` or `document` stays the same across
+  renders, or a key press in between is lost (#212). `npm run lint` finds an
+  effect with no dependency list. It does not find a callback prop in the list
+  that is new on every render, or a listener added through a helper: keep the
+  latest callback in a ref, as `ScenarioPage.tsx` does.
 - Parameter fields and statistic keys come from `GET /api/catalog`; never
   declare one here (root `AGENTS.md`, "Rules that hold everywhere").
 - Screenshots for a pull request: `python scripts/screenshots.py pair`, from

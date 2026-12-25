@@ -13,13 +13,11 @@ ROOT = Path(__file__).resolve().parent.parent
 RULES = "docs/plans/README.md"
 SKILLS = (
     ".claude/skills/do-item/SKILL.md",
-    ".agents/skills/do-item/references/workflow.md",
 )
 # The places that point to the follow-up rule and do not write it out again.
 POINTERS = SKILLS + (
     "AGENTS.md",
     ".claude/skills/write-pr/SKILL.md",
-    ".agents/skills/write-pr/SKILL.md",
 )
 
 
@@ -30,8 +28,7 @@ def text(path: str) -> str:
 
 class SameCauseRuleTests(unittest.TestCase):
     def test_skills_check_the_claim_and_search_for_the_cause(self):
-        # Claude has one skill with a model gate (ADR 0028); Codex has two skills.
-        for path, hand_over in zip(SKILLS, ("pass the model gate", "stops and names")):
+        for path in SKILLS:
             body = text(path)
             for phrase in (
                 "confirm its claim",
@@ -40,7 +37,7 @@ class SameCauseRuleTests(unittest.TestCase):
                 "not once for each place",
                 "another cause",
                 "belongs to the item",
-                hand_over,
+                "pass the model gate",
             ):
                 self.assertTrue(phrase in body, f"{path} lacks {phrase!r}")
 

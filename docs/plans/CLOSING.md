@@ -24,8 +24,7 @@ The closing task, in this order:
    then delete the folder. The reply
    must name all three defects and give the Claude Code version. When it
    misses one, stop, tell the owner, and file it as a fault of the review tool
-   ("Statuses and closing an item"). The step checks the review tool of Claude
-   Code, so a Codex session skips it.
+   (`.claude/skills/to-issues/ISSUE-FORMAT.md`, "An issue about the review tool").
 2. **Review the whole plan.** Run the `reviewer` agent at level `high` on
    the plan's whole change, not on one task. First run
    `git fetch origin main`. A cloud session can have a

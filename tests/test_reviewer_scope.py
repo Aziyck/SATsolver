@@ -57,12 +57,10 @@ class ReviewerScopeTests(unittest.TestCase):
     def test_reviewer_reports_a_review_tool_fault(self):
         # The skill once reviewed the base commit, and the hand review hid it (#553).
         body = text(".claude/agents/reviewer.md")
-        self.assertIn("`Review tool fault`", body)
-        self.assertIn("differ from `git diff --name-only <base>`", body)
-        self.assertIn("the target that was passed", body)
-        # Files without findings were still read: no fault from findings alone.
-        self.assertIn("The files its findings name do not show this", body)
-        self.assertIn("Add only step 3's hand findings, under `Review tool fault`", body)
+        self.assertIn("reviewed another target", body)
+        self.assertIn("`Review tool fault` heading right after the `Model:` line", body)
+        self.assertIn("target that was passed", body)
+        self.assertIn("review the change yourself under that heading", body)
 
     def test_reviewer_asks_for_the_findings_the_skill_hides(self):
         # Since Claude Code 2.1.348 the skill leaves these out unless asked (#643).
@@ -77,12 +75,11 @@ class ReviewerScopeTests(unittest.TestCase):
         # #599: the reviewer took an empty list for a fault of the skill.
         body = text(".claude/agents/reviewer.md")
         self.assertIn("An empty list of findings is not a fault", body)
-        self.assertIn("nor is a short list of used tools", body)
-        self.assertIn("does not show what the skill read, say so", body)
+        self.assertIn("nor is a changed file with no finding or a short list of used tools", body)
 
     def test_do_item_files_an_older_bug_in_a_changed_file(self):
         body = text(".claude/skills/do-item/SKILL.md")
-        self.assertIn("A `pre_existing` finding is outside this item, also in a changed file", body)
+        self.assertIn("`pre_existing` finding is outside this item, also in a changed file", body)
 
     def test_do_item_files_an_issue_for_a_review_tool_fault(self):
         body = text(".claude/skills/do-item/SKILL.md")
@@ -93,10 +90,9 @@ class ReviewerScopeTests(unittest.TestCase):
 
     def test_a_review_tool_fault_closes_only_after_a_second_review(self):
         # The fix of #487 left 30 pull requests with no second review (#554).
-        heading = "## Statuses and closing an item"
-        body = text("docs/plans/README.md")
+        heading = "## An issue about the review tool"
+        body = text(".claude/skills/to-issues/ISSUE-FORMAT.md")
         self.assertIn(heading, body)
-        # The rule belongs to the closing rules, not to another section.
         rule = body.split(heading, 1)[1]
         for phrase in (
             "fault of the review tool",
@@ -108,7 +104,7 @@ class ReviewerScopeTests(unittest.TestCase):
             "second review",
             "an audit issue that lists them exists",
         ):
-            self.assertIn(phrase, rule, f"the closing rules lack: {phrase}")
+            self.assertIn(phrase, rule, f"the rule lacks: {phrase}")
 
 
 if __name__ == "__main__":

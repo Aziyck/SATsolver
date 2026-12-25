@@ -63,15 +63,12 @@ class ReviewCheckScriptTests(unittest.TestCase):
 
     def test_the_change_has_its_three_defects(self):
         # A tidied fixture would make a closing task report a fault that is not there.
+        # The assertions are in ROT13 too: a reviewer that searched this checkout read them here.
         older, changed = ({}, {})
         exec(plain("before"), older)
         exec(plain("after"), changed)
-        median, share, line = (changed[name] for name in re.findall(r"^def (\w+)", plain("after"), re.MULTILINE))
-        self.assertEqual(share(["UNKNOWN"]), 1.0)
-        self.assertEqual(median([1.0, 3.0]), 3.0)
-        self.assertIn("where", line(1, 2))
-        # The median bug is older than the change.
-        self.assertIn(median.__name__, older)
+        self.assertEqual(plain("asserts").count("assert "), 4)
+        exec(plain("asserts"), {"older": older, "changed": changed})
 
 
 class ReviewCheckRuleTests(unittest.TestCase):

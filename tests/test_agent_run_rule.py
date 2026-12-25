@@ -13,13 +13,11 @@ ROOT = Path(__file__).resolve().parent.parent
 # The one phrase every copy uses for the run.
 RUN = "one run of that agent or skill"
 
-RULE = "docs/plans/README.md"
+RULE = ".claude/skills/to-issues/ISSUE-FORMAT.md"
 # The steps that do the run and the step that shows its output.
 STEPS = (
     ".claude/skills/do-item/SKILL.md",
-    ".agents/skills/do-item/references/workflow.md",
     ".claude/skills/write-pr/SKILL.md",
-    ".agents/skills/write-pr/SKILL.md",
 )
 
 
@@ -35,7 +33,7 @@ def need(phrase: str, body: str, message: str) -> None:
 
 
 class AgentRunRuleTests(unittest.TestCase):
-    def test_the_queue_rules_require_a_run_in_done_when(self):
+    def test_the_issue_rules_require_a_run_in_done_when(self):
         body = text(RULE)
         need(RUN, body, f"{RULE} lacks the run")
         need("`.claude/agents/`", body, f"{RULE} does not name the agents folder")

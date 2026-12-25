@@ -1,7 +1,4 @@
-"""Rules of the write-pr skill that the owner asked for in the retro of 2026-12-18.
-
-Both copies (Claude in .claude/skills/, Codex in .agents/skills/) state them.
-"""
+"""Rules of the write-pr skill that the owner asked for in the retro of 2026-12-18."""
 
 import unittest
 from pathlib import Path
@@ -10,7 +7,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 WRITE_PR = (
     ".claude/skills/write-pr/SKILL.md",
-    ".agents/skills/write-pr/SKILL.md",
 )
 
 
@@ -41,7 +37,6 @@ class WritePrSkillTests(unittest.TestCase):
             self.assertIn(needle, words(path), path)
         for path, step in (
             (".claude/skills/do-item/SKILL.md", "## 6. Close"),
-            (".agents/skills/do-item/references/workflow.md", "## Close"),
         ):
             body = words(path)
             self.assertIn("the second pass of `write-pr` step 5", body[body.index(step):], path)
@@ -77,12 +72,9 @@ class WritePrSkillTests(unittest.TestCase):
             self.assertIn("**Findings left unfixed**", report, path)
         for path, step in (
             (".claude/skills/do-item/SKILL.md", "## 5. Verify"),
-            (".agents/skills/do-item/references/workflow.md", "## Review and verify"),
         ):
             body = words(path)
             self.assertIn("**Findings left unfixed**", body[body.index(step) :], path)
-        # Codex files an issue only after the owner's yes, so it has no number yet.
-        self.assertIn("`drafted, waits for your yes to file it`", words(WRITE_PR[1]))
 
 
 if __name__ == "__main__":

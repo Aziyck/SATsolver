@@ -6,97 +6,107 @@ argument-hint: "[#N or item ID]"
 
 Write the text that closes one item: $ARGUMENTS
 
-You write it in the session that did the work, so the facts are in your
-context. The reader is the owner, days later, with the diff open and without
-this session. Do not retell the diff; show its shape, prove it works, and
-say what it risks.
+Write it in the session that did the work. The reader is the owner, days
+later, with the diff open and without this session. Do not retell the diff;
+show its shape, prove it works, and say what it risks.
+
+**Show it in the form that is quickest to read.** Cases, places and what
+happened to each go in a table, parallel points in a list, a flow in a `diff`
+block or a mermaid diagram (GitHub draws both). Use a paragraph only for what
+has no such form. Shorten by form, not by leaving out a fact.
 
 ## 1. Gather
 
-When the permission check refuses a `gh api` call for the braces in
-`{owner}/{repo}`, write the repository from `git remote get-url origin`
-in their place (`repos/<owner>/<repo>/...`).
+When the permission check refuses the braces in `{owner}/{repo}`, write the
+repository from `git remote get-url origin`.
 
-- The item. An issue: `gh api repos/{owner}/{repo}/issues/N`, and for a
-  plan task the plan section its body links (the plan's problem statement
-  or Goal).
+- The item (`gh api repos/{owner}/{repo}/issues/N`), and for a plan task the
+  plan section its body links.
 - `git add -N .`, then `git merge-base origin/main HEAD`, then
-  `git diff --stat <that ID>`: what the branch changed, also when the local
-  `main` is old. Every file in it belongs to an item of this branch; delete or leave out a stray file (scratch output, a log).
-- From this session: each check run after the last edit with its result
-  line; the failure each new test showed before the change; rulings; review
-  findings fixed and left; new findings filed; the search of `do-item` step 3
-  and what happened to each hit; measurements.
+  `git diff --stat <that ID>`. Leave out a file that belongs to no item of
+  this branch.
+- From this session: the result of each check after the last edit, how each
+  new test failed before the change, the rulings, the review findings, the
+  issues filed, the search for the cause, and measurements.
 
 ## 2. Commit message
 
-Subject `<ID> (#N): <what changed>` for an issue whose title starts with an
-ID (`A4.`, `PLP-3.`): `PLP-3 (#N): <what changed>`. Subject
-`#N: <what changed>` for any other issue. At most 72 characters. A `#N` in a subject is always an issue. Git reads a line that
-starts with `#` as a comment when the message goes through an editor:
-commit with `-F`, and amend or reword such a commit with
-`--cleanup=whitespace`, or the subject is dropped. Body wrapped at 72: the cause or reason in one or two
-lines; one `Ruling: <what> - <why> - <what it costs if wrong>` per
-ruling; measurements; one line of checks. In a cloud session, the last line is
+Subject, at most 72 characters: `<ID> (#N): <what changed>` when the issue's
+title starts with an ID (`PLP-3 (#N): ...`), else `#N: <what changed>`. Body,
+wrapped at 72: the cause or reason in one or two lines, one
+`Ruling: <what> - <why> - <what it costs if wrong>` per ruling, measurements,
+and one line of checks. In a cloud session the last line is
 `Claude-Session: ...` (`CLAUDE.md`).
+
+Git drops a subject that starts with `#` when the message goes through an
+editor: commit with `-F`, and amend with `--cleanup=whitespace`.
 
 ## 3. Pull request
 
-Title: the commit subject; with several items, the subject form of the first
-item and a few words that cover them all. Style: `AGENTS.md`, "Conventions".
-Omit a section that would be empty.
+The title is the commit subject. With several items, it is the subject form
+of the first one and a few words that cover them all. Leave out a section
+that would be empty.
 
 An **easy** item gets the opening line, `## Screenshots` for a visible
 change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothing else.
 
-1. **Opening line**, no heading: for an issue `Fixes #N` alone on the first
-   line, one such line for each item of the branch (GitHub closes the issue
-   when the pull request merges; a further
-   `Fixes #<parent>` line when the issue is the closing task of a plan or an audit);
-   then one or two lines: what was wrong or missing, what is true now.
-2. `## Screenshots` (a visible change, at any difficulty), the first
-   section after the opening line. Take before and after at the addresses
-   of `do-item` step 2 with
+1. **Opening line**, no heading: `Fixes #N` alone on the first line, one such
+   line for each item (and `Fixes #<parent>` for the closing task of a plan
+   or an audit). Then one or two sentences: what was wrong or missing, what is
+   true now. When a message, a status, a value or a behaviour changed, add a
+   `Case | Before | After` table, with only the cases that changed.
+2. `## Screenshots`, for a visible change at any difficulty (the rule at the
+   top of `scripts/check_pull_request.py` decides; a new text that only the
+   server sends is not one). Run
    `python scripts/screenshots.py pair <N> <what>=<address>... [--setup <file.json>] [--script <file.mjs>]`
-   (`--setup` makes the data a page needs, `--script` clicks first;
-   `python scripts/screenshots.py --help` gives the options). It shoots `main` and this
-   branch, commits `docs/images/<N>-<what>-before.png` and
-   `<N>-<what>-after.png` (`N` the issue), and prints the section. Push
-   the commit, then paste the section as printed: one address line and one
-   `| Before | After |` table per pair, each image linked by the last
-   commit that changed it (a branch link breaks when the branch is
-   deleted after the merge). Under each table, replace the placeholder
-   line with `Changed: <what the owner should look at>`: the place on the
-   page and what is different there, because a small change is easy to
-   miss between two images. A pair it flags as identical shows no change:
-   fix the address, or write `No visible change: <reason>` instead. A pair is always before and after;
-   a new page has a before shot too.
-   A change of wording (text before and after) puts its table right after
-   `## Screenshots`, under the one heading `## Wording, before and after`.
-3. `## Shape` (medium and hard): the smallest view of the change. A
-   `diff` block of a call tree, file tree or control flow, or pseudocode.
-   Five to fifteen lines. Not a list of files.
-4. `## Evidence`: before and after, from output you saw. For each new test,
-   the failure it showed before the change and that it passes now. Each
-   check as its command and result line (`262 tests OK, none skipped`). For
-   the test run, quote each skip line with its reason, not only the count
-   (`AGENTS.md`, "Before you finish", step 2). For a bug or a finding, give the
-   search command for its cause and what happened to each hit. Name each
-   check not run, with the reason. For a medium or hard item, the
-   review's level, its model and Claude Code version (the first line of the
-   reviewer's reply), and what it found. For an item that changes an agent or
-   a skill, the output of one run of that agent or skill on a test branch
-   or fixture (`docs/plans/README.md`, "Rules for writing one").
-5. `## Rulings`: one bullet each: the choice, why, the alternatives (one
-   line), what it costs if wrong (**Cost of a choice** in step 4), and
-   where to change it (a file, function or constant).
-6. `## Merge danger` (medium and hard):
+   with the addresses of the before shots (`--help` gives the options). It
+   shoots `main` and this branch and commits `<N>-<what>-before.png` and
+   `<N>-<what>-after.png`; a new page has a before shot too. Push that commit, then paste the section it prints,
+   and write `Changed: <what the owner should look at>` under each table. For a
+   pair it flags as identical, fix the address or write
+   `No visible change: <reason>`. A change of wording on a page puts its table
+   under `### Wording, before and after`, inside the `## Screenshots` section:
+   the CI check reads that section only up to the next `## ` heading.
+3. `## Shape` (medium and hard): the smallest view of the change, 5 to 15
+   lines. A `diff` block of a call tree, file tree or control flow, or
+   pseudocode; a mermaid diagram when processes or messages change. Not a list
+   of files.
+4. `## Evidence`, from output you saw:
+   - **Tests:** each new test, the cases it covers, and the failure it showed
+     before the change.
+   - **Cause** (a bug or a finding): the cause in one sentence, the search
+     command, and a `Place | What happened` table with every hit.
+   - **Measurements** (an item with a baseline or a "Worth it when" bar, and the
+     mutant counts of a closing task): a before and after table.
+   - **Checks:** one line for all that passed, such as
+     `Usual checks pass: ruff, mypy, 262 tests (2 skipped: Windows only, no IPv6).`
+     Give a line of its own, in bold, only to what is out of the ordinary: a
+     check that failed, was rerun or did not run although it applies, or a
+     skip of any other kind, with its reason. A skip for another operating system, or for IPv6 that
+     the machine lacks, is usual.
+   - **Review** (medium and hard): its level, model and Claude Code version (the
+     first line of the reviewer's reply), and what it found, fixed and left.
+     In bold when none ran.
+   - For an item that changes an agent or a skill, the output of one run of
+     that agent or skill on a test branch or fixture.
+5. `## Rulings`, each in this form (**Cost of a choice** in step 4):
+
+   ```text
+   **<the choice>**
+   - Why: <reason>
+   - Other option: <what it would do instead>
+   - Cost if wrong: <what the owner would see>
+   - To change: <file, function or constant>
+   ```
+6. `## Merge danger` (medium and hard). The owner decides by it which pull
+   requests to read closely.
    - **Door:** `two-way` (a revert restores everything) or `one-way` (a
-     revert leaves something changed). One-way when the change writes the
-     database schema or migrates rows (`sat_web/store.py`), changes a
-     format others keep (CSV columns, the JSON API, files in a job folder),
+     revert leaves something changed; say what). One-way when the change
+     writes the database schema or migrates rows (`sat_web/store.py`), changes
+     a format others keep (CSV columns, the JSON API, files in a job folder),
      or changes a solver's search or an encoder's clause order (every
-     benchmark number and thesis table moves). Say what a revert cannot undo.
+     benchmark number and thesis table moves). A new error text or
+     HTTP status code is two-way; a new status of a run or a job is one-way.
    - **Blast radius:** who sees it if it is wrong (solve page, benchmarks,
      API callers, stored jobs, thesis numbers), in one line.
 7. `## Known gaps`: each finding left unfixed, in the template of
@@ -106,26 +116,35 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
 
 Write the commit message to `commit.txt` and the body to `pr.md` in the
 scratchpad, for `git commit -F` and
-`gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=main -F body=@pr.md`
-unchanged.
-The owner report is short: the pull request link, the door (whether a
-revert of the pull request undoes everything), the choices the
-owner may want to change, each finding left unfixed (**Findings left unfixed**,
-below), the question about each related follow-up, and which item can start
-next. Read the open issues again just before
-you name it, with the call in "Order of work" (`docs/plans/README.md`), which
-prints the labels: another session may have claimed an item since you last
-looked.
+`gh api repos/{owner}/{repo}/pulls -f title=... -f head=<branch> -f base=main -F body=@pr.md`.
 
-**Choices the owner may want to change:** the rulings the owner would want a
-say in, at most three; the rest stay in the pull request. A short
-paragraph each, in this order:
+The owner report is short and in this order:
+
+1. The pull request link and what the owner will notice now.
+2. **Before you merge:** what the owner must do or decide, with the question
+   about each related follow-up.
+3. **Merge danger:** one line, for every item: whether a revert of the pull
+   request undoes everything, and who sees it if the change is wrong.
+4. The choices, in the form below.
+5. Each finding left unfixed (**Findings left unfixed**, below).
+6. The item that can start next. Read the open issues again just before you
+   name it, with the call in "Order of work" (`docs/plans/README.md`): another
+   session may have claimed one.
+
+**Choices the owner may want to change:** every ruling of the item (the
+`Ruling:` lines of the commit message), also for an easy one, so that the
+owner misses none. The three that matter most get this form, each
+further one a single line with its cost if wrong and where to change it:
 
 ```text
-**<the situation, as the owner would meet it>.** <What happens now>, because <reason>.
-The other option: <A>, which would <what the owner would see instead>.
-If this is wrong: <cost>. To change: <file, function or constant>.
+**<the situation, as the owner would meet it>**
+- Now: <what happens>, because <reason>
+- Other option: <A>, which would <what the owner would see instead>
+- Cost if wrong: <cost>
+- To change: <file, function or constant>
 ```
+
+A choice the owner overturns becomes a new item.
 
 **Findings left unfixed.** Write each one, from the review or met on the way,
 a `nit` too, in this form, in the report and under `## Known gaps`:
@@ -144,32 +163,20 @@ a `nit` too, in this form, in the report and under `## Known gaps`:
 
 **Cost of a choice.** In a choice and in `## Rulings`, the cost is a
 number with its unit (measured, or an estimate marked as one), or what the
-owner would see on a page or in a job's status. "Stop is slower" gives the
-owner nothing to judge; "Stop takes about 0.5 s instead of 0.1 s
-(estimate)" does. A code name in a choice comes with a few plain words, or
-is left out.
+owner would see on a page or in a job's status. A code name in a choice comes
+with a few plain words, or is left out.
 
-A choice the owner overturns becomes a new item.
-
-**Done when** the report reads to a cold reader (`AGENTS.md`,
-"Conventions"): read it once as the owner who saw none of the session.
-Each name in it (a function, a label, a field, an item ID) is one the
-owner already knows or comes with a few plain words, each point says what
-the owner will notice and why it matters, and each value in it is one the
-owner has seen or is the current one.
+**Done when** a cold reader (`AGENTS.md`, "Conventions") can follow the
+report: each name in it is one the owner knows or comes with a few plain
+words, and each point says what the owner will notice.
 
 ## 5. Record the owner's corrections
 
+A retro reads this comment first, and may read nothing else of the session.
 Post one comment on the pull request as soon as it is open when, during this
-item, the owner did one of these:
-
-- corrected or reminded the session (a missed step, a wrong choice, a rule the
-  session ignored);
-- changed the scope ("do #750 in this pull request too");
-- said what they want in later work.
-
-A retro reads this comment first, and may not read this session at all. With
-none of the three, post nothing.
+item, the owner corrected or reminded the session, changed the scope ("do #750
+in this pull request too"), or said what they want in later work. With none of
+the three, post nothing.
 
 ```text
 **Claude:** Owner corrections and requests in this session:
@@ -178,16 +185,10 @@ none of the three, post nothing.
 
 Post it with
 `gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@comment.md` (`<n>`
-the pull request number), in a local and in a cloud session alike. A later
-correction adds a line to the same comment
+the pull request number). A later correction adds a line to the same comment
 (`gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@comment.md`);
 when the edit fails, post a new comment with the same first line.
 
 **Second pass.** Before the session's last report to the owner, run this step again:
-such messages often come after the pull request opens (CI fixes, review
-answers, the owner's comments). Add a line for each one since the
-comment was posted, or post the comment now when the session had none
-before.
-
-**Done when** each such message of the session, up to its last report, has
-a line in the comment, or the session had none and no comment exists.
+such messages often come after the pull request opens. Add a line for each one
+since the comment was posted, or post the comment now.

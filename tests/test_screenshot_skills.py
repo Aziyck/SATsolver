@@ -1,8 +1,6 @@
-"""The Claude and Codex copies of the item skills give the same screenshot steps (#337).
+"""The item skills give the screenshot steps of scripts/screenshots.py (#337).
 
-The Codex copies in .agents/skills/ may lag behind in other ways; this pins
-only the steps that have a script (scripts/screenshots.py): `pair` in
-write-pr, `shoot main` with its options in do-item.
+These are `pair` in write-pr, and `shoot main` with its options in do-item.
 """
 
 import unittest
@@ -12,11 +10,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 WRITE_PR = (
     ".claude/skills/write-pr/SKILL.md",
-    ".agents/skills/write-pr/SKILL.md",
 )
 DO_ITEM = (
     ".claude/skills/do-item/SKILL.md",
-    ".agents/skills/do-item/references/workflow.md",
 )
 
 
@@ -33,7 +29,7 @@ class ScreenshotSkillTests(unittest.TestCase):
                 "--setup",
                 "--script",
                 "## Screenshots",
-                "## Wording, before and after",
+                "### Wording, before and after",
                 "<N>-<what>-before.png",
             ):
                 self.assertIn(needle, body, f"{path} lacks {needle!r}")

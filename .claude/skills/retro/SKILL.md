@@ -1,11 +1,20 @@
 ---
 name: retro
 description: "Retrospective on finished work: find what made the agents slow or wrong, and turn each fix into a check, a pointer or a finding."
-argument-hint: "[empty for this session; a plan, PR numbers or session IDs]"
+argument-hint: "[empty for this session; a plan, PR numbers or session IDs; since the last retro; trim <files or a problem>]"
 disable-model-invocation: true
 ---
 
-Run a retrospective on: $ARGUMENTS (empty: this session).
+Run a retrospective on: $ARGUMENTS (empty: this session). For `trim ...`, go
+straight to "Trim".
+
+**The retro log** is the issue with the title `Retro log`. Its text is the
+list of problems seen once, and the last day that a retro covered: "since the
+last retro" starts there. Its comments are the history, one for each retro.
+Read the text first, and a comment only for a problem that came back:
+`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.title == "Retro log") | "\(.number) \(.state)\n\(.body)"'`.
+When it is closed, reopen it. With no such issue, this is the first retro with a log: ask for the start date
+when the owner said "since the last retro".
 
 You improve the **environment** the next agent works in, not the code of
 this change. Run it after a plan or a run of items is finished, not after
@@ -156,12 +165,93 @@ with its pull requests.
 - **Missing information:** something the agent needed and could not see
   (a log, a server output). Fix: a way to reach it.
 
-## 3. Report
+## 3. Choose the smallest fix
+
+Take the first of these that would have prevented the problem. A problem in the
+code itself is no candidate for them: report it as a finding.
+
+1. **Once is a note.** A problem seen for the first time gets one line in the
+   report and in the retro log (step 4). Before you call it the first time, look
+   in the log and in the issues that say `Found by retro`. It goes on to a fix
+   at once only when it lost data, opened a security hole, or gave a wrong
+   result without a sign, or when the owner asks for it. Count sessions and
+   pull requests, not failed calls; a problem that could happen and did not is
+   a note too.
+2. **A check:** a test, a lint rule or a hook. It costs no reading.
+3. **An existing rule, changed.** Search `AGENTS.md`, `CLAUDE.md` and the skills
+   for the rule that almost covers it, and sharpen that one.
+4. **A new rule**, when 2 and 3 do not work. The candidate says why, and puts
+   it where only the sessions that need it read it.
+
+## 4. Report
 
 Candidates ranked by how much they cost, each with the evidence (session,
-PR, line) and the fix. A new skill is never the fix unless it replaces one
+PR, line), the fix and its number in step 3. List the first-time problems last,
+one line each. A new skill is never the fix unless it replaces one
 (root `AGENTS.md`, "Conventions"). For each candidate the owner accepts,
 call the Skill tool for `to-issues` with the accepted candidates as its
 findings: each is a standalone `type: fix` issue with a Problem, a Fix, a
 Done when and a difficulty (the owner's acceptance is the go-ahead), and its
 origin line says `Found by retro (<date>)`. Fix nothing in this session.
+
+After the owner has read the report, update the retro log. Without the issue,
+make it: the title `Retro log`, the label `area: workflow` alone.
+
+- **Its text** (`gh api -X PATCH repos/{owner}/{repo}/issues/<n> -F body=@log.md`):
+  add a line for each problem seen once. Take out a line whose problem got a
+  fix, and a line first seen more than 60 days ago. Move `Last day covered` only
+  when this retro covered every day since the old value. A retro of one session
+  or one plan leaves it.
+
+  ```text
+  Problems that a retro saw once. `/retro` keeps this list; nobody works on this issue.
+  Last day covered: <last day>
+
+  | First seen | Problem | Where |
+  |---|---|---|
+  | <date> | <what happened, in one line> | <link to the pull request, issue or commit> |
+  ```
+- **One comment**, the history:
+
+  ```text
+  **Claude:** Retro of <first day> to <last day>: <pull requests or sessions read>.
+  Seen once: <each new problem, with what the next retro needs to recognise it>
+  Now a fix: <links to the issues filed; "first seen <date>" for a problem that came back>
+  Taken out after 60 days: <problems>
+  ```
+
+End the report with the growth of `AGENTS.md`, `CLAUDE.md`, each `SKILL.md` and
+`reviewer.md`, each since its own last commit `Trim <that file>: ...` (with none,
+since 2026-12-25). Recommend
+`/retro trim <files>` for the files that grew by a quarter or more.
+
+## Trim
+
+Files that agents read grow with every fix. Trim them when the owner asks,
+after a new model, or when a retro recommends it. The owner names files, or a
+problem ("sessions use too many tokens", "the pull requests are too long").
+
+1. **Find the files.** For a problem, measure before you choose: the size of
+   what every session loads, what a skill sends the session to read, and what a
+   recent session on that problem read and wrote. Tell the owner which files
+   cause it, with the numbers. One problem can have several.
+2. **List** every rule of these files in a table for each file: the rule, why
+   it exists (`git log -S'<words>' -- <file>` finds the change), and a verdict:
+   keep, shorten, move to where only its readers load it, or delete. Delete a
+   rule that a test now covers, that another file states, or that the model
+   follows without it ("Pruning" in the `writing-for-agents` skill).
+3. **Stop** and show the owner the tables. Go on with what the owner accepts.
+   Make one commit for each file, with the subject `Trim <file>: ...`, so that
+   the owner can compare and revert each alone.
+4. **Compare** the old and the new version on the same work, and say first what
+   the runs will cost:
+   - `do-item`: its evals (`.claude/skills/do-item/evals/README.md`);
+   - `reviewer`: `scripts/review_check.py`, and a larger change with defects you
+     plant;
+   - any other file: one finished item, done again from the commit before it.
+     Files that work together (`do-item` and `write-pr`) share that run.
+
+   Show the final messages side by side, with the tokens of each. Read a failed
+   check before you believe it: many fail on the wording of a report.
+5. **Review** the branch with the `reviewer` agent at level `medium`. Ask it for
+   each cut rule that is now written nowhere, and put back the ones that matter.

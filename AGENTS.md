@@ -50,53 +50,10 @@ an idle WebSocket to verify clean shutdown.
 
 ## Layout
 
-```text
-problems/        one module per problem, each a registered ProblemSpec
-  base.py          ProblemSpec, register_problem, MAX_CLAUSES, RESULT_VIEWS
-  encoding.py      variable numbering helpers (sudoku_var, readable_pair_var, ...)
-  graph.py         shared graph fields (gnp/gnm/gnd/manual + seed) and GraphProblemSpec
-solvers/         dpll.py (iterative), cdcl.py, walksat.py (WalkSAT and ProbSAT)
-sat_core/
-  params.py        ParamField schema: parsing, validation, sweeps ("1..30", "0.1..0.5:0.1")
-  models.py        ProblemInstance, SolveResult, BenchmarkRow, STATUS_* constants
-  solver_registry.py  SolverSpec registry and run_solver()
-  benchmark.py     request parsing, plan expansion, limit rules, run_benchmark/run_case
-  export.py        CSV export of benchmark rows (rows_to_csv, one format for all problems)
-  parallel.py      opt-in process pool for benchmarks ("workers" > 1), parent watchdog
-  presets.py       benchmark presets (plain request dicts)
-  jobs.py          job bodies run in worker processes (solve, generate, benchmark)
-  runtime.py       RunEvent protocol, RunToken (cancel / skip / timeout), the garbage collector during a solve
-  dimacs.py        DIMACS parser and writer (with line-numbered errors), canonical_dimacs (the CNF hash's text)
-  cnf_features.py  CNF_FEATURE_SPECS (the catalogue) and cnf_features(): hash and structural measures of a formula
-  solver_process.py  one solver run in a child process (JSON over pipes), used by a job that runs on PyPy ("interpreter": "pypy")
-  solver_protocol.py the child protocol as pure code: message shapes, parse_line
-  verify.py        check a model against the clauses
-  answers.py       judge_answer: the one rule for "verified" (model, decode, problem check)
-  seeds.py         deterministic seeding helpers
-sat_web/
-  api.py           FastAPI app factory, REST endpoints, WebSocket, static files
-  lifecycle.py     next_status(): the job status rule, pure (the manager's only source of job.status)
-  job.py           Job: what the server holds about one job (summary, detail, outdated)
-  manager.py       JobManager: worker processes, queue, event fan-out, persistence
-  formula_files.py the files of pasted formulas in a job's folder (ADR 0013)
-  export_snapshot.py  an export's source check, size estimate and snapshot
-  store.py         SQLite store (jobs and benchmark rows)
-  data_lock.py     the lock on a data folder: one server per folder (ADR 0017)
-  config.py        Settings from environment variables
-  __main__.py      the launcher (running server check, build, free port, browser, uvicorn)
-frontend/src/
-  api/             types.ts (mirrors the JSON), client.ts, live.ts (WebSocket), queries.ts
-  lib/             pure helpers (params, benchmark drafts, stats, formatting) + tests
-  components/      forms (fields/ParamForm.tsx), result views (views/), charts (charts/)
-  pages/           Solve, Benchmarks, BenchmarkBuilder, BenchmarkResults, Jobs, Learn
-  test/            renderWithApp() and field() fixtures for component tests, vitest setup
-  processes/       the "How WizSAT runs" page, a second build entry (frontend/processes/index.html): catalogue of parts, React Flow map
-tests/           unittest suites
-docs/            guide/, algorithms/, visualisations/ (standalone HTML),
-                 plans/ (design docs), reviews/ (closed review archive),
-                 adr/ (decisions), report/ (thesis material)
-.claude/         skills/, agents/ (reviewer), hooks/, archive/
-```
+`solvers/` holds the SAT solvers, `problems/` one module per NP problem,
+`sat_core/` the shared engine, `sat_web/` the server, `frontend/` the UI,
+`tests/` the unittest suites and `docs/` the guides. To find the file for
+something, read the [file map](docs/guide/architecture.md#file-map).
 
 ## Rules by area
 
@@ -140,8 +97,7 @@ finding, `type: feature` for a task of a plan (a design doc in
 `docs/plans/`). Read [`docs/plans/README.md`](docs/plans/README.md) before
 taking one: it gives the order of work, the difficulty levels and how to
 close an item; the issue format is in
-[`ISSUE-FORMAT.md`](.claude/skills/to-issues/ISSUE-FORMAT.md). Use `/do-item`
-in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
+[`ISSUE-FORMAT.md`](.claude/skills/to-issues/ISSUE-FORMAT.md). Use `/do-item`.
 `docs/reviews/` is a closed archive.
 
 - **Test first.** Turn the item's "done when" into a failing test before
@@ -171,15 +127,21 @@ in Claude Code or [$do-item in Codex](docs/plans/README.md#working-in-codex).
 
 ## Which docs go with which code
 
-Update the docs of the area you changed, in the same change. Nothing else
-needs a routine edit.
+The docs stay true: in the same change, correct each statement that your
+change made wrong or incomplete, and describe what is new. The table says
+where to look; search there for the names and the behaviour you changed. When
+every statement is still true, the docs need no edit.
 
-| You changed | Update |
+| You changed | Check |
 |---|---|
 | a solver (`solvers/`, `sat_core/solver_registry.py`) | `docs/algorithms/<solver>.md`; `docs/guide/performance.md` when speed or the search changed; solver options in `docs/guide/user-guide.md` |
 | a problem or an encoding (`problems/`) | `docs/algorithms/encodings.md`; `docs/guide/user-guide.md` |
 | how problems or solvers are added | `docs/guide/adding-a-problem.md` |
 | benchmark engine, presets, CSV (`sat_core/benchmark.py`, `export.py`, `parallel.py`, `presets.py`) | `docs/guide/benchmarking.md` |
+| the parameter schema (`sat_core/params.py`) | "The parameter schema" in `docs/guide/how-it-works.md`; "Parameter fields" in `docs/guide/adding-a-problem.md` |
+| CNF features, DIMACS (`sat_core/cnf_features.py`, `dimacs.py`) | `docs/algorithms/cnf-features.md`; `docs/algorithms/encodings.md` |
+| how an answer is checked (`sat_core/verify.py`, `answers.py`) | "Is the answer right?" in `docs/guide/architecture.md` |
+| a source file added, renamed or removed | "File map" in `docs/guide/architecture.md` (`tests/test_file_map.py` checks the Python files, but finds no missing file of `problems/`) |
 | server, jobs, storage, events (`sat_web/`, `sat_core/jobs.py`, `runtime.py`) | `docs/guide/architecture.md` when a part, layer, rule's home, status or database column changes; `docs/guide/how-it-works.md` for how it behaves; `docs/guide/api.md` for endpoints, JSON and events |
 | a page or a component (`frontend/src/`) | `docs/guide/user-guide.md`; "Frontend" in `docs/guide/how-it-works.md` if the structure changed |
 | launcher, settings, dependencies | `README.md`, this file |
@@ -205,18 +167,18 @@ needs a routine edit.
    for a missing dependency (`WIZSAT_REQUIRE_API_TESTS=1` enforces it). Do
    not run the suite again to find a skip.
    - A skip whose reason names an operating system other than the current one
-     is expected. Explain any other skip in the pull request.
+     is expected, and so is the IPv6 skip on a machine without IPv6. Explain
+     any other skip in the pull request.
    - A skip reason of an OS-specific test names the operating system, for
      example `"Linux reads /proc"`.
 3. For solver, DIMACS or example changes: `python scripts/benchmark_cdcl.py`,
    and `python scripts/solver_timings.py` when speed may have changed.
 4. For frontend changes: `npm run typecheck`, `npm run lint`, `npm test`,
    `npm run build`, and `npm run test:e2e` when a user flow changed.
-5. The docs for the area are updated (table above).
+5. The docs for the area are true (table above).
 6. The pull request body starts with `Fixes #N` (a documentation-only
    change pushed straight to `main`: its commit body), and the commit
-   subject names the issue (`A4 (#N): ...` or `#N: ...`), as
-   `docs/plans/README.md` describes.
+   subject names the issue (`A4 (#N): ...` or `#N: ...`).
 
 State a result only from output you have just seen: "tests pass" means the
 command ran in this session after the last edit.

@@ -321,6 +321,8 @@ export type LogLine = [string, string];
 export interface NumberedLine {
   n: number;
   line: LogLine;
+  /** True for a held-back notice. */
+  synthetic?: boolean;
 }
 
 export interface SolveRequest {

@@ -133,6 +133,13 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
         request === lastRequest.current && setFailure({ jobId, message: reason instanceof Error ? reason.message : String(reason) }),
     );
   };
+  // A reconnect drops the live lines when the server may have restarted, and a restarted server numbers
+  // the log from 1 again: the loaded log would no longer fit the new lines.
+  const hadLive = useRef(false);
+  useEffect(() => {
+    if (hadLive.current && !live && fullLog) loadFull();
+    hadLive.current = live !== undefined;
+  });
   return (
     <Stack gap={6}>
       <Group gap="xs">

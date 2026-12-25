@@ -320,7 +320,7 @@ describe("live events", () => {
     // #421: a notice at 420 stands for lines 380 to 420; a detail from 401 replaced it, and 380 to 400 vanished.
     const live = useLive.getState();
     const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
-    live.appendLogs(7, [{ n: 379, line: line(379) }, { n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"] }]);
+    live.appendLogs(7, [{ n: 379, line: line(379) }, { n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"], synthetic: true }]);
     live.seedLogs(7, 401, Array.from({ length: 30 }, (_, i) => line(401 + i)));
     expect(useLive.getState().logs[7].slice(0, 3).map((entry) => [entry.n, entry.line[1]])).toEqual([
       [379, "line 379"],
@@ -328,6 +328,68 @@ describe("live events", () => {
       [401, "line 401"],
     ]);
     expect(useLive.getState().logs[7].map((entry) => entry.n).at(-1)).toBe(430);
+  });
+
+  it("counts only the lines after a detail in a notice whose lines the detail has in part, whichever comes first", () => {
+    // #421: the notice at 420 stands for lines 380 to 420; the detail has 380 to 400 of them.
+    const client = new QueryClient();
+    const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
+    const seed = () => useLive.getState().seedLogs(7, 1, Array.from({ length: 400 }, (_, i) => line(i + 1)));
+    const notice = () =>
+      applyEvents(
+        [
+          { type: "log", job_id: 7, n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"], synthetic: true },
+          { type: "log", job_id: 7, n: 421, line: line(421) },
+        ],
+        client,
+      );
+    const shown = () => useLive.getState().logs[7].slice(-3).map((entry) => [entry.n, entry.line[1]]);
+    const expected = [
+      [400, "line 400"],
+      [420, "... 20 more log lines (open the full log to see them)"],
+      [421, "line 421"],
+    ];
+    seed();
+    notice();
+    expect(shown()).toEqual(expected);
+
+    useLive.setState({ logs: {} });
+    useLive.getState().appendLogs(7, [{ n: 379, line: line(379) }]);
+    notice();
+    expect(shown()[1]).toEqual([420, "... 41 more log lines (open the full log to see them)"]);
+    seed();
+    expect(shown()).toEqual(expected);
+  });
+
+  it("puts a notice in a gap before a streamed line, and a later detail replaces the part it has", () => {
+    // #822: lines 501 to 899 were logged while the tab was offline.
+    const live = useLive.getState();
+    const line = (n: number) => ["10:00:00", `line ${n}`] as [string, string];
+    const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ n: from + i, line: line(from + i) }));
+    const around = () => useLive.getState().logs[7].slice(499, 502).map((entry) => [entry.n, entry.line[1]]);
+    live.appendLogs(7, lines(1, 500));
+    live.appendLogs(7, lines(900, 1400));
+    const gap = [[500, "line 500"], [899, "... 399 more log lines (open the full log to see them)"], [900, "line 900"]];
+    expect(around()).toEqual(gap);
+
+    live.seedLogs(7, 1001, lines(1001, 1400).map((entry) => entry.line));
+    expect(around()).toEqual(gap);
+    expect(useLive.getState().logs[7]).toHaveLength(1002);
+
+    live.seedLogs(7, 701, lines(701, 1400).map((entry) => entry.line));
+    expect(around()).toEqual([[500, "line 500"], [700, "... 200 more log lines (open the full log to see them)"], [701, "line 701"]]);
+  });
+
+  it("keeps the server's count in a notice that is a job's first line here", () => {
+    applyEvents([{ type: "log", job_id: 7, n: 420, line: ["10:00:00", "... 41 more log lines (open the full log to see them)"], synthetic: true }], new QueryClient());
+    expect(useLive.getState().logs[7][0].line[1]).toBe("... 41 more log lines (open the full log to see them)");
+  });
+
+  it("marks its own notice of a gap, so that a longer full log can recount it", () => {
+    const live = useLive.getState();
+    live.appendLogs(7, [{ n: 1, line: ["10:00:00", "line 1"] }]);
+    live.seedLogs(7, 11, [["10:00:00", "line 11"]]);
+    expect(useLive.getState().logs[7].map((entry) => entry.synthetic ?? false)).toEqual([false, true, false]);
   });
 
   it("marks the lines a job logged while the tab was offline", () => {

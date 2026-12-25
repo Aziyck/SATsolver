@@ -1,6 +1,7 @@
 import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import { parseJson } from "../lib/json";
+import { heldBackNotice, linesAfter } from "../lib/logLines";
 import type { BenchmarkRow, JobDetail, JobSummary, LiveEvent, LogLine, NumberedLine, ServerMessage } from "./types";
 
 const MAX_LIVE_LOG_LINES = 2000;
@@ -72,8 +73,8 @@ export const useLive = create<LiveState>((set) => ({
     set((state) => {
       const current = state.logs[id] ?? [];
       // A line can arrive after a job detail that already seeded it.
-      const last = current.at(-1)?.n ?? 0;
-      const next = [...current, ...lines.filter((line) => line.n > last)];
+      const last = current.at(-1)?.n;
+      const next = last === undefined ? lines : [...current, ...linesAfter(last, lines)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
   seedLogs: (id, first, lines) =>
@@ -88,8 +89,8 @@ export const useLive = create<LiveState>((set) => ({
       const missing = first - 1 - (older.at(-1)?.n ?? first - 1);
       // Lines between the older ones and the detail never reached this tab (held back, or logged
       // while it was offline, #420): a notice in the server's words marks them.
-      if (missing > 0) older.push({ n: first - 1, line: [lines[0][0], `... ${missing} more log lines (open the full log to see them)`] });
-      const next = [...older, ...seeded, ...current.filter((line) => line.n > last)];
+      if (missing > 0) older.push(heldBackNotice(first - 1, missing, lines[0][0]));
+      const next = [...older, ...seeded, ...linesAfter(last, current)];
       return { logs: { ...state.logs, [id]: next.slice(-MAX_LIVE_LOG_LINES) } };
     }),
 }));
@@ -226,7 +227,7 @@ export function applyEvents(events: LiveEvent[], queryClient: QueryClient) {
         // A deleted job's reader can still send lines; a later job may take its number (#406).
         if (useLive.getState().deleted[event.job_id]) break;
         const batch = logBatches.get(event.job_id) ?? [];
-        batch.push({ n: event.n, line: event.line });
+        batch.push({ n: event.n, line: event.line, synthetic: event.synthetic });
         logBatches.set(event.job_id, batch);
         break;
       }

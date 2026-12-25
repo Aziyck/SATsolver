@@ -20,7 +20,7 @@ function shownLines(): string[] {
 
 /** Live lines as the WebSocket numbers them: [number, text], all in the same second. */
 function appendLive(id: number, lines: Array<[number, string]>) {
-  act(() => useLive.getState().appendLogs(id, lines.map(([n, text]) => ({ n, line: ["10:00:00", text] as LogLine }))));
+  act(() => useLive.getState().appendLogs(id, lines.map(([n, text]) => ({ n, line: ["10:00:00", text] as LogLine, synthetic: text.startsWith("... ") }))));
 }
 
 function fullLog(first: number, texts: string[]) {
@@ -51,14 +51,15 @@ describe("LogViewer", () => {
     await waitFor(() => expect(shownLines()).toEqual(["tick", "tick", "tick", "tick"]));
   });
 
-  it("drops the held-back notice for lines the full log has", async () => {
-    appendLive(1, [[1, "a"], [3, "... 1 more log lines (open the full log to see them)"], [4, "d"]]);
+  it("drops the held-back notice for lines the full log has, and counts only the missing ones in a later one", async () => {
+    appendLive(1, [[1, "a"], [3, "... 2 more log lines (open the full log to see them)"], [4, "d"]]);
     vi.spyOn(api, "logs").mockResolvedValue(fullLog(1, ["a", "b", "c", "d"]));
     renderWithApp(<LogViewer jobId={1} />);
     fireEvent.click(screen.getByRole("button", { name: "Load full log" }));
     await waitFor(() => expect(shownLines()).toEqual(["a", "b", "c", "d"]));
-    appendLive(1, [[6, "... 1 more log lines (open the full log to see them)"], [7, "g"]]);
-    await waitFor(() => expect(shownLines()).toEqual(["a", "b", "c", "d", "... 1 more log lines (open the full log to see them)", "g"]));
+    // The server held back lines 4 to 6; the full log has line 4.
+    appendLive(1, [[6, "... 3 more log lines (open the full log to see them)"], [7, "g"]]);
+    await waitFor(() => expect(shownLines()).toEqual(["a", "b", "c", "d", "... 2 more log lines (open the full log to see them)", "g"]));
   });
 
   it("shows the new job's log when the viewer switches jobs", async () => {
@@ -68,5 +69,16 @@ describe("LogViewer", () => {
     await waitFor(() => expect(shownLines()).toEqual(["full of job 1"]));
     rerender(<LogViewer jobId={2} initial={[["10:00:00", "job 2"]]} />);
     await waitFor(() => expect(shownLines()).toEqual(["job 2"]));
+  });
+
+  it("loads the full log again when a reconnect drops the live lines, as a restarted server numbers from 1 again", async () => {
+    appendLive(1, [[100, "old 100"]]);
+    const logs = vi.spyOn(api, "logs").mockResolvedValueOnce(fullLog(99, ["old 99", "old 100"])).mockResolvedValue(fullLog(1, ["old 100", "end"]));
+    renderWithApp(<LogViewer jobId={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load full log" }));
+    await waitFor(() => expect(shownLines()).toEqual(["old 99", "old 100"]));
+    act(() => useLive.getState().setJobs([]));
+    await waitFor(() => expect(shownLines()).toEqual(["old 100", "end"]));
+    expect(logs).toHaveBeenCalledTimes(2);
   });
 });

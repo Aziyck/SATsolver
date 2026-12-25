@@ -2650,14 +2650,16 @@ class StoredFormulaTests(ApiTestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/0/case").status_code, 400)
 
     def test_a_delete_the_database_refuses_says_why(self):
-        # #733: the page said only "Internal Server Error".
+        # #733: the page said only "Internal Server Error". #799: a full disk is a 507.
         job = self.submit("solve", {"problem": "n_queens", "params": {"size": 4}, "solver": "cdcl"})
         self.wait(job["id"])
-        locked = mock.patch.object(self.client.app.state.manager.store, "delete_job", side_effect=sqlite3.OperationalError("database is locked"))
-        with locked, self.assertLogs("sat_web.api", "ERROR"):
-            replies = [self.client.delete(f"/api/jobs/{job['id']}"), self.client.post("/api/jobs/clear", json={})]
-        reason = f"J{job['id']} could not be deleted: OperationalError: database is locked"
-        self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(500, reason), (500, f"0 jobs deleted; {reason}")])
+        store = self.client.app.state.manager.store
+        for failure, status in (("database is locked", 500), ("database or disk is full", 507), ("disk I/O error", 507)):
+            refused = mock.patch.object(store, "delete_job", side_effect=sqlite3.OperationalError(failure))
+            with self.subTest(failure=failure), refused, self.assertLogs("sat_web.api", "ERROR"):
+                replies = [self.client.delete(f"/api/jobs/{job['id']}"), self.client.post("/api/jobs/clear", json={})]
+                reason = f"J{job['id']} could not be deleted: OperationalError: {failure}"
+                self.assertEqual([(r.status_code, r.json()["detail"]) for r in replies], [(status, reason), (status, f"0 jobs deleted; {reason}")])
         self.assertEqual(self.client.delete(f"/api/jobs/{job['id']}").status_code, 204)
 
     def test_when_the_folder_cannot_be_written_the_text_stays_in_the_database(self):

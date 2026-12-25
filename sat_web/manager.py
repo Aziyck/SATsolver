@@ -93,7 +93,7 @@ class MissingFormula(Exception):
     """A job's formula file is gone (its folder was deleted by hand)."""
 
 
-def disk_full(exc: Exception | None) -> bool:
+def disk_full(exc: BaseException | None) -> bool:
     """SQLite found no room. It says "disk I/O error" when a quota is used up, or when it cannot make its
     own files. The text is compared because Python 3.10 gives no error code."""
 

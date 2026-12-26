@@ -753,7 +753,8 @@ export const benchmarkRow = {
   "case_label": "n=4",
   "params": {
     "size": 4,
-    "amo_encoding": "pairwise"
+    "amo_encoding": "pairwise",
+    "implied_clauses": "off"
   },
   "repeat": 1,
   "solver": "cdcl",

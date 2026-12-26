@@ -8,7 +8,9 @@ Clauses:
 - every row has at least one queen, and at most one;
 - every column has at most one queen (with n queens in n rows this forces
   exactly one per column);
-- no two queens share a diagonal.
+- no two queens share a diagonal;
+- with implied_clauses = on, every column also has at least one queen. This
+  follows from the clauses above, so no solution is lost.
 
 Each row, column and diagonal is an "at most one" group, written in the
 encoding chosen by the field amo_encoding (problems/encoding.py); helper
@@ -21,9 +23,9 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import ProblemSpec, fact, register_problem
-from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, readable_pair_var
+from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, label_with_choice, readable_pair_var
 from sat_core.models import STATUS_SAT, STATUS_UNSAT, ProblemInstance
-from sat_core.params import ParamField
+from sat_core.params import Choice, ParamField
 
 
 def n_queens_var(row: int, col: int, size: int) -> int:
@@ -38,7 +40,7 @@ def diagonals(size: int) -> list[list[tuple[int, int]]]:
     return [cells for cells in falling + rising if len(cells) > 1]
 
 
-def n_queens_clauses(size: int, amo_encoding: str = "pairwise") -> list[list[int]]:
+def n_queens_clauses(size: int, amo_encoding: str = "pairwise", implied_clauses: str = "off") -> list[list[int]]:
     helpers = HelperVars(n_queens_var(size, size, size))
     clauses = []
     for row in range(1, size + 1):
@@ -49,6 +51,8 @@ def n_queens_clauses(size: int, amo_encoding: str = "pairwise") -> list[list[int
         clauses += at_most_one([n_queens_var(row, col, size) for row in range(1, size + 1)], amo_encoding, helpers)
     for diagonal in diagonals(size):
         clauses += at_most_one([n_queens_var(row, col, size) for row, col in diagonal], amo_encoding, helpers)
+    if implied_clauses == "on":  # last, so the clauses above keep their order
+        clauses += [[n_queens_var(row, col, size) for row in range(1, size + 1)] for col in range(1, size + 1)]
     return clauses
 
 
@@ -77,6 +81,18 @@ class NQueens(ProblemSpec):
     fields = (
         ParamField("size", "Board size n", "int", default=8, minimum=1, maximum=300, sweepable=True, short="n"),
         amo_encoding_field(),
+        ParamField(
+            "implied_clauses",
+            "Implied clauses",
+            "choice",
+            default="off",
+            choices=(
+                Choice("off", "Off", "N-Queens: only the rules, which say that a column has at most one queen. No extra clauses."),
+                Choice("on", "On", "N-Queens: also says that every column has a queen. The solutions stay the same. n more clauses."),
+            ),
+            sweepable=True,
+            help="N-Queens: On also says that every column has a queen. The solutions stay the same. n more clauses.",
+        ),
     )
 
     def estimate(self, params: dict[str, Any]) -> dict[str, int]:
@@ -84,20 +100,21 @@ class NQueens(ProblemSpec):
         # 2n groups of n (rows, columns); per diagonal direction, two diagonals of each length 2..n-1 and one of n.
         groups = [(n, 2 * n + 2)] + [(length, 4) for length in range(2, n)]
         sizes = [(count, at_most_one_size(length, params["amo_encoding"])) for length, count in groups]
+        implied = n if params["implied_clauses"] == "on" else 0
         return {
             "variables": n * n + sum(count * helpers for count, (helpers, _clauses) in sizes),
-            "clauses": n + sum(count * clauses for count, (_helpers, clauses) in sizes),
+            "clauses": n + implied + sum(count * clauses for count, (_helpers, clauses) in sizes),
         }
 
     def case_label(self, params: dict[str, Any]) -> str:
-        return label_with_amo(super().case_label(params), params)
+        return label_with_choice(label_with_amo(super().case_label(params), params), params, "implied_clauses", "off", "implied")
 
     def encode(self, params: dict[str, Any]) -> ProblemInstance:
         size = params["size"]
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=n_queens_clauses(size, params["amo_encoding"]),
+            clauses=n_queens_clauses(size, params["amo_encoding"], params["implied_clauses"]),
             metadata={"size": size},
             decoder=lambda solution: decode_queens(solution, size),
         )

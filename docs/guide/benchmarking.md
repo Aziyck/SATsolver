@@ -48,9 +48,10 @@ like any other parameter. Select *Pairwise* and *Sequential* to get one case per
 encoding, with the other values the same. Every choice has the same
 solutions, so the cases differ only in their CNF.
 
-Sudoku also has the field **Implied clauses** (`implied_clauses`). Select both
+Sudoku and N-Queens also have the field **Implied clauses** (`implied_clauses`). Select both
 *Off* and *On* to compare the formula with and without them
-([what they add](../algorithms/encodings.md#implied-clauses-of-sudoku)). In a
+(what they add to [Sudoku](../algorithms/encodings.md#implied-clauses-of-sudoku)
+and to [N-Queens](../algorithms/encodings.md#implied-clauses-of-n-queens)). In a
 request to the API, write `"implied_clauses": "off, on"`. The points below
 about the CNF and the CSV hold for this field too. Implied clauses add no
 variable, so a limit rule treats both values the same.

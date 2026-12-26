@@ -17,7 +17,7 @@ add clauses to it. The choice is a field of the problem:
 | Problem | Field | Choices |
 |---|---|---|
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
-| Sudoku | `implied_clauses` ([implied clauses](#implied-clauses-of-sudoku)) | `off` (default), `on` |
+| Sudoku, N-Queens | `implied_clauses` (implied clauses of [Sudoku](#implied-clauses-of-sudoku) and [N-Queens](#implied-clauses-of-n-queens)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
 | Graph Coloring, Random 3-SAT, DIMACS input | none | one fixed encoding |
 
@@ -267,6 +267,21 @@ variables and 736 clauses, and `sequential` 270 variables and 592 clauses.
 For 40x40, `pairwise` gives 1,600 variables and 103,520 clauses, and
 `sequential` 7,758 variables and 18,288 clauses. The expected answer is UNSAT for n = 2 and
 n = 3 and SAT otherwise, which benchmarks use as a correctness check.
+
+### Implied clauses of N-Queens
+
+With `implied_clauses` = `on`, each column also has **at least one** queen. For
+the column c, the clause is `x(1, c) or x(2, c) or ... or x(n, c)`.
+
+- **Size:** n more clauses of n literals, and no new variable. The number is
+  the same for every `amo_encoding`.
+- **Order:** they come after all the other clauses, so the formula starts with
+  the clauses of `off`.
+- **Why it is correct:** each of the n rows has a queen, and no two queens
+  share a column. So the n queens stand in n different columns, which are all
+  the columns.
+
+They let unit propagation place a queen in a column that has only one free cell.
 
 ## Graph coloring
 

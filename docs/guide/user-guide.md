@@ -63,13 +63,14 @@ text under each field. A few special inputs:
   square or position variables. The size badge counts the helper
   variables. A benchmark can sweep it, and a case label names any encoding other than *Pairwise*. See
   [encodings](../algorithms/encodings.md).
-- **Implied clauses** (Sudoku): *On* also says that each digit appears at
-  least once in every row, column and box. The other clauses already force
-  this, so the solutions stay the same. It adds 3n^2 clauses (243 for 9x9) and
-  no variables, and it works with every at-most-one encoding. *Off* is the
-  default. A benchmark can sweep it, and a case label names *On* as
-  `implied=on`. See
-  [encodings](../algorithms/encodings.md#implied-clauses-of-sudoku).
+- **Implied clauses** (Sudoku, N-Queens): *On* adds clauses that the other
+  clauses already force, so the solutions stay the same. Sudoku: each digit
+  appears at least once in every row, column and box (3n^2 clauses, 243 for
+  9x9). N-Queens: every column has a queen (n clauses). It adds no variables
+  and works with every at-most-one encoding. *Off* is the default. A benchmark
+  can sweep it, and a case label names *On* as `implied=on`. See the encodings
+  of [Sudoku](../algorithms/encodings.md#implied-clauses-of-sudoku) and
+  [N-Queens](../algorithms/encodings.md#implied-clauses-of-n-queens).
 - **Set encoding** (Independent Set, Clique): how the k chosen nodes become
   clauses. *Slots* gives the set k slots, each holding one node, and repeats
   each edge rule for every pair of slots. *Counter* has one variable per

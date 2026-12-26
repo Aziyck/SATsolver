@@ -197,7 +197,7 @@ Python is enough.
 | kind | `int`, `float`, `bool`, `choice`, `text`, `seed`, `edges`, `sudoku_grid`, `cnf` |
 | `default`, `minimum`, `maximum`, `step`, `unit`, `placeholder`, `optional` | validation and how the input looks |
 | `benchmark_placeholder` | what a blank value means in a benchmark, when that is not `placeholder`: the solver seed is `random` on the Solve page and `from the benchmark seed` in a benchmark |
-| `help` | shown next to the input and in the Settings/Setup tables, so say what the option does, not just its name |
+| `help` | shown next to the input and in the Settings/Setup tables, so say what the option does, not just its name. A sweepable `choice` field needs one: the benchmark builder does not show the texts of its choices |
 | `sweepable=True` | benchmarks may pass a list or a range (`"1..30"`, `"0.1..0.5:0.1"`) |
 | `show_if=(("graph_mode", ("manual",)),)` | the field exists only while another field has one of those values; a hidden field keeps its default |
 | `short="n"` | the field is part of the case label (`n=50 r=4.26 ...`) |

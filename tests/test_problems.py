@@ -32,6 +32,17 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_problem("chess")
 
+    def test_every_choice_of_a_benchmark_has_an_explanation(self):
+        # The benchmark builder shows the field's help only, not the texts of its choices.
+        missing = [
+            f"{spec.key}.{field.name}"
+            for spec in all_problems()
+            for field in spec.fields
+            if field.sweepable and field.kind == "choice" and not field.help
+        ]
+
+        self.assertEqual(missing, [])
+
     def test_every_problem_builds_solves_and_verifies_with_defaults(self):
         for spec in all_problems():
             with self.subTest(problem=spec.key):

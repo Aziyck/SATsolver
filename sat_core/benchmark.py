@@ -664,6 +664,9 @@ def run_benchmark(
             for case in plan.cases:
                 if not run_case(plan, case, add, event_callback, cancel_token):
                     break
+                if cancel_token is not None:
+                    # Also when no run was skipped: a Skip that came too late for this case is not for the next one (#849).
+                    cancel_token.clear_skip()
 
     return rows
 

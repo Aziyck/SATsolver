@@ -974,7 +974,7 @@ class JobManager:
         with self.lock:
             if job.kind == "benchmark" and job.status == "running" and job.skip_event is not None:
                 job.skip_event.set()
-                self._log(job, "Skip requested; the current case will be marked SKIPPED.")
+                self._log(job, "Skip requested; the unfinished runs of the current case will be marked SKIPPED.")
         return job
 
     def delete(self, job_id: int) -> None:

@@ -25,6 +25,11 @@ documents; this file only pins the meaning.
 | helper variable | A variable an encoding adds that is not part of the answer. Numbered after the readable variables; the decoder ignores it. |
 | implied clause | A clause an encoding adds that follows from the other clauses. The solutions stay the same. Not "redundant clause". |
 | symmetry-breaking clause | A clause an encoding adds to remove solutions that are copies of a solution that stays, such as a coloring with two colors swapped. SAT stays SAT and UNSAT stays UNSAT. |
+| simplifying (preprocessing) | Making a formula smaller before the search, without changing whether it is SAT. A setting of the solver, not an encoding. See [ADR 0032](docs/adr/0032-simplifying-is-a-setting-of-the-solver.md). |
+| simplified formula | The formula after simplifying: what the solver gets. The *original* formula is the one from the encoder; its CNF hash names the case. |
+| pure literal | A literal whose negation does not occur in the formula. It can be set to true. |
+| probing | Setting one literal for a try and propagating. A conflict proves the opposite value. |
+| variable elimination | Replacing all clauses of a variable by their combinations, so that the variable is gone. |
 
 ## Answers
 
@@ -41,7 +46,7 @@ documents; this file only pins the meaning.
 | verified | The model satisfies every clause and the decoded answer passes the problem's own check. |
 | expected status | The answer known by construction (planted SAT, forced UNSAT). A different solver answer is flagged. |
 | complete solver | Can prove both SAT and UNSAT: DPLL, CDCL. |
-| incomplete solver | Can only find models: WalkSAT, ProbSAT. Its failure is UNKNOWN. |
+| incomplete solver | Can only find models: WalkSAT, ProbSAT. Its failure is UNKNOWN. Its run can still end as UNSAT when simplifying decided the formula before the search. |
 
 ## The app
 

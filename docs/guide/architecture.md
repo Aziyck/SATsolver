@@ -565,6 +565,7 @@ problems/        one module per problem, each a registered ProblemSpec
   graph.py         shared graph fields (gnp/gnm/gnd/manual + seed) and GraphProblemSpec
 solvers/         dpll.py (iterative), cdcl.py, walksat.py (WalkSAT and ProbSAT)
   formula.py       input preparation, option and log setup shared by the solvers
+  preprocess.py    simplify(): a smaller formula before the search, and its model turned back (no solver uses it yet)
 sat_core/
   params.py        ParamField schema: parsing, validation, sweeps ("1..30", "0.1..0.5:0.1")
   models.py        ProblemInstance, SolveResult, BenchmarkRow, STATUS_* constants

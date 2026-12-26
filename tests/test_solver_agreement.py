@@ -5,14 +5,19 @@ the formula. Local search (WalkSAT, ProbSAT) must find a model of every
 satisfiable formula within a generous budget and never claim one for an
 unsatisfiable formula. This catches subtle bugs in propagation, learning, clause
 deletion and restarts that hand-written examples miss.
+
+The steps of solvers/preprocess.py are here for the same check, and because CI
+runs this file under PyPy too.
 """
 
+import hashlib
 import itertools
 import random
 import unittest
 
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
+from solvers.preprocess import simplify
 from solvers.walksat import walksat
 from sat_core.verify import check_assignment
 
@@ -108,6 +113,48 @@ class SolverAgreementTests(unittest.TestCase):
                     else:
                         self.assertIsNone(model)
                         self.assertEqual(stats["status"], "UNKNOWN")
+
+    def test_a_simplified_formula_has_the_answer_of_its_original(self):
+        rng = random.Random(900)
+        decided = {"SAT": 0, "UNSAT": 0, None: 0}
+        for case in range(600):
+            clauses, variables = (random_formula if case % 2 else binary_heavy_formula)(rng)
+            if case % 100 == 0:
+                clauses.append([])
+            with self.subTest(case=case):
+                simplified = simplify(clauses, probing=False, elimination=False)
+                decided[simplified.status] += 1
+                expected = brute_force_sat(clauses, variables)
+                self.assertEqual(brute_force_sat(simplified.clauses, variables), expected, clauses)
+                if simplified.status is not None:
+                    self.assertEqual(simplified.status, "SAT" if expected else "UNSAT", clauses)
+                    self.assertEqual(simplified.clauses, [] if expected else [[]])
+                else:
+                    # Nothing is left for the step to do: no unit clause and no pure literal.
+                    self.assertGreater(min(map(len, simplified.clauses)), 1)
+                    left = {lit for clause in simplified.clauses for lit in clause}
+                    self.assertEqual(left, {-lit for lit in left}, clauses)
+                if expected:
+                    model = simplified.restore(dpll(simplified.clauses))
+                    self.assertTrue(check_assignment(clauses, model), clauses)
+                    self.assertEqual(set(model), {abs(lit) for clause in clauses for lit in clause})
+        self.assertGreater(min(decided.values()), 30, decided)
+
+    def test_simplifying_gives_the_same_formula_on_every_python(self):
+        # One digest for CPython and PyPy. It changes only when a change of Basic changes its result.
+        rng = random.Random(17)
+        digest = hashlib.sha256()
+        undecided = 0
+        for _ in range(200):
+            clauses = [
+                [rng.choice((-1, 1)) * 10203 * rng.randint(1, 40) for _ in range(rng.choice((2, 3, 3, 4)) if index > 3 else 1)]
+                for index in range(90)
+            ]
+            simplified = simplify(clauses, probing=False, elimination=False)
+            undecided += simplified.status is None and bool(simplified.removed)
+            digest.update(repr((simplified.clauses, simplified.status, simplified.removed)).encode())
+        self.assertGreater(undecided, 100)
+        self.assertEqual(digest.hexdigest(), "cee3e2b8dc4dfe3bfec994f8e761c6fc1989a52dcf2f1f54e262db237536f96f")
 
 
 if __name__ == "__main__":

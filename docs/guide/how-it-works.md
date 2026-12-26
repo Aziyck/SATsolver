@@ -526,6 +526,7 @@ The table shows where and when code asks the token:
 | CDCL (`solvers/cdcl.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation and of the main search loop |
 | DPLL (`solvers/dpll.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation |
 | WalkSAT, ProbSAT (`solvers/walksat.py`) | every 2,048 clauses or variables while it prepares the formula and while it starts a try, at the start of every try, and every 1,024 steps while flipping |
+| `simplify` (`solvers/preprocess.py`), which no solver uses yet | once before it starts, and after every 2,048 clauses and literals that it reads; it raises `CancellationError` |
 | CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |

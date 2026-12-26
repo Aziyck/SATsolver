@@ -51,9 +51,16 @@ solutions, so the cases differ only in their CNF.
 Sudoku also has the field **Implied clauses** (`implied_clauses`). Select both
 *Off* and *On* to compare the formula with and without them
 ([what they add](../algorithms/encodings.md#implied-clauses-of-sudoku)). In a
-request to the API, write `"implied_clauses": "off, on"`. The points below
-about the CNF and the CSV hold for this field too. Implied clauses add no
+request to the API, write `"implied_clauses": "off, on"`. Implied clauses add no
 variable, so a limit rule treats both values the same.
+
+Graph Coloring has the field **Colors per node** (`node_colors`). Select both
+*Exactly one* and *At least one* to compare them
+([what changes](../algorithms/encodings.md#graph-coloring)). In a request to
+the API, write `"node_colors": "exactly_one, at_least_one"`. This field adds no
+variable, so a limit rule on variables treats both values the same.
+
+The points below about the CNF and the CSV hold for these two fields too.
 
 - Each encoding is a different CNF, with its own CNF hash and its own CNF
   features.

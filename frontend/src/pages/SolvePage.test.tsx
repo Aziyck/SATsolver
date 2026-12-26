@@ -1,6 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { jobDetail } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
@@ -61,4 +62,51 @@ it("still says random for a blank random seed: only a benchmark derives it (#668
     { queryData: [[["catalog"], { ...testCatalog, solvers: [{ ...testCatalog.solvers[0], fields: [seed] }] }]], initialEntries: ["/solve/dimacs"] },
   );
   expect(await screen.findByRole("textbox", { name: "Random seed" })).toHaveProperty("placeholder", "random");
+});
+
+describe("Values from a job made before a field existed (#829)", () => {
+  const implied = field({
+    name: "implied_clauses", label: "Implied clauses", kind: "choice", default: "off",
+    choices: [{ value: "off", label: "Off", help: "" }, { value: "on", label: "On", help: "" }],
+  });
+  const size = field({ name: "size", label: "Size", kind: "int", default: 9 });
+  const noise = field({ name: "noise", label: "Noise", kind: "int", default: 5 });
+  const sudokuCatalog = {
+    ...testCatalog,
+    problems: [{ ...testCatalog.problems[0], key: "sudoku", title: "Sudoku", fields: [size, implied] }],
+    solvers: [{ ...testCatalog.solvers[0], fields: [noise] }],
+  };
+  const old = { problem: "sudoku", params: { size: 4 }, solver: "cdcl", options: {} };
+
+  function open(state: unknown) {
+    window.localStorage.setItem("wizsat.solve.values", JSON.stringify({ sudoku: { size: 16, implied_clauses: "on" } }));
+    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver: "cdcl", options: { cdcl: { noise: 7 } }, timeout: 60, logLevel: "normal" }));
+    const job = { ...jobDetail, id: 7, problems: ["sudoku"], request: old };
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/jobs/7/request") return new Response(JSON.stringify(old));
+      if (url.startsWith("/api/jobs/7")) return new Response(JSON.stringify(job));
+      return new Response(JSON.stringify({ estimate: null, too_large: false }));
+    });
+    renderWithApp(
+      <Routes>
+        <Route path="/solve/:problem" element={<SolvePage />} />
+      </Routes>,
+      { queryData: [[["catalog"], sudokuCatalog]], initialEntries: [{ pathname: "/solve/sudoku", state }] },
+    );
+  }
+
+  it.each([
+    ["Open in Solve", { params: old.params }],
+    ["Edit", { editJob: 7 }],
+  ])("%s reads a field the job lacks as its default, not as the form's value", async (_name, state) => {
+    open(state);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Size" })).toHaveProperty("value", "4"));
+    expect(screen.getByRole("radio", { name: "Off" })).toHaveProperty("checked", true);
+  });
+
+  it("Edit reads a solver option the job lacks as its default", async () => {
+    open({ editJob: 7 });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Size" })).toHaveProperty("value", "4"));
+    expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "5");
+  });
 });

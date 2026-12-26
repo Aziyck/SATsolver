@@ -7,7 +7,9 @@ so 10203 reads as row 1, column 2, value 3.
 Clauses:
 - every cell holds at least one value, and at most one;
 - every value appears at most once per row, column and box;
-- the givens are unit clauses.
+- the givens are unit clauses;
+- with implied_clauses = on, every value also appears at least once per row,
+  column and box. This follows from the clauses above, so no solution is lost.
 
 Each "at most one" group is written in the encoding chosen by the field
 amo_encoding (problems/encoding.py); helper variables come after
@@ -24,7 +26,15 @@ import math
 from typing import Any
 
 from problems.base import ProblemSpec, fact, register_problem
-from problems.encoding import HelperVars, amo_encoding_field, at_most_one, at_most_one_size, label_with_amo, sudoku_var
+from problems.encoding import (
+    HelperVars,
+    amo_encoding_field,
+    at_most_one,
+    at_most_one_size,
+    label_with_amo,
+    label_with_choice,
+    sudoku_var,
+)
 from sat_core.models import STATUS_SAT, STATUS_UNSAT, ProblemInstance
 from sat_core.params import Choice, ParamError, ParamField
 from sat_core.seeds import rng_for
@@ -49,7 +59,7 @@ def box_size(size: int) -> int:
     return int(math.isqrt(size))
 
 
-def sudoku_clauses(grid: list[list[int]], amo_encoding: str = "pairwise") -> list[list[int]]:
+def sudoku_clauses(grid: list[list[int]], amo_encoding: str = "pairwise", implied_clauses: str = "off") -> list[list[int]]:
     n = len(grid)
     k = box_size(n)
     helpers = HelperVars(sudoku_var(n, n, n))
@@ -79,6 +89,10 @@ def sudoku_clauses(grid: list[list[int]], amo_encoding: str = "pairwise") -> lis
         for c in range(n):
             if grid[r][c]:
                 clauses.append([sudoku_var(r + 1, c + 1, grid[r][c])])
+
+    if implied_clauses == "on":  # last, so the clauses above keep their order
+        for value in range(1, n + 1):
+            clauses += [[sudoku_var(r + 1, c + 1, value) for r, c in cells] for _unit, _number, cells in units(n)]
     return clauses
 
 
@@ -208,6 +222,26 @@ class Sudoku(ProblemSpec):
             short="seed",
         ),
         amo_encoding_field(),
+        ParamField(
+            "implied_clauses",
+            "Implied clauses",
+            "choice",
+            default="off",
+            choices=(
+                Choice("off", "Off", "Sudoku: only the rules, which say that a digit appears at most once in every row, column and box. No extra clauses."),
+                Choice(
+                    "on",
+                    "On",
+                    "Sudoku: also says that each digit appears at least once in every row, column and box. "
+                    "The solutions stay the same. 3n^2 more clauses: 243 for 9x9.",
+                ),
+            ),
+            sweepable=True,
+            help=(
+                "Sudoku: On also says that each digit appears at least once in every row, column and box. "
+                "The solutions stay the same. 3n^2 more clauses: 243 for 9x9."
+            ),
+        ),
     )
 
     def validate(self, params: dict[str, Any]) -> None:
@@ -223,7 +257,8 @@ class Sudoku(ProblemSpec):
         # 4n^2 groups of n literals: the cells, and each value in each row, column and box.
         helpers, amo_clauses = at_most_one_size(n, params["amo_encoding"])
         groups = 4 * n * n
-        return {"variables": n ** 3 + groups * helpers, "clauses": n * n + groups * amo_clauses + givens}
+        implied = 3 * n * n if params["implied_clauses"] == "on" else 0
+        return {"variables": n ** 3 + groups * helpers, "clauses": n * n + groups * amo_clauses + givens + implied}
 
     def case_label(self, params: dict[str, Any]) -> str:
         size = params["size"]
@@ -233,7 +268,7 @@ class Sudoku(ProblemSpec):
         else:
             seed = params.get("seed")
             label = f"{size}x{size} givens={params['givens']:g}% seed={'-' if seed is None else seed}"
-        return label_with_amo(label, params)
+        return label_with_choice(label_with_amo(label, params), params, "implied_clauses", "off", "implied")
 
     def puzzle_for(self, params: dict[str, Any]) -> tuple[list[list[int]], list[list[int]] | None]:
         if params["source"] == "manual":
@@ -247,7 +282,7 @@ class Sudoku(ProblemSpec):
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=sudoku_clauses(grid, params["amo_encoding"]),
+            clauses=sudoku_clauses(grid, params["amo_encoding"], params["implied_clauses"]),
             metadata={
                 "size": size,
                 "box_size": box_size(size),

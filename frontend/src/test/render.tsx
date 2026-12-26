@@ -2,14 +2,14 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
 import { render, type RenderOptions } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, type MemoryRouterProps } from "react-router-dom";
 import { theme } from "../theme";
 
 export interface AppRenderOptions extends Omit<RenderOptions, "wrapper"> {
   /** Server data the component reads through React Query, e.g. [["job", 7], job]. */
   queryData?: Array<[QueryKey, unknown]>;
   /** The router's history, for a test that renders several routes. Default: one entry at "/". */
-  initialEntries?: string[];
+  initialEntries?: MemoryRouterProps["initialEntries"];
 }
 
 /**

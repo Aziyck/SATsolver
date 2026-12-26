@@ -440,7 +440,8 @@ function SegmentCard({
   onDuplicate: () => void;
 }) {
   const fields = unionFields(catalog, draft.problems);
-  const values = draft.segments[index];
+  // A draft saved before a field existed lacks it: it reads as the default.
+  const values = { ...sweepDefaults(fields), ...draft.segments[index] };
   const visible = fields.filter((field) => isVisibleSweep(field, values));
   return (
     <Card>

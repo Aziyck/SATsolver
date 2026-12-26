@@ -51,11 +51,50 @@ the helpers. [Encodings](../algorithms/encodings.md#at-most-one-encodings)
 describes each choice and its size.
 
 If the problem offers an encoding field, add it to the tables of the tests.
-In `tests/test_encodings.py`, add the problem to `ENCODING_FIELDS`,
-`AGREEMENT_CASES` and `ENUMERABLE_CASES`. In `tests/test_encoding_sweep.py`,
-add it to `SWEEPS`. The tests then check every choice of the field: the same
-status and answers, helpers above the readable numbers, an `estimate()` that matches the instance,
-a case label per choice and a CSV column.
+In `tests/test_encodings.py`, add the field to `ENCODING_FIELDS`, SAT and
+UNSAT instances to `AGREEMENT_CASES`, and an instance with few solutions to
+`ENUMERABLE_CASES`. In `tests/test_encoding_sweep.py`, add a sweep of the
+field to `SWEEPS`. The tests then check every combination of the values of the
+problem's fields: the same status and answers, helpers above the readable
+numbers, an `estimate()` that matches the instance, a case label per
+combination and a CSV column.
+
+#### Optional clauses
+
+Some clauses are not needed, but they can change how fast a solver is. Offer
+them as a field, so that a benchmark can compare both values:
+
+- `implied_clauses`: the problem has a rule that follows from its other
+  clauses and that a solver finds only by search. In Sudoku, "each digit
+  appears at least once in each row, column and box" follows from "at most
+  once" and "each cell has a digit".
+- `symmetry_breaking`: many solutions are copies of each other, for example a
+  coloring with two colors swapped. The clauses must keep at least one copy of
+  each solution. Write down why they do: a wrong rule gives a false UNSAT,
+  which the app cannot always detect.
+
+Leave the field out when neither case holds. When you offer one, copy
+`implied_clauses` of `problems/sudoku.py`:
+
+- Use a `choice` field with the values `off` (default) and `on`, and
+  `sweepable=True`. Do not use a `bool`: in a benchmark, the user cannot
+  select both of its values.
+- Start each text with the title of the problem. A benchmark with several
+  problems shows one text per field, that of the first problem.
+- Say in the text of each value what it adds and how many clauses. The Solve
+  page shows the text of the selected value. Say in `help` what `on` adds,
+  because the benchmark builder shows `help`.
+- Add the clauses after all the others. With `off`, the encoder must give the
+  same clauses in the same order as without the field.
+- Count the clauses in `estimate()`.
+- Add the value to the case label with `label_with_choice`
+  (`problems/encoding.py`). It leaves the label of the default as it was.
+- Add the field to the same test tables as an encoding field. Symmetry
+  breaking removes solutions, so
+  `test_every_combination_has_the_same_decoded_answers` fails for a correct
+  rule. Change that test to skip the combinations with symmetry breaking `on`.
+  Add a test that each answer with `on` is also an answer with `off`, and that
+  each answer with `off` is a copy of one that is kept.
 
 ### 2. Write the module
 

@@ -233,6 +233,12 @@ Logistics has only 4 files, so there it is more shuffles, not more formulas. A
 family that is solved in a few milliseconds gets a bigger size first: such a
 time says little.
 
+**More formulas or harder ones.** This plan does not settle it. The owner decides
+it in the task of the pilot, with its times on the table. When time is left, a
+family can get more formulas, harder ones (such as `uf250-1065` for 3-SAT), or
+both. The list is fixed before the first pass mark run, so that nobody picks the
+formulas after seeing the results.
+
 ### DPLL has its own table
 
 DPLL was the first algorithm of WizSAT, written to learn how SAT solving works.

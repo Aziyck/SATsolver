@@ -7,7 +7,8 @@ Clauses:
 - every node has at least one color:        x(v,1) or ... or x(v,k)
 - every node has at most one color:         not x(v,a) or not x(v,b)
   (left out with node_colors = at_least_one: a node with several colors can
-  drop all but one, and the decoder takes the lowest)
+  drop all but one; the decoder takes the lowest
+  and lists all of them in extra_colors)
 - adjacent nodes never share a color:       not x(u,c) or not x(v,c)
 """
 
@@ -36,14 +37,14 @@ def coloring_clauses(graph: Graph, colors: int, node_colors: str = "exactly_one"
 
 def decode_coloring(solution: dict[int, bool], nodes: int, colors: int) -> dict[str, Any]:
     coloring = []
+    extra_colors = {}
     for node in range(1, nodes + 1):
-        chosen = 0
-        for color in range(1, colors + 1):
-            if solution.get(color_var(node, color, colors)):
-                chosen = color
-                break
-        coloring.append(chosen)
-    return {"coloring": coloring, "colors_used": len({color for color in coloring if color})}
+        chosen = [color for color in range(1, colors + 1) if solution.get(color_var(node, color, colors))]
+        coloring.append(chosen[0] if chosen else 0)
+        if len(chosen) > 1:
+            extra_colors[str(node)] = chosen  # a text key, as JSON stores it
+    answer: dict[str, Any] = {"coloring": coloring, "colors_used": len({color for color in coloring if color})}
+    return answer | {"extra_colors": extra_colors} if extra_colors else answer
 
 
 @register_problem
@@ -57,6 +58,7 @@ class GraphColoring(GraphProblemSpec):
         "also gets at most one color. SAT means the graph is k-colorable."
     )
     image = "graph_coloring.jpg"
+    optional_answer_keys = ("extra_colors",)
     fields = graph_fields() + (
         ParamField("colors", "Colors k", "int", default=3, minimum=1, maximum=64, sweepable=True, short="k"),
         ParamField(

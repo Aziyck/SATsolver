@@ -5,6 +5,7 @@ from unittest import mock
 
 from problems import all_problems, build_problem, dimacs_input, get_problem
 from problems.base import MAX_CLAUSES, ProblemSpec
+from problems.encoding import color_var
 from problems.graph import build_graph
 from problems.sudoku import generated_puzzle, givens_conflicts, units
 from sat_core.params import ParamError
@@ -134,6 +135,16 @@ class GraphTests(unittest.TestCase):
         spec, instance, result, decoded = solve_and_decode("graph_coloring", {**triangle, "colors": 3})
         self.assertEqual(sorted(decoded["coloring"]), [1, 2, 3])
         self.assertTrue(spec.check(instance, {"coloring": [1, 1, 2], "colors_used": 2}))
+
+        instance = spec.build(spec.parse({**triangle, "colors": 3}))
+        model = {color_var(node, color, 3): False for node in (1, 2, 3) for color in (1, 2, 3)}
+        one_each = model | {color_var(1, 2, 3): True, color_var(2, 1, 3): True, color_var(3, 3, 3): True}
+        self.assertEqual(spec.decode(instance, one_each), {"coloring": [2, 1, 3], "colors_used": 3})
+        # Node 1 has the colors 1 and 3: the answer keeps the lowest, extra_colors holds both.
+        several = model | {color_var(1, 1, 3): True, color_var(1, 3, 3): True, color_var(2, 2, 3): True}
+        self.assertEqual(
+            spec.decode(instance, several), {"coloring": [1, 2, 0], "colors_used": 2, "extra_colors": {"1": [1, 3]}}
+        )
 
         spec, instance, result, decoded = solve_and_decode("clique", {**triangle, "target": 3})
         self.assertEqual(decoded["selected"], [1, 2, 3])

@@ -590,6 +590,12 @@ computer's name is not recorded.
 `{"queens": [[1, 2], ...]}`, `{"grid": [[...]]}` or, for Random 3-SAT and
 DIMACS, `{"variables": n, "true_count": k, "bits": "0110..."}`.
 
+Graph Coloring adds `"extra_colors": {"7": [1, 3]}` when the model gives a node
+several colors: all its colors, by node number, the lowest first. `coloring`
+holds the lowest one. The key is absent when each node has one color. A
+benchmark row also leaves it out when the answer would be longer than 16,000
+characters with it.
+
 ### `GET /api/jobs/{id}/request`
 
 The job's normalized request as it was submitted, CNF texts included: what

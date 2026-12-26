@@ -121,6 +121,25 @@ describe("the details of a benchmark run", () => {
     expect(screen.getByText("color 3")).toBeTruthy();
   });
 
+  it("draws a node with several colors as a pie, and names its colors in the legend and in words", () => {
+    // Color 3 is only in the pie of node 1: the legend must have it too.
+    const decoded = { coloring: [1, 2], colors_used: 2, extra_colors: { "1": [1, 3] } };
+    open(row({ problem: "graph_coloring", decoded }), "graph", { nodes: 2, edges: [[1, 2]] });
+
+    const [first, second] = nodeData();
+    expect([first.fill, first.slice1, first.slice2, first.sliceSize]).toEqual([CATEGORICAL.light[0], CATEGORICAL.light[0], CATEGORICAL.light[2], 50]);
+    expect(first).not.toHaveProperty("slice3");
+    expect(second).not.toHaveProperty("slice1");
+    expect(screen.getByText("color 3")).toBeTruthy();
+    expect(screen.getByText(/uses the lowest color.*: 1 \(1, 3\)\.$/)).toBeTruthy();
+  });
+
+  it("says nothing about several colors when each node has one", () => {
+    open(row({ problem: "graph_coloring", decoded: { coloring: [1, 2], colors_used: 2 } }), "graph", { nodes: 2, edges: [[1, 2]] });
+
+    expect(screen.queryByText(/lowest color/)).toBeNull();
+  });
+
   it("places the queens of an N-Queens answer on the board", () => {
     open(row({ problem: "n_queens", decoded: { queens: [[1, 2], [2, 4], [3, 1], [4, 3]] } }), "queens", { size: 4 });
 

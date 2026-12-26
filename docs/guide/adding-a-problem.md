@@ -234,9 +234,12 @@ Optional hooks:
   Benchmarks flag answers that contradict it.
 - `case_label(params)`: override the automatic label built from the fields'
   `short` names.
+- `optional_answer_keys`: keys of the decoded answer that a benchmark row
+  drops when the answer is longer than 16,000 characters with them.
 - `result_view`: how the answer is drawn. Graph problems use `graph`, which
   highlights `decoded["selected"]` nodes, a `decoded["path"]`, or a
-  `decoded["coloring"]`. Other views: `sudoku` (`decoded["grid"]`), `queens`
+  `decoded["coloring"]` (with `decoded["extra_colors"]`, a node with several
+  colors is a pie). Other views: `sudoku` (`decoded["grid"]`), `queens`
   (`decoded["queens"]`), `assignment` (`decoded["bits"]`).
 
 ### 3. Register it

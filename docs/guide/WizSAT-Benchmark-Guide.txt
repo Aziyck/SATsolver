@@ -585,6 +585,14 @@ Graph suite: Clique vs Independent Set [graph_suite]
   3 | seed = 1..5
   Rules: cap DPLL at 10 s when variables >= 200
 
+Colors per node: exactly one vs at least one [coloring_colors_per_node]
+  20 cases | 80 runs | CDCL, DPLL, WalkSAT, ProbSAT | 1 repeat
+  Open a run with at_least_one: a node with several colors is drawn as a pie.
+  Every graph has a coloring. The runs are too short to compare speed.
+  Grid 1: graph_mode = gnd | nodes = 20, 50 | average_degree = 4 | colors = 4 |
+  node_colors = exactly_one, at_least_one | seed = 1..5
+  Rules: cap DPLL at 10 s when variables >= 200
+
 Sudoku sizes [sudoku_sizes]
   18 cases | 36 runs | CDCL, DPLL | 1 repeat
   Separate board size and givens. Compare successful answers and time on the same
@@ -707,7 +715,8 @@ Hamiltonian Path shows the visit order. Clique and Independent Set highlight
 selected vertices. Random 3-SAT and DIMACS show truth assignments. The bit grid
 shows at most 2,000 cells. Graph rendering has limits of 600 nodes and 20,000
 edges. Graph color swatches repeat beyond the eighth color. The benchmark stores a
-decoded answer inline only when its serialized form fits 16,000 characters. Thus a
+decoded answer inline only when its serialized form fits 16,000 characters. A
+Graph Coloring answer that is too long only with its pies is kept without them. A
 SAT row can show Input or a size message. Its status and verification are separate
 facts.
 

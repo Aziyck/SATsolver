@@ -54,6 +54,14 @@ class ReviewerScopeTests(unittest.TestCase):
         self.assertIn("`Outside this change`", body)
         self.assertIn("Found while #N", body)
 
+    def test_reviewer_writes_only_into_its_own_folder(self):
+        # It shares the sender's scratchpad, and replaced a script of the session (#870).
+        body = text(".claude/agents/reviewer.md")
+        self.assertIn("mktemp -d <scratchpad>/reviewer-XXXXXX", body)
+        self.assertIn("Write every file inside that folder", body)
+        self.assertIn("After the file, add the sentence `Write every file inside <your folder>, and tell each subagent the same.`", body)
+        self.assertIn("git diff <base> > <your folder>/", body)
+
     def test_reviewer_reports_a_review_tool_fault(self):
         # The skill once reviewed the base commit, and the hand review hid it (#553).
         body = text(".claude/agents/reviewer.md")

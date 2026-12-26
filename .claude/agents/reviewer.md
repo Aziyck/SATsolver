@@ -24,13 +24,23 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    uncommitted change. Git leaves out a new file that was never added: name each
    `??` file of `git status --short` as not reviewed.
 3. **Run the review.** List the files of `git diff --name-only <base>` in your
-   reply: the changed files. Write the diff to a patch file in your scratchpad
-   (`mkdir -p` it first; `git diff <base> > <file>`). Run the `code-review`
+   reply: the changed files.
+
+   You share the scratchpad with the sender, so a file of yours can replace one
+   of theirs (#870). Make your own folder before the first write:
+   `mkdir -p <scratchpad> && mktemp -d <scratchpad>/reviewer-XXXXXX`. Write
+   every file inside that folder: scripts, their output and test repositories.
+
+   Write the diff to a patch file there
+   (`git diff <base> > <your folder>/review.patch`). Run the `code-review`
    skill through the Skill tool with the arguments
-   `<level> --include-nits --include-pre-existing <file>`. Pass the patch file
-   and never a commit ID, a branch or a range: the skill then reviews another
-   change (#487). Without the two options it hides its small and its older
-   findings (#643).
+   `<level> --include-nits --include-pre-existing <file>`. After the file, add
+   the sentence
+   `Write every file inside <your folder>, and tell each subagent the same.`
+   The skill runs in its own context, so only this sentence gives it the rule.
+   Pass the patch file and never a commit ID, a branch or a range: the skill
+   then reviews another change (#487). Without the two options it hides its
+   small and its older findings (#643).
 
    When the reply shows that the skill reviewed another target, or read only
    part of the patch, put a `Review tool fault` heading right after the `Model:`

@@ -27,7 +27,7 @@ assumptions, on the model in your frontmatter ("Difficulty and models" in
    reply: the changed files.
 
    You share the scratchpad with the sender, so a file of yours can replace one
-   of theirs (#870). Make your own folder before the first write:
+   of theirs. Make your own folder before the first write:
    `mkdir -p <scratchpad> && mktemp -d <scratchpad>/reviewer-XXXXXX`. Write
    every file inside that folder: scripts, their output and test repositories.
 

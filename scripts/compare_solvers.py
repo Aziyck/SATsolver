@@ -2,10 +2,20 @@
 Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-techniques.md).
 
     python scripts/compare_solvers.py --download    # fetch the SATLIB files of the set
+    python scripts/compare_solvers.py --limit 60    # run CDCL on the main set, 60 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
 output/comparison/satlib, which git ignores: no licence was found for them, so
 the repository does not hold them.
+
+The results go into output/comparison/full.jsonl, one JSON object per line. The
+first line holds what the numbers depend on: the code, the machine, the
+interpreter and the limit. Each other line is one run, written as soon as it
+ends. After a stop, the same command continues with the first run that is
+missing. When something in the first line changed, it stops instead.
+
+The solvers run on the interpreter that starts this script, whatever
+WIZSAT_SOLVER_PYTHON says.
 """
 
 from __future__ import annotations
@@ -14,12 +24,17 @@ import argparse
 import hashlib
 import http.client
 import io
+import json
+import math
+import os
 import sys
 import tarfile
 import urllib.request
 import zlib
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -27,15 +42,41 @@ if str(ROOT) not in sys.path:
 
 from problems import build_problem  # noqa: E402
 from sat_core.dimacs import canonical_dimacs, parse_dimacs_text  # noqa: E402
+from sat_core.environment import run_environment  # noqa: E402
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_UNSAT  # noqa: E402
 from sat_core.seeds import rng_for  # noqa: E402
+from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver  # noqa: E402
+from sat_core.verify import check_assignment  # noqa: E402
+from sat_web.data_lock import DataFolderBusy, holding  # noqa: E402
 from scripts.comparison_set import MAIN_SET, SMALL_SET, Encoded, Entry, Satlib  # noqa: E402
 
 SATLIB_URL = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/"
-SATLIB_FOLDER = ROOT / "output" / "comparison" / "satlib"
+RESULTS_FOLDER = ROOT / "output" / "comparison"
+SATLIB_FOLDER = RESULTS_FOLDER / "satlib"
 
 
 class FormulaError(Exception):
     """A formula of the comparison set is missing or is not the listed one; the message names it."""
+
+
+class ComparisonError(Exception):
+    """The results cannot be trusted, or are not complete; the message says why."""
+
+
+@dataclass(frozen=True)
+class Run:
+    """One solver on one shuffled copy of a formula."""
+
+    entry: Entry
+    shuffle_seed: int
+    solver: str
+    options: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def identity(self) -> dict[str, Any]:
+        """What tells this run from the others in a result file."""
+
+        return {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options}
 
 
 def _sha256(text: str) -> str:
@@ -131,15 +172,144 @@ def shuffled(clauses: list[list[int]], seed: int) -> tuple[list[list[int]], dict
     return copy, renamed
 
 
+def code_sha256() -> str:
+    """A hash of all the code that can change the numbers. The commit alone does not show an edit that is not committed."""
+
+    digest = hashlib.sha256()
+    files = [*(ROOT / "solvers").rglob("*.py"), *(ROOT / "sat_core").rglob("*.py"), *(ROOT / "scripts").glob("compar*.py")]
+    for path in sorted(files):
+        content = path.read_bytes()
+        digest.update(f"{path.relative_to(ROOT).as_posix()} {len(content)}\n".encode())
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def _header(limit: float) -> dict[str, Any]:
+    # run_environment names this interpreter, and compare() runs the solvers in a child of the same one.
+    return {**run_environment(), "code_sha256": code_sha256(), "reference_solvers": {}, "limit_seconds": limit}
+
+
+def _check_header(path: Path, old: dict[str, Any], new: dict[str, Any]) -> None:
+    changed = [name for name in {**old, **new} if old.get(name) != new.get(name)]
+    # A commit that leaves the code of the hash alone, such as a change of a guide, changes no number.
+    if set(changed) <= {"git_commit", "git_dirty"}:
+        return
+    differences = "".join(f"\n  {name}: {old.get(name)} in the file, {new.get(name)} now" for name in changed)
+    raise ComparisonError(f"{path} cannot go on, because its numbers would not be comparable:{differences}\nTo start again, rename or delete the file.")
+
+
+def _parsed_line(path: Path, number: int, line: bytes) -> dict[str, Any]:
+    try:
+        return json.loads(line)
+    except ValueError:
+        raise ComparisonError(f"line {number} of {path} is broken. To start again, rename or delete the file.") from None
+
+
+def _append(file: BinaryIO, line: dict[str, Any]) -> None:
+    file.write(json.dumps(line).encode("ascii") + b"\n")
+    file.flush()
+    os.fsync(file.fileno())  # the row must also survive a computer that stops
+
+
+def _key(identity: dict[str, Any]) -> str:
+    return json.dumps(identity, sort_keys=True)
+
+
+def _run_row(run: Run, clauses: list[list[int]], limit: float) -> dict[str, Any]:
+    """Do one run in a process of its own and check its answer against `clauses`, the original formula."""
+
+    copy, renamed = shuffled(clauses, run.shuffle_seed)
+    os.environ[SOLVER_PYTHON_ENV] = sys.executable  # so a solver that crashes does not take the script with it
+    result = run_solver(copy, run.solver, run.options, timeout=limit)
+    wrong = None
+    if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
+        wrong = f"the answer is {result.status}, but the known status is {run.entry.status}"
+    elif result.status == STATUS_SAT:
+        names = result.solution
+        # A variable without a value stays out, as check_assignment expects.
+        solution = None if names is None else {old: names[new] for old, new in renamed.items() if new in names}
+        if not check_assignment(clauses, solution):
+            wrong = "the answer SAT does not satisfy the original formula"
+    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": result.stats, "error": result.error, "wrong": wrong}
+
+
+def _check_answer(row: dict[str, Any]) -> None:
+    if row["wrong"]:
+        raise ComparisonError(f"Wrong answer on {row['run']['formula']}: {row['wrong']}. The run: {_key(row['run'])}")
+
+
+def compare(runs: list[Run], limit: float, path: Path) -> None:
+    """
+    Do the runs that the result file `path` does not hold yet, one at a time.
+
+    ComparisonError at the first wrong answer: it is a bug, and it matters more than any time. The row of
+    that run stays in the file, so the same command ends with the same error until the code is changed.
+    A formula that cannot be loaded does not hold up the others: the error comes after the last run.
+    """
+
+    header = _header(limit)
+    missing: dict[str, str] = {}  # the error of each formula that cannot be loaded
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The lock keeps a second copy of the script away: two solvers at the same time disturb each other's times.
+    with holding(path.parent, ""), path.open("a+b") as file:
+        file.seek(0)
+        data = file.read()
+        whole = data[: data.rfind(b"\n") + 1]  # without a last line that was cut off while it was written
+        lines = [_parsed_line(path, number, line) for number, line in enumerate(whole.splitlines(), 1)]
+        if lines:
+            _check_header(path, lines[0], header)
+        file.truncate(len(whole))
+        if not lines:
+            _append(file, header)
+        rows = lines[1:]
+        for row in rows:
+            _check_answer(row)
+        done = {_key(row["run"]) for row in rows}
+        for number, run in enumerate(runs, 1):
+            if _key(run.identity) in done:
+                continue
+            try:
+                clauses = load_formula(run.entry, SATLIB_FOLDER)
+            except (FormulaError, OSError) as error:
+                missing[run.entry.name] = str(error)
+                print(f"[{number}/{len(runs)}] {run.entry.name} is left out: {error}", flush=True)
+                continue
+            row = _run_row(run, clauses, limit)
+            # The solver child reads the code from the disk, so an edit during a long night would mix two versions.
+            if code_sha256() != header["code_sha256"]:
+                raise ComparisonError(f"The code changed during the run of {run.solver} on {run.entry.name}, so that run is not in {path}.")
+            _append(file, row)
+            rows.append(row)
+            print(f"[{number}/{len(runs)}] {run.entry.name} {run.solver} {row['status']} {row['elapsed']:.2f} s {row['error'] or ''}".rstrip(), flush=True)
+            _check_answer(row)
+    errors = sum(row["status"] == STATUS_ERROR for row in rows)
+    if errors:
+        print(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. To do them again, delete their lines from {path}.")
+    if missing:
+        raise ComparisonError("Not all formulas could be run:\n" + "\n".join(missing.values()))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare WizSAT's solvers on a fixed set of formulas.")
-    parser.add_argument("--download", action="store_true", required=True, help="fetch the SATLIB files of the comparison set")
-    parser.parse_args(argv)
+    parser.add_argument("--download", action="store_true", help="fetch the SATLIB files of the comparison set, and run nothing")
+    parser.add_argument("--limit", type=float, default=60.0, help="time limit of each run in seconds (default 60)")
+    args = parser.parse_args(argv)
+    if not 0 < args.limit < math.inf:
+        parser.error("--limit must be a positive number")
     try:
-        download((entry for family in (*MAIN_SET.values(), *SMALL_SET.values()) for entry in family), SATLIB_FOLDER)
-    except (FormulaError, OSError) as error:  # OSError: the folder cannot be read or written
+        if args.download:
+            download((entry for family in (*MAIN_SET.values(), *SMALL_SET.values()) for entry in family), SATLIB_FOLDER)
+            print(f"All SATLIB files are in {SATLIB_FOLDER}")
+        else:
+            path = RESULTS_FOLDER / "full.jsonl"
+            compare([Run(entry, 1, "cdcl") for family in MAIN_SET.values() for entry in family], args.limit, path)
+            print(f"All runs are in {path}")
+    except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))
-    print(f"All SATLIB files are in {SATLIB_FOLDER}")
+    except DataFolderBusy:
+        sys.exit("Another copy of this script is running, and two solvers at the same time disturb each other's times.")
+    except KeyboardInterrupt:
+        sys.exit("Stopped. The same command continues with what is missing.")
 
 
 if __name__ == "__main__":

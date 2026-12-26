@@ -98,3 +98,15 @@ describe("ParamForm inside CompactHelp", () => {
     expect(row(screen.getByRole("radiogroup", { name: "Branching" }))).toBeNull();
   });
 });
+
+describe("ParamForm sweep inputs", () => {
+  const size = field({ name: "size", label: "Size", kind: "int", default: 9, sweepable: true, choices: [4, 9, 16].map((n) => ({ value: String(n), label: `${n}x${n}`, help: "" })) });
+
+  it.each(["4; 9", "4..9:5"])("selects the chips that the imported text %s names", (text) => {
+    renderWithApp(<ParamForm fields={[size]} values={{ size: text }} onChange={() => {}} sweep />);
+
+    const checked = screen.getAllByRole("checkbox").filter((box) => (box as HTMLInputElement).checked);
+    expect(checked.map((box) => (box as HTMLInputElement).value)).toEqual(["4", "9"]);
+    expect(screen.getByText("2 values, one case each")).toBeTruthy();
+  });
+});

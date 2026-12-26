@@ -417,7 +417,10 @@ function CnfInput({ field, value, onChange, error }: { field: Field; value: unkn
 
 function SweepInput({ field, value, onChange, error }: { field: Field; value: unknown; onChange: (value: unknown) => void; error?: string }) {
   if (field.kind === "choice" || (isNumericKind(field) && field.choices.length)) {
-    const selected = Array.isArray(value) ? (value as unknown[]).map(String) : String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+    // An imported manifest keeps a numeric text as written ("4; 9", "4..9:5"), so read it as the server does.
+    // A text that is no number list comes back as its error message: no chip.
+    const given = Array.isArray(value) ? value : isNumericKind(field) ? parseNumberList(String(value ?? ""), field.kind !== "float") : String(value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+    const selected = Array.isArray(given) ? given.map(String) : [];
     return (
       <Stack gap={4}>
         <Text size="sm" fw={500}>

@@ -326,7 +326,7 @@ class PresetTests(unittest.TestCase):
             "coloring": {"symmetry_breaking": ["off", "on"], "node_colors": ["exactly_one", "at_least_one"]},
         }
         # Cases of each preset: the sizes of docs/guide/benchmarking.md.
-        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600, 16, 80, 120, 600, 240, 1200]))
+        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600, 20, 80, 120, 600, 240, 1200]))
         for key in keys:
             with self.subTest(preset=key):
                 preset = get_preset(key)

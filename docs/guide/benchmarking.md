@@ -359,7 +359,7 @@ and the DPLL cap of the other presets.
 | `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 500 | 1,000 |
 | `encodings_graphs_complete` | Clique and Independent Set, `set_encoding` (`slots`, `counter`) | G(n,p), n = 20, 30, 40, p = 0.5, k = 5, 7, seeds 1..5 | 120 | 240 |
 | `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 600 | 1,200 |
-| `encodings_queens_implied_complete` | N-Queens, `implied_clauses` x `amo_encoding` | n = 16, 24, 32, 48 | 16 | 32 |
+| `encodings_queens_implied_complete` | N-Queens, `implied_clauses` x `amo_encoding` | n = 16, 24, 32, 48, 64 | 20 | 40 |
 | `encodings_queens_implied_local` | N-Queens, `implied_clauses` x `amo_encoding` | n = 12, 16, 20, 24 | 80 | 160 |
 | `encodings_sudoku_implied_complete` | Sudoku, `implied_clauses` x `amo_encoding` | generated 9x9 and 16x16, 30%, 40% and 50% givens, seeds 1..5 | 120 | 240 |
 | `encodings_sudoku_implied_local` | Sudoku, `implied_clauses` x `amo_encoding` | the same | 600 | 1,200 |
@@ -416,16 +416,14 @@ ran at the same time on a 4-core machine, so the times are only a rough guide.
   CDCL with `counter` needed under 0.3 s on every case, and DPLL finished
   every run (under 1.7 s).
 
-The thesis runs of these presets wait for #139 and #140, which change the
-times measured through the PyPy child. The presets themselves do not change.
-
 A second pilot chose the sizes of the implied-clause and Graph Coloring
 presets. It ran on PyPy (Python 3.10) with one worker, one pilot at a time, on
 seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
 
-- **N-Queens, implied clauses.** The sizes are those of the presets above.
-  CDCL needs under 0.9 s up to n = 48. DPLL reaches its cap from n = 32.
-  Local search ends in about 1 s.
+- **N-Queens, implied clauses.** The complete preset has the sizes of the
+  preset above and n = 64. CDCL needs under 0.9 s up to n = 48. At n = 64 it
+  needs 5.3 s with `sequential` and *Off*, and under 0.3 s otherwise. DPLL
+  reaches its cap from n = 32. Local search ends in about 1 s.
 - **Sudoku, implied clauses.** At 16x16 with *Off*, DPLL reaches its cap on
   seed 2 at 30% and 40% givens. With *On*, every complete run takes under
   0.5 s. Local search ends in under 3 s, often with UNKNOWN.

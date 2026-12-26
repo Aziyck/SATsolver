@@ -352,7 +352,7 @@ PRESETS += [
         "queens_implied",
         "N-Queens implied clauses",
         ["n_queens"],
-        [{**_QUEENS_IMPLIED_SEGMENT, "size": "16, 24, 32, 48"}],
+        [{**_QUEENS_IMPLIED_SEGMENT, "size": "16, 24, 32, 48, 64"}],
         [{**_QUEENS_IMPLIED_SEGMENT, "size": "12, 16, 20, 24"}],
         "N-Queens without and with implied clauses, two at-most-one encodings. Every board has a solution.",
     ),

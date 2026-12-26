@@ -60,8 +60,10 @@ compares our solvers with MiniSat and CaDiCaL.
 9. A **pilot** runs a few formulas of each family, and a bigger size of each of
    our own families, with a limit of 10 minutes. It prints the time of each
    run and the estimated length of a full run at limits of 30, 60 and 120
-   seconds. The owner then chooses the time limit and the sizes. Both are
-   written into the list before the first pass mark run.
+   seconds. It also proposes the number of formulas of each family ("What
+   the full run compares"). The owner then chooses the time limit, the sizes
+   and the numbers. All are written into the list before the first pass mark
+   run.
 
 *Techniques in CDCL*
 
@@ -222,7 +224,14 @@ does not have. It separates the cost of Python from the gain of better
 techniques. CaDiCaL 1.9.5 is used because PySAT cannot change the settings of
 its newer 3.0.0.
 
-The full run has 10 formulas per family.
+**The number of formulas.** The full run has at least 10 formulas per family. A
+family that both interpreters solve fast gets more, up to 50, because more
+formulas leave less to luck and cost little there. The pilot proposes the
+numbers so that no fast family takes longer than the slowest one. In a first try,
+our CDCL needed 0.3 seconds or less on a formula of four of the eight families.
+Logistics has only 4 files, so there it is more shuffles, not more formulas. A
+family that is solved in a few milliseconds gets a bigger size first: such a
+time says little.
 
 ### DPLL has its own table
 

@@ -32,9 +32,9 @@ compares our solvers with MiniSat and CaDiCaL.
 *The comparison set*
 
 1. One list in the repository defines the **comparison set**: the eight
-   families of "The families" below. Each entry has its source, its known
-   status and its fingerprint (the CNF hash of the formula). The same entry
-   gives the same formula on each machine.
+   families of "The families" below, and a **small set** for DPLL. Each entry
+   has its source, its known status and its fingerprint (the CNF hash of the
+   formula). The same entry gives the same formula on each machine.
 2. One command downloads the SATLIB files into a folder that git ignores. It
    refuses a file whose fingerprint differs from the list, and names the file.
    The repository holds no SATLIB file.
@@ -78,7 +78,8 @@ compares our solvers with MiniSat and CaDiCaL.
 
 15. The script compares the solver rows of "What the full run compares" on two
     versions of each formula: the original, and the formula after CaDiCaL
-    simplified it.
+    simplified it. DPLL is not in this table. It has its own table on the small
+    set, with CDCL on the same formulas ("DPLL has its own table").
 16. The table shows for each cell: solved out of all, the median time, PAR-2,
     and the median conflicts (flips for local search). A timeout counts as
     twice the limit in PAR-2. A count that is unknown is empty, never zero.
@@ -199,7 +200,6 @@ python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 |---|---|
 | CDCL, before (the new options off) | CPython, PyPy |
 | CDCL, after (the defaults) | CPython, PyPy |
-| DPLL | CPython, PyPy |
 | WalkSAT, ProbSAT | CPython, PyPy |
 | MiniSat 2.2 | written in C++ |
 | CaDiCaL 1.9.5, as it is shipped | written in C++ |
@@ -211,6 +211,25 @@ techniques. CaDiCaL 1.9.5 is used because PySAT cannot change the settings of
 its newer 3.0.0.
 
 The full run has 10 formulas per family.
+
+### DPLL has its own table
+
+DPLL was the first algorithm of WizSAT, written to learn how SAT solving works.
+It has no learned clauses, so on the families above it mostly runs into the
+time limit: with a limit of 5 seconds it finished on 2 of the 8. Those
+timeouts would make the full run much longer and say little.
+
+DPLL therefore runs on the small set, with CDCL (the defaults) on the same
+formulas. The table has the same formula versions as the main one, and the page
+says why DPLL stands apart. The small set starts from these formulas, and the
+pilot picks sizes that DPLL mostly finishes:
+
+| Family | Source |
+|---|---|
+| Random 3-SAT, 100 variables, SAT and UNSAT | SATLIB `uf100-430`, `uuf100-430` |
+| Sudoku 9x9 | our encoder |
+| 3-colouring, fewer nodes than in the main set | our encoder |
+| Clique and Hamiltonian path, as in the main set | our encoder |
 
 ## Quality targets
 
@@ -312,6 +331,8 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
   and after on the same code.
 - **Several runs at the same time, on several cores.** Rejected: the runs share
   the memory and the processor's cache, so their times disturb each other.
+- **DPLL in the main table.** Rejected by the owner: its timeouts would take
+  most of the time of the full run.
 - **Changing signs in the shuffle.** Rejected for this set: CDCL tries "true"
   first because that suits our encoders, and changed signs would hide it. The
   scrambled check of the thesis plan stays a separate one.
@@ -321,7 +342,7 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
 | The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
-| The full run is long: 5 rows x 2 interpreters x 3 formula versions, three times | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
+| The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
 | Target phases help in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
 | A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
 | A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |

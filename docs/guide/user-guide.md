@@ -323,6 +323,9 @@ fields stay locked until the server answers.
 | 3-coloring threshold | 3-colorability of G(n,d) graphs as the average degree grows |
 | Colors per node: exactly one vs at least one | the same colorable graphs with both values; nodes with several colors are drawn as pies (20 cases) |
 | Sudoku sizes | generated puzzles of growing size, CDCL vs DPLL |
+| Encodings, N-Queens, Sudoku, Hamiltonian Path, Clique and Independent Set | each encoding with complete solvers or local search, on the same instances |
+| Encodings, N-Queens and Sudoku implied clauses | **Implied clauses** off and on, with two at-most-one encodings |
+| Encodings, Graph Coloring | **Symmetry breaking** and both values of **Colors per node**, for 3 and 5 colors |
 
 The [benchmarking guide](benchmarking.md) describes each preset exactly.
 

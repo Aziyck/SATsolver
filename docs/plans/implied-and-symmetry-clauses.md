@@ -211,7 +211,7 @@ repeats), with a 30 s limit and the DPLL cap.
 | Graph Coloring | `symmetry_breaking` off, on x `node_colors` exactly_one, at_least_one | G(n,d) with k = 3 and k = 5, with degrees near the point where such graphs stop being k-colorable, so that SAT and UNSAT both occur |
 
 A pilot run picks the sizes, by the rule in
-[Benchmarking](../guide/benchmarking.md#encoding-presets-eight-presets-preset-label-encodings):
+[Benchmarking](../guide/benchmarking.md#encoding-presets-fourteen-presets-preset-label-encodings):
 the slowest solver reaches the limit on some cases but not on all. The
 colors can be swapped in 6 ways for k = 3 and in 120 ways for k = 5, so k = 5
 gives symmetry breaking more to remove.

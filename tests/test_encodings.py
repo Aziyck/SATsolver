@@ -83,6 +83,7 @@ ENCODING_FIELDS = [
     ("sudoku", "implied_clauses", "off"),
     ("hamiltonian_path", "amo_encoding", "pairwise"),
     ("n_queens", "amo_encoding", "pairwise"),
+    ("n_queens", "implied_clauses", "off"),
     ("independent_set", "set_encoding", "slots"),
     ("clique", "set_encoding", "slots"),
     ("graph_coloring", "node_colors", "exactly_one"),
@@ -338,6 +339,19 @@ class ProblemEncodingTests(unittest.TestCase):
                     self.assertEqual(len(added), 3 * n * n)
                     self.assertEqual({frozenset(clause) for clause in added}, expected)
 
+    def test_n_queens_implied_clauses_come_after_all_the_others(self):
+        for params in AGREEMENT_CASES["n_queens"]:
+            for encoding in AMO_ENCODINGS:
+                with self.subTest(params=params, encoding=encoding):
+                    _spec, without = build("n_queens", {**params, "amo_encoding": encoding})
+                    _spec, with_implied = build("n_queens", {**params, "amo_encoding": encoding, "implied_clauses": "on"})
+                    n = params["size"]
+                    self.assertEqual(with_implied.clauses[: len(without.clauses)], without.clauses)
+                    self.assertEqual(
+                        with_implied.clauses[len(without.clauses):],
+                        [[r * 100 + c for r in range(1, n + 1)] for c in range(1, n + 1)],
+                    )
+
     def test_an_invalid_value_is_refused_with_the_field_and_the_valid_values(self):
         for key, field_name, _default in ENCODING_FIELDS:
             with self.subTest(problem=key, field=field_name):
@@ -476,6 +490,16 @@ class ProblemEncodingTests(unittest.TestCase):
             ({}, "9x9 manual, 30 givens"),
             ({"implied_clauses": "on"}, "9x9 manual, 30 givens implied=on"),
             ({"amo_encoding": "binary", "implied_clauses": "on"}, "9x9 manual, 30 givens amo=binary implied=on"),
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(spec.case_label(spec.parse(options)), label)
+
+    def test_the_n_queens_label_names_only_values_that_are_not_the_default(self):
+        spec = get_problem("n_queens")
+        for options, label in (
+            ({}, "n=8"),
+            ({"implied_clauses": "on"}, "n=8 implied=on"),
+            ({"amo_encoding": "binary", "implied_clauses": "on"}, "n=8 amo=binary implied=on"),
         ):
             with self.subTest(options=options):
                 self.assertEqual(spec.case_label(spec.parse(options)), label)

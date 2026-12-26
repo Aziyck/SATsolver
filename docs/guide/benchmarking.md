@@ -69,7 +69,11 @@ In a request to the API, write `"symmetry_breaking": "off, on"`. *On* leaves
 fewer solutions, which can make a local search slower. It adds no variable
 either.
 
-The points below about the CNF and the CSV hold for these three fields too.
+N-Queens and Hamiltonian Path have the field **Symmetry breaking** too
+([N-Queens](../algorithms/encodings.md#symmetry-breaking-of-n-queens),
+[Hamiltonian Path](../algorithms/encodings.md#symmetry-breaking-of-hamiltonian-path)).
+
+The points below about the CNF and the CSV hold for these fields too.
 
 - Each encoding is a different CNF, with its own CNF hash and its own CNF
   features.

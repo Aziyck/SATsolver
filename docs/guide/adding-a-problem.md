@@ -104,7 +104,8 @@ Leave the field out when no case holds. When you add clauses, copy
   `COPIES_OF_AN_ANSWER` a function that lists the copies of an answer. The
   tests then check that each answer with `on` is also an answer with `off`, and
   that each answer with `off` is a copy of one that is kept. Graph Coloring
-  (`problems/graph_coloring.py`) is the example.
+  (`problems/graph_coloring.py`) is the example. N-Queens and Hamiltonian Path
+  are shorter ones.
 
 ### 2. Write the module
 

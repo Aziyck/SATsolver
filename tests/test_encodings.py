@@ -96,6 +96,17 @@ SYMMETRY_CASES = {
         {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 1-3, 3-4", "colors": 3},  # a triangle and a tail
         {"graph_mode": "gnm", "nodes": 5, "edge_count": 6, "colors": 3, "seed": 1},
     ],
+    "hamiltonian_path": [
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0},  # SAT, one node
+        {"graph_mode": "manual", "nodes": 2, "edges": "1-2"},
+        {"graph_mode": "manual", "nodes": 3, "edges": "1-2, 1-3"},  # node 1 in the middle of both paths
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 1-3, 1-4"},  # UNSAT, a star
+        {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5, 5-1"},  # odd n
+        {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1},
+    ],
+    # 2 and 3 are UNSAT; 5 has queens of row 1 in the middle column.
+    "n_queens": [{"size": size} for size in range(1, 7)],
 }
 
 
@@ -108,16 +119,26 @@ def renamed_colorings(answer, params):
     ]
 
 
+def reversed_paths(answer, params):
+    return [answer, {**answer, "path": answer["path"][::-1]}]
+
+
+def mirrored_boards(answer, params):
+    return [answer, {**answer, "queens": [[row, params["size"] + 1 - col] for row, col in answer["queens"]]}]
+
+
 # The copies of an answer, which symmetry_breaking may remove as long as it keeps one of them.
-COPIES_OF_AN_ANSWER = {"graph_coloring": renamed_colorings}
+COPIES_OF_AN_ANSWER = {"graph_coloring": renamed_colorings, "hamiltonian_path": reversed_paths, "n_queens": mirrored_boards}
 
 # (problem, name of a field that changes its clauses, the default choice)
 ENCODING_FIELDS = [
     ("sudoku", "amo_encoding", "pairwise"),
     ("sudoku", "implied_clauses", "off"),
     ("hamiltonian_path", "amo_encoding", "pairwise"),
+    ("hamiltonian_path", "symmetry_breaking", "off"),
     ("n_queens", "amo_encoding", "pairwise"),
     ("n_queens", "implied_clauses", "off"),
+    ("n_queens", "symmetry_breaking", "off"),
     ("independent_set", "set_encoding", "slots"),
     ("clique", "set_encoding", "slots"),
     ("graph_coloring", "symmetry_breaking", "off"),
@@ -420,6 +441,19 @@ class ProblemEncodingTests(unittest.TestCase):
                         [[r * 100 + c for r in range(1, n + 1)] for c in range(1, n + 1)],
                     )
 
+    def test_symmetry_breaking_of_a_path_and_a_board_adds_unit_clauses_after_all_the_others(self):
+        # (n, the positions of node 1 and the columns of the row 1 queen that "on" forbids)
+        for n, forbidden in ((1, []), (2, [2]), (3, [3]), (4, [3, 4]), (5, [4, 5]), (8, [5, 6, 7, 8])):
+            for key, params, variable in (
+                ("hamiltonian_path", {"graph_mode": "gnm", "nodes": n, "edge_count": 0}, lambda i: i * 100 + 1),
+                ("n_queens", {"size": n}, lambda col: 100 + col),
+            ):
+                for encoding in AMO_ENCODINGS:
+                    with self.subTest(problem=key, n=n, encoding=encoding):
+                        _spec, without = build(key, {**params, "amo_encoding": encoding})
+                        spec, on = build(key, {**params, "amo_encoding": encoding, "symmetry_breaking": "on"})
+                        self.assertEqual(on.clauses, without.clauses + [[-variable(i)] for i in forbidden])
+
     def test_an_invalid_value_is_refused_with_the_field_and_the_valid_values(self):
         for key, field_name, _default in ENCODING_FIELDS:
             with self.subTest(problem=key, field=field_name):
@@ -600,9 +634,18 @@ class ProblemEncodingTests(unittest.TestCase):
             ({}, "n=8"),
             ({"implied_clauses": "on"}, "n=8 implied=on"),
             ({"amo_encoding": "binary", "implied_clauses": "on"}, "n=8 amo=binary implied=on"),
+            ({"symmetry_breaking": "on"}, "n=8 symmetry=on"),
+            ({"amo_encoding": "binary", "implied_clauses": "on", "symmetry_breaking": "on"}, "n=8 amo=binary implied=on symmetry=on"),
         ):
             with self.subTest(options=options):
                 self.assertEqual(spec.case_label(spec.parse(options)), label)
+
+    def test_the_path_label_names_symmetry_breaking_after_the_encoding(self):
+        spec = get_problem("hamiltonian_path")
+        default = spec.case_label(spec.parse({}))
+        self.assertNotIn("symmetry", default)
+        label = spec.case_label(spec.parse({"amo_encoding": "binary", "symmetry_breaking": "on"}))
+        self.assertEqual(label, default + " amo=binary symmetry=on")
 
     def test_estimate_equals_the_built_instance_or_is_at_most_5_percent_above(self):
         # The clique of a coloring is known only once the graph is built, so there the estimate

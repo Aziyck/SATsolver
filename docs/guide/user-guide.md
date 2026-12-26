@@ -78,6 +78,15 @@ text under each field. A few special inputs:
   badge counts the most clauses that *On* can add. *Off* is the default. A
   benchmark can sweep it, and a case label names *On* as `symmetry=on`. See
   [encodings](../algorithms/encodings.md#symmetry-breaking-of-graph-coloring).
+- **Symmetry breaking** (N-Queens, Hamiltonian Path): a mirrored board, or a
+  path read backwards, is another solution. *On* keeps the queen of row 1 in
+  the left half of the board, or node 1 in the first half of the path. For odd
+  n, the middle column or position stays allowed. It adds
+  n/2 clauses, rounded down, keeps at least one copy of each solution and works
+  with every at-most-one encoding. *Off* is the default. A benchmark can sweep
+  it, and a case label names *On* as `symmetry=on`. See the encodings of
+  [N-Queens](../algorithms/encodings.md#symmetry-breaking-of-n-queens) and
+  [Hamiltonian Path](../algorithms/encodings.md#symmetry-breaking-of-hamiltonian-path).
 - **Colors per node** (Graph Coloring): *At least one* leaves out the clauses
   that forbid two colors on a node, k(k-1)/2 for each node. The answer uses
   the lowest color of each node, so the same colorings are possible, but the

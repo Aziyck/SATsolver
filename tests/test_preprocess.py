@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from sat_core.runtime import CancellationError, RunToken
+from sat_core.runtime import CancellationError, RunToken, collector_skips_formula
 from sat_core.verify import check_assignment
 from solvers import preprocess
 from solvers.formula import CHECK_EVERY_ITEMS
@@ -188,8 +188,10 @@ class StopTests(unittest.TestCase):
     def test_it_does_not_go_long_without_asking(self):
         def longest_share(formula):
             token = ProbeToken()
-            basic(formula, token)
-            asked = [*token.asked_at, time.perf_counter()]
+            # As in run_solver: else the longest gap is one collection of all objects of the test run.
+            with collector_skips_formula():
+                basic(formula, token)
+                asked = [*token.asked_at, time.perf_counter()]
             return max(later - earlier for earlier, later in zip(asked, asked[1:])) / (asked[-1] - asked[0])
 
         for name, shape in self.SHAPES.items():

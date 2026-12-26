@@ -25,6 +25,11 @@ documents; this file only pins the meaning.
 | helper variable | A variable an encoding adds that is not part of the answer. Numbered after the readable variables; the decoder ignores it. |
 | implied clause | A clause an encoding adds that follows from the other clauses. The solutions stay the same. Not "redundant clause". |
 | symmetry-breaking clause | A clause an encoding adds to remove solutions that are copies of a solution that stays, such as a coloring with two colors swapped. SAT stays SAT and UNSAT stays UNSAT. |
+| simplifying (preprocessing) | Making a formula smaller before the search, without changing whether it is SAT. A setting of the solver, not an encoding. See [ADR 0032](docs/adr/0032-simplifying-is-a-setting-of-the-solver.md). |
+| simplified formula | The formula after simplifying: what the solver gets. The *original* formula is the one from the encoder; its CNF hash names the case. |
+| pure literal | A literal whose negation does not occur in the formula. It can be set to true. |
+| probing | Setting one literal for a try and propagating. A conflict proves the opposite value. |
+| variable elimination | Replacing all clauses of a variable by their combinations, so that the variable is gone. |
 
 ## Answers
 
@@ -41,7 +46,7 @@ documents; this file only pins the meaning.
 | verified | The model satisfies every clause and the decoded answer passes the problem's own check. |
 | expected status | The answer known by construction (planted SAT, forced UNSAT). A different solver answer is flagged. |
 | complete solver | Can prove both SAT and UNSAT: DPLL, CDCL. |
-| incomplete solver | Can only find models: WalkSAT, ProbSAT. Its failure is UNKNOWN. |
+| incomplete solver | Can only find models: WalkSAT, ProbSAT. Its failure is UNKNOWN. Its run can still end as UNSAT when simplifying decided the formula before the search. |
 
 ## The app
 
@@ -82,7 +87,7 @@ documents; this file only pins the meaning.
 | case | One instance of the benchmark: a problem, concrete parameter values and a repeat number. Encoded once. |
 | repeat | Running the same instance again with a new solver seed. More instances come from a wider seed range, not from repeats. See [ADR 0019](docs/adr/0019-a-repeat-keeps-its-instance.md). |
 | solver seed | The random seed one run of a solver used, stored on its row as `solver_seed`. Repeat 1 uses the seed of the solver entry, and later repeats derive one from it. An entry without a seed gets one derived from the benchmark seed, the problem, the repeat number and the case parameters that differ from their default. A loaded formula counts by its text, not by its file name. See [ADR 0023](docs/adr/0023-only-changed-parameters-count-in-a-derived-seed.md). `null` for a solver without the `random_seed` option, for a skipped run and for a case whose encoding failed. |
-| solver entry | One line of the benchmark's solver list: a solver, its options and a label. The same solver may appear twice. |
+| solver entry | One line of the benchmark's solver list: a solver, its options and a label. The same solver may appear twice. When several simplify values are ticked, each line gives one entry per value. |
 | run | One solver entry on one case. Every solver entry of a case gets the same CNF. |
 | row | The stored result of one run. Row index = case index x number of solver entries + position of the entry. |
 | limit rule | "For this solver, from this many variables on: cap the time, or skip." Skip wins over cap; the smallest cap applies. |

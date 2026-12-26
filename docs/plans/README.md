@@ -35,6 +35,7 @@ A plan whose tasks are open is listed here, with its place in the order,
 until its closing task closes.
 
 1. [solver-techniques](solver-techniques.md): a fixed set of formulas, new CDCL techniques, and a comparison with MiniSat and CaDiCaL.
+2. [preprocessor](preprocessor.md): make a formula smaller before the search, as a setting of each solver.
 
 Free to do at any point: the open `type: fix` issues, whole-repo and solver
 clean-up alike.

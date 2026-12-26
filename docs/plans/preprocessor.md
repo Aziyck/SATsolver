@@ -11,7 +11,7 @@
   [ADR 0011](../adr/0011-cnf-features-are-stored-once-per-formula.md)
   (CNF features are stored once per formula),
   [Encodings](../algorithms/encodings.md)
-- **Issues:** none yet
+- **Issues:** #899
 
 ## Problem statement
 

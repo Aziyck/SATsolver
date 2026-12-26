@@ -10,7 +10,7 @@
   [CDCL](../algorithms/cdcl.md),
   [Solver performance](../guide/performance.md),
   [thesis plan](../report/thesis-plan.md)
-- **Issues:** none yet
+- **Issues:** #878
 
 ## Problem statement
 

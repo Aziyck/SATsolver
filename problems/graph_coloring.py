@@ -10,6 +10,9 @@ Clauses:
   drop all but one; the decoder takes the lowest
   and lists all of them in extra_colors)
 - adjacent nodes never share a color:       not x(u,c) or not x(v,c)
+- with symmetry_breaking = on, the nodes of one clique get the colors
+  1, 2, 3, ...:                             x(v1,1), x(v2,2), x(v3,3), ...
+  Their colors all differ, so any coloring can be renamed to have them.
 """
 
 from __future__ import annotations
@@ -23,7 +26,18 @@ from sat_core.models import ProblemInstance
 from sat_core.params import Choice, ParamField
 
 
-def coloring_clauses(graph: Graph, colors: int, node_colors: str = "exactly_one") -> list[list[int]]:
+def greedy_clique(graph: Graph) -> list[int]:
+    """A clique, not always the largest: nodes by falling degree, then rising number, each kept if adjacent to all kept ones."""
+
+    adjacency = graph.adjacency()
+    clique: list[int] = []
+    for node in sorted(adjacency, key=lambda node: (-len(adjacency[node]), node)):
+        if adjacency[node].issuperset(clique):
+            clique.append(node)
+    return clique
+
+
+def coloring_clauses(graph: Graph, colors: int, node_colors: str = "exactly_one", symmetry_breaking: str = "off") -> list[list[int]]:
     clauses = []
     for node in range(1, graph.nodes + 1):
         clauses.append([color_var(node, color, colors) for color in range(1, colors + 1)])
@@ -32,6 +46,9 @@ def coloring_clauses(graph: Graph, colors: int, node_colors: str = "exactly_one"
     for u, v in graph.edges:
         for color in range(1, colors + 1):
             clauses.append([-color_var(u, color, colors), -color_var(v, color, colors)])
+    if symmetry_breaking == "on":  # last, so the clauses above keep their order
+        # A clique larger than k has no color left for the other nodes: the clauses above make that UNSAT.
+        clauses += [[color_var(node, color, colors)] for color, node in enumerate(greedy_clique(graph)[:colors], start=1)]
     return clauses
 
 
@@ -62,6 +79,26 @@ class GraphColoring(GraphProblemSpec):
     fields = graph_fields() + (
         ParamField("colors", "Colors k", "int", default=3, minimum=1, maximum=64, sweepable=True, short="k"),
         ParamField(
+            "symmetry_breaking",
+            "Symmetry breaking",
+            "choice",
+            default="off",
+            choices=(
+                Choice("off", "Off", "Graph Coloring: only the rules, so a coloring with two colors swapped is another solution. No extra clauses."),
+                Choice(
+                    "on",
+                    "On",
+                    "Graph Coloring: gives fixed colors to nodes that are all joined to each other. "
+                    "It removes copies of a coloring with the colors swapped. At most k more clauses.",
+                ),
+            ),
+            sweepable=True,
+            help=(
+                "Graph Coloring: On gives fixed colors to nodes that are all joined to each other. "
+                "It removes copies of a coloring with the colors swapped. At most k more clauses."
+            ),
+        ),
+        ParamField(
             "node_colors",
             "Colors per node",
             "choice",
@@ -86,11 +123,14 @@ class GraphColoring(GraphProblemSpec):
     def estimate(self, params: dict[str, Any]) -> dict[str, int]:
         nodes, colors = params["nodes"], params["colors"]
         one_color = nodes * comb2(colors) if params["node_colors"] == "exactly_one" else 0
-        clauses = nodes + one_color + expected_edges(params) * colors
+        # The size of the clique is known only once the graph is built.
+        fixed_colors = min(colors, nodes) if params["symmetry_breaking"] == "on" else 0
+        clauses = nodes + one_color + expected_edges(params) * colors + fixed_colors
         return {"variables": nodes * colors, "clauses": int(clauses)}
 
     def case_label(self, params: dict[str, Any]) -> str:
-        return label_with_choice(super().case_label(params), params, "node_colors", "exactly_one", "node_colors")
+        label = label_with_choice(super().case_label(params), params, "symmetry_breaking", "off", "symmetry")
+        return label_with_choice(label, params, "node_colors", "exactly_one", "node_colors")
 
     def encode_graph(self, graph: Graph, params: dict[str, Any]) -> ProblemInstance:
         colors = params["colors"]
@@ -98,7 +138,7 @@ class GraphColoring(GraphProblemSpec):
         return ProblemInstance(
             name=self.title,
             problem_type=self.key,
-            clauses=coloring_clauses(graph, colors, params["node_colors"]),
+            clauses=coloring_clauses(graph, colors, params["node_colors"], params["symmetry_breaking"]),
             metadata={"colors": colors},
             decoder=lambda solution: decode_coloring(solution, nodes, colors),
         )

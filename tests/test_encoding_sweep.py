@@ -25,6 +25,7 @@ SWEEPS = [
     ("hamiltonian_path", "amo_encoding", "pairwise, sequential", GRAPH),
     ("independent_set", "set_encoding", "slots, counter", SET_K2),
     ("clique", "set_encoding", "slots, counter", SET_K2),
+    ("graph_coloring", "symmetry_breaking", "off, on", {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1}),
     ("graph_coloring", "node_colors", "exactly_one, at_least_one", {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1}),
 ]
 

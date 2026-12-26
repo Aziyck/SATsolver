@@ -4,7 +4,8 @@ Tests of the shared encodings in problems/encoding.py and of each problem that o
 The problem tests are tables: a problem that gains an encoding field, or a field
 that adds or leaves out clauses, adds the field to ENCODING_FIELDS and its instances
 to AGREEMENT_CASES and ENUMERABLE_CASES. Every test then runs on every combination
-of the values of the problem's fields.
+of the values of the problem's fields. A problem with symmetry_breaking also needs its
+instances in SYMMETRY_CASES and the copies of an answer in COPIES_OF_AN_ANSWER.
 """
 
 import hashlib
@@ -60,6 +61,8 @@ AGREEMENT_CASES = {
         {"graph_mode": "gnm", "nodes": 4, "edge_count": 0, "colors": 1},  # SAT, no edge
         {"graph_mode": "manual", "nodes": 2, "edges": "1-2", "colors": 1},  # UNSAT
         {"graph_mode": "manual", "nodes": 3, "edges": "1-2, 2-3, 1-3", "colors": 2},  # UNSAT, a triangle
+        {"graph_mode": "manual", "nodes": 3, "edges": "1-2, 2-3, 1-3", "colors": 5},  # SAT, more colors than nodes
+        {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5, 5-1", "colors": 2},  # UNSAT, an odd cycle has no triangle
         {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1", "colors": 3},
         {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "colors": 4, "seed": 1},
     ],
@@ -77,6 +80,37 @@ ENUMERABLE_CASES = {
     "graph_coloring": {**PATH_5, "colors": 3},  # 48 colorings
 }
 
+COMPLETE_4 = {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 1-3, 1-4, 2-3, 2-4, 3-4"}
+
+# Instances with few answers, for the problems with symmetry_breaking: which answers does "on" remove?
+SYMMETRY_CASES = {
+    "graph_coloring": [
+        {**PATH_5, "colors": 3},
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0, "colors": 1},
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0, "colors": 3},
+        {"graph_mode": "gnm", "nodes": 3, "edge_count": 0, "colors": 1},  # no edge, k = 1
+        {"graph_mode": "gnm", "nodes": 3, "edge_count": 0, "colors": 3},  # no edge
+        {"graph_mode": "manual", "nodes": 2, "edges": "1-2", "colors": 1},  # UNSAT, k = 1
+        {**COMPLETE_4, "colors": 3},  # UNSAT, the clique is larger than k
+        {**COMPLETE_4, "colors": 4},
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 1-3, 3-4", "colors": 3},  # a triangle and a tail
+        {"graph_mode": "gnm", "nodes": 5, "edge_count": 6, "colors": 3, "seed": 1},
+    ],
+}
+
+
+def renamed_colorings(answer, params):
+    """The coloring with its colors renamed in every way."""
+
+    return [
+        {**answer, "coloring": [names[color - 1] for color in answer["coloring"]]}
+        for names in itertools.permutations(range(1, params["colors"] + 1))
+    ]
+
+
+# The copies of an answer, which symmetry_breaking may remove as long as it keeps one of them.
+COPIES_OF_AN_ANSWER = {"graph_coloring": renamed_colorings}
+
 # (problem, name of a field that changes its clauses, the default choice)
 ENCODING_FIELDS = [
     ("sudoku", "amo_encoding", "pairwise"),
@@ -86,6 +120,7 @@ ENCODING_FIELDS = [
     ("n_queens", "implied_clauses", "off"),
     ("independent_set", "set_encoding", "slots"),
     ("clique", "set_encoding", "slots"),
+    ("graph_coloring", "symmetry_breaking", "off"),
     ("graph_coloring", "node_colors", "exactly_one"),
 ]
 
@@ -137,6 +172,19 @@ def projected_models(instance, readable):
         model = frozenset(var if result.solution.get(var, False) else -var for var in readable)
         models.add(model)
         clauses.append([-literal for literal in model])
+
+
+def decoded_answers(key, params, options):
+    """Every decoded answer of the instance, as JSON texts."""
+
+    spec, instance = build(key, {**params, **options})
+    models = projected_models(instance, sorted(readable_variables(key, params, options)))
+    decoded = [spec.decode(instance, {abs(lit): lit > 0 for lit in model}) for model in models]
+    # An optional key describes the model, not the answer: a second color of a node changes no coloring.
+    return {
+        json.dumps({name: value for name, value in answer.items() if name not in spec.optional_answer_keys}, sort_keys=True)
+        for answer in decoded
+    }
 
 
 class AtMostOneTests(unittest.TestCase):
@@ -240,6 +288,9 @@ class ProblemEncodingTests(unittest.TestCase):
         problems = {key for key, _field, _default in ENCODING_FIELDS}
         self.assertEqual(set(AGREEMENT_CASES), problems)
         self.assertEqual(set(ENUMERABLE_CASES), problems)
+        with_symmetry = {key for key, field_name, _default in ENCODING_FIELDS if field_name == "symmetry_breaking"}
+        self.assertEqual(set(SYMMETRY_CASES), with_symmetry)
+        self.assertEqual(set(COPIES_OF_AN_ANSWER), with_symmetry)
 
     def test_a_request_without_the_field_reads_as_the_default(self):
         for key, field_name, default in ENCODING_FIELDS:
@@ -275,23 +326,35 @@ class ProblemEncodingTests(unittest.TestCase):
 
     def test_every_combination_has_the_same_decoded_answers(self):
         # Each combination lists its models on its own readable variables; the decoded answers must be the same set.
+        # Symmetry breaking removes answers: test_symmetry_breaking_keeps_a_copy_of_every_answer checks which.
         for key, params in ENUMERABLE_CASES.items():
             expected = None  # the first combination is the defaults
             for options in combinations_of(key):
+                if options.get("symmetry_breaking") == "on":
+                    continue
                 with self.subTest(problem=key, options=options):
-                    spec, instance = build(key, {**params, **options})
-                    models = projected_models(instance, sorted(readable_variables(key, params, options)))
-                    decoded = [spec.decode(instance, {abs(lit): lit > 0 for lit in model}) for model in models]
-                    # An optional key describes the model, not the answer: a second color of a node changes no coloring.
-                    answers = {
-                        json.dumps({name: value for name, value in answer.items() if name not in spec.optional_answer_keys}, sort_keys=True)
-                        for answer in decoded
-                    }
+                    answers = decoded_answers(key, params, options)
                     if expected is None:
                         self.assertEqual(options, defaults_of(key))
                         self.assertGreater(len(answers), 1)
                         expected = answers
                     self.assertEqual(answers, expected)
+
+    def test_symmetry_breaking_keeps_a_copy_of_every_answer(self):
+        for key, cases in SYMMETRY_CASES.items():
+            removed = 0
+            for params in cases:
+                for options in combinations_of(key):
+                    if options["symmetry_breaking"] == "off":
+                        continue
+                    with self.subTest(problem=key, params=params, options=options):
+                        every = decoded_answers(key, params, {**options, "symmetry_breaking": "off"})
+                        kept = decoded_answers(key, params, options)
+                        copies = {json.dumps(copy, sort_keys=True) for answer in kept for copy in COPIES_OF_AN_ANSWER[key](json.loads(answer), params)}
+                        self.assertLessEqual(kept, every)
+                        self.assertEqual(copies, every)
+                        removed += len(every - kept)
+            self.assertGreater(removed, 0, key)
 
     def test_implied_clauses_keep_the_set_of_models(self):
         # Stricter than the decoded answers: a decoder could give two different models the same answer.
@@ -387,12 +450,44 @@ class ProblemEncodingTests(unittest.TestCase):
                 self.assertEqual(short.clauses, [clause for clause in full.clauses if clause not in left_out])
                 self.assertEqual(variables_of(short), variables_of(full))
 
-    def test_the_coloring_label_names_only_a_value_that_is_not_the_default(self):
+    def test_coloring_symmetry_breaking_fixes_the_colors_of_a_greedy_clique_after_all_the_other_clauses(self):
+        # (edges, nodes, k, the nodes that get the colors 1, 2, 3, ...)
+        for edges, nodes, colors, clique in (
+            ("", 3, 2, [1]),  # no edge: the lowest number
+            ("1-2, 2-3, 3-4, 4-5", 5, 3, [2, 3]),  # equal degrees: the lower number first
+            ("1-2, 3-4, 3-5, 4-5, 3-6", 6, 4, [3, 4, 5]),  # the highest degree first, not node 1
+            ("1-6, 2-6, 3-6, 4-5, 4-6", 6, 3, [6, 4]),  # node 5 is refused: it is adjacent to 4, not to 6
+            ("1-2, 1-3, 1-4, 2-3, 2-4, 3-4", 4, 2, [1, 2]),  # a clique larger than k: only the first k
+            ("1-2, 1-3, 1-4, 2-3, 2-4, 3-4", 4, 1, [1]),
+        ):
+            for node_colors in choices_of("graph_coloring", "node_colors"):
+                with self.subTest(edges=edges, colors=colors, node_colors=node_colors):
+                    graph = {"graph_mode": "manual", "edges": edges} if edges else {"graph_mode": "gnm", "edge_count": 0}
+                    params = {**graph, "nodes": nodes, "colors": colors, "node_colors": node_colors}
+                    _spec, without = build("graph_coloring", params)
+                    _spec, with_colors = build("graph_coloring", {**params, "symmetry_breaking": "on"})
+                    units = [[node * 100 + color] for color, node in enumerate(clique, start=1)]
+                    self.assertEqual(with_colors.clauses, without.clauses + units)
+
+    def test_the_coloring_estimate_counts_one_unit_clause_per_color_or_node(self):
+        spec = get_problem("graph_coloring")
+        for nodes, colors, added in ((10, 3, 3), (2, 5, 2), (1, 1, 1)):
+            with self.subTest(nodes=nodes, colors=colors):
+                off, on = (spec.estimate(spec.parse({"nodes": nodes, "colors": colors, "symmetry_breaking": value})) for value in ("off", "on"))
+                self.assertEqual(on, {**off, "clauses": off["clauses"] + added})
+
+    def test_the_coloring_label_names_only_values_that_are_not_the_default(self):
         spec = get_problem("graph_coloring")
         default = spec.case_label(spec.parse({}))
-        short = spec.case_label(spec.parse({"node_colors": "at_least_one"}))
         self.assertNotIn("node_colors", default)
-        self.assertEqual(short, f"{default} node_colors=at_least_one")
+        self.assertNotIn("symmetry", default)
+        for options, added in (
+            ({"node_colors": "at_least_one"}, " node_colors=at_least_one"),
+            ({"symmetry_breaking": "on"}, " symmetry=on"),
+            ({"node_colors": "at_least_one", "symmetry_breaking": "on"}, " symmetry=on node_colors=at_least_one"),
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(spec.case_label(spec.parse(options)), default + added)
 
     def test_the_texts_of_an_added_field_name_their_problem(self):
         # A benchmark with several problems shows one text per field, that of the first problem.
@@ -510,6 +605,8 @@ class ProblemEncodingTests(unittest.TestCase):
                 self.assertEqual(spec.case_label(spec.parse(options)), label)
 
     def test_estimate_equals_the_built_instance_or_is_at_most_5_percent_above(self):
+        # The clique of a coloring is known only once the graph is built, so there the estimate
+        # may be min(k, n) - 1 clauses above: a clique has at least one node.
         for key, cases in AGREEMENT_CASES.items():
             for params in cases:
                 for options in combinations_of(key):
@@ -520,7 +617,10 @@ class ProblemEncodingTests(unittest.TestCase):
                         estimate = spec.estimate(parsed)
                         for measure, built in (("variables", instance.variable_count), ("clauses", instance.clause_count)):
                             self.assertGreaterEqual(estimate[measure], built, measure)
-                            self.assertLessEqual(estimate[measure], built * 1.05, measure)
+                            unknown = 0
+                            if measure == "clauses" and key == "graph_coloring" and options["symmetry_breaking"] == "on":
+                                unknown = min(params["colors"], params["nodes"]) - 1
+                            self.assertLessEqual(estimate[measure], max(built * 1.05, built + unknown), measure)
 
 
 class ExactlyKTests(unittest.TestCase):

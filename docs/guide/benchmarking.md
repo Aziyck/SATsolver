@@ -61,7 +61,15 @@ Graph Coloring has the field **Colors per node** (`node_colors`). Select both
 the API, write `"node_colors": "exactly_one, at_least_one"`. This field adds no
 variable, so a limit rule on variables treats both values the same.
 
-The points below about the CNF and the CSV hold for these two fields too.
+It also has the field **Symmetry breaking** (`symmetry_breaking`). Select both
+*Off* and *On* to compare the formula with and without fixed colors for one
+clique
+([what it adds](../algorithms/encodings.md#symmetry-breaking-of-graph-coloring)).
+In a request to the API, write `"symmetry_breaking": "off, on"`. *On* leaves
+fewer solutions, which can make a local search slower. It adds no variable
+either.
+
+The points below about the CNF and the CSV hold for these three fields too.
 
 - Each encoding is a different CNF, with its own CNF hash and its own CNF
   features.

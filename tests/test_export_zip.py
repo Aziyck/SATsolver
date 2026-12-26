@@ -224,6 +224,16 @@ class MismatchTests(ZipCase):
         self.assertIn("no_such_field", listed[0]["error"])
         self.assertEqual(len(self.cnf_names()), CASES)  # the formulas of J2
 
+    def test_a_row_whose_case_the_request_does_not_have_says_which_case(self):
+        rows = copy.deepcopy(ROWS)
+        for row in rows:
+            if row["case_index"] == CASES - 1:
+                row["case_index"] = CASES
+        self.export([source(rows=rows)], files=("cnf",))
+        [entry] = self.manifest()["mismatched_cases"]
+        self.assertEqual((entry["case"], entry["error"]), (CASES + 1, f"the request has no case {CASES + 1}"))
+        self.assertEqual(len(self.cnf_names()), CASES - 1)
+
 
 class SourceIdentityTests(ZipCase):
     def test_two_sources_with_one_label_keep_their_own_match_marks(self):

@@ -11,12 +11,13 @@ NP-completeness.
 This page describes each encoding as implemented in `problems/`. Sizes are
 the ones `estimate()` reports.
 
-Some problems let the user choose how a part of the formula is written. The
-choice is a field of the problem:
+Some problems let the user choose how a part of the formula is written, or
+add clauses to it. The choice is a field of the problem:
 
-| Problem | Encoding field | Choices |
+| Problem | Field | Choices |
 |---|---|---|
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
+| Sudoku | `implied_clauses` ([implied clauses](#implied-clauses-of-sudoku)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
 | Graph Coloring, Random 3-SAT, DIMACS input | none | one fixed encoding |
 
@@ -222,6 +223,25 @@ verifies the rows, columns, boxes and that the givens were kept.
 Generated puzzles start from a random valid grid (a shuffled canonical
 solution) and keep a chosen percentage of cells; they are always
 satisfiable, though not necessarily with a unique solution.
+
+### Implied clauses of Sudoku
+
+With `implied_clauses` = `on`, each value also appears **at least once** in
+every row, every column and every box. For the value v and the row r, the
+clause is `x(r, 1, v) or x(r, 2, v) or ... or x(r, n, v)`. Columns and boxes
+have the same form.
+
+- **Size:** 3 n^2 more clauses of n literals (243 for 9x9), and no new
+  variable. The number is the same for every `amo_encoding`.
+- **Order:** they come after all the other clauses, so the formula starts with
+  the clauses of `off`.
+- **Why it is correct:** a row has n cells, each cell holds a value, and no
+  value appears twice. So the n cells hold n different values, which are all
+  the values. The same holds for a column and a box. The added clauses
+  therefore follow from the others, and the solutions stay the same.
+
+They let unit propagation find a value that has only one cell left in a row,
+column or box. Without them, a solver finds that only by search.
 
 ## N-Queens
 

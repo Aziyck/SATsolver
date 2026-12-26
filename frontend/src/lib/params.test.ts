@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import numberListCases from "../../../tests/fixtures/number_list_cases.json";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
-import { benchmarkFields, changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues } from "./params";
+import { benchmarkFields, changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues, withStoredValues } from "./params";
 
 // The same cases run on the server in tests/test_number_list_agreement.py: both sides must agree.
 type NumberListCase = { text: string; integer: boolean; values?: number[]; texts?: string[]; count?: number; error?: string };
@@ -32,6 +32,14 @@ describe("field visibility", () => {
     expect(isVisible(P, values)).toBe(true);
     expect(isVisible(EDGES, values)).toBe(false);
     expect(visibleValues([MODE, P, EDGES], values)).toEqual({ mode: "gnp", p: 0.3 });
+  });
+});
+
+describe("withStoredValues", () => {
+  it("resets a shown field that the stored values lack, and keeps what is typed in a hidden one", () => {
+    const current = { ...defaultValues([MODE, P, EDGES]), [P.name]: 0.9, [EDGES.name]: "1-2" };
+    const stored = { [MODE.name]: MODE.default };
+    expect(withStoredValues([MODE, P, EDGES], current, stored)).toEqual({ [MODE.name]: MODE.default, [P.name]: P.default, [EDGES.name]: "1-2" });
   });
 });
 

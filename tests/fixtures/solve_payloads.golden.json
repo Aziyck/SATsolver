@@ -106,7 +106,8 @@
      9
     ]
    ],
-   "amo_encoding": "pairwise"
+   "amo_encoding": "pairwise",
+   "implied_clauses": "off"
   },
   "variables": 729,
   "clauses": 11775,

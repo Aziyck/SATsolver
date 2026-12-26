@@ -6,7 +6,8 @@ import type { Catalog } from "../api/types";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
-import BenchmarkBuilder from "./BenchmarkBuilder";
+import { emptyDraft } from "../lib/benchmark";
+import BenchmarkBuilder, { DRAFT_KEY } from "./BenchmarkBuilder";
 
 const testCatalog = catalog({ solvers: [{ key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] }] });
 
@@ -79,4 +80,20 @@ it("keeps the typed tag when a preset loads from the menu", async () => {
   fireEvent.click(await screen.findByRole("menuitem", { name: /Preset P/ }));
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Preset P");
   expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", "encodings");
+});
+
+it("selects the default of a field that a saved draft lacks, and sweeps it with the next choice (#829)", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const implied = field({
+    name: "implied_clauses", label: "Implied clauses", kind: "choice", default: "off", sweepable: true,
+    choices: [{ value: "off", label: "Off", help: "" }, { value: "on", label: "On", help: "" }],
+  });
+  const problem = { key: "sudoku", title: "Sudoku", summary: "", description: "", category: "", image: null, result_view: "assignment" as const, graph_based: false, fields: [implied] };
+  const withSudoku = { ...testCatalog, problems: [problem] };
+  window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(withSudoku, "sudoku"), segments: [{}] }));
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], withSudoku]] });
+  expect(screen.getByRole("checkbox", { name: "Off" })).toHaveProperty("checked", true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "On" }));
+  expect(screen.getByRole("checkbox", { name: "Off" })).toHaveProperty("checked", true);
+  expect(screen.getByRole("checkbox", { name: "On" })).toHaveProperty("checked", true);
 });

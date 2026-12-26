@@ -25,6 +25,14 @@ export function visibleValues(fields: Field[], values: Values): Values {
   return Object.fromEntries(visibleFields(fields, values).map((field) => [field.name, values[field.name]]));
 }
 
+/**
+ * The form's values after loading stored ones (a job, a benchmark case). A shown field they lack reads as its
+ * default, as on the server: the job is older than the field. A hidden field keeps what the form holds.
+ */
+export function withStoredValues(fields: Field[], current: Values | undefined, stored: Values): Values {
+  return { ...current, ...visibleValues(fields, { ...defaultValues(fields), ...stored }) };
+}
+
 export function isNumericKind(field: Field): boolean {
   return field.kind === "int" || field.kind === "float" || field.kind === "seed";
 }

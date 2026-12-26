@@ -19,30 +19,30 @@ import time
 from sat_core.runtime import CancellationError, stop_requested
 from solvers.formula import CHECK_EVERY_ITEMS, normalise_formula, until_stopped
 
-# Basic stops at this many steps of work (_Work). Steps and not seconds, so that a
-# slow machine gives the same formula. Cleaning and listing the clauses count too, but
-# always run to their end: a formula that needs more only gets its first values applied.
-# 1 million 3-literal clauses over 3 million variables meet the limit, after 7 s on CPython.
+# Basic applies values until it has read this many clauses and literals for them. A
+# count and not seconds, so that a slow machine gives the same formula. Cleaning and
+# listing the formula comes before and is not limited: without it nothing gets smaller.
 BASIC_WORK_LIMIT = 10_000_000
 
 
 class _Work:
     """
-    Counts steps of work: one per clause and one per literal that is read.
+    Counts the work done: one per clause and one per literal that is read.
 
-    Asks the token once per CHECK_EVERY_ITEMS steps, so clauses with thousands
-    of literals cannot hold up a stop. Raises CancellationError on a stop.
+    Asks the token at the start and once per CHECK_EVERY_ITEMS of work, so clauses
+    with thousands of literals cannot hold up a stop. Raises CancellationError on a stop.
     """
 
     def __init__(self, cancel_token):
         self.cancel_token = cancel_token
-        self.steps = 0
-        self.next_check = 0  # so the first step asks
+        self.done = 0
+        self.next_check = 0
+        self.add(0)
 
-    def add(self, steps):
-        self.steps += steps
-        if self.steps >= self.next_check:
-            self.next_check = self.steps + CHECK_EVERY_ITEMS
+    def add(self, amount):
+        self.done += amount
+        if self.done >= self.next_check:
+            self.next_check = self.done + CHECK_EVERY_ITEMS
             if stop_requested(self.cancel_token):
                 raise CancellationError()
 
@@ -70,7 +70,7 @@ class Simplified:
     def restore(self, model: dict[int, bool]) -> dict[int, bool]:
         """A model of the original, from a model of `clauses` ({} when simplifying decided SAT)."""
 
-        # A variable that was in dropped tautologies only can take any value: True, as in DPLL.
+        # A variable that is in no clause that is left and got no value can take any: True, as in DPLL.
         restored = {var: model.get(var, True) for var in self.variables}
         for lit in reversed(self.removed):
             restored[abs(lit)] = lit > 0
@@ -96,7 +96,10 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
         left = [[]]
     else:
         status = None if left else "SAT"
-        step["variables"] = len(variables) - len({abs(lit) for clause in work.read(left) for lit in clause})
+        variables_left: set[int] = set()
+        for clause in work.read(left):
+            variables_left.update(map(abs, clause))
+        step["variables"] = len(variables) - len(variables_left)
         step["clauses"] = len(clauses) - len(left)
     step["seconds"] = time.perf_counter() - started
     return Simplified(left, status, variables, removed, {"basic": step})
@@ -132,8 +135,9 @@ def _basic(formula, variables, removed, work):
         if (var in count) != (-var in count):
             assign(var if var in count else -var)
 
+    limit = work.done + BASIC_WORK_LIMIT
     for lit in trail:  # grows while it is read
-        if work.steps > BASIC_WORK_LIMIT:
+        if work.done > limit:
             break
         for index in occurs[lit]:
             work.add(1)
@@ -159,7 +163,6 @@ def _basic(formula, variables, removed, work):
                 elif not free[index]:
                     return None
 
-    removed.extend(trail)
     if not trail:
         return formula
     # The work limit can leave values that are not worked on: apply all of them here.
@@ -170,4 +173,5 @@ def _basic(formula, variables, removed, work):
             if not clause:
                 return None
             left.append(clause)
+    removed.extend(trail)
     return left

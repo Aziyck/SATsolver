@@ -4,7 +4,9 @@ The comparison with brute force, and the one between CPython and PyPy, are in
 test_solver_agreement.py, which CI also runs under PyPy.
 """
 
+import ast
 from functools import partial
+from pathlib import Path
 import random
 import time
 import unittest
@@ -13,7 +15,7 @@ from unittest import mock
 from sat_core.runtime import CancellationError, RunToken, collector_skips_formula
 from sat_core.verify import check_assignment
 from solvers import preprocess
-from solvers.formula import CHECK_EVERY_ITEMS
+from solvers.formula import CHECK_EVERY_ITEMS, normalise_formula
 from solvers.preprocess import simplify
 from test_stop_during_setup import LONGEST_SHARE, ProbeToken, big_formula, least_of_three
 
@@ -38,9 +40,9 @@ def many_variables(clauses):
 
 
 def long_clauses(literals):
-    """Few clauses with 1,000 literals each; variable 1 is in all of them."""
+    """Few clauses with 1,000 literals each; variable 1 is in all of them, and has one sign."""
     rng = random.Random(3)
-    return [[1, *(rng.choice((-1, 1)) * rng.randint(2, 5_000) for _ in range(999))] for _ in range(literals // 1_000)] + [[-1, 1]]
+    return [[1, *(rng.choice((-1, 1)) * var for var in rng.sample(range(2, 5_000), 999))] for _ in range(literals // 1_000)]
 
 
 class NoIteration(set):
@@ -150,11 +152,20 @@ class WorkLimitTests(unittest.TestCase):
     def test_a_conflict_among_the_values_not_worked_on_yet_is_unsat(self):
         with mock.patch.object(preprocess, "BASIC_WORK_LIMIT", 0):
             simplified = basic([[1], [2], [-1, -2]])
-        self.assertEqual((simplified.status, simplified.clauses), ("UNSAT", [[]]))
+        # No values either: a formula without a model gives none.
+        self.assertEqual((simplified.status, simplified.clauses, simplified.removed), ("UNSAT", [[]], []))
+
+    def test_reading_the_formula_does_not_use_up_the_limit(self):
+        # 1,000 clauses take 6,000 to clean and list; the values that 1 forces take 5 to 6 each.
+        with mock.patch.object(preprocess, "BASIC_WORK_LIMIT", 3_000):
+            self.assertLess(len(basic([*chain(1_000), [-1_000, 1_001], [-1_001, 1_000]]).clauses), 700)
 
 
 class OrderTests(unittest.TestCase):
     def test_no_step_reads_the_order_of_a_set(self):
+        # Each set of the module is made with set(), so that the patch below reaches all of them.
+        tree = ast.parse(Path(preprocess.__file__).read_text(encoding="utf-8"))
+        self.assertEqual([node.lineno for node in ast.walk(tree) if isinstance(node, (ast.Set, ast.SetComp))], [])
         rng = random.Random(5)
         with mock.patch.object(preprocess, "set", NoIteration, create=True):
             for _ in range(100):
@@ -174,6 +185,8 @@ class StopTests(unittest.TestCase):
     def test_a_stop_at_any_question_ends_it_at_once(self):
         for name, shape in self.SHAPES.items():
             formula = shape(CHECK_EVERY_ITEMS)
+            # A clause that is dropped as a tautology never reaches the step.
+            self.assertGreater(len(normalise_formula(formula)[0]), 0.9 * len(formula), name)
             counting = ProbeToken()
             basic(formula, counting)
             questions = len(counting.asked_at)
@@ -219,8 +232,9 @@ class StopTests(unittest.TestCase):
                 self.assertGreaterEqual(len(token.asked_at), steps // (CHECK_EVERY_ITEMS + longest) - 5)
 
     def test_a_time_limit_that_is_over_ends_it(self):
-        with self.assertRaises(CancellationError):
-            basic([[1]], RunToken(timeout_seconds=0))
+        for clauses in ([[1]], []):
+            with self.subTest(clauses=clauses), self.assertRaises(CancellationError):
+                basic(clauses, RunToken(timeout_seconds=0))
 
 
 if __name__ == "__main__":

@@ -72,42 +72,44 @@ compares our solvers with MiniSat and CaDiCaL.
 11. CDCL has an advanced option `rephase`, measured with `target_phases` at its
     new default. "Rephasing" below defines it. Two runs with the same options
     still give the same conflicts, also without a random seed.
-12. CDCL has an advanced option `minimise_learned`, measured with the other two
-    options at their new defaults.
-13. A technique that passes its mark ("Quality targets") stays as an option
+12. CDCL has an advanced option `minimise_learned`, measured with
+    `target_phases` and `rephase` at their new defaults.
+13. CDCL has an advanced option `bump_reasons`, measured with the other three
+    options at their new defaults. "Reason bumping" below defines it.
+14. A technique that passes its mark ("Quality targets") stays as an option
     and is **on** by default. A technique that fails is removed from the code.
     The docs keep its numbers and the reason.
-14. With a new option off, the conflicts and the propagations are the same as
+15. With a new option off, the conflicts and the propagations are the same as
     before this plan, on every CDCL case of `scripts/solver_timings.py`.
-15. With each option on and off, CDCL agrees with brute force in
+16. With each option on and off, CDCL agrees with brute force in
     `tests/test_solver_agreement.py`.
 
 *The comparison*
 
-16. The script compares the solver rows of "What the full run compares" on two
+17. The script compares the solver rows of "What the full run compares" on two
     versions of each formula: the original, and the formula after CaDiCaL
     simplified it. DPLL is not in this table. It has its own table on the small
     set, with CDCL on the same formulas ("DPLL has its own table").
-17. The table shows for each cell: solved out of all, the median time, PAR-2,
+18. The table shows for each cell: solved out of all, the median time, PAR-2,
     and the median conflicts (flips for local search). A timeout counts as
     twice the limit in PAR-2. A count that is unknown is empty, never zero.
-18. Memory has its own table: the peak of the process, and how much of it the
+19. Memory has its own table: the peak of the process, and how much of it the
     solver added to the formula and the interpreter. A run that was ended at
     the limit without a number is empty, never zero.
-19. The time to simplify has its own table and is never added to a solving
+20. The time to simplify has its own table and is never added to a solving
     time.
-20. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
+21. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
     other cells show "-".
-21. Each finished run of the full run is measured three times, and the table
+22. Each finished run of the full run is measured three times, and the table
     uses the median. A local search run gets another solver seed each time. A
     timeout is not measured again.
-22. **The full run waits for the preprocessor plan.** It runs once, with a
+23. **The full run waits for the preprocessor plan.** It runs once, with a
     third version of each formula: simplified by WizSAT. Its task is blocked by
     #388 until that plan has a parent issue, and then by that parent issue.
 
 *Docs*
 
-23. A new page `docs/guide/solver-comparison.md` holds:
+24. A new page `docs/guide/solver-comparison.md` holds:
     - the result tables, with the machine, the interpreters, the limit and the
       commit;
     - what each number means, for a reader who does not know SAT solvers;
@@ -117,9 +119,9 @@ compares our solvers with MiniSat and CaDiCaL.
       numbers, and why it is left out;
     - the credits: CaDiCaL, MiniSat and PySAT are not ours, with their authors,
       licences and versions, and a link to SATLIB.
-24. `docs/algorithms/cdcl.md` explains each new option with a small example,
+25. `docs/algorithms/cdcl.md` explains each new option with a small example,
     and `docs/guide/user-guide.md` lists it with its default.
-25. The checklist of `docs/guide/benchmarking.md` no longer says to report only
+26. The checklist of `docs/guide/benchmarking.md` no longer says to report only
     CPython. It says to measure on both, and to name the interpreter of each
     number.
 
@@ -213,6 +215,23 @@ gave 10% fewer conflicts on UNSAT random 3-SAT (interval -13% to -7%, 60 pairs).
 Together with rephasing and target phases, Sudoku 25x25 needed 40% fewer
 (interval -60% to -10%), on only 12 puzzles.
 
+### Reason bumping
+
+After a conflict, VSIDS raises the score of each variable that took part in it.
+With reason bumping, it also raises the score of the variables behind the learned
+clause: for each literal of the clause, the other literals of the reason that
+forced it, and once more the reasons of those.
+
+- This is the depth that was measured in CaDiCaL (two steps back).
+- The option has an effect only with VSIDS. The other branching heuristics do not
+  use this score.
+- The extra work is done once per conflict, never in propagation.
+
+Inside CaDiCaL, on top of the other three techniques, it gave 40% fewer conflicts
+on Clique (interval -42% to -37%, 12 formulas) and 30% fewer on Sudoku 25x25
+(interval -50% to -3%, 24 puzzles). The other four families showed no clear
+change.
+
 ### The script
 
 `scripts/compare_solvers.py`, with the comparison set in its own file next to
@@ -293,6 +312,7 @@ technique. The gain is the geometric mean of the pairs, with its 95% interval.
 |---|---|
 | Target phases | at least 20% fewer conflicts on satisfiable random 3-SAT; no family clearly worse; at most 5% more time per conflict |
 | Rephasing | at least 20% fewer conflicts on at least one family, with the whole interval below zero; no family clearly worse; at most 5% more time per conflict |
+| Reason bumping | the same as for rephasing |
 | Minimisation | at least 10% less time on at least one family, with the whole interval below zero; no family clearly worse |
 
 - **Clearly worse** means that the whole interval of the conflicts is above
@@ -372,7 +392,6 @@ shuffles, so a small change can be luck.
 |---|---|---|---|
 | Two search modes | takes turns between few restarts and very many restarts with another variable order | (B) more in all six families, clearly in four: UNSAT 3-SAT +44% (36 to 52), 3-colouring +49% (27 to 75), SAT 3-SAT +39% (5 to 82), Clique +22% (7 to 38) | worse here |
 | Only the second of the two modes (Glucose restarts) | very many restarts | (B) about twice as many on UNSAT 3-SAT, three times on SAT 3-SAT; no Sudoku finished | much worse here |
-| Reason bumping | also raises the score of the variables behind a learned clause | (B) Clique -40% (-42 to -37), Sudoku -30% (-50 to -3), no clear change on the other four | **open question**, see the risks table |
 | Chronological backtracking | undoes one level instead of many | (B) no clear gain; UNSAT 3-SAT +5% (0 to 10) | no gain |
 | Shrinking | shortens learned clauses further | (B) no clear gain; UNSAT 3-SAT +5% (1 to 9) | no gain |
 | Random walk | a short local search that sets the values | (B) SAT 3-SAT -9% (-17 to -1), no clear change elsewhere | small; it belongs to the hybrid of the thesis (RQ3) |
@@ -381,7 +400,8 @@ shuffles, so a small change can be luck.
 | Variable elimination, probing, vivification, subsumption, and the other simplifying steps | make the formula smaller | depends on the family | they belong to the preprocessor plan |
 
 - **Rephasing** was first rejected here and is back in the plan: the owner asked
-  for it, and its gain on Sudoku had been overlooked.
+  for it, and its gain on Sudoku had been overlooked. **Reason bumping** came back
+  in the same way, after a second measurement.
 - **A one-time measurement.** Rejected: the full run is needed again after the
   preprocessor.
 - **No option for a technique that wins.** Rejected: the thesis needs a before
@@ -400,7 +420,6 @@ shuffles, so a small change can be luck.
 |---|---|---|---|
 | The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
 | The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
-| Does reason bumping join the plan as a fourth technique? | one more option and one more check of about 2 hours, twice; without it, the plan leaves out a gain that was measured | recommended: yes, with the same mark as rephasing. The owner decides | yes |
 | A technique helps in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
 | A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
 | A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |

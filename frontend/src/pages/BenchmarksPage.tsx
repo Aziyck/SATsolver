@@ -11,7 +11,7 @@ import { BenchmarkGroup } from "../components/BenchmarkGroup";
 import { RunSelectedDialog } from "../components/RunSelectedDialog";
 import { groupByTag, importedTitle, nextFreeTag, tagsInUse } from "../lib/benchmark";
 import { formatCount } from "../lib/format";
-import { interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
+import { interpreterOf, isLoweredWorkers, LOWERED_WORKERS_NOTE, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { parseJson } from "../lib/json";
 
 // FileReader, not File.text(): jsdom (the component tests) has no File.text().
@@ -191,6 +191,11 @@ export default function BenchmarksPage() {
                   {entry.dropped.includes(PYPY_NOT_FOUND) && (
                     <Text size="sm" c="dimmed">
                       {PYPY_NOT_FOUND_NOTE}
+                    </Text>
+                  )}
+                  {entry.blocked === null && entry.dropped.some(isLoweredWorkers) && (
+                    <Text size="sm" c="dimmed">
+                      {LOWERED_WORKERS_NOTE}
                     </Text>
                   )}
                   {entry.blocked === null && (

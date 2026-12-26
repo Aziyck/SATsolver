@@ -725,6 +725,8 @@ that is not an interpreter: `interpreter=PyPy` for a wrong capital letter.
   The field then takes its default, or keeps the other values of its sweep.
   `"interpreter": "pypy"` on a server without PyPy is listed as
   `interpreter=pypy`, and the benchmark opens with Python.
+  A `workers` above the number of CPU cores of the server is listed as
+  `workers=64`, for example, and the benchmark opens with the number of cores.
 - `blocked` is `null` when the benchmark can open. Otherwise it is the
   reason: an unknown solver or problem, or a value out of range.
 - A file that is not a manifest gets 422 with one message and no list.

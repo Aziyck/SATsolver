@@ -95,7 +95,7 @@ documents; this file only pins the meaning.
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |
 | export job | The job (kind `export`) that builds an extended export. It reads a snapshot of the source rows that the server wrote into its folder, is listed with the other jobs and keeps the zip. |
 | manifest | The `manifest.json` of an extended export: how it was made, and the full request of each benchmark. A minimal one, written by hand, holds only `format_version` and the benchmarks' labels and requests. |
-| import | Opening the benchmarks of a manifest in the builder, with the settings this app no longer knows dropped and listed. The new benchmark keeps its origin in `imported_from`. The benchmarks of a manifest can also start as a group, without the builder. |
+| import | Opening the benchmarks of a manifest in the builder, with the settings this app no longer knows dropped and listed, and a setting this computer cannot use replaced and listed. The new benchmark keeps its origin in `imported_from`. The benchmarks of a manifest can also start as a group, without the builder. |
 | outdated export | A done extended export whose source rows or their CNF features changed after it was made, whose source benchmark was deleted, or whose zip has another export format than the current one. An outdated export is never reused: the same export starts a new job. |
 
 ## Search solvers (DPLL, CDCL)

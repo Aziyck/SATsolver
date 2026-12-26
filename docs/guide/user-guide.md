@@ -324,7 +324,10 @@ that a setting no longer offers, with the old value, for example
 `solvers.0.options.branching=old_name`: that setting gets its default. A
 benchmark saved with PyPy opens with Python on a computer without PyPy. Its
 entry says "PyPy was not found on this server", and the note in the builder
-says it too. A benchmark that cannot
+says it too. A benchmark with more
+**Parallel cases** than this computer has CPU cores opens with the number of
+cores, and "Dropped settings" names the old number, for example `workers=64`.
+A benchmark that cannot
 run here shows its reason in red. The reason is an unknown solver or problem,
 or a value that is out of range. The other
 benchmarks of the file stay usable.
@@ -363,7 +366,9 @@ these differences:
   interpreter that does not exist, such as `"PyPy"`, and says that it was not
   used.
 - **Parallel cases** starts empty, "as in the file": each benchmark keeps its
-  own number. A number replaces all of them.
+  own number. A number replaces all of them. A benchmark with more parallel
+  cases than this computer has CPU cores runs with the number of cores, and the
+  dialog says so.
 
 ### Build your own
 

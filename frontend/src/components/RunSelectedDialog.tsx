@@ -5,7 +5,7 @@ import { useLive } from "../api/live";
 import { useCatalog, useStartGroup } from "../api/queries";
 import type { GroupStart, Interpreter, ManifestImport } from "../api/types";
 import { groupErrors } from "../lib/benchmark";
-import { droppedInterpreterNote, effectiveInterpreter } from "../lib/interpreter";
+import { droppedInterpreterNote, effectiveInterpreter, isLoweredWorkers } from "../lib/interpreter";
 import { InterpreterSwitch } from "./InterpreterSwitch";
 import { TagInput } from "./Tag";
 
@@ -107,6 +107,11 @@ export function RunSelectedDialog({ benchmarks, initialTag, file, onClose, onSta
             error={fields.workers}
             onChange={edit(setWorkers)}
           />
+          {sharedWorkers === null && benchmarks.some(({ request }) => request.imported_from?.dropped.some(isLoweredWorkers)) && (
+            <Text size="sm" c="dimmed">
+              The file asks for more parallel cases than this computer has CPU cores, so those benchmarks run with fewer.
+            </Text>
+          )}
           {messages.length > 0 && (
             <Alert color="red" title={noReply ? "No reply from the server" : "Nothing was started"}>
               {messages.map((message) => (

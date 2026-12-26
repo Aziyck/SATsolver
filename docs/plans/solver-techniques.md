@@ -106,6 +106,8 @@ compares our solvers with MiniSat and CaDiCaL.
     - the result tables, with the machine, the interpreters, the limit and the
       commit;
     - what each number means, for a reader who does not know SAT solvers;
+    - why the row "CaDiCaL, set up like CDCL" stands in for a rewrite of our
+      CDCL in C++;
     - the techniques that WizSAT does not use, each with what it does, its
       numbers, and why it is left out;
     - the credits: CaDiCaL, MiniSat and PySAT are not ours, with their authors,
@@ -131,8 +133,12 @@ compares our solvers with MiniSat and CaDiCaL.
   files, one file per case.
 - **SAT Competition formulas.** They are probably too large for solvers in
   Python.
-- **Our CDCL rewritten in C++ or Rust** (an idea of #593). The row "CaDiCaL,
-  set up like CDCL" answers most of the same question for no extra code.
+- **Our CDCL rewritten in C++ or Rust.** #593 proposed it, to measure the cost
+  of Python alone. This plan makes that idea obsolete. The row "CaDiCaL, set up
+  like CDCL" runs nearly the same algorithm in C++, so its gap to our CDCL is
+  mostly the language. It is not exact: CaDiCaL also stores its clauses in
+  another way. A rewrite would be exact, but it is a second solver to write and
+  to test. The owner may use this point in the thesis.
 - **UNSAT proofs** (#591) and **solving again with small changes** (#592).
 
 ## Architecture and contracts

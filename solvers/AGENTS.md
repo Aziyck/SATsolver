@@ -32,4 +32,11 @@ Solvers know nothing about problems, files or the web. They take
   (`sat_core/solver_registry.py`): label, log name, one-line explanation, CSV
   and chart flags. The frontend reads them from `GET /api/catalog`; it keeps
   no list of statistic keys, so nothing else needs an entry.
+- `solvers/preprocess.py` gives the same formula on CPython and PyPy: each order
+  goes by variable number or by position, and no code iterates a set. A step
+  has a work limit in steps of work, never in seconds, and leaves a valid
+  formula when it meets the limit. `_Work` counts the steps and asks the token:
+  read clauses through it, also in a pass that looks short.
+  `tests/test_solver_agreement.py` holds a digest of the results of Basic for
+  both interpreters: change it only when the result has to change.
 - A new solver: follow `docs/guide/adding-a-problem.md`.

@@ -99,6 +99,25 @@ describe("ParamForm inside CompactHelp", () => {
   });
 });
 
+describe("ParamForm sweep inputs", () => {
+  const size = field({ name: "size", label: "Size", kind: "int", default: 9, sweepable: true, choices: [4, 9, 16].map((n) => ({ value: String(n), label: `${n}x${n}`, help: "" })) });
+
+  it.each(["4; 9", "4..9:5"])("selects the chips that the imported text %s names", (text) => {
+    renderWithApp(<ParamForm fields={[size]} values={{ size: text }} onChange={() => {}} sweep />);
+
+    const checked = screen.getAllByRole("checkbox").filter((box) => (box as HTMLInputElement).checked);
+    expect(checked.map((box) => (box as HTMLInputElement).value)).toEqual(["4", "9"]);
+    // A case is also a seed and a repeat number, so the line counts values only.
+    expect(screen.getByText("2 values")).toBeTruthy();
+  });
+
+  it("does not call a CNF file one case, because repeats make several", () => {
+    renderWithApp(<ParamForm fields={[field({ name: "cnf", kind: "cnf", sweepable: true })]} values={{ cnf: [] }} onChange={() => {}} sweep />);
+
+    expect(screen.getByText("Each file is one instance.")).toBeTruthy();
+  });
+});
+
 describe("ParamForm sweep", () => {
   it("keeps the explanation of a choice field next to the count of several values", () => {
     const fields = [
@@ -126,6 +145,6 @@ describe("ParamForm sweep", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
 
     expect(screen.getByText("What the mode does.")).toBeTruthy();
-    expect(screen.getByText("2 values, one case each")).toBeTruthy();
+    expect(screen.getByText("2 values")).toBeTruthy();
   });
 });

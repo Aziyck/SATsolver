@@ -1,6 +1,7 @@
 import csv
 import dataclasses
 import io
+import json
 import os
 import sys
 import time
@@ -345,7 +346,34 @@ class PresetTests(unittest.TestCase):
                 self.assertGreater(preset.to_dict()["runs"], 0)
 
 
+    def test_the_colors_per_node_preset_is_all_sat_and_shows_nodes_with_several_colors(self):
+        rows = run_benchmark(parse_request(get_preset("coloring_colors_per_node").request))
+
+        self.assertEqual(len(rows), 80)
+        self.assertEqual({(row.status, row.verified) for row in rows}, {("SAT", True)})
+        several = {
+            (row.solver, row.params["node_colors"], row.params["nodes"], row.params["seed"])
+            for row in rows
+            if "extra_colors" in row.decoded
+        }
+        self.assertEqual({value for _, value, _, _ in several}, {"at_least_one"})
+        self.assertEqual(
+            {(nodes, seed) for solver, _, nodes, seed in several if solver == "cdcl"},
+            {(nodes, seed) for nodes in (20, 50) for seed in range(1, 6)},
+        )
+
+
 class RunTests(unittest.TestCase):
+    def test_a_row_too_long_with_its_extra_colors_keeps_the_coloring(self):
+        params = {"graph_mode": "gnd", "nodes": 20, "average_degree": 4, "colors": 4, "seed": 1, "node_colors": "at_least_one"}
+        plan = parse_request(request(problems=["graph_coloring"], segments=[params]))
+        full = run_benchmark(plan)[0].decoded
+        with mock.patch("sat_core.benchmark.MAX_ROW_DECODED_CHARS", len(json.dumps(full)) - 1):
+            row = run_benchmark(plan)[0]
+
+        self.assertIn("extra_colors", full)
+        self.assertEqual(row.decoded, {key: value for key, value in full.items() if key != "extra_colors"})
+
     def test_events_and_rows(self):
         events = []
         rows = run_benchmark(parse_request(request(solvers=["cdcl", "walksat"])), event_callback=events.append)

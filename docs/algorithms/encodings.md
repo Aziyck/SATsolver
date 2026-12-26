@@ -305,7 +305,8 @@ clauses, and no new variable. The other clauses keep their order.
   no edge clause breaks. So the graph has a coloring exactly when the formula
   is satisfiable.
 - **Answer:** the decoder takes the lowest color of each node. The set of
-  decoded answers is the same for both values.
+  decoded colorings is the same for both values. `extra_colors` lists every
+  color of each node that has two or more.
 
 Example: for edge (1, 2) and color 3 the clause is `-103 -203 0`.
 

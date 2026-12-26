@@ -2,6 +2,7 @@ import { ActionIcon, Badge, Group, Stack, Text, Tooltip, useComputedColorScheme 
 import { IconArrowsMaximize, IconRefresh } from "@tabler/icons-react";
 import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { MAX_SLICES, pieSlices, severalColorsText } from "../../lib/coloring";
 import { CATEGORICAL, CHROME } from "../../lib/palette";
 
 export interface GraphViewProps {
@@ -9,6 +10,8 @@ export interface GraphViewProps {
   edges: [number, number][];
   /** Colour index per node (1-based colours, 0 = none), e.g. a graph colouring. */
   coloring?: number[] | null;
+  /** Every colour of each node that has two or more, by node number: drawn as a pie. */
+  extraColors?: Record<string, number[]> | null;
   /** Nodes to highlight (clique / independent set). */
   selected?: number[] | null;
   /** Node order of a path (Hamiltonian path). */
@@ -21,7 +24,7 @@ export interface GraphViewProps {
 
 const MAX_NODES_DRAWN = 600;
 
-export function GraphView({ nodes, edges, coloring, selected, path, editable, onToggleEdge, height = 360 }: GraphViewProps) {
+export function GraphView({ nodes, edges, coloring, extraColors, selected, path, editable, onToggleEdge, height = 360 }: GraphViewProps) {
   const container = useRef<HTMLDivElement | null>(null);
   const cy = useRef<Core | null>(null);
   const pending = useRef<string | null>(null);
@@ -59,6 +62,7 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
           fill: color ? CATEGORICAL[scheme][(color - 1) % 8] : chosen.has(id) ? "#f8ba1d" : undefined,
           role: chosen.has(id) ? "selected" : positions.get(id) === 1 ? "start" : positions.get(id) === nodes ? "end" : "",
           colorIndex: color,
+          ...(extraColors?.[id] ? pieSlices(extraColors[id], CATEGORICAL[scheme]) : {}),
         },
       };
     });
@@ -73,7 +77,7 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
         },
       }));
     return [...nodeElements, ...edgeElements];
-  }, [nodes, edges, coloring, selected, path, pathEdges, scheme]);
+  }, [nodes, edges, coloring, extraColors, selected, path, pathEdges, scheme]);
 
   const style = useMemo(
     () => [
@@ -93,6 +97,10 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
         },
       },
       { selector: "node[fill]", style: { "background-color": "data(fill)", color: "#ffffff", "border-color": chrome.surface } },
+      ...Array.from({ length: MAX_SLICES }, (_, index) => index + 1).map((slice) => ({
+        selector: `node[slice${slice}]`,
+        style: { "pie-size": "100%", [`pie-${slice}-background-color`]: `data(slice${slice})`, [`pie-${slice}-background-size`]: "data(sliceSize)" },
+      })),
       { selector: 'node[role = "selected"]', style: { color: "#1d1b2e", "border-color": "#a97800", "border-width": 3 } },
       { selector: 'node[role = "start"]', style: { "border-color": "#f8b50c", "border-width": 4 } },
       { selector: 'node[role = "end"]', style: { "border-color": "#f8b50c", "border-width": 4, "border-style": "double" } },
@@ -186,7 +194,7 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
     );
   }
 
-  const colorsUsed = coloring ? [...new Set(coloring.filter(Boolean))].sort((a, b) => a - b) : [];
+  const colorsUsed = coloring ? [...new Set([...coloring.filter(Boolean), ...Object.values(extraColors ?? {}).flat()])].sort((a, b) => a - b) : [];
 
   return (
     <Stack gap={6}>
@@ -236,6 +244,11 @@ export function GraphView({ nodes, edges, coloring, selected, path, editable, on
           </Text>
         ) : null}
       </Group>
+      {extraColors ? (
+        <Text size="xs" c="dimmed">
+          {severalColorsText(extraColors)}
+        </Text>
+      ) : null}
       {colorsUsed.some((color) => color > 8) ? (
         <Text size="xs" c="dimmed">
           More than 8 colours: colours repeat after the eighth; the solver's answer was checked edge by edge.

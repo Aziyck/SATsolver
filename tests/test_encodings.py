@@ -281,7 +281,12 @@ class ProblemEncodingTests(unittest.TestCase):
                 with self.subTest(problem=key, options=options):
                     spec, instance = build(key, {**params, **options})
                     models = projected_models(instance, sorted(readable_variables(key, params, options)))
-                    answers = {json.dumps(spec.decode(instance, {abs(lit): lit > 0 for lit in model}), sort_keys=True) for model in models}
+                    decoded = [spec.decode(instance, {abs(lit): lit > 0 for lit in model}) for model in models]
+                    # An optional key describes the model, not the answer: a second color of a node changes no coloring.
+                    answers = {
+                        json.dumps({name: value for name, value in answer.items() if name not in spec.optional_answer_keys}, sort_keys=True)
+                        for answer in decoded
+                    }
                     if expected is None:
                         self.assertEqual(options, defaults_of(key))
                         self.assertGreater(len(answers), 1)

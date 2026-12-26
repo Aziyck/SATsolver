@@ -538,14 +538,18 @@ def display_params(params: dict[str, Any], spec: ProblemSpec | None = None) -> d
     return clean
 
 
-def _small(value: Any) -> Any:
+def _small(value: Any, optional_keys: tuple[str, ...] = ()) -> Any:
     if value is None:
         return None
     try:
         text = json.dumps(value)
     except (TypeError, ValueError):
         return None
-    return value if len(text) <= MAX_ROW_DECODED_CHARS else None
+    if len(text) <= MAX_ROW_DECODED_CHARS:
+        return value
+    if any(key in value for key in optional_keys):
+        return _small({key: item for key, item in value.items() if key not in optional_keys})
+    return None
 
 
 def limits_for(plan: BenchmarkPlan, solver: str, size_variables: int) -> tuple[bool, float | None, str | None]:
@@ -770,7 +774,7 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
                 timeout=timeout,
                 rule="skipped by user" if result.status == STATUS_SKIPPED else rule_text,
                 error=result.error,
-                decoded=_small(verdict.decoded),
+                decoded=_small(verdict.decoded, spec.optional_answer_keys),
                 cnf_sha256=cnf_sha256,
                 solver_seed=None if result.status == STATUS_SKIPPED else options.get("random_seed"),
             )

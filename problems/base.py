@@ -49,6 +49,8 @@ class ProblemSpec:
     result_view: str = "assignment"
     fields: tuple[ParamField, ...] = ()
     graph_based: bool = False
+    # Keys of a decoded answer that a benchmark row drops when the answer is too long to store.
+    optional_answer_keys: tuple[str, ...] = ()
 
     # -- parameters ---------------------------------------------------------
 

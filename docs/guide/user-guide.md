@@ -74,8 +74,9 @@ text under each field. A few special inputs:
 - **Colors per node** (Graph Coloring): *At least one* leaves out the clauses
   that forbid two colors on a node, k(k-1)/2 for each node. The answer uses
   the lowest color of each node, so the same colorings are possible, but the
-  solver may find a different one. *Exactly one* is the
-  default. A benchmark can sweep it, and a case label names *At least one* as
+  solver may find a different one. The graph draws a node with several colors
+  as a pie, and a line under it lists the first 20 of them with their colors.
+  *Exactly one* is the default. A benchmark can sweep it, and a case label names *At least one* as
   `node_colors=at_least_one`. See
   [encodings](../algorithms/encodings.md#graph-coloring).
 - **Set encoding** (Independent Set, Clique): how the k chosen nodes become
@@ -297,6 +298,7 @@ fields stay locked until the server answers.
 | CDCL branching heuristics | VSIDS, MOMS, DLIS and random on the same formulas, 5 repeats (50 cases) |
 | Graph suite: Clique vs Independent Set | both problems on the same random graphs |
 | 3-coloring threshold | 3-colorability of G(n,d) graphs as the average degree grows |
+| Colors per node: exactly one vs at least one | the same colorable graphs with both values; nodes with several colors are drawn as pies (20 cases) |
 | Sudoku sizes | generated puzzles of growing size, CDCL vs DPLL |
 
 The [benchmarking guide](benchmarking.md) describes each preset exactly.
@@ -535,7 +537,8 @@ change it until the benchmark ends.
   graph, a Sudoku grid, queens on a board, chosen vertices or a path). A
   SAT run whose answer is not stored shows the **Input** instead, with a
   line that says so: WizSAT keeps no answer longer than 16,000 characters,
-  and a benchmark from before answers were stored has none. A graph with
+  and a benchmark from before answers were stored has none. A Graph Coloring
+  answer that is too long only with its pies is kept without them. A graph with
   too many vertices or edges is not drawn.
   A row made under the old repeat rule (a repeat above 1, from before runs had
   a solver seed) cannot be rebuilt. The **Answer** box says so, and **Open in

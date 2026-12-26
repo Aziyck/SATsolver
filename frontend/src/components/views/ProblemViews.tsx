@@ -36,6 +36,7 @@ export function AnswerView({
           nodes={visual.nodes}
           edges={visual.edges}
           coloring={decoded?.coloring ?? null}
+          extraColors={decoded?.extra_colors ?? null}
           selected={decoded?.selected ?? null}
           path={decoded?.path ?? null}
         />

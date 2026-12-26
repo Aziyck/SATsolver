@@ -309,6 +309,17 @@ Graph 3-coloring on `G(n,d)` graphs with n = 20 and 40 and average degree
 2 to 6 in steps of 0.5, seeds 1..5. Random graphs stop being 3-colorable
 around d = 4.7; the SAT share chart shows the drop.
 
+### Colors per node: exactly one vs at least one (20 cases, 80 runs)
+
+Graph 4-coloring on `G(n,d)` graphs with n = 20 and 50, average degree 4 and
+seeds 1..5, solved by all four solvers. Each graph runs with both values of
+**Colors per node**. The seeds are chosen so that every graph has a coloring:
+every correct answer is SAT.
+
+Open a run with *At least one* on the results page. Its **Answer** box draws
+each node with several colors as a pie. The runs end in milliseconds, so this
+preset shows what the option does to an answer. It does not measure speed.
+
 ### Sudoku sizes (18 cases, 36 runs)
 
 Generated puzzles of size 4, 9 and 16 with 30% and 50% givens, seeds 1..3,

@@ -191,6 +191,34 @@ PRESETS: list[BenchmarkPreset] = [
         },
     ),
     BenchmarkPreset(
+        key="coloring_colors_per_node",
+        title="Colors per node: exactly one vs at least one",
+        description=(
+            "Graph 4-coloring on the same G(n,d) graphs with both values of Colors per node. Every graph has a "
+            "coloring. Open a run with At least one: a node with several colors is drawn as a pie."
+        ),
+        labels=("graphs",),
+        request={
+            "problems": ["graph_coloring"],
+            "segments": [
+                {
+                    "graph_mode": "gnd",
+                    "nodes": "20, 50",
+                    "average_degree": "4",
+                    "colors": 4,
+                    "node_colors": "exactly_one, at_least_one",
+                    # Fixed seeds whose graphs all have a 4-coloring; tests/test_benchmark.py checks it.
+                    "seed": "1..5",
+                }
+            ],
+            "solvers": ALL_SOLVERS,
+            "repeats": 1,
+            "timeout": 30,
+            "rules": [DPLL_FALLBACK_RULE],
+            "seed": 1,
+        },
+    ),
+    BenchmarkPreset(
         key="sudoku_sizes",
         title="Sudoku sizes",
         description="Generated puzzles of growing size with fewer or more givens, CDCL against DPLL.",

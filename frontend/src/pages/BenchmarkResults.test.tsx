@@ -299,6 +299,17 @@ describe("opened by a tag's Export (TAG-10)", () => {
   });
 });
 
+describe("the Skip case button", () => {
+  it("says before the press that every running case is skipped, not one (#861)", async () => {
+    const { queryClient } = renderPage();
+    act(() => {
+      queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "running" }));
+    });
+    fireEvent.mouseEnter(await screen.findByRole("button", { name: "Skip case" }));
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Mark every case that runs now as SKIPPED and continue");
+  });
+});
+
 describe("the Runs table", () => {
   it("numbers the repeats of an instance 1.1 and 1.2, and says what that means (#662)", async () => {
     // jsdom has no layout: without a height, the virtualised table renders no rows.

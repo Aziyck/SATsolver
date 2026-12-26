@@ -52,6 +52,7 @@ documents; this file only pins the meaning.
 | instance | One concrete CNF built from a problem and its parameters (`ProblemInstance`). |
 | solver | A registered `SolverSpec`: `cdcl`, `dpll`, `walksat`, `probsat`. |
 | solver options | The values of a solver's parameter fields for one run. |
+| reference solver | A solver from outside WizSAT that ours are compared with, such as MiniSat or CaDiCaL. Only a script runs it; the app does not list it. Not a "solver" in the sense above. See [ADR 0031](docs/adr/0031-reference-solvers-stay-in-a-script.md). |
 | registry | The table, keyed by name, of everything of one kind the app knows: problems (`problems/base.py`, filled by `@register_problem`) and solvers (`sat_core/solver_registry.py`). Code looks a thing up by its key instead of branching on names. Filled when the module is imported. |
 | job | One unit of work the server runs in its own process: a solve, an encode (kind `generate`) or a benchmark. Shown as J1, J2, ... |
 | happening | One of the nine things that can change a job's status (`slot_free`, `stop`, `process_exited`, ...), the arrows of the status diagram in [architecture](docs/guide/architecture.md#statuses). Not a `RunEvent`: the job's `done`, `error` and `cancelled` events are three of the happenings, the others come from the manager, the user or the process. See `sat_web/lifecycle.py`. |
@@ -90,6 +91,7 @@ documents; this file only pins the meaning.
 | preset label | A word on a preset that sorts the preset list, such as "encodings". A preset can have several. Not a tag: a started benchmark does not keep it. |
 | tag | One optional name on a benchmark, given by the user. At most one tagged benchmark runs at a time. |
 | tag group | The benchmarks that have the same tag. They all use the same interpreter, and they are exported together. Not a graph suite, which is one benchmark. |
+| comparison set | The fixed list of formulas on which solver techniques and reference solvers are measured. Each run uses a shuffled copy: variables renamed, clauses reordered. Not a benchmark: a script runs it. |
 | workers | How many cases a benchmark solves at the same time (default 1). Changes the measured times and the order in which rows arrive, never which rows exist, their indices or their answers. |
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |
@@ -121,6 +123,7 @@ Details: [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md).
 | branching heuristic | How the decision variable is chosen: VSIDS, most frequent, MOMS, DLIS, random. |
 | VSIDS / activity | A score per variable, raised when it takes part in a conflict; the highest unassigned score is decided next. |
 | phase | The value tried first for a decision variable. Phase saving reuses the value it had last. |
+| target phase | The value a variable had in the longest assignment without a conflict that the run has reached. With target phases on, a decision tries it before the saved phase. |
 | restart | Dropping every decision while keeping learned clauses, scores and saved phases. |
 | Luby sequence | The restart schedule 1, 1, 2, 1, 1, 2, 4, ... multiplied by the restart interval. |
 | LBD | Literal block distance: the number of different decision levels in a learned clause when it was learned. Lower is better. |

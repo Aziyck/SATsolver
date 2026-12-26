@@ -62,55 +62,58 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
 11. Each switch has an explanation next to it, like every other field, on the Solve
     page and in the benchmark builder. It says what the step does, when it helps and
     what it costs. "The explanations" below gives the texts.
-12. Each solver has its own defaults for the three switches. Turning on Simplify
+12. The switches stand in a section of their own, **Simplify the formula**, below
+    the choice of the solver and above that solver's settings. It is the same on
+    the Solve page, in the benchmark builder and in the settings tables of a result.
+13. Each solver has its own defaults for the three switches. Turning on Simplify
     first alone gives that solver its best measured setting. Until it is measured,
     both extra switches are on.
-13. With Simplify first off, each solver does exactly what it does today: the same
+14. With Simplify first off, each solver does exactly what it does today: the same
     conflicts, propagations and flips.
-14. The time to simplify counts in the run's time and in its time limit. It is also
+15. The time to simplify counts in the run's time and in its time limit. It is also
     a number of its own, for example "2.1 s, of which 0.4 s simplifying".
 
 *Solve page*
 
-15. **Encode only** uses the Simplify first switches of the selected solver.
-16. After Encode only or Solve with the switch on, the CNF tab has two parts. The
+16. **Encode only** uses the Simplify first switches of the selected solver.
+17. After Encode only or Solve with the switch on, the CNF tab has two parts. The
     **Simplified** part opens first and says that the solver gets this formula. The
     **Original** part is next to it. Each part has its download and its table of CNF
     features.
-17. The result shows variables and clauses before and after, and how much each step
+18. The result shows variables and clauses before and after, and how much each step
     removed. With the switch off, the page looks as it does today.
 
 *Benchmarks and export*
 
-18. A solver entry of a benchmark has the same three switches. "CDCL" and "CDCL with
+19. A solver entry of a benchmark has the same three switches. "CDCL" and "CDCL with
     simplifying" run on the same case, and their labels differ.
-19. A row keeps the hash and the size of the **original** formula. It has three new
+20. A row keeps the hash and the size of the **original** formula. It has three new
     statistics: variables after, clauses after, and simplifying time. They are CSV
     columns, and simplifying time is a chart measure. They are empty when the switch
     is off.
-20. The details of a row show the sizes before and after. They offer both formulas
+21. The details of a row show the sizes before and after. They offer both formulas
     for download. The server builds the simplified one again for that. Its CNF
     features are those of the original, and the table says so.
-21. In the extended export, `runs.csv` and the data dictionary have the three new
+22. In the extended export, `runs.csv` and the data dictionary have the three new
     columns. `instances.csv` and the `cnf` folder hold the original formulas only.
     The README of the zip says so, and says how to make a simplified one again.
-22. A limit rule compares the size of the original formula, which is known before
+23. A limit rule compares the size of the original formula, which is known before
     the run.
-23. Two new presets compare off, Basic, Basic with Probing, Basic with Elimination,
+24. Two new presets compare off, Basic, Basic with Probing, Basic with Elimination,
     and all: one for CDCL and DPLL, one for WalkSAT and ProbSAT.
 
 *Measuring*
 
-24. The steps are measured with the comparison set and the script of the plan
+25. The steps are measured with the comparison set and the script of the plan
     solver-techniques, after its last CDCL technique (#887) is finished. "Quality
     targets" decides which steps stay and which defaults each solver gets.
 
 *Docs*
 
-25. A new page `docs/algorithms/preprocessing.md` explains each step with a small
+26. A new page `docs/algorithms/preprocessing.md` explains each step with a small
     example, how an answer is turned back, and the measured numbers. It is written
     so that the owner can use it in the thesis.
-26. The same page lists the steps that WizSAT does not have (equivalent variables
+27. The same page lists the steps that WizSAT does not have (equivalent variables
     and the others of "Considered and rejected"), with the numbers and the reason.
 
 ### MUST NOT
@@ -176,6 +179,9 @@ the same way, and a new solver gets the setting without own code. The time of
 ### Settings and statistics
 
 - The three switches are `ParamField`s of the kind `bool`, shared by all solvers.
+  They have the `group` "simplify". The forms draw a section from the group, so the
+  frontend names no field. The section shows the values of the selected solver, and
+  changes with it.
   The two extra ones have `show_if` on `simplify`.
 - The explanations are the `help` texts of the fields, so the forms, the settings
   tables and the API have them without more code:

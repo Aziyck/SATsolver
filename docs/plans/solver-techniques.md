@@ -228,7 +228,7 @@ its newer 3.0.0.
 family that both interpreters solve fast gets more, up to 50, because more
 formulas leave less to luck and cost little there. The pilot proposes the
 numbers so that no fast family takes longer than the slowest one. In a first try,
-our CDCL needed 0.3 seconds or less on a formula of four of the eight families.
+our CDCL needed 0.3 seconds or less on a formula of five of the eight families.
 Logistics has only 4 files, so there it is more shuffles, not more formulas. A
 family that is solved in a few milliseconds gets a bigger size first: such a
 time says little.

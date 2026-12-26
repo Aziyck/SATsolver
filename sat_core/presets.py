@@ -300,7 +300,21 @@ _GRAPH_SUITE_SEGMENT = {
     "set_encoding": SET_ENCODINGS,
 }
 
-# Chapter 4 of the thesis (research question RQ2): every encoding with every solver on the same instances.
+_QUEENS_IMPLIED_SEGMENT = {"amo_encoding": "pairwise, sequential", "implied_clauses": "off, on"}
+_SUDOKU_IMPLIED_SEGMENT = {**_SUDOKU_SEGMENT, **_QUEENS_IMPLIED_SEGMENT, "givens": "30, 40, 50"}
+_COLORING_SEGMENT = {
+    "graph_mode": "gnd",
+    "seed": "1..5",
+    "symmetry_breaking": "off, on",
+    "node_colors": "exactly_one, at_least_one",
+}
+# Degrees around the point where G(n,d) graphs stop being k-colorable, so that both answers occur.
+_COLORING_SEGMENTS = [
+    {**_COLORING_SEGMENT, "colors": 3, "nodes": "200, 300", "average_degree": "4.3, 4.6, 4.9"},
+    {**_COLORING_SEGMENT, "colors": 5, "nodes": "40, 60", "average_degree": "11, 12, 13"},
+]
+
+# Chapter 4 of the thesis (research question RQ2): encodings and clause options, each with every solver on the same instances.
 PRESETS += [
     *_encoding_presets(
         "queens",
@@ -333,6 +347,31 @@ PRESETS += [
         [_GRAPH_SUITE_SEGMENT],
         [_GRAPH_SUITE_SEGMENT],
         "Clique and Independent Set on the same G(n,p) graphs with the slots and counter encodings. Answers are SAT and UNSAT.",
+    ),
+    *_encoding_presets(
+        "queens_implied",
+        "N-Queens implied clauses",
+        ["n_queens"],
+        [{**_QUEENS_IMPLIED_SEGMENT, "size": "16, 24, 32, 48, 64"}],
+        [{**_QUEENS_IMPLIED_SEGMENT, "size": "12, 16, 20, 24"}],
+        "N-Queens without and with implied clauses, two at-most-one encodings. Every board has a solution.",
+    ),
+    *_encoding_presets(
+        "sudoku_implied",
+        "Sudoku implied clauses",
+        ["sudoku"],
+        [_SUDOKU_IMPLIED_SEGMENT],
+        [_SUDOKU_IMPLIED_SEGMENT],
+        "Generated 9x9 and 16x16 puzzles without and with implied clauses, two at-most-one encodings.",
+    ),
+    *_encoding_presets(
+        "coloring",
+        "Graph Coloring",
+        ["graph_coloring"],
+        _COLORING_SEGMENTS,
+        _COLORING_SEGMENTS,
+        "Graph 3- and 5-coloring on G(n,d) graphs, with and without symmetry breaking and with both values "
+        "of Colors per node. Answers are SAT and UNSAT.",
     ),
 ]
 

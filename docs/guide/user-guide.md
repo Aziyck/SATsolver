@@ -356,8 +356,8 @@ these differences:
    - `1..20` (whole numbers from 1 to 20);
    - `0.1..0.5:0.1` or `3..6:0.25` (start..stop:step);
    - choices (such as the 3-SAT formula mode) are multi-selects. With
-     several values selected, a line under the choices says how many, one
-     case each. A field's explanation, when it has one, stays above that line.
+     several values selected, a line under the choices says how many.
+     A field's explanation, when it has one, stays above that line.
 
    The cases are all combinations of the values. **Add another parameter
    grid** adds a second, independent grid (for example small n with many

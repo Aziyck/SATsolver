@@ -199,7 +199,19 @@ describe("Opening an imported benchmark in the builder", () => {
     expect(within(card).getByText(/PyPy was not found on this server/)).toBeTruthy();
 
     fireEvent.click(within(card).getByRole("button", { name: "Open in builder" }));
-    expect((await screen.findByRole("note")).textContent).toContain("PyPy was not found on this server");
+    const note = (await screen.findByRole("note")).textContent;
+    expect(note).toContain("PyPy was not found on this server");
+    expect(note).toContain("so they are dropped: solvers.0.options.noise.");
+  });
+
+  it("does not call a missing PyPy an unknown setting (#874)", async () => {
+    const dropped = ["interpreter=pypy"];
+    stubServer({ ...manifest, benchmarks: [{ ...openEntry, request: { ...openEntry.request, imported_from: { ...origin, dropped } }, dropped }] });
+    renderApp();
+    await importAndOpen();
+    const note = (await screen.findByRole("note")).textContent;
+    expect(note).not.toContain("no longer knows");
+    expect(note).toContain("PyPy was not found on this server");
   });
 
   it("starts the edited benchmark with imported_from in its request", async () => {

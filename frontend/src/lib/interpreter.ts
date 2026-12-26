@@ -28,3 +28,8 @@ export function isLoweredWorkers(entry: string): boolean {
   return entry.startsWith("workers=");
 }
 export const LOWERED_WORKERS_NOTE = "Parallel cases was lowered to the number of CPU cores of this computer.";
+
+/** A dropped entry that names a setting this copy does not know: a missing PyPy and a lowered `workers` have notes of their own (#874). */
+export function isUnknownSetting(entry: string): boolean {
+  return entry !== PYPY_NOT_FOUND && !isLoweredWorkers(entry);
+}

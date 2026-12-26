@@ -37,6 +37,17 @@ until its closing task closes.
 1. [solver-techniques](solver-techniques.md): a fixed set of formulas, new CDCL techniques, and a comparison with MiniSat and CaDiCaL.
 2. [preprocessor](preprocessor.md): make a formula smaller before the search, as a setting of each solver.
 
+The two plans overlap, and the `blocked by` links hold the order:
+
+- The preprocessor steps and their pages (#900 to #906) need nothing from
+  solver-techniques. A second session can build them at the same time.
+- The preprocessor is measured (#907) after the last CDCL technique (#887),
+  with the formulas and the script of solver-techniques.
+- The full run of solver-techniques (#893) waits until the preprocessor plan
+  (#899) is closed.
+- Both plans add fields to `sat_core/solver_registry.py`, so two sessions can meet
+  a merge conflict there.
+
 Free to do at any point: the open `type: fix` issues, whole-repo and solver
 clean-up alike.
 

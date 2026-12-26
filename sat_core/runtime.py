@@ -47,33 +47,55 @@ class RunEvent:
         }
 
 
+@dataclass
+class SkipTime:
+    """The time of the last Skip, for a token whose job runs in one process."""
+
+    value: float = 0.0
+
+
 class RunToken:
+    """
+    What a job and its solvers ask whether to stop: cancel, Skip and the deadline of a run.
+
+    skip_time holds the time of the last Skip in `value` (0.0: none yet). A
+    token is skipped when that time is later than its own start, so nothing
+    has to reset a Skip. for_case() starts anew for a case; a child token
+    counts from the start of its parent, because it is a part of the same case.
+    The times come from perf_counter(), which is one clock for all processes of
+    the machine on every platform (Windows and macOS since Python 3.10).
+    """
+
     def __init__(
         self,
         event=None,
         timeout_seconds: float | None = None,
         parent=None,
-        skip_event=None,
+        skip_time=None,
     ) -> None:
         self._cancelled = event if event is not None else threading.Event()
-        self._skipped = skip_event if skip_event is not None else threading.Event()
         self._timeout_seconds = timeout_seconds
         self._started = time.perf_counter()
         self._parent = parent
+        if skip_time is None:
+            skip_time = parent.skip_time if parent is not None else SkipTime()
+        self.skip_time = skip_time
+        self._skips_after: float = parent._skips_after if parent is not None else self._started
+
+    def for_case(self) -> RunToken:
+        """The token of a benchmark case that starts now: a Skip from before now is not for it."""
+        token = RunToken(parent=self)
+        token._skips_after = token._started
+        return token
 
     def cancel(self) -> None:
         self._cancelled.set()
 
     def skip(self) -> None:
-        self._skipped.set()
-
-    def clear_skip(self) -> None:
-        self._skipped.clear()
+        self.skip_time.value = time.perf_counter()
 
     def skip_requested(self) -> bool:
-        if self._parent is not None and self._parent.skip_requested():
-            return True
-        return self._skipped.is_set()
+        return self.skip_time.value > self._skips_after
 
     def timed_out(self) -> bool:
         if self._parent is not None and self._parent.timed_out():

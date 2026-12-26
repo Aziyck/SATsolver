@@ -429,7 +429,7 @@ the GIL costs them nothing: they sleep almost all the time.
 | Process | Lives | Its threads besides the main one | What they wait on |
 |---|---|---|---|
 | server (`python -m sat_web`) | while the server runs | one reader thread per running job (`job-N`); a timer thread per Stop; at most one start retry timer; the pool threads of slow endpoints; one console writer | the job's event queue; `CANCEL_GRACE_SECONDS`; `START_RETRY_SECONDS`; requests; the console |
-| job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop and Skip to pass on |
+| job process (one per job) | one job | `parent-watchdog`; the queue's feeder thread; with `workers` > 1, `benchmark-mirror` | the server ending; events to send; Stop to pass on |
 | pool worker (`workers` > 1) | one benchmark | `parent-watchdog` | the job process ending |
 | solver child (PyPy jobs, and benchmarks with Measure memory) | one run | `stdin-lifeline` | its stdin reaching its end |
 
@@ -454,7 +454,7 @@ thread of that job reads the queue. The server closes its own copy of the
 pipe's write end as soon as the job process runs. So the pipe ends when the
 job process ends, even in the middle of an event. `JobManager.lock` never crosses into
 another process: it lives in the server. The only things that processes
-share are pipes and the two flags of
+share are pipes, the cancel flag and the skip time of
 [Talking to a running job](#talking-to-a-running-job).
 
 The job uses a solver child only when it needs one. A child costs time on
@@ -476,35 +476,36 @@ The server sets up all of them when it starts the process:
 |---|---|---|
 | server to job | the process's start arguments | the validated request, including its timeout |
 | server to job | the cancel flag (`multiprocessing.Event`) | Stop |
-| server to job | the skip flag (`multiprocessing.Event`) | Skip case, for benchmarks |
+| server to job | the skip time (one shared number, `multiprocessing.Value`) | the time of the last press of Skip case, for benchmarks |
 | job to server | the event queue, read by the reader thread | everything else: logs, progress, instance, result, rows, the end |
 
 There is nothing else. Nobody can give a running job new parameters. The
-server never asks a job anything: it only raises a flag and waits for
-events.
+server never asks a job anything: it only raises the flag or writes the skip
+time, and waits for events.
 
 A Stop from the browser goes through these steps: `POST /api/jobs/{id}/cancel`,
 its handler on the event-loop thread, `JobManager.cancel`, and then the
 cancel flag. `JobManager.cancel` marks a running job `cancelling` under the
 lock. The Stop does not go through the reader thread.
 
-Flags and the lock solve different problems. A flag is one bit that one side
-sets and the other side reads. A bit cannot be half written, so a flag needs
-no lock, and it can only say "stop". The lock protects changes of several
+The shared values and the lock solve different problems. The flag is one bit
+and the skip time is one number of 8 bytes. One side writes them and the other
+side reads them, and neither can be half written, so they need no lock. The lock protects changes of several
 steps (status, result and revision together) to objects that several server
 threads share ([Locks and threads](#locks-and-threads)).
 
 ### Stop, Skip and timeouts
 
-Inside the job process, code reads the two flags and the deadline of the run
-through one object, the **run token** (`RunToken` in `sat_core/runtime.py`).
-`execute_job` makes the token from the flags. `run_solver` gives each run a
-child token with the deadline of that run. The parent of the child token is
-the token of the job.
+Inside the job process, code reads the cancel flag, the skip time and the
+deadline of the run through one object, the **run token** (`RunToken` in
+`sat_core/runtime.py`). `run_job` makes the token from the flag and the time.
+`run_solver` gives each run a child token with the deadline of that run. The
+parent of the child token is the token of the job, or in a benchmark the token
+of the case.
 
-Code never reads a flag alone. It calls `stop_requested(token)`, which
-checks everything at once: the cancel flag, the deadline, the skip flag, and
-the same for the parent token. The deadline check compares the time since
+Code never reads the flag alone. It calls `stop_requested(token)`, which
+checks everything at once: the cancel flag and the deadline, also those of the
+parent token, and the skip time. The deadline check compares the time since
 the token was made with its timeout. `run_solver` makes the token just
 before the solver starts. So the time limit covers the solver, and a run
 that ends as `TIMEOUT` reports an `elapsed` that is not shorter than its
@@ -526,7 +527,7 @@ The table shows where and when code asks the token:
 
 The solvers ask every few thousand steps, not on every step (`CHECK_EVERY`
 in each solver, and `until_stopped` in `solvers/formula.py` for the passes
-over the whole formula). Each question reads a shared flag and the clock. When CDCL
+over the whole formula). Each question reads the shared flag, the skip time and the clock. When CDCL
 asked on every step of its propagation, the checks took about a third of the
 run time. The comment at `CHECK_EVERY` in `solvers/cdcl.py` gives this
 number. With a
@@ -545,13 +546,13 @@ What each of the three does:
 - **Stop** sets the cancel flag. The solver returns `CANCELLED` at its next
   check, and the job body returns. The job ends `cancelled`, or `done` if
   its work was already finished ([Statuses](#statuses)).
-- **Skip case** (benchmarks) sets the skip flag. The run in progress ends
-  `SKIPPED`. The remaining solver entries of the case do not run, and the
-  benchmark records them as `SKIPPED`. After every case, the benchmark
-  clears the flag (`clear_skip`). A flag that was set before the case ended
-  has no effect on the next case. In a parallel benchmark, the pool sees
-  Skip through a counter instead of a flag
-  ([Parallel benchmark runs](#parallel-benchmark-runs)).
+- **Skip case** (benchmarks) writes the time of the press into the skip time
+  (`JobManager.skip`). Each case notes the time when it starts
+  (`RunToken.for_case`), and a case that started before the press is skipped.
+  The run in progress ends `SKIPPED`. The remaining solver entries of the case
+  do not run, and the benchmark records them as `SKIPPED`. A later case starts
+  after the press, so nothing has to reset the time. A Skip before the first
+  case starts skips nothing.
 - **A timeout** is not a flag. It is a deadline that the token calculates
   from the start of the solver, so nobody has to set anything. A benchmark
   gives each run its own deadline, and a limit rule can make it shorter.
@@ -858,9 +859,9 @@ To add a status or an arrow, change the table, the diagram and
   was not saved. The database still has an unsaved job as active, also after
   a crash. So the next start of the server shows it as `interrupted`. A Stop
   on a queued job ends it the same way.
-- `queued -> failed`: the manager could not make the job folder, the queue
-  or the flags, so the job never ran. It is logged and saved as a failed
-  start.
+- `queued -> failed`: the manager could not make the job folder, the
+  queue, the cancel flag or the skip time, so the job never ran. It is logged
+  and saved as a failed start.
 - The error event's message becomes the job's `error` and a log line.
   `error_text` (`sat_core/jobs.py`) names a file by its file name, not by its
   path, because clients on the network read it. The manager writes the
@@ -925,16 +926,26 @@ server, a parallel benchmark looks like a sequential benchmark.
   5 x 3 + 1 = 16, whenever it finishes. So the rows equal the rows of a
   sequential benchmark, in whatever order the cases finish.
 
-Stop and Skip reach the pool workers through shared objects. A small thread
-in the coordinator keeps these objects in step with the token of the job.
-Stop sets a shared event, and Skip adds one to a shared counter. A pool
-worker remembers the counter when it starts a case, and a changed counter
-means "skip this case".
+Stop and Skip reach the pool workers through shared objects. Stop sets a
+shared event: a small thread in the coordinator copies it from the token of
+the job. Skip needs no such copy. The pool workers read the skip time that the
+server writes, and compare it with the start of their own case.
 
-A counter needs no reset, but a flag would. If the reset came too early, a
-running case would miss the Skip. If it came too late, the next cases would
-be skipped as well. So Skip affects exactly the cases that are running when
-the user presses it, and never later ones.
+A flag would not do for Skip, because it does not say when the user pressed.
+A pool worker that looks late would skip the case that it runs by then. A flag
+also needs a reset. If the reset came too early, a running case would miss
+the Skip. If it came too late, the next cases would be skipped as well.
+
+The two times come from different processes. They can be compared because
+`time.perf_counter()` is one clock for all processes of the machine, on
+Windows, Linux and macOS (`test_every_process_reads_the_same_clock` in
+`tests/test_runtime.py`).
+
+So Skip affects exactly the cases that are running when the server gets the
+request, and never later ones. One gap is left: the way of the request from
+the browser to the server, usually a few milliseconds. When a case ends in
+that moment, the case that starts next is skipped in its place. A busy server
+makes the gap longer.
 
 ### Persistence
 

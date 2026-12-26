@@ -58,10 +58,10 @@ flowchart LR
     browser -->|"HTTP requests; WebSocket for live events"| server
     server -->|"Saves and loads jobs and rows"| db
     server -->|"Writes pasted formulas and an export's snapshot; serves instance.cnf, model.txt and export.zip; deletes with the job"| folders
-    server -->|"Starts; raises Stop and Skip flags"| job
+    server -->|"Starts; raises the Stop flag, writes the time of a Skip"| job
     job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
     job -->|"Writes instance.cnf and model.txt; an export reads snapshot.jsonl and writes export.zip"| folders
-    job -->|"Case numbers out, rows back; Stop and Skip"| workers
+    job -->|"Case numbers and the shared skip time out, rows back; Stop"| workers
     job -->|"Request on stdin; lines back"| child
     workers -->|"Request on stdin; lines back"| child
 ```
@@ -197,7 +197,7 @@ the reader threads touch the same jobs safely. More in
 ([What the big picture hides](how-it-works.md#what-the-big-picture-hides)),
 every way the server can reach a running job
 ([Talking to a running job](how-it-works.md#talking-to-a-running-job)), when
-the flags are read
+the cancel flag and the skip time are read
 ([Stop, Skip and timeouts](how-it-works.md#stop-skip-and-timeouts)), and
 which threads share the lock
 ([Locks and threads](how-it-works.md#locks-and-threads)). The walk through one
@@ -429,7 +429,7 @@ stateDiagram-v2
     [*] --> queued: submit
     queued --> running: a slot is free, and no other tagged benchmark runs if this one has a tag
     queued --> cancelled: Stop before it started
-    queued --> failed: no job folder, queue or flags
+    queued --> failed: no job folder, queue, cancel flag or skip time
     running --> cancelling: Stop
     running --> done: done event, process exited
     running --> failed: error event, an event could not be recorded, or the process died or could not start

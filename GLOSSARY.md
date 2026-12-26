@@ -61,7 +61,7 @@ documents; this file only pins the meaning.
 | thread | One line of work inside a process. The threads of a process share its memory, so they can read and change the same objects, which is why the server needs a lock. Python runs one thread's Python code at a time (the GIL), so threads help with waiting, not with computing in parallel. |
 | event loop | The one server thread that runs many small waiting tasks by switching between them whenever one is waiting: every open WebSocket, the regular publishing of job summaries, and the HTTP handlers of the job endpoints, which hand slow work to a pool of worker threads. Started by Uvicorn. |
 | reader thread | The server thread, one per running job, that takes that job's events off its event queue and applies them to the job (`JobManager._reader`). See [how it works](docs/guide/how-it-works.md#what-the-big-picture-hides). |
-| run token | The object a job and its solvers ask whether to stop (`RunToken`, `sat_core/runtime.py`). It reads the cancel flag, the skip flag and the run's deadline at once. See [how it works](docs/guide/how-it-works.md#stop-skip-and-timeouts). |
+| run token | The object a job and its solvers ask whether to stop (`RunToken`, `sat_core/runtime.py`). It reads the cancel flag, the time of the last Skip and the run's deadline at once. See [how it works](docs/guide/how-it-works.md#stop-skip-and-timeouts). |
 | seed | The number that makes a random instance or a random solver choice reproducible. |
 | planted SAT | A random formula built around a hidden model, so it is satisfiable by construction. |
 | forced UNSAT | A random formula with a small contradictory core added, so it is unsatisfiable by construction. |

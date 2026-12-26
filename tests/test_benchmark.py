@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import unittest
+from multiprocessing import get_context
 from pathlib import Path
 from unittest import mock
 
@@ -34,6 +35,28 @@ from sat_core.runtime import (
     EVENT_ROW,
     RunToken,
 )
+
+
+def shared_token():
+    """A job's token as run_job makes it: other processes read the time of the Skip (JobManager._start)."""
+    return RunToken(skip_time=get_context("spawn").Value("d", 0.0, lock=False))
+
+
+def skip_when(token, pressed):
+    """An event callback that presses Skip at the first event for which `pressed` is true."""
+    waiting = [True]
+
+    def on_event(event):
+        if waiting and pressed(event):
+            waiting.clear()
+            token.skip()
+
+    return on_event
+
+
+def case_starts(event):
+    """True for the first log line of a case."""
+    return event.type == EVENT_LOG and event.message.startswith("[")
 
 
 def request(**overrides):
@@ -370,9 +393,8 @@ class RunTests(unittest.TestCase):
 
     def test_skip_marks_the_current_case_and_continues(self):
         token = RunToken()
-        token.skip()
 
-        rows = run_benchmark(parse_request(request(solvers=["cdcl", "dpll"])), cancel_token=token)
+        rows = run_benchmark(parse_request(request(solvers=["cdcl", "dpll"])), skip_when(token, case_starts), token)
 
         self.assertEqual([row.status for row in rows], ["SKIPPED", "SKIPPED", "SAT", "SAT"])
 
@@ -380,18 +402,19 @@ class RunTests(unittest.TestCase):
         # #849: a Skip after the last run of a case, or before a failed encoding, skipped the whole next case.
         def rows_with_skip(pressed, broken=False):
             """The status of each run, with Skip pressed at the first event for which `pressed` is true."""
-            token, waiting = RunToken(), [True]
+            token, seen = RunToken(), []
 
-            def on_event(event):
-                if waiting and pressed(event):
-                    waiting.clear()
-                    token.skip()
+            def press(event):
+                if pressed(event):
+                    seen.append(event)
+                    return True
+                return False
 
             plan = parse_request(request(segments=[{"size": "4..6"}], solvers=["cdcl", "dpll"]))
             if broken:
                 plan.cases[0].params["size"] = "x"  # bypasses validation, as a broken case would
-            rows = run_benchmark(plan, on_event, token)
-            self.assertEqual(waiting, [], "Skip was never pressed")
+            rows = run_benchmark(plan, skip_when(token, press), token)
+            self.assertEqual(len(seen), 1, "Skip was never pressed")
             return [row.status for row in rows]
 
         for name, pressed, broken, first_case in (
@@ -610,8 +633,7 @@ class SolverSeedTests(unittest.TestCase):
         self.assertEqual([(row.status, row.solver_seed) for row in run_benchmark(parse_request(by_rule))], [("SKIPPED", None)] * 2)
 
         token = RunToken()
-        token.skip()
-        by_user = run_benchmark(parse_request(request(segments=[{"size": 4}], solvers=[self.LOCAL, "cdcl"])), cancel_token=token)
+        by_user = run_benchmark(parse_request(request(segments=[{"size": 4}], solvers=[self.LOCAL, "cdcl"])), skip_when(token, case_starts), token)
         self.assertEqual([(row.status, row.solver_seed) for row in by_user], [("SKIPPED", None)] * 2)
 
         broken = parse_request(request(segments=[{"size": 4}], solvers=[self.LOCAL]))
@@ -655,9 +677,8 @@ class CnfFeatureTests(unittest.TestCase):
 
     def test_rows_skipped_by_the_user_carry_the_hash(self):
         token = RunToken()
-        token.skip()
 
-        rows = run_benchmark(parse_request(request(solvers=["cdcl", "dpll"])), cancel_token=token)
+        rows = run_benchmark(parse_request(request(solvers=["cdcl", "dpll"])), skip_when(token, case_starts), token)
 
         self.assertEqual([row.status for row in rows[:2]], ["SKIPPED", "SKIPPED"])
         self.assertIsNotNone(rows[0].cnf_sha256)
@@ -797,21 +818,34 @@ class ParallelTests(unittest.TestCase):
         self.assertLessEqual(len(rows), 4)
         self.assertFalse(any(event.type == EVENT_CANCELLED for event in events))
 
-    def test_skip_only_affects_cases_already_running(self):
-        from multiprocessing import get_context
+    def test_a_skip_in_a_parallel_benchmark_leaves_the_cases_that_start_after_it(self):
+        # #850: the workers learned of a Skip up to 0.1 s late, and skipped the case that ran by then.
+        # WalkSAT never ends on case 0 (3 queens, UNSAT), so that case runs at the press. The others take about 1 ms.
+        raw = request(
+            segments=[{"size": 3}] + [{"size": 4}] * 300,
+            solvers=[{"solver": "walksat", "options": {"max_tries": 10**6}}],
+            workers=2,
+        )
+        token = shared_token()
+        pressed_at = 20  # rows
 
-        from sat_core.parallel import CaseToken
+        rows = run_benchmark(parse_request(raw), skip_when(token, lambda event: event.type == EVENT_ROW and event.current == pressed_at), token)
 
-        context = get_context("spawn")
-        generation = context.Value("q", 0)
-        running = CaseToken(context.Event(), generation)
-        generation.value += 1
-        started_later = CaseToken(context.Event(), generation)
+        self.assertEqual(len(rows), 301)
+        skipped = sorted(row.case_index for row in rows if row.status == "SKIPPED")
+        self.assertEqual(skipped[:1], [0], "the case that ran at the press was not skipped")
+        # A case that ran at the press was submitted by then: at most 2 workers * 2 cases (QUEUE_PER_WORKER) have no row yet.
+        self.assertLess(skipped[-1], pressed_at + 4, "a case that started after the press was skipped")
+        self.assertLessEqual(len(skipped), 2)
+        self.assertEqual({row.status for row in rows if row.case_index not in skipped}, {"SAT"})
 
-        self.assertTrue(running.skip_requested())
-        self.assertFalse(started_later.skip_requested())
-        running.clear_skip()
-        self.assertFalse(running.skip_requested())
+    def test_a_skip_before_the_first_case_skips_nothing(self):
+        for workers in (1, 2):
+            with self.subTest(workers=workers):
+                token = shared_token()
+                token.skip()
+                rows = run_benchmark(parse_request(request(workers=workers)), cancel_token=token)
+                self.assertEqual([row.status for row in rows], ["SAT", "SAT"])
 
     def test_workers_are_validated(self):
         with self.assertRaises(ParamError) as context:

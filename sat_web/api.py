@@ -1020,9 +1020,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/skip")
     async def skip_case(request: Request, job_id: int) -> dict[str, Any]:
-        job_or_404(request, job_id)
         manager = manager_of(request)
-        return manager.summary(manager.skip(job_id))
+        try:
+            # Not after job_or_404: its wait for the lock would come before skip() takes the time (#850).
+            job = manager.skip(job_id)
+        except KeyError:
+            raise HTTPException(404, f"Job {job_id} not found") from None
+        return manager.summary(job)
 
     def validate_rerun(job: Job, stored: dict[str, Any]) -> tuple[dict[str, Any], str]:
         saved = with_recorded_interpreter(job, without_removed_options(job.kind, stored))

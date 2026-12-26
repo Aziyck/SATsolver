@@ -60,7 +60,7 @@ def next_status(status: Status, happening: Happening, *, terminal_seen: bool = F
         if happening == "stop":
             return "cancelled"
         if happening == "start_failed":
-            # The folder, queue or flags could not be made: the job never ran (#424).
+            # The folder, queue, cancel flag or skip time could not be made: the job never ran (#424).
             return "failed"
         return status
 

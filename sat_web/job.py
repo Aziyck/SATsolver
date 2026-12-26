@@ -50,7 +50,8 @@ class Job:
     process: Any = None
     reader: Any = None
     cancel_event: Any = None
-    skip_event: Any = None
+    # The time of the last Skip, shared with the processes of the job (RunToken in sat_core/runtime.py).
+    skip_time: Any = None
     terminal_seen: bool = False
     dirty: bool = False
     # The write of its end failed; shutdown() tries it once more.

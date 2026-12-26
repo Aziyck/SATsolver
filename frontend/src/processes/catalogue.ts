@@ -36,7 +36,7 @@ export type Part =
   | ({ type: "disk" } & DiskSpec);
 
 /** pipe and queue cross processes; buffer (a queue or list) stays inside one process; the rest carry no data. */
-export type ChannelKind = "http" | "websocket" | "spawn" | "flag" | "counter" | "pipe" | "queue" | "buffer" | "watch" | "lock" | "db" | "file";
+export type ChannelKind = "http" | "websocket" | "spawn" | "flag" | "pipe" | "queue" | "buffer" | "watch" | "lock" | "db" | "file";
 
 export type Side = "l" | "r";
 
@@ -201,7 +201,7 @@ addProcess(
     ["job-reader-err", "reader (stderr)", "helper", CHILD_PIPES.readerErr, "daemon"],
     ["job-feeder", "event queue feeder", "helper", "Sends the events the main thread puts in the queue through the pipe to the server, so the main thread never waits on the pipe.", "daemon"],
     ["job-watchdog", "parent watchdog", "helper", "Watches the server and ends this process when the server is gone, so no job runs on alone (parent-watchdog).", "daemon"],
-    ["job-mirror", "Stop and Skip relay", "helper", "Only in a parallel benchmark: it passes Stop and Skip from the server's flags on to every pool worker (benchmark-mirror).", "daemon"],
+    ["job-mirror", "Stop relay", "helper", "Only in a parallel benchmark: it passes Stop from the server's cancel flag on to every pool worker (benchmark-mirror).", "daemon"],
     ["job-pool", "process pool threads", "helper", "Only in a parallel benchmark: the threads of the process pool that send cases to the workers and collect their results (ProcessPoolExecutor).", "executor"],
   ],
 );
@@ -271,9 +271,10 @@ function worker(n: string, y: number) {
   channel(`spawn-${id}`, "spawn", ["job", "r"], [id, "l"], { lane: 0.42 + k });
   channel(`tasks-${n}`, "queue", ["job-pool", "r"], [`w${n}-main`, "l"], { label: first ? "tasks" : undefined, lane: 0.52 + k, labelAt: 0.4 });
   channel(`results-${n}`, "queue", [`w${n}-main`, "l"], ["job-pool", "r"], { label: first ? "results" : undefined, lane: 0.62 + k, labelAt: 0.25 });
-  // benchmark-mirror passes Stop and Skip on (sat_core/parallel.py, run_parallel).
+  // benchmark-mirror passes Stop on (sat_core/parallel.py, run_cases_in_pool).
   channel(`cancel-event-${n}`, "flag", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "cancel event" : undefined, lane: 0.72 + k, labelAt: 0.3, labelDy: -5 });
-  channel(`skip-counter-${n}`, "counter", ["job-mirror", "r"], [`w${n}-main`, "l"], { label: first ? "skip counter" : undefined, lane: 0.8 + k, labelAt: 0.78, labelDy: 5 });
+  // The same shared number as the job's skip time: the server writes it, and the job hands it to its workers at their start.
+  channel(`skip-time-${n}`, "flag", ["job-main", "r"], [`w${n}-main`, "l"], { label: first ? "skip time" : undefined, lane: 0.8 + k, labelAt: 0.78, labelDy: 5 });
   channel(`watch-${id}`, "watch", [`w${n}-watchdog`, "l"], ["job", "r"], { lane: 0.9 + k, stopShort: 0.1 });
   solverChild(n, id, `w${n}`, `child-${n}`, `c${n}`, 1990, y, [0.4, 0.6, 0.2]);
 }
@@ -299,10 +300,10 @@ channel("cache-patch", "buffer", ["live", "l"], ["cache", "l"], { label: "patch"
 channel("cache-read", "buffer", ["cache", "l"], ["page", "l"], { label: "read", offset: 24 });
 
 channel("spawn-job", "spawn", ["server", "r"], ["job", "l"], { lane: 0.5 });
-// The cancel and skip handlers run on the event loop and set the job's two flags (JobManager.cancel, .skip).
+// The cancel and skip handlers run on the event loop: one sets the job's cancel flag, the other writes the time of the press (JobManager.cancel, .skip).
 // Not drawn: Stop of a tag group (JobManager.stop_group) calls cancel on the endpoint pool, under one hold of the lock.
 channel("cancel-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "cancel flag", lane: 0.35, labelAt: 0.4, labelDy: -5 });
-channel("skip-flag", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip flag", lane: 0.4, labelAt: 0.6, labelDy: 5 });
+channel("skip-time", "flag", ["event-loop", "r"], ["job-main", "l"], { label: "skip time", lane: 0.4, labelAt: 0.6, labelDy: 5 });
 // Drawn for the usual case. The reader also ends a job whose events it cannot record (_reader) and one that hangs after
 // its final event (_end_hanging_worker), and _start ends one whose reader could not start. A Stop whose timer cannot start ends the job on the event loop (JobManager.cancel).
 channel("terminate", "flag", ["stop-timer", "r"], ["job", "l"], { label: "terminate", lane: 0.2 });
@@ -434,14 +435,14 @@ function nameOf(c: Channel): string {
   return c.id.replace(/-(job|\d+)$/, "").replace(/-/g, " ");
 }
 
-const KIND_RANK: ChannelKind[] = ["pipe", "queue", "buffer", "flag", "counter", "file", "db", "lock", "http", "websocket", "watch", "spawn"];
+const KIND_RANK: ChannelKind[] = ["pipe", "queue", "buffer", "flag", "file", "db", "lock", "http", "websocket", "watch", "spawn"];
 
 /**
  * The channels between the parts shown. A channel whose end is a hidden row ends
  * on that row's card instead; one that would then run from a card to itself is
  * left out (it was inside the card). Moved channels that now join the same two
  * parts become one line that names them all. Channels whose two ends are both
- * still shown (spawn, the cancel and skip flags) keep their own lines.
+ * still shown (spawn, the cancel flag and the skip time) keep their own lines.
  */
 export function visibleChannels(parts: Part[]): Channel[] {
   const shown = new Set(parts.map((p) => p.id));

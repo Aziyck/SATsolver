@@ -62,26 +62,26 @@ export const SCENARIOS: Scenario[] = [
         lock: { holder: "endpoint-pool" },
       },
       {
-        what: "To start the job, the server makes the job's folder, its event queue (an operating-system pipe) and its two flags, cancel and skip. The job is now running.",
+        what: "To start the job, the server makes the job's folder, its event queue (an operating-system pipe), its cancel flag and its skip time (a shared number). The job is now running.",
         where: ["sat_web/manager.py:JobManager._start"],
         why: {
-          text: "Each job gets a queue of its own, not one shared by all jobs. So the events of two jobs never mix, and each job event reader reads exactly one pipe. Each flag is one bit that can only say stop, so the flags need no lock.",
+          text: "Each job gets a queue of its own, not one shared by all jobs. So the events of two jobs never mix, and each job event reader reads exactly one pipe. The flag is one bit and the skip time one number that only the server writes, so they need no lock.",
           link: "docs/guide/how-it-works.md#every-process-and-its-threads",
         },
-        spawn: ["event-queue", "cancel-flag", "skip-flag", "write-files"],
+        spawn: ["event-queue", "cancel-flag", "skip-time", "write-files"],
         light: ["lock", "job-folder"],
         lock: { holder: "endpoint-pool" },
         badge: { on: "lock", text: "J1: running" },
       },
       {
-        what: "Next the server starts the Job process: a fresh Python interpreter that runs the job. It is a process and not a thread, even for a tiny solve. The two flags reach it as start arguments.",
+        what: "Next the server starts the Job process: a fresh Python interpreter that runs the job. It is a process and not a thread, even for a tiny solve. The flag and the skip time reach it as start arguments.",
         where: ["sat_web/manager.py:JobManager._start", "sat_core/jobs.py:run_job"],
         why: {
           text: "Processes, not threads: the solvers are pure Python, so the GIL would let only one thread compute at a time. A process can also be ended when a solver ignores Stop, and a crash fails one job, not the whole server.",
           link: "docs/guide/how-it-works.md#jobs",
         },
         spawn: ["spawn-job", "job", "job-main"],
-        light: ["spawn-job", "job", "cancel-flag", "skip-flag"],
+        light: ["spawn-job", "job", "cancel-flag", "skip-time"],
         lock: { holder: "endpoint-pool" },
       },
       {
@@ -110,9 +110,9 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-watchdog", "watch-job"],
       },
       {
-        what: "The main thread turns the two flags into one stop token, then starts the job, which reports by adding events to the event queue. From here on, no code reads a flag itself: it asks the token whether to stop.",
+        what: "The main thread turns the flag and the skip time into one stop token, then starts the job, which reports by adding events to the event queue. From here on, no code reads them itself: it asks the token whether to stop.",
         where: ["sat_core/jobs.py:run_job", "sat_core/runtime.py:RunToken", "sat_core/jobs.py:execute_job"],
-        light: ["job-main", "cancel-flag", "skip-flag"],
+        light: ["job-main", "cancel-flag", "skip-time"],
       },
       {
         what: "The job first reports the machine and the software. Adding an event only puts it in a buffer. The event queue feeder, a thread started by the first event, pickles it into the pipe, so the job never waits for the server.",
@@ -186,7 +186,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "The Job process is gone with its threads. The reader reads the pipe to its end and finishes the job: it saves the final status and the end of the log, and sends the job once more. Then a waiting job, if any, takes the free slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time"],
         light: ["reader", "lock-reader", "db-save", "event-loop", "websocket"],
         fill: { "event-queue": 0 },
         move: [{ on: "websocket", item: "job: done" }],
@@ -242,9 +242,9 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "threadpool", item: "validate" }],
       },
       {
-        what: "As in solve steps 4 to 8, a pool thread saves the job, adds it to the Job list under the lock and finds a slot. It makes the folder, event queue and flags, then starts the process and reader. A tagged benchmark waits until no other tagged one runs.",
+        what: "As in solve steps 4 to 8, a pool thread saves the job, adds it to the Job list under the lock and finds a slot. It makes the folder, event queue and shared values, then starts the process and reader. A tagged benchmark waits while another tagged one runs.",
         where: ["sat_web/manager.py:JobManager.submit", "sat_web/manager.py:JobManager._schedule", "sat_web/manager.py:JobManager._start"],
-        spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "lock-reader"],
+        spawn: ["event-queue", "cancel-flag", "skip-time", "spawn-job", "job", "job-main", "reader", "lock-reader"],
         light: ["lock", "lock-pool", "db-pool", "db", "spawn-job", "job"],
         move: [{ on: "db-pool", item: "insert" }],
         lock: { holder: "endpoint-pool" },
@@ -355,7 +355,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "The process is gone with its threads. The reader empties the pipe and finishes the job: status done, progress set to the total, the log's tail saved, and the job sent to the pages once more. Then the server checks whether a waiting job can take the slot.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time"],
         light: ["reader", "lock-reader", "lock", "db-save", "db", "event-loop", "websocket"],
         fill: { "event-queue": 0 },
         move: [{ on: "websocket", item: "job: done" }],
@@ -390,7 +390,7 @@ export const SCENARIOS: Scenario[] = [
     title: "Stop, and the force stop",
     parts: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "stop-timer", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog"],
     layout: { browser: [0, 0], server: [420, 0], db: [420, 330], job: [920, 0] },
-    start: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-reader", "db-save", "spawn-job", "watch-job", "put", "event-queue", "cancel-flag", "skip-flag"],
+    start: ["browser", "page", "live", "cache", "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "http", "websocket", "cache-patch", "cache-read", "lock-loop", "lock-reader", "db-save", "spawn-job", "watch-job", "put", "event-queue", "cancel-flag", "skip-time"],
     steps: [
       {
         what: "Benchmark J1 is running (scenario 2): its main thread is in the middle of a run, and rows are arriving. The user presses Stop on the results page. The page sends a cancel request for job 1 to the server over HTTP.",
@@ -445,7 +445,7 @@ export const SCENARIOS: Scenario[] = [
           text: "After a Stop the Stop decides the status, not the events: a cancelling job whose process ends is cancelled even when no final event arrived (a cancelled worker often ends without one), and done only when a done event came first because the work was already finished. The force stop below depends on this rule.",
           link: "docs/guide/how-it-works.md#statuses",
         },
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time"],
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
         fill: { "event-queue": 0 },
         move: [{ on: "db-save", item: "update" }],
@@ -470,7 +470,7 @@ export const SCENARIOS: Scenario[] = [
         what: "The same Stop on a job that does not answer. Benchmark J2 is running, and its main thread is busy encoding a very large formula. Nothing in an encoder reads the cancel flag, so this job will not notice a Stop.",
         where: ["sat_core/benchmark.py:run_case"],
         fade: ["stop-timer", "lock-timer"],
-        spawn: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader", "lock-reader"],
+        spawn: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time", "event-queue", "reader", "lock-reader"],
         light: ["job-main"],
         badge: { on: "lock", text: "J2: running" },
       },
@@ -514,7 +514,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "Gone with its threads, the job process leaves no cancelled event: what sat in the feeder's buffer may never reach the pipe. The job event reader reads the pipe to its end. With no final event, cancelling plus process exited still gives cancelled, not failed. Applied rows stay.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize", "sat_web/lifecycle.py:next_status"],
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time"],
         light: ["reader", "lock-reader", "lock", "db-save", "db"],
         fill: { "event-queue": 0 },
         move: [{ on: "db-save", item: "update" }],
@@ -552,13 +552,13 @@ export const SCENARIOS: Scenario[] = [
     start: ["server", "event-loop", "endpoint-pool", "threadpool"],
     steps: [
       {
-        what: "The user picks PyPy in the solve form. The server accepts it because it found PyPy once, when it started. As in \"A solve on CPython\", it makes the event queue and flags and starts the job process and its event reader. The job process starts its own watchdog.",
+        what: "The user picks PyPy in the solve form. The server accepts it because it found PyPy once, when it started. As in \"A solve on CPython\", it makes the event queue and shared values and starts the job process and its event reader. The job process starts its own watchdog.",
         where: ["sat_web/api.py:validate_job", "sat_web/manager.py:JobManager._start", "sat_core/jobs.py:run_job"],
         why: {
           text: "The choice belongs to the request, not to the server: the server's setting only says where PyPy is. A browser must not name a program to start, since a server with no login would then run anything. So the browser says \"pypy\", and the server finds the program itself, once, at start-up. The whole job runs on one interpreter, never half and half.",
           link: "docs/adr/0007-each-job-chooses-its-interpreter.md",
         },
-        spawn: ["event-queue", "cancel-flag", "skip-flag", "spawn-job", "job", "job-main", "reader", "job-watchdog", "watch-job"],
+        spawn: ["event-queue", "cancel-flag", "skip-time", "spawn-job", "job", "job-main", "reader", "job-watchdog", "watch-job"],
         light: ["event-loop", "endpoint-pool", "threadpool", "spawn-job", "job"],
       },
       {
@@ -659,7 +659,7 @@ export const SCENARIOS: Scenario[] = [
       {
         what: "The job process ends with its threads, and the event reader finishes the job. The Solver child was gone long before. With PyPy there is one child per run, started and ended inside that run.",
         where: ["sat_web/manager.py:JobManager._reader", "sat_web/manager.py:JobManager._finalize"],
-        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-flag", "event-queue", "reader"],
+        fade: ["job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "put", "watch-job", "cancel-flag", "skip-time", "event-queue", "reader"],
         light: ["event-loop"],
       },
     ],
@@ -683,7 +683,7 @@ export const SCENARIOS: Scenario[] = [
     title: "A parallel benchmark with Skip",
     parts: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog"],
     layout: { server: [0, 0], job: [480, 0], "worker-1": [1080, 0], "worker-2": [1080, 200] },
-    start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
+    start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-time", "put"],
     steps: [
       {
         what: "A benchmark of 6 cases with 2 solvers each, run 2 cases at a time, is starting on CPython. The job process is up (scenario 2). The benchmark adds the plan event (12 runs). With 2 workers and several cases, the job's main thread becomes a coordinator that solves nothing.",
@@ -697,7 +697,7 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "event-queue", item: "plan" }],
       },
       {
-        what: "The benchmark makes two objects shared with the workers: a cancel event and a skip counter (a shared number). It also starts the Stop and Skip relay thread. Every 0.1 s the relay reads the job's token, as the main thread does, and copies Stop and Skip into them.",
+        what: "The benchmark makes a cancel event to share with the workers. It also starts the Stop relay thread. Every 0.1 s the relay reads the job's token and copies a Stop into the event. Skip needs no relay: the workers get the job's skip time itself.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken"],
         clock: "0.1 s: relay check",
         spawn: ["job-mirror", "token"],
@@ -705,7 +705,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "event-queue": 0 },
       },
       {
-        what: "As the first cases are submitted, the pool starts its worker processes (never more than there are cases, here 2): fresh interpreters, like the job process. Each worker rebuilds the plan from the request, keeps the cancel event and skip counter, and starts a parent watchdog. Workers are reused.",
+        what: "As the first cases are submitted, the pool starts its worker processes (never more than there are cases, here 2): fresh interpreters, like the job process. Each worker rebuilds the plan from the request, keeps the cancel event and the skip time, and starts a parent watchdog. Workers are reused.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
           text: "Starting a process is expensive, so the pool is made once and handed one case after another. They are processes and not threads for the same reason as the job: the solvers are pure Python, and the GIL would let only one thread compute.",
@@ -716,7 +716,7 @@ export const SCENARIOS: Scenario[] = [
           "job-pool", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog",
           "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
           "tasks-1", "tasks-2", "results-1", "results-2",
-          "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
+          "cancel-event-1", "cancel-event-2", "skip-time-1", "skip-time-2",
         ],
         light: ["job-pool", "spawn-worker-1", "spawn-worker-2", "worker-1", "worker-2", "w1-watchdog", "w2-watchdog"],
       },
@@ -735,8 +735,8 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "In each worker, the main thread checks the case's label, then encodes the case and its formula features once and runs each solver on it, as the sequential loop does. The case's token reads the shared cancel event and remembers the skip counter's value at the start of the case.",
-        where: ["sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case", "sat_core/parallel.py:CaseToken"],
+        what: "In each worker, the main thread checks the case's label, then encodes the case and its formula features once and runs each solver on it, as the sequential loop does. The case's token reads the shared cancel event and the skip time, and notes when the case started.",
+        where: ["sat_core/parallel.py:_solve_case", "sat_core/benchmark.py:run_case", "sat_core/runtime.py:RunToken.for_case"],
         light: ["w1-main", "w2-main"],
         fill: { "tasks-1": 0.25, "tasks-2": 0.25 },
       },
@@ -763,24 +763,23 @@ export const SCENARIOS: Scenario[] = [
         move: [{ on: "tasks-2", item: "case 5" }],
       },
       {
-        what: "The user presses Skip case, and the event loop sets the skip flag. Within 0.1 s the relay sees it, adds 1 to the skip counter and clears the flag, so it counts once. Only the counter carries Skip to the workers; both see it move.",
-        where: ["sat_web/api.py:skip_case", "sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/runtime.py:RunToken.clear_skip"],
+        what: "The user presses Skip case, and the event loop writes the time of the press into the skip time. This is one number in shared memory, which the job handed to its workers. So both workers see the new time at once, with no relay.",
+        where: ["sat_web/api.py:skip_case", "sat_web/manager.py:JobManager.skip", "sat_core/runtime.py:RunToken.skip_requested"],
         why: {
-          text: "A worker remembers the counter's value when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. So Skip affects exactly the cases running when it is pressed, never later ones.",
+          text: "Each case notes the time when it starts. Only a case that started before the press is skipped, so Skip affects the cases running at the press and never later ones, however late a worker looks. Nothing has to reset the time, as a flag would need. All processes read the same clock of the machine.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
-        clock: "0.1 s: relay check",
-        light: ["event-loop", "skip-flag", "job-mirror", "token", "skip-counter-1", "skip-counter-2"],
+        light: ["event-loop", "skip-time", "skip-time-1", "skip-time-2"],
         fill: { "event-queue": 0 },
         move: [
-          { on: "skip-flag", item: "set" },
-          { on: "skip-counter-1", item: "+1" },
-          { on: "skip-counter-2", item: "+1" },
+          { on: "skip-time", item: "time" },
+          { on: "skip-time-1", item: "time" },
+          { on: "skip-time-2", item: "time" },
         ],
       },
       {
-        what: "Case 1 runs on worker 1 and case 3 on worker 2. Each token sees the counter changed, so its run ends skipped at the next check and the case's other solvers are skipped without running. Each token then remembers the new value, so cases 4 and 5 run normally.",
-        where: ["sat_core/parallel.py:CaseToken", "sat_core/benchmark.py:run_case"],
+        what: "Case 1 runs on worker 1 and case 3 on worker 2. Both started before the press, so each run ends skipped at its next check, and the case's other solvers are skipped without running. Cases 4 and 5 start after the press, so they run normally.",
+        where: ["sat_core/runtime.py:RunToken.skip_requested", "sat_core/benchmark.py:run_case"],
         light: ["w1-main", "w2-main"],
         badge: { on: "w1-main", text: "SKIPPED" },
       },
@@ -824,9 +823,9 @@ export const SCENARIOS: Scenario[] = [
         what: "When the pool is closed, the workers end. The relay is stopped and waited for, up to 1 s. The job adds one cancelled event, and the job process ends. The job event reader finalizes it as in scenario 3: cancelling plus process exited is cancelled.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/jobs.py:execute_job", "sat_web/manager.py:JobManager._finalize"],
         fade: [
-          "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
+          "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-time", "event-queue",
           "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog", "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
-          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
+          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-time-1", "skip-time-2",
         ],
         light: ["reader", "event-loop"],
       },
@@ -837,8 +836,8 @@ export const SCENARIOS: Scenario[] = [
         a: "Building the cases from the request always gives the same result, so every process builds the same cases and case 17 means the same thing everywhere. A formula can be tens of MB, more costly to send than to build again, and building it in the workers spreads the encoding too. A worker checks the case's label against its own plan and fails loudly if they differ.",
       },
       {
-        q: "How does Skip reach the workers, and why a counter and not a flag?",
-        a: "The server sets the job's skip flag; the relay sees it within 0.1 s, adds 1 to the shared skip counter and clears the flag. A worker remembers the counter when it starts a case, and a changed counter means skip. A flag would need a reset: too early and a running case misses it, too late and the next cases are skipped too. With a counter, Skip hits exactly the cases running at that moment.",
+        q: "How does Skip reach the workers, and why a time and not a flag?",
+        a: "The server writes the time of the press into a number that the job and its workers share. A case is skipped when it started before that time. A flag does not say when the user pressed, so a worker that looks late would skip the case it runs by then. A flag also needs a reset: too early and a running case misses it, too late and the next cases are skipped too.",
       },
       {
         q: "How does Stop reach the pool workers?",
@@ -857,7 +856,7 @@ export const SCENARIOS: Scenario[] = [
       "child-1", "c1-main", "c1-lifeline", "child-2", "c2-main", "c2-lifeline",
     ],
     layout: { server: [0, 0], job: [450, 0], "worker-1": [1010, 0], "worker-2": [1010, 340], "child-1": [1490, 0], "child-2": [1490, 340] },
-    start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-flag", "put"],
+    start: ["server", "event-loop", "reader", "job", "job-main", "job-feeder", "job-watchdog", "spawn-job", "watch-job", "event-queue", "cancel-flag", "skip-time", "put"],
     steps: [
       {
         what: "A benchmark of 6 cases with 2 solvers each, run by 2 workers. Each run goes to a solver child, for one of two reasons: the job runs on PyPy, or Measure memory is on. The picture shows four levels of processes: server, job process, pool workers and solver children.",
@@ -869,7 +868,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main"],
       },
       {
-        what: "The job process makes the cancel event and skip counter, starts the Stop and Skip relay and creates the pool. Its two workers inherit the setting that sends runs to a child, set before they start. Only two workers are drawn: with N workers there are N, and so on.",
+        what: "The job process makes the cancel event, starts the Stop relay and creates the pool, which gets the job's skip time. Its two workers inherit the setting that sends runs to a child, set before they start. Only two are drawn: with N workers there are N, and so on.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:_init_worker", "sat_core/parallel.py:exit_when_parent_dies"],
         why: {
           text: "The child setting belongs to the whole job: the job process sets it in itself before any run, and its pool workers inherit it. One benchmark never mixes interpreters, or runs in a child with runs in place, so its times compare the algorithms.",
@@ -879,7 +878,7 @@ export const SCENARIOS: Scenario[] = [
         spawn: [
           "job-mirror", "token", "job-pool", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog",
           "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
-          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
+          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-time-1", "skip-time-2",
         ],
         light: ["job-mirror", "job-pool", "worker-1", "worker-2"],
       },
@@ -947,27 +946,27 @@ export const SCENARIOS: Scenario[] = [
         ],
       },
       {
-        what: "The user presses Skip case. The server sets the skip flag. Within 0.1 s the Stop and Skip relay adds 1 to the skip counter, which both workers see. Each worker checks its token every 0.05 s, sees the skip, kills its child, and the run ends SKIPPED.",
-        where: ["sat_web/manager.py:JobManager.skip", "sat_core/parallel.py:run_cases_in_pool", "sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:_stop_reason"],
+        what: "The user presses Skip case. The server writes the time of the press into the skip time, a number that both workers share. Each worker checks its token every 0.05 s, sees that its case started before the press, kills its child, and the run ends SKIPPED.",
+        where: ["sat_web/manager.py:JobManager.skip", "sat_core/runtime.py:RunToken.skip_requested", "sat_core/solver_process.py:run_in_child", "sat_core/solver_process.py:_stop_reason"],
         why: {
-          text: "A worker remembers the counter when it starts a case, and a changed counter means skip this case. A counter needs no reset, which a flag would: reset too early and a running case misses it, too late and the next cases are skipped as well. The solver child cannot see the token, so its parent watches it and kills the child.",
+          text: "Each case notes the time when it starts, and only a case that started before the press is skipped. So a worker that looks late does not skip a later case, and nothing has to reset the time, as a flag would need. The solver child cannot see the token, so its parent watches it and kills the child.",
           link: "docs/guide/how-it-works.md#parallel-benchmark-runs",
         },
-        clock: "0.1 s: relay check",
+        clock: "0.05 s: lines poll",
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
         ],
-        light: ["event-loop", "skip-flag", "job-mirror", "token", "skip-counter-1", "skip-counter-2", "w1-main", "w2-main"],
+        light: ["event-loop", "skip-time", "skip-time-1", "skip-time-2", "w1-main", "w2-main"],
         move: [
-          { on: "skip-flag", item: "set" },
-          { on: "skip-counter-1", item: "+1" },
-          { on: "skip-counter-2", item: "+1" },
+          { on: "skip-time", item: "time" },
+          { on: "skip-time-1", item: "time" },
+          { on: "skip-time-2", item: "time" },
         ],
         badge: { on: "w1-main", text: "SKIPPED" },
       },
       {
-        what: "The skipped cases 1 and 3 come back as SKIPPED rows and go up as events. Cases 4 and 5 start now, counting from the counter's new value, so they run normally, each in a new child.",
+        what: "The skipped cases 1 and 3 come back as SKIPPED rows and go up as events. Cases 4 and 5 start after the press, so they run normally, each in a new child.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/benchmark.py:run_case"],
         spawn: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
@@ -1002,7 +1001,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         what: "In each worker the token reads the cancel event. At its next check, within 0.05 s, the worker kills its child and closes its stdin, and the run ends CANCELLED. The worker stops its case, and queued cases that have not started are cancelled and never run.",
-        where: ["sat_core/parallel.py:CaseToken", "sat_core/solver_process.py:run_in_child", "sat_core/benchmark.py:run_case"],
+        where: ["sat_core/runtime.py:RunToken", "sat_core/solver_process.py:run_in_child", "sat_core/benchmark.py:run_case"],
         fade: [
           "child-1", "c1-main", "c1-lifeline", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "w1-writer", "w1-reader-out", "w1-reader-err", "lines-1", "stderr-tail-1",
           "child-2", "c2-main", "c2-lifeline", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "w2-writer", "w2-reader-out", "w2-reader-err", "lines-2", "stderr-tail-2",
@@ -1015,9 +1014,9 @@ export const SCENARIOS: Scenario[] = [
         what: "The pool shuts down and the workers and the relay end. The job process reports cancelled and ends. The job event reader then finishes the job as in \"Stop, and the force stop\": cancelling plus process exited is cancelled.",
         where: ["sat_core/parallel.py:run_cases_in_pool", "sat_core/jobs.py:execute_job", "sat_web/manager.py:JobManager._finalize"],
         fade: [
-          "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-flag", "event-queue",
+          "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool", "spawn-job", "watch-job", "put", "token", "cancel-flag", "skip-time", "event-queue",
           "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main", "w2-watchdog", "spawn-worker-1", "spawn-worker-2", "watch-worker-1", "watch-worker-2",
-          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-counter-1", "skip-counter-2",
+          "tasks-1", "tasks-2", "results-1", "results-2", "cancel-event-1", "cancel-event-2", "skip-time-1", "skip-time-2",
         ],
         light: ["reader", "event-loop"],
       },
@@ -1033,7 +1032,7 @@ export const SCENARIOS: Scenario[] = [
       },
       {
         q: "How does Skip reach a solver child inside a pool worker?",
-        a: "The server sets the job's skip flag. The Stop and Skip relay turns it into +1 on the shared skip counter. The worker's token sees the counter differ from the value it remembered, and the worker checks that token every 0.05 s and kills the child. The child never sees the token: its parent does the watching. A skipped run has no memory numbers, because its child was killed before it could report.",
+        a: "The server writes the time of the press into the skip time, a number that the workers share. The worker checks its token every 0.05 s. The token says skip when the case started before that time, and the worker kills the child. The child never sees the token: its parent does the watching. A skipped run has no memory numbers, because its child was killed before it could report.",
       },
     ],
   },
@@ -1050,10 +1049,10 @@ export const SCENARIOS: Scenario[] = [
       "server", "event-loop", "reader", "lock", "db", "job", "job-main", "job-feeder", "job-watchdog", "job-mirror", "job-pool",
       "worker-1", "w1-main", "w1-watchdog", "w1-writer", "w1-reader-out", "w1-reader-err", "child-1", "c1-main", "c1-lifeline",
       "worker-2", "w2-main", "w2-watchdog", "w2-writer", "w2-reader-out", "w2-reader-err", "child-2", "c2-main", "c2-lifeline",
-      "spawn-job", "event-queue", "watch-job", "lock-loop", "lock-reader", "db-save", "cancel-flag", "skip-flag", "put", "token",
-      "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-counter-1", "watch-worker-1", "spawn-child-1",
+      "spawn-job", "event-queue", "watch-job", "lock-loop", "lock-reader", "db-save", "cancel-flag", "skip-time", "put", "token",
+      "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-time-1", "watch-worker-1", "spawn-child-1",
       "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1", "lines-1", "stderr-tail-1",
-      "spawn-worker-2", "tasks-2", "results-2", "cancel-event-2", "skip-counter-2", "watch-worker-2", "spawn-child-2",
+      "spawn-worker-2", "tasks-2", "results-2", "cancel-event-2", "skip-time-2", "watch-worker-2", "spawn-child-2",
       "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2", "lines-2", "stderr-tail-2",
     ],
     steps: [

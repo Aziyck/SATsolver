@@ -88,7 +88,8 @@ Leave the field out when no case holds. When you add clauses, copy
   `sweepable=True`. Do not use a `bool`: in a benchmark, the user cannot
   select both of its values.
 - Start each text with the title of the problem. A benchmark with several
-  problems shows one text per field, that of the first problem.
+  problems shows one text per field: that of the first problem, or of the
+  first problem that always shows the field when others hide it (`show_if`).
 - Say in the text of each value what it adds and how many clauses. The Solve
   page shows the text of the selected value. Say in `help` what `on` adds,
   because the benchmark builder shows `help`.
@@ -103,7 +104,10 @@ Leave the field out when no case holds. When you add clauses, copy
   `symmetry_breaking`, also add small instances to `SYMMETRY_CASES`, and to
   `COPIES_OF_AN_ANSWER` a function that lists the copies of an answer. The
   tests then check that each answer with `on` is also an answer with `off`, and
-  that each answer with `off` is a copy of one that is kept. Graph Coloring
+  that each answer with `off` is a copy of one that is kept. When the decoder
+  hides the difference between two copies, add a function to
+  `ANSWERS_WITH_COPIES` that lists the answers with it (Independent Set and
+  Clique do so, because their decoder sorts the nodes). Graph Coloring
   (`problems/graph_coloring.py`) is the example. N-Queens and Hamiltonian Path
   are shorter ones.
 

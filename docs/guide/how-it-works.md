@@ -289,6 +289,11 @@ of examples, `tests/fixtures/show_if_cases.json`
 (`tests/test_show_if_agreement.py`, `frontend/src/lib/visibility.test.ts`).
 Both sides must find the same visible fields.
 
+A benchmark of several graph problems has one form field per name
+(`unionFields` in `frontend/src/lib/benchmark.ts`). When one problem always
+shows the field and another has a condition on it, the form always shows it.
+The server still applies the condition to each problem on its own.
+
 The two sides agree only for direct conditions. They would show a field
 differently if it depends on a field that has a condition of its own. So
 `check_field_order` refuses such a field when its problem or solver is

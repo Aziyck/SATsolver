@@ -76,6 +76,13 @@ N-Queens and Hamiltonian Path have the field **Symmetry breaking** too
 ([N-Queens](../algorithms/encodings.md#symmetry-breaking-of-n-queens),
 [Hamiltonian Path](../algorithms/encodings.md#symmetry-breaking-of-hamiltonian-path)).
 
+Independent Set and Clique have it with the set encoding *Slots*
+([what it adds](../algorithms/encodings.md#symmetry-breaking-of-the-slots)).
+*Counter* has no slots to order. So *Slots* and *Counter* with *Off* and *On*
+give three cases, and the CSV cell of the *Counter* case is empty. When Graph
+Coloring or Hamiltonian Path is in the same benchmark, the form always shows
+the field, because these two use it with every set encoding.
+
 The points below about the CNF and the CSV hold for these fields too.
 
 - Each encoding is a different CNF, with its own CNF hash and its own CNF
@@ -106,7 +113,10 @@ The points below about the CNF and the CSV hold for these fields too.
 - **Reproducible cases.** Every generated case has a seed. A grid whose seed
   is left blank uses the benchmark seed. So **Open in Solve** on any row
   rebuilds exactly the instance that was measured, and rerunning the
-  benchmark gives the same cases again.
+  benchmark gives the same cases again. One exception: when a later version
+  gives a problem a field that the graph suite already sets for another
+  problem, a rerun uses the value for both. An old suite of Graph Coloring and
+  Independent Set with **Symmetry breaking** *On* is an example.
 - **Repeats run the same instance.** Every repeat of a case has the same
   formula and the same `cnf_sha256`. Only the solver seed changes. For more
   instances, use a wider seed range in the grid (`1..20`), not more repeats.
@@ -630,7 +640,8 @@ owner chose (`instances`, `dictionary`, `cnf`; `runs.csv` and `manifest.json`
 are always in) and the fingerprint of the snapshot.
 
 - **CNF files.** With `cnf` chosen, the writer rebuilds each case from its
-  benchmark's request, as "Download CNF" does, and hashes the rebuilt formula.
+  benchmark's request, or for a graph problem from the parameters of its row,
+  as "Download CNF" does, and hashes the rebuilt formula.
   When the hash equals the `cnf_sha256` of every row of the case, it adds
   `cnf/<cnf_sha256>.cnf`. The file holds the canonical DIMACS text of
   [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md), so
@@ -641,7 +652,7 @@ are always in) and the fingerprint of the snapshot.
   `false` in `runs.csv` (`true` for the others), and the manifest lists the
   case with the stored hashes, the rebuilt hash and the error, if any. The
   export goes on. A request that no longer parses fails all the cases of its
-  benchmark in the same way. A case with a row made under the old repeat rule
+  benchmark in the same way, except those of graph problems. A case with a row made under the old repeat rule
   (a repeat above 1 and no `solver_seed` key,
   [ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)) is also a mismatch.
   The writer does not rebuild it. Without `cnf` chosen nothing is rebuilt:
@@ -843,7 +854,8 @@ gets a fresh seed on every call. With `validate=False` it skips each case's
 problem check (for DIMACS, parsing the formula) but keeps the same order; the
 row view uses that, with each stored formula file standing in by name, and
 then reads and builds only the row's own case (`_rebuild_case` in
-`sat_web/api.py`). A row made under the old repeat rule is refused before that
+`sat_web/api.py`). The row of a graph problem does not need the request:
+`case_from_row` in `sat_core/benchmark.py` makes its case from its parameters. A row made under the old repeat rule is refused before that
 ([ADR 0019](../adr/0019-a-repeat-keeps-its-instance.md)).
 
 ## Checklist for report-quality experiments

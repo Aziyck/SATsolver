@@ -213,27 +213,27 @@ Sudoku [sudoku]
 
 N-Queens [n_queens]
   Place n queens on an n x n board so that no two attack each other.
-  Fields: size, amo_encoding
+  Fields: size, amo_encoding, symmetry_breaking
 
 Graph Coloring [graph_coloring]
   Color every node with one of k colors so that adjacent nodes differ.
   Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
-  colors
+  colors, symmetry_breaking
 
 Hamiltonian Path [hamiltonian_path]
   Find a path that visits every node exactly once.
   Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
-  amo_encoding
+  amo_encoding, symmetry_breaking
 
 Independent Set [independent_set]
   Choose k nodes with no edge between any two of them.
   Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
-  target, set_encoding
+  target, set_encoding, symmetry_breaking
 
 Clique [clique]
   Choose k nodes that are all connected to each other.
   Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
-  target, set_encoding
+  target, set_encoding, symmetry_breaking
 
 Random 3-SAT [random_3sat]
   Does an assignment satisfy every generated three-literal clause? The
@@ -369,6 +369,14 @@ Set encoding [set_encoding] | Independent Set, Clique
     incompatible choices.
     Counter [counter]  Use a membership variable per vertex, a cardinality counter
     and incompatibility clauses.
+
+Symmetry breaking [symmetry_breaking] | N-Queens, Graph Coloring, Hamiltonian
+Path, Independent Set, Clique
+  On adds clauses that remove copies of a solution and keep at least one of each:
+  a mirrored board, swapped colors, a path read backwards, or the nodes of the
+  k slots in another order.
+  Default off | sweepable
+  Independent Set and Clique: used only when set_encoding is slots.
 
 Variables n [variables] | Random 3-SAT
   Number of Boolean variables available to the formula generator.

@@ -27,6 +27,8 @@ SWEEPS = [
     ("hamiltonian_path", "amo_encoding", "pairwise, sequential", GRAPH),
     ("independent_set", "set_encoding", "slots, counter", SET_K2),
     ("clique", "set_encoding", "slots, counter", SET_K2),
+    ("independent_set", "symmetry_breaking", "off, on", SET_K2),
+    ("clique", "symmetry_breaking", "off, on", SET_K2),
     ("graph_coloring", "symmetry_breaking", "off, on", {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1}),
     ("graph_coloring", "node_colors", "exactly_one, at_least_one", {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1}),
 ]
@@ -62,6 +64,17 @@ class EncodingSweepTests(unittest.TestCase):
                 self.assertEqual([row.status for row in rows], [STATUS_SAT] * len(values))
                 exported = csv_rows(rows)
                 self.assertEqual([line[field] for line in exported], values)
+
+    def test_symmetry_breaking_is_swept_only_for_the_slots(self):
+        for problem in ("independent_set", "clique"):
+            with self.subTest(problem=problem):
+                plan = parse_request(request(problem, {**SET_K2, "set_encoding": "slots, counter", "symmetry_breaking": "off, on"}))
+                self.assertEqual(
+                    [(case.params["set_encoding"], case.params["symmetry_breaking"]) for case in plan.cases],
+                    [("slots", "off"), ("slots", "on"), ("counter", "off")],
+                )
+                # The counter has no slots to order, so its cell is empty.
+                self.assertEqual([line["symmetry_breaking"] for line in csv_rows(run_benchmark(plan))], ["off", "on", ""])
 
     def test_a_row_without_the_field_gives_an_empty_cell(self):
         plan = parse_request(request("hamiltonian_path", {**GRAPH, "amo_encoding": "sequential"}))

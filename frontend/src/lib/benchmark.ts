@@ -41,7 +41,10 @@ export function unionFields(catalog: Catalog, problems: string[]): Field[] {
   for (const key of problems) {
     const spec = catalog.problems.find((problem) => problem.key === key);
     for (const field of spec?.fields ?? []) {
-      if (!seen.has(field.name)) seen.set(field.name, field);
+      const known = seen.get(field.name);
+      // A field that one problem always shows stays shown, with its text: else that problem could not use it. The server hides it from the others.
+      // shortcut: two different conditions keep the first, join them when two problems need that.
+      if (!known || (Object.keys(known.show_if).length && !Object.keys(field.show_if).length)) seen.set(field.name, field);
     }
   }
   return [...seen.values()];

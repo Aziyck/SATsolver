@@ -21,6 +21,7 @@ a field of the problem:
 | Sudoku, N-Queens | `implied_clauses` (implied clauses of [Sudoku](#implied-clauses-of-sudoku) and [N-Queens](#implied-clauses-of-n-queens)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
 | Graph Coloring, N-Queens, Hamiltonian Path | `symmetry_breaking` (symmetry breaking of [Graph Coloring](#symmetry-breaking-of-graph-coloring), [N-Queens](#symmetry-breaking-of-n-queens) and [Hamiltonian Path](#symmetry-breaking-of-hamiltonian-path)) | `off` (default), `on` |
+| Independent Set, Clique, only with `set_encoding` = `slots` | `symmetry_breaking` ([symmetry breaking of the slots](#symmetry-breaking-of-the-slots)) | `off` (default), `on` |
 | Graph Coloring | `node_colors` ([colors per node](#graph-coloring)) | `exactly_one` (default), `at_least_one` |
 | Random 3-SAT, DIMACS input | none | one fixed encoding |
 
@@ -423,6 +424,21 @@ Size: n + H variables, with H = n k - k(k-1)/2; 4H - 2k + 1 + |E| clauses.
 The slots repeat each edge k^2 times and each node k times; the counter
 writes each once. The answer reads only the node variables.
 
+### Symmetry breaking of the slots
+
+The k slots can hold the same nodes in any order, so with `slots` each set
+is k! solutions. With `symmetry_breaking` = `on`, slot s holds a smaller node
+number than slot s+1. The clauses are `not x(s, u) or not x(s+1, v)` for each
+slot s below k and each pair of nodes with u > v.
+
+- **Size:** (k-1) n(n-1)/2 more clauses of 2 literals, and no new variable.
+  This is 44,550 for 100 nodes and k = 10.
+- **Order:** they come after all the other clauses.
+- **Why it is correct:** any set of k nodes can be sorted, and only the sorted
+  order stays. So exactly one of the k! solutions of each set is left.
+- **With `counter`:** each set is one solution already. The field is hidden
+  there and reads as `off`.
+
 ## Clique
 
 `problems/clique.py`: are there k nodes that are all pairwise adjacent?
@@ -431,7 +447,9 @@ two choices. A request without it reads as `slots`.
 
 **`slots`** (the default): the slots of Independent Set, with the edge rule
 reversed. For every pair of **non-adjacent** nodes (u, v) and every pair of
-distinct slots (s, t): `not x(s,u) or not x(t,v)`.
+distinct slots (s, t): `not x(s,u) or not x(t,v)`. The field
+`symmetry_breaking` adds the same clauses as for Independent Set
+([symmetry breaking of the slots](#symmetry-breaking-of-the-slots)).
 
 Size: n k variables; k + k C(n,2) + n C(k,2) + |non-edges| k(k-1) clauses.
 

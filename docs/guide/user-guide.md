@@ -105,6 +105,13 @@ text under each field. A few special inputs:
   names *Counter* as `set=counter`. See
   encodings for [Independent Set](../algorithms/encodings.md#independent-set)
   and [Clique](../algorithms/encodings.md#clique).
+- **Symmetry breaking** (Independent Set, Clique): the k slots can hold the same
+  nodes in any order, and each order is another solution. *On* keeps only the
+  rising order of the node numbers. It adds (k-1) n(n-1)/2 clauses, so 44,550
+  for 100 nodes and k = 10. The page shows the field only with the set encoding
+  *Slots*, because *Counter* has no such copies. *Off* is the default. A
+  benchmark can sweep it, and a case label names *On* as `symmetry=on`. See
+  [encodings](../algorithms/encodings.md#symmetry-breaking-of-the-slots).
 - **DIMACS / CNF**: paste the text or press **Open .cnf file**. Parse errors
   name the line. A formula or file name with a broken character (half of a
   two-part Unicode character) is refused too. Files exported by WizSAT

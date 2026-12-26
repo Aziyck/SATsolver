@@ -327,6 +327,25 @@ def parse_cases(raw: dict[str, Any], validate: bool = True) -> list[BenchmarkCas
     return _expand_cases(raw, validate=validate).cases
 
 
+def case_from_row(row: dict[str, Any]) -> BenchmarkCase | None:
+    """
+    The case of a stored row of a graph problem, from the row's own parameters; None for another problem.
+
+    The row's case_index does not hold for a graph suite: a field that one problem gains later can already
+    be swept for another one, and the saved request then makes other cases. A field that the row does not
+    name gets its default. The rows of other problems can shorten a value (a pasted formula), but those
+    problems run alone, so their case_index holds.
+    """
+
+    spec = get_problem(row["problem"])
+    if not spec.graph_based:
+        return None
+    params = dict(row["params"])
+    # Set after the parse, which refuses the negative seed that an old job can have.
+    seed = {"seed": params.pop("seed")} if "seed" in params else {}
+    return BenchmarkCase(row["case_index"], spec.key, {**spec.expand(params, False)[0], **seed}, row["repeat"], 0, row["case_label"])
+
+
 def _expand_cases(raw: dict[str, Any], solver_count: int = 1, validate: bool = True) -> _Expansion:
     if not isinstance(raw, dict):
         raise ParamError({"_": "the benchmark request must be an object"})

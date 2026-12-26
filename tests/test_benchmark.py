@@ -13,6 +13,8 @@ from unittest import mock
 
 from sat_core.benchmark import (
     DPLL_FALLBACK_RULE,
+    case_from_row,
+    display_params,
     limits_for,
     parse_cases,
     parse_request,
@@ -190,6 +192,26 @@ class ParseCasesTests(unittest.TestCase):
         saved = parse_request(raw).normalized
 
         self.assertEqual(parse_cases(saved), parse_request(raw).cases)
+
+    def test_a_graph_row_gives_its_own_case(self):
+        segments = [
+            {"graph_mode": "gnp", "nodes": "6, 7", "probability": "0.1..0.3:0.1", "seed": "", "symmetry_breaking": "on, off", "set_encoding": "slots, counter"},
+            {"graph_mode": "gnd", "nodes": 6, "average_degree": 2, "seed": 3},
+            {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3"},
+        ]
+        problems = ["graph_coloring", "independent_set", "clique", "hamiltonian_path"]
+        for seed in (7, -5):  # a job stored before the check can have a negative benchmark seed
+            for case in parse_cases(request(problems=problems, segments=segments, repeats=2, seed=seed), validate=False):
+                spec = get_problem(case.problem)
+                row = json.loads(json.dumps({"case_index": case.index, "problem": case.problem, "params": display_params(case.params, spec), "repeat": case.repeat, "case_label": case.label}))
+                with self.subTest(row=row):
+                    rebuilt = case_from_row(row)
+                    self.assertEqual((rebuilt.problem, rebuilt.repeat, rebuilt.label), (case.problem, case.repeat, case.label))
+                    self.assertEqual(spec.build(rebuilt.params).clauses, spec.build(case.params).clauses)
+
+    def test_a_row_of_another_problem_does_not_hold_its_case(self):
+        # Two pasted formulas without a name look the same in their rows.
+        self.assertIsNone(case_from_row({"case_index": 0, "problem": "dimacs", "params": {"cnf": "14 chars"}, "repeat": 1, "case_label": ""}))
 
     def test_cases_listed_without_validation_keep_their_order(self):
         # The row view lists cases unchecked so it parses only one formula (#260); row indexes rely on the order.

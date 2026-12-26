@@ -1,7 +1,7 @@
 WizSAT | The benchmark guide
 ============================
 From a first four-run experiment to an analysis you can reproduce
-Edition for WizSAT main at d28a0f0 | 11 December 2026
+Edition for WizSAT main at 683f683 | 26 December 2026
 
 Start with section 01 for a four-run walkthrough. For a specific setting or
 measurement, search this file for its screen label or its API/CSV key.
@@ -111,6 +111,10 @@ problems into a graph suite. Shared graph parameters and seeds give the suite
 matching graphs. Each problem still has its own encoding, case and solver
 outcomes.
 
+Tag. The optional tag puts the benchmark in a group. The benchmarks of one tag
+share one interpreter. At most one benchmark with a tag runs at a time, whatever
+its tag. A tag is one line of 1 to 60 characters, and capital letters count.
+
 Grids and sweeps. A sweep assigns several values to one field. The builder
 combines the values of all active fields within a grid. In numeric fields use 10,
 20, 30 for a list, 1..10 for whole-number steps, or 0.1..0.5:0.1 for a custom
@@ -209,16 +213,16 @@ described once for all problems that use it.
 
 Sudoku [sudoku]
   Fill the grid so every row, column and box holds each value exactly once.
-  Fields: source, size, grid, givens, seed, amo_encoding
+  Fields: source, size, grid, givens, seed, amo_encoding, implied_clauses
 
 N-Queens [n_queens]
   Place n queens on an n x n board so that no two attack each other.
-  Fields: size, amo_encoding, symmetry_breaking
+  Fields: size, amo_encoding, implied_clauses, symmetry_breaking
 
 Graph Coloring [graph_coloring]
   Color every node with one of k colors so that adjacent nodes differ.
   Fields: graph_mode, nodes, edges, probability, edge_count, average_degree, seed,
-  colors, symmetry_breaking
+  colors, symmetry_breaking, node_colors
 
 Hamiltonian Path [hamiltonian_path]
   Find a path that visits every node exactly once.
@@ -258,6 +262,12 @@ Path, or set_encoding on Clique or Independent Set. Keep the problem instance
 fixed, then inspect clauses, variables, formula hashes, solve status, time and
 memory together. A smaller CNF can take longer to solve. For set encodings, Clique
 forbids incompatible non-edges and Independent Set forbids edges.
+
+Three more fields change the clauses of the same problem: implied_clauses,
+symmetry_breaking and node_colors. Every value gives the same SAT or UNSAT answer,
+and none adds a variable. Sweep a field with both values to see whether it helps a
+solver. Symmetry breaking leaves fewer solutions, so local search can become
+slower. The fields work together and with every at-most-one encoding.
 
 For a DIMACS workload, each file is an input. In "p cnf 3 2", 3 is the declared
 number of variables and 2 the declared number of clauses. In "1 -2 0", the clause
@@ -307,6 +317,13 @@ At-most-one encoding [amo_encoding] | Sudoku, N-Queens, Hamiltonian Path
     sqrt(n) to 4 sqrt(n) helper variables, under 3n clauses per group.
     Binary [binary]  Helper bits spell the index of the true literal: ceil(log2 n)
     helper variables, n ceil(log2 n) clauses per group.
+
+Implied clauses [implied_clauses] | Sudoku, N-Queens
+  On adds clauses that the other clauses already force. The solutions stay the
+  same. Sudoku: each digit appears at least once in every row, column and box,
+  3n^2 more clauses (243 for 9x9). N-Queens: every column has a queen, n more
+  clauses.
+  Default off | sweepable
 
 Board size n [size] | N-Queens
   The number of rows and columns on the board.
@@ -377,6 +394,14 @@ Path, Independent Set, Clique
   k slots in another order.
   Default off | sweepable
   Independent Set and Clique: used only when set_encoding is slots.
+
+Colors per node [node_colors] | Graph Coloring
+  Whether the clauses forbid a second color on a node. The answer uses the lowest
+  color of each node, so the same colorings are possible.
+  Default exactly_one | sweepable
+    Exactly one [exactly_one]  k(k-1)/2 clauses per node forbid a second color.
+    At least one [at_least_one]  Leaves these clauses out. The graph draws a node
+    with several colors as a pie.
 
 Variables n [variables] | Random 3-SAT
   Number of Boolean variables available to the formula generator.
@@ -532,6 +557,11 @@ planned for processed cases. A saved job can use a preset title after its settin
 have been edited. Every preset below uses benchmark seed 1 and a 30-second global
 deadline. The line with the counts gives the repeats of each preset.
 
+To run several presets as they are, tick them on the Benchmarks page and press Run
+selected. The dialog asks for the tag of the group. A click on a preset label,
+such as encodings, ticks every preset with that label. Start nothing else while
+times count: another job disturbs them.
+
 Random 3-SAT A: Planted SAT [3sat_planted]
   350 cases | 1,400 runs | CDCL, DPLL, WalkSAT, ProbSAT | 1 repeat
   Use this to compare model-finding on guaranteed satisfiable instances. Verify
@@ -608,7 +638,8 @@ Sudoku sizes [sudoku_sizes]
   Grid 1: source = generated | size = 4, 9, 16 | givens = 30, 50 | seed = 1..3
   Rules: cap DPLL at 10 s when variables >= 200
 
-The eight encoding presets make four comparisons of encodings. Each comparison
+The fourteen encoding presets make seven comparisons: four of encodings, two of
+implied clauses, and one of symmetry breaking and colors per node. Each comparison
 has a preset for the complete solvers and a preset for local search.
 The local-search presets use 5 repeats, each with a new solver seed. Local search
 cannot prove UNSAT, so read its UNKNOWN runs as unresolved.
@@ -671,6 +702,57 @@ Encodings, Clique and Independent Set: WalkSAT and ProbSAT, 5 repeats
   7 | seed = 1..5 | set_encoding = slots, counter
   Rules: cap DPLL at 10 s when variables >= 200
 
+Encodings, N-Queens implied clauses: CDCL and DPLL
+[encodings_queens_implied_complete]
+  20 cases | 40 runs | CDCL, DPLL | 1 repeat
+  Compare implied clauses off and on with two encodings. Every board has a
+  solution.
+  Grid 1: size = 16, 24, 32, 48, 64 | amo_encoding = pairwise, sequential |
+  implied_clauses = off, on
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, N-Queens implied clauses: WalkSAT and ProbSAT, 5 repeats
+[encodings_queens_implied_local]
+  80 cases | 160 runs | WalkSAT, ProbSAT | 5 repeats
+  The boards are smaller than in the complete preset.
+  Grid 1: size = 12, 16, 20, 24 | amo_encoding = pairwise, sequential |
+  implied_clauses = off, on
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Sudoku implied clauses: CDCL and DPLL
+[encodings_sudoku_implied_complete]
+  120 cases | 240 runs | CDCL, DPLL | 1 repeat
+  Compare implied clauses off and on at three shares of givens.
+  Grid 1: source = generated | size = 9, 16 | givens = 30, 40, 50 | seed = 1..5 |
+  amo_encoding = pairwise, sequential | implied_clauses = off, on
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Sudoku implied clauses: WalkSAT and ProbSAT, 5 repeats
+[encodings_sudoku_implied_local]
+  600 cases | 1,200 runs | WalkSAT, ProbSAT | 5 repeats
+  The instances are those of the complete preset.
+  Grid 1: source = generated | size = 9, 16 | givens = 30, 40, 50 | seed = 1..5 |
+  amo_encoding = pairwise, sequential | implied_clauses = off, on
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Graph Coloring: CDCL and DPLL [encodings_coloring_complete]
+  240 cases | 480 runs | CDCL, DPLL | 1 repeat
+  Compare symmetry breaking and colors per node near the point where the graphs
+  stop being colorable. Answers are SAT and UNSAT.
+  Grid 1: graph_mode = gnd | nodes = 200, 300 | average_degree = 4.3, 4.6, 4.9 |
+  colors = 3 | symmetry_breaking = off, on | node_colors = exactly_one,
+  at_least_one | seed = 1..5
+  Grid 2: graph_mode = gnd | nodes = 40, 60 | average_degree = 11, 12, 13 |
+  colors = 5 | symmetry_breaking = off, on | node_colors = exactly_one,
+  at_least_one | seed = 1..5
+  Rules: cap DPLL at 10 s when variables >= 200
+
+Encodings, Graph Coloring: WalkSAT and ProbSAT, 5 repeats
+[encodings_coloring_local]
+  1,200 cases | 2,400 runs | WalkSAT, ProbSAT | 5 repeats
+  The instances and both grids are those of the complete preset.
+  Rules: cap DPLL at 10 s when variables >= 200
+
 07  Monitor a job and inspect a problem-specific answer
 ======================================================
 The server saves the request and queues the job. A worker encodes each case,
@@ -678,11 +760,17 @@ computes its CNF features and runs the solver entries. Results stream to the
 browser as rows. You can change pages or close the tab while the local server
 continues running. Reopen the job from Benchmarks > Your benchmarks or from Jobs.
 
-Queued means waiting for a job slot. Running means work has started. Cancelling
-means a stop is in progress. Done means the benchmark finished processing. Failed
-means the job itself encountered an error. Cancelled means it was stopped.
-Interrupted means a formerly active job was interrupted, for example by server
-shutdown. Read individual statuses in Runs even when the job is Done.
+Your benchmarks has one section for each tag. Stop all ends the whole group. Rerun
+unfinished runs its failed, cancelled and interrupted benchmarks again. Export
+opens the results of the first done benchmark with the other done ones added for
+comparison, so one export covers the group.
+
+Queued means waiting for a job slot, or, for a benchmark with a tag, for another
+tagged one to end. Running means work has started. Cancelling means a stop is in
+progress. Done means the benchmark finished processing. Failed means the job
+itself encountered an error. Cancelled means it was stopped. Interrupted means a
+formerly active job was interrupted, for example by server shutdown. Read
+individual statuses in Runs even when the job is Done.
 
 Skip case preserves completed rows and skips the current and remaining entries of
 the affected case. With several workers it affects the cases active at that
@@ -1195,14 +1283,19 @@ Save and reopen a benchmark
   2. Open Benchmarks and click Import manifest. Choose that JSON file or the
      manifest.json extracted from an extended export. You can also use
      input/examples/manifest_minimal.json to try a file with multiple entries.
-  3. Review the list. Dropped settings names keys this WizSAT does not know.
-     Their defaults apply. A blocked entry explains the invalid value or
-     unknown problem or solver. You can still open other valid entries.
+  3. Review the list. Dropped settings names keys and choices this WizSAT does not
+     know. Their defaults apply. It also names two values this computer cannot
+     use: workers above its CPU cores become the number of cores, and
+     interpreter=pypy becomes Python when PyPy is missing. A blocked entry
+     explains the invalid value or unknown problem or solver. You can still open
+     other valid entries.
   4. Click Open in builder. Review the settings and the Imported from note.
      An omitted timeout takes the catalog default. An explicit JSON null
      or a blank timeout string leaves the time limit unset. Adjust settings as needed.
   5. Click Start benchmark to create the job. Saving and importing both leave
      the job list alone. The new job measures a fresh run of the configuration.
+     To start several entries as they are, tick them in the list and press Run
+     selected instead.
 
 The import list stays available when you return from the builder. Reload the
 page or choose another file to replace it. Reset the form and loading a preset
@@ -1378,13 +1471,13 @@ running from the project folder.
     --data-binary @input/examples/manifest_minimal.json
 
 The endpoint checks the format and returns one entry per benchmark. Inspect
-dropped for removed keys and blocked for a reason the entry cannot open.
-For an entry with blocked set to null, use the cleaned request in
-POST /api/benchmarks/preview. Submit a benchmark job through POST /api/jobs
-when ready. Keep the request.imported_from field the server added to show
-the source on the results page. Validation alone starts no job.
-A bad manifest or unsupported format returns HTTP 422. Section 11 covers the
-equivalent steps in the browser.
+dropped for removed keys and blocked for a reason the entry cannot open. For an
+entry with blocked set to null, use the cleaned request in
+POST /api/benchmarks/plan, under the key request. Submit a benchmark job through
+POST /api/jobs when ready. Keep the request.imported_from field the server added to
+show the source on the results page. Validation alone starts no job. A bad
+manifest or unsupported format returns HTTP 422. Section 11 covers the equivalent
+steps in the browser.
 
 14  Troubleshoot an unexpected result
 =====================================
@@ -1397,10 +1490,11 @@ bounds, active choices, graph vertex IDs and DIMACS line numbers. For Mixed or
 Forced UNSAT 3-SAT, allow enough clauses for the forced core. An HTTP 422
 identifies invalid input.
 
-Nothing is moving. A queued job needs a free job slot. A running job can still be
-encoding or computing features before its first row. Read Log and the progress
-message. A sequential benchmark with a long first run can have zero completed rows
-for some time.
+Nothing is moving. A queued job needs a free job slot, and a benchmark with a tag
+also waits until no other tagged one runs. A running job can still be encoding or
+computing features before its first row. Read Log and the progress message. A
+sequential benchmark with a long first run can have zero completed rows for some
+time.
 
 The same settings yield a different answer or time. Check generator seeds, solver
 seeds, repeats, interpreter, options, commit, parallel workers and caps. Multiple
@@ -1432,7 +1526,7 @@ its error and check the parameter names, choices and ranges in /api/catalog.
 Review dropped keys before running a configuration from an older revision.
 
 Where to verify details for this edition
-  Repository revision: https://github.com/Aziyck/SATsolver/tree/d28a0f0
+  Repository revision: https://github.com/Aziyck/SATsolver/tree/683f683
   User guide: docs/guide/user-guide.md, especially Benchmarks and Jobs
   Benchmark guide: docs/guide/benchmarking.md
   API formats and errors: docs/guide/api.md

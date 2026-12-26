@@ -78,3 +78,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0027](0027-the-server-alone-opens-the-database.md) | The server alone opens the database while it runs: SQLite's exclusive locking mode refuses every other program |
 | [0028](0028-one-item-skill-the-owner-switches-the-model.md) | One item skill, `/do-item`, with no model pin; its gate asks the owner to switch the session's model |
 | [0029](0029-the-skills-are-for-claude-code-only.md) | The skills are for Claude Code only; the Codex copies are removed |
+| [0030](0030-a-clause-option-shares-its-field-name.md) | An option that adds or leaves out clauses is a field of its problem, and problems share its name when the values answer the same question |

@@ -1,12 +1,13 @@
 # Plan: implied and symmetry-breaking clauses
 
 - **Written:** 2026-12-25
+- **Status:** done (2026-12-26; ISC-1 to ISC-10)
 - **Related:** idea #388 (this is its Part B),
-  [encodings](done/encodings.md) (the plan that this one extends),
-  [ADR 0014](../adr/0014-an-encoding-is-an-option-of-its-problem.md)
+  [encodings](encodings.md) (the plan that this one extends),
+  [ADR 0014](../../adr/0014-an-encoding-is-an-option-of-its-problem.md)
   (an encoding is an option of its problem),
-  [Encodings](../algorithms/encodings.md),
-  [Benchmarking](../guide/benchmarking.md)
+  [Encodings](../../algorithms/encodings.md),
+  [Benchmarking](../../guide/benchmarking.md)
 - **Issues:** #828
 
 ## Problem statement
@@ -211,7 +212,7 @@ repeats), with a 30 s limit and the DPLL cap.
 | Graph Coloring | `symmetry_breaking` off, on x `node_colors` exactly_one, at_least_one | G(n,d) with k = 3 and k = 5, with degrees near the point where such graphs stop being k-colorable, so that SAT and UNSAT both occur |
 
 A pilot run picks the sizes, by the rule in
-[Benchmarking](../guide/benchmarking.md#encoding-presets-fourteen-presets-preset-label-encodings):
+[Benchmarking](../../guide/benchmarking.md#encoding-presets-fourteen-presets-preset-label-encodings):
 the slowest solver reaches the limit on some cases but not on all. The
 colors can be swapped in 6 ways for k = 3 and in 120 ways for k = 5, so k = 5
 gives symmetry breaking more to remove.
@@ -295,7 +296,7 @@ exactly the clauses of `implied_clauses`.
 | Two symmetry rules on one problem can be correct alone and wrong together | a false UNSAT | no problem in this plan has two. A later one needs its own proof and its own test | no |
 | Sudoku with many solutions hides the effect | the preset shows no difference | use 16x16 and several givens percentages, and say it in the guide | no |
 | Symmetry breaking can make local search slower, because fewer solutions are left | WalkSAT and ProbSAT get worse | an expected result, not a defect. The local presets show it | no |
-| Runs with `off` and `on` get other derived solver seeds, because the field is a case parameter ([ADR 0023](../adr/0023-only-changed-parameters-count-in-a-derived-seed.md)) | single local-search runs are not comparable one to one | the same as for `amo_encoding` today: compare over the 5 repeats | no |
+| Runs with `off` and `on` get other derived solver seeds, because the field is a case parameter ([ADR 0023](../../adr/0023-only-changed-parameters-count-in-a-derived-seed.md)) | single local-search runs are not comparable one to one | the same as for `amo_encoding` today: compare over the 5 repeats | no |
 | A benchmark with several problems shows only the first problem's explanation of a shared field | the text describes another problem | each text names its problem. The Solve page is always right | no |
 | The first field sets the pattern (choices, explanation, label, tests) for the others | each later task copies a mistake in it | the task that adds `implied_clauses` is rated hard, and the other fields are blocked by it | no |
 | An optional task stays open for long | the plan's closing task waits for it | the owner closes it as "not planned" or moves it to an idea | no |

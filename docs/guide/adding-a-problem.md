@@ -73,6 +73,8 @@ them as a field, so that a benchmark can compare both values:
   coloring with two colors swapped. The clauses must keep at least one copy of
   each solution. Write down why they do: a wrong rule gives a false UNSAT,
   which the app cannot always detect.
+  Two rules on one problem can be correct alone and wrong together, so a
+  second rule needs a proof and a test of both.
 
 - A field that leaves clauses out: the encoder writes clauses that the answer
   does not need, such as "at most one color per node" in Graph Coloring

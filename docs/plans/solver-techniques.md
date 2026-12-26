@@ -50,7 +50,10 @@ compares our solvers with MiniSat and CaDiCaL.
    message. The other runs go on.
 6. The script runs one solver at a time.
 7. Each run of a WizSAT solver happens on CPython and on PyPy. Both run in the
-   solver child, so both are measured in the same way.
+   solver child, so both are measured in the same way. The peak memory of each
+   run is recorded too, also for a reference solver: it runs in a process of
+   its own, which reads its peak with `peak_memory_mb()` (`sat_core/memory.py`)
+   before and after the solving.
 8. A SAT answer is checked against the original formula, also after the formula
    was simplified. An answer that is wrong, or that differs from the known
    status, is named in the output, and the script ends with an error.
@@ -83,20 +86,23 @@ compares our solvers with MiniSat and CaDiCaL.
 16. The table shows for each cell: solved out of all, the median time, PAR-2,
     and the median conflicts (flips for local search). A timeout counts as
     twice the limit in PAR-2. A count that is unknown is empty, never zero.
-17. The time to simplify has its own table and is never added to a solving
+17. Memory has its own table: the peak of the process, and how much of it the
+    solver added to the formula and the interpreter. A run that was ended at
+    the limit without a number is empty, never zero.
+18. The time to simplify has its own table and is never added to a solving
     time.
-18. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
+19. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
     other cells show "-".
-19. Each finished run of the full run is measured three times, and the table
+20. Each finished run of the full run is measured three times, and the table
     uses the median. A local search run gets another solver seed each time. A
     timeout is not measured again.
-20. **The full run waits for the preprocessor plan.** It runs once, with a
+21. **The full run waits for the preprocessor plan.** It runs once, with a
     third version of each formula: simplified by WizSAT. Its task is blocked by
     #388 until that plan has a parent issue, and then by that parent issue.
 
 *Docs*
 
-21. A new page `docs/guide/solver-comparison.md` holds:
+22. A new page `docs/guide/solver-comparison.md` holds:
     - the result tables, with the machine, the interpreters, the limit and the
       commit;
     - what each number means, for a reader who does not know SAT solvers;
@@ -104,9 +110,9 @@ compares our solvers with MiniSat and CaDiCaL.
       numbers, and why it is left out;
     - the credits: CaDiCaL, MiniSat and PySAT are not ours, with their authors,
       licences and versions, and a link to SATLIB.
-22. `docs/algorithms/cdcl.md` explains each new option with a small example,
+23. `docs/algorithms/cdcl.md` explains each new option with a small example,
     and `docs/guide/user-guide.md` lists it with its default.
-23. The checklist of `docs/guide/benchmarking.md` no longer says to report only
+24. The checklist of `docs/guide/benchmarking.md` no longer says to report only
     CPython. It says to measure on both, and to name the interpreter of each
     number.
 

@@ -547,8 +547,9 @@ What each of the three does:
   its work was already finished ([Statuses](#statuses)).
 - **Skip case** (benchmarks) sets the skip flag. The run in progress ends
   `SKIPPED`. The remaining solver entries of the case do not run, and the
-  benchmark records them as `SKIPPED`. Before the next case, the benchmark
-  clears the flag (`clear_skip`). In a parallel benchmark, the pool sees
+  benchmark records them as `SKIPPED`. After every case, the benchmark
+  clears the flag (`clear_skip`), so a Skip that comes too late for its case
+  has no effect on the next one. In a parallel benchmark, the pool sees
   Skip through a counter instead of a flag
   ([Parallel benchmark runs](#parallel-benchmark-runs)).
 - **A timeout** is not a flag. It is a deadline that the token calculates

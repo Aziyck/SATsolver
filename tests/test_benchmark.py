@@ -376,6 +376,32 @@ class RunTests(unittest.TestCase):
 
         self.assertEqual([row.status for row in rows], ["SKIPPED", "SKIPPED", "SAT", "SAT"])
 
+    def test_a_skip_never_reaches_the_next_case(self):
+        # #849: a Skip after the last run of a case, or before a failed encoding, skipped the whole next case.
+        def rows_with_skip(pressed, broken=False):
+            """The status of each run, with Skip pressed at the first event for which `pressed` is true."""
+            token, waiting = RunToken(), [True]
+
+            def on_event(event):
+                if waiting and pressed(event):
+                    waiting.clear()
+                    token.skip()
+
+            plan = parse_request(request(segments=[{"size": "4..6"}], solvers=["cdcl", "dpll"]))
+            if broken:
+                plan.cases[0].params["size"] = "x"  # bypasses validation, as a broken case would
+            rows = run_benchmark(plan, on_event, token)
+            self.assertEqual(waiting, [], "Skip was never pressed")
+            return [row.status for row in rows]
+
+        for name, pressed, broken, first_case in (
+            ("first run", lambda event: event.type == EVENT_ROW and event.current == 1, False, ["SAT", "SKIPPED"]),
+            ("last run", lambda event: event.type == EVENT_ROW and event.current == 2, False, ["SAT", "SAT"]),
+            ("failed encoding", lambda event: event.type == EVENT_LOG and event.message.startswith("[1/3]"), True, ["ERROR", "ERROR"]),
+        ):
+            with self.subTest(name):
+                self.assertEqual(rows_with_skip(pressed, broken), first_case + ["SAT"] * 4)
+
     def test_cancel_stops_before_the_next_run(self):
         token = RunToken()
         token.cancel()

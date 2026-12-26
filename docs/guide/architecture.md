@@ -429,7 +429,7 @@ stateDiagram-v2
     [*] --> queued: submit
     queued --> running: a slot is free, and no other tagged benchmark runs if this one has a tag
     queued --> cancelled: Stop before it started
-    queued --> failed: no job folder, queue or flags
+    queued --> failed: no job folder, queue, cancel flag or skip time
     running --> cancelling: Stop
     running --> done: done event, process exited
     running --> failed: error event, an event could not be recorded, or the process died or could not start

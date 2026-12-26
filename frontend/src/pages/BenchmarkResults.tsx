@@ -199,7 +199,7 @@ export default function BenchmarkResults() {
         <Group gap="xs">
           {active ? (
             <>
-              <Tooltip label="Mark every case that runs now as SKIPPED and continue">
+              <Tooltip label="Skip the unfinished runs of every case that runs now, and continue">
                 <Button variant="default" leftSection={<IconPlayerSkipForward size={16} />} onClick={() => actions.skip.mutate(job.id)}>
                   Skip case
                 </Button>

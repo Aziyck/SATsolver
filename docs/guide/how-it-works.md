@@ -859,9 +859,9 @@ To add a status or an arrow, change the table, the diagram and
   was not saved. The database still has an unsaved job as active, also after
   a crash. So the next start of the server shows it as `interrupted`. A Stop
   on a queued job ends it the same way.
-- `queued -> failed`: the manager could not make the job folder, the queue
-  or the flags, so the job never ran. It is logged and saved as a failed
-  start.
+- `queued -> failed`: the manager could not make the job folder, the
+  queue, the cancel flag or the skip time, so the job never ran. It is logged
+  and saved as a failed start.
 - The error event's message becomes the job's `error` and a log line.
   `error_text` (`sat_core/jobs.py`) names a file by its file name, not by its
   path, because clients on the network read it. The manager writes the

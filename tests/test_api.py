@@ -814,7 +814,9 @@ class JobTests(ApiTestCase):
 
         class NotedLock:
             def __enter__(self):
-                taken.append(time.perf_counter())
+                # The event loop takes the lock every 0.2 s too, for flush_summaries: not a wait of the request.
+                if sys._getframe(1).f_code.co_name != "flush_summaries":
+                    taken.append(time.perf_counter())
                 lock.acquire()
 
             def __exit__(self, *_):

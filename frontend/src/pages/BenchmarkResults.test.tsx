@@ -306,7 +306,7 @@ describe("the Skip case button", () => {
       queryClient.setQueryData(["job", 1], (job: JobDetail) => ({ ...job, status: "running" }));
     });
     fireEvent.mouseEnter(await screen.findByRole("button", { name: "Skip case" }));
-    expect((await screen.findByRole("tooltip")).textContent).toBe("Mark every case that runs now as SKIPPED and continue");
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Skip the unfinished runs of every case that runs now, and continue");
   });
 });
 

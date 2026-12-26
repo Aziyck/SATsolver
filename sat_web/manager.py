@@ -1077,7 +1077,7 @@ class JobManager:
 
         self.closing = True
         with self.lock:
-            # The flags first: on a slow disk, each save below can take a while.
+            # The cancel flags first: on a slow disk, each save below can take a while.
             running = [job for job in self.jobs.values() if job.process is not None]
             for job in running:
                 if job.cancel_event is not None:

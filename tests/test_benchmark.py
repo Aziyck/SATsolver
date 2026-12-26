@@ -1,6 +1,7 @@
 import csv
 import dataclasses
 import io
+import itertools
 import json
 import os
 import sys
@@ -310,12 +311,22 @@ class PresetTests(unittest.TestCase):
     def test_encoding_presets_compare_every_encoding_with_every_solver(self):
         keys = [
             f"encodings_{name}_{kind}"
-            for name in ("queens", "sudoku", "hamiltonian", "graphs")
+            for name in ("queens", "sudoku", "hamiltonian", "graphs", "queens_implied", "sudoku_implied", "coloring")
             for kind in ("complete", "local")
         ]
         amo = ["pairwise", "sequential", "commander", "product", "binary"]
+        implied = {"implied_clauses": ["off", "on"], "amo_encoding": ["pairwise", "sequential"]}
+        compared = {
+            "queens": {"amo_encoding": amo},
+            "sudoku": {"amo_encoding": amo},
+            "hamiltonian": {"amo_encoding": amo},
+            "graphs": {"set_encoding": ["slots", "counter"]},
+            "queens_implied": implied,
+            "sudoku_implied": implied,
+            "coloring": {"symmetry_breaking": ["off", "on"], "node_colors": ["exactly_one", "at_least_one"]},
+        }
         # Cases of each preset: the sizes of docs/guide/benchmarking.md.
-        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600]))
+        COUNTS = dict(zip(keys, [20, 100, 50, 250, 100, 500, 120, 600, 16, 80, 120, 600, 240, 1200]))
         for key in keys:
             with self.subTest(preset=key):
                 preset = get_preset(key)
@@ -331,11 +342,12 @@ class PresetTests(unittest.TestCase):
                 self.assertEqual(request["seed"], 1)  # the solver seeds of the runs derive from it
                 self.assertIn(DPLL_FALLBACK_RULE, request["rules"])
                 plan = parse_request(request)
-                field = "set_encoding" if "graphs" in key else "amo_encoding"
-                want = ["slots", "counter"] if field == "set_encoding" else amo
+                fields = compared[key.removeprefix("encodings_").rsplit("_", 1)[0]]
                 for segment in range(len(request["segments"])):
                     cases = [c for c in plan.cases if c.segment == segment]
-                    self.assertEqual({c.params[field] for c in cases}, set(want))
+                    self.assertEqual(
+                        {tuple(c.params[f] for f in fields) for c in cases}, set(itertools.product(*fields.values()))
+                    )
                     if "seed" in cases[0].params:
                         self.assertEqual({c.params["seed"] for c in cases}, set(range(1, 6)))
                 self.assertEqual(preset.to_dict()["cases"], COUNTS[key])

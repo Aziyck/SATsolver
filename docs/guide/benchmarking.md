@@ -45,15 +45,18 @@ Some problems offer a choice of encoding: **At-most-one encoding**
 (`amo_encoding`) for Sudoku, N-Queens and Hamiltonian Path, and **Set
 encoding** (`set_encoding`) for Independent Set and Clique. Both fields are sweepable
 like any other parameter. Select *Pairwise* and *Sequential* to get one case per
-encoding, with the other values the same. Every choice has the same
-solutions, so the cases differ only in their CNF.
+encoding, with the other values the same. Every choice of these two fields has
+the same solutions, so the cases differ only in their CNF. The three fields
+below add or leave out clauses. **Symmetry breaking** also removes solutions,
+and **Colors per node** at *At least one* allows more of them.
 
 Sudoku and N-Queens also have the field **Implied clauses** (`implied_clauses`). Select both
 *Off* and *On* to compare the formula with and without them
 (what they add to [Sudoku](../algorithms/encodings.md#implied-clauses-of-sudoku)
 and to [N-Queens](../algorithms/encodings.md#implied-clauses-of-n-queens)). In a
 request to the API, write `"implied_clauses": "off, on"`. Implied clauses add no
-variable, so a limit rule treats both values the same.
+variable, so a limit rule treats both values the same. A generated Sudoku puzzle
+can have many solutions, which can hide the effect of the implied clauses.
 
 Graph Coloring has the field **Colors per node** (`node_colors`). Select both
 *Exactly one* and *At least one* to compare them
@@ -337,13 +340,13 @@ preset shows what the option does to an answer. It does not measure speed.
 Generated puzzles of size 4, 9 and 16 with 30% and 50% givens, seeds 1..3,
 CDCL against DPLL.
 
-### Encoding presets (eight presets, preset label `encodings`)
+### Encoding presets (fourteen presets, preset label `encodings`)
 
 These presets compare the encodings of one problem with each solver on the
-same instances (thesis research question RQ2). Each problem has two presets:
+same instances (thesis research question RQ2). Each comparison has two presets:
 CDCL and DPLL, which run once (a second run gives a deterministic solver
 nothing new), and WalkSAT and ProbSAT, which run 5 repeats (local search needs
-several seeds). The complete presets use 1 repeat. All eight use a 30 s limit
+several seeds). The complete presets use 1 repeat. All fourteen use a 30 s limit
 and the DPLL cap of the other presets.
 
 | Preset | Problem and encoding field | Sizes | Cases | Runs |
@@ -356,13 +359,21 @@ and the DPLL cap of the other presets.
 | `encodings_hamiltonian_local` | Hamiltonian Path, `amo_encoding` | the same | 500 | 1,000 |
 | `encodings_graphs_complete` | Clique and Independent Set, `set_encoding` (`slots`, `counter`) | G(n,p), n = 20, 30, 40, p = 0.5, k = 5, 7, seeds 1..5 | 120 | 240 |
 | `encodings_graphs_local` | Clique and Independent Set, `set_encoding` | the same | 600 | 1,200 |
+| `encodings_queens_implied_complete` | N-Queens, `implied_clauses` x `amo_encoding` | n = 16, 24, 32, 48 | 16 | 32 |
+| `encodings_queens_implied_local` | N-Queens, `implied_clauses` x `amo_encoding` | n = 12, 16, 20, 24 | 80 | 160 |
+| `encodings_sudoku_implied_complete` | Sudoku, `implied_clauses` x `amo_encoding` | generated 9x9 and 16x16, 30%, 40% and 50% givens, seeds 1..5 | 120 | 240 |
+| `encodings_sudoku_implied_local` | Sudoku, `implied_clauses` x `amo_encoding` | the same | 600 | 1,200 |
+| `encodings_coloring_complete` | Graph Coloring, `symmetry_breaking` x `node_colors` | G(n,d), seeds 1..5: k = 3 with n = 200, 300 and d = 4.3, 4.6, 4.9; k = 5 with n = 40, 60 and d = 11, 12, 13 | 240 | 480 |
+| `encodings_coloring_local` | Graph Coloring, `symmetry_breaking` x `node_colors` | the same | 1,200 | 2,400 |
 
 The five `amo_encoding` choices are `pairwise`, `sequential`, `commander`,
-`product` and `binary`. Clique and Independent Set run on exactly the same
+`product` and `binary`. The presets of the implied clauses compare `pairwise` and
+`sequential` only. Clique and Independent Set run on exactly the same
 graphs, as in the graph suite.
 
-- N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Clique and
-  Independent Set on random graphs give SAT and UNSAT cases. Local search can
+- N-Queens and generated Sudoku are always SAT. Hamiltonian Path, Graph
+  Coloring, Clique and Independent Set on random graphs give SAT and UNSAT
+  cases. Local search can
   never finish an UNSAT case: it ends with UNKNOWN. Report the two apart.
 - In the local-search presets, each repeat of a case runs the same instance
   with a new solver seed. The benchmark seed fixes these seeds, so every run
@@ -407,6 +418,24 @@ ran at the same time on a 4-core machine, so the times are only a rough guide.
 
 The thesis runs of these presets wait for #139 and #140, which change the
 times measured through the PyPy child. The presets themselves do not change.
+
+A second pilot chose the sizes of the implied-clause and Graph Coloring
+presets. It ran on PyPy (Python 3.10) with one worker, one pilot at a time, on
+seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
+
+- **N-Queens, implied clauses.** The sizes are those of the presets above.
+  CDCL needs under 0.9 s up to n = 48. DPLL reaches its cap from n = 32.
+  Local search ends in about 1 s.
+- **Sudoku, implied clauses.** At 16x16 with *Off*, DPLL reaches its cap on
+  seed 2 at 30% and 40% givens. With *On*, every complete run takes under
+  0.5 s. Local search ends in under 3 s, often with UNKNOWN.
+- **Graph Coloring, 3 colors.** At n = 50 and 100 every run takes under 0.2 s.
+  At n = 200 and 300, DPLL reaches its cap on some pilot cases at d = 4.6 and
+  4.9, and CDCL needs under 1.6 s. On other seeds, DPLL also reaches its cap at
+  d = 4.3 (n = 300, seed 3). Degrees 4.3 to 4.9 give SAT and UNSAT cases.
+- **Graph Coloring, 5 colors.** At n = 60 and d = 12, CDCL needs up to 15 s and
+  DPLL reaches its cap on some cases. Degrees 11 to 13 give SAT and UNSAT
+  cases. Local search ends in about 1 s.
 
 ## Reading results
 

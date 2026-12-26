@@ -44,7 +44,7 @@ import {
 } from "../lib/benchmark";
 import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
-import { effectiveInterpreter, interpreterOf, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
+import { effectiveInterpreter, interpreterOf, isLoweredWorkers, LOWERED_WORKERS_NOTE, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { benchmarkFields, defaultValues, errorsUnder } from "../lib/params";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
@@ -235,10 +235,11 @@ export default function BenchmarkBuilder() {
 
       {draft.importedFrom ? (
         <Alert role="note" color="blue" variant="light" title={`Imported from ${draft.importedFrom.label}`}>
-          {draft.importedFrom.dropped.length
-            ? `This copy of WizSAT no longer knows these settings, so they are dropped: ${draft.importedFrom.dropped.join(", ")}. Check the form before you start.`
+          {draft.importedFrom.dropped.some((entry) => !isLoweredWorkers(entry))
+            ? `This copy of WizSAT no longer knows these settings, so they are dropped: ${draft.importedFrom.dropped.filter((entry) => !isLoweredWorkers(entry)).join(", ")}. Check the form before you start.`
             : "No setting was dropped. You can change every setting before you start."}
           {draft.importedFrom.dropped.includes(PYPY_NOT_FOUND) ? ` ${PYPY_NOT_FOUND_NOTE}` : null}
+          {draft.importedFrom.dropped.some(isLoweredWorkers) ? ` ${LOWERED_WORKERS_NOTE}` : null}
         </Alert>
       ) : null}
 

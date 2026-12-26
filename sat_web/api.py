@@ -271,9 +271,12 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
     """
     The one rule for a benchmark request saved or written elsewhere: unknown settings are dropped.
 
-    A manifest import (plan benchmark-import-manifest) and Rerun both use it, so an
-    old export or a job saved before an option was removed (ProbSAT's noise, audit
-    A3) still runs. It is blocked when it names a solver or a problem this app does
+    A manifest import (plan benchmark-import-manifest) uses it, so an old export
+    from before an option was removed (ProbSAT's noise, audit A3) still runs.
+    Rerun drops unknown settings the same way (without_removed_options).
+    Only here, a missing PyPy becomes Python and `workers` above the CPU cores is
+    lowered to them; both are named in `dropped`.
+    A request is blocked when it names a solver or a problem this app does
     not have, or is still invalid after the cleaning: then `blocked` holds the
     message the builder shows for that request (validate_job's ParamError).
     A request that is not blocked comes back normalized, as validate_job writes it,
@@ -291,6 +294,15 @@ def clean_benchmark_request(request: Any, *, pypy_available: bool) -> CleanedReq
         # A colleague without PyPy still gets the benchmark; only the speed differs (#477).
         result.request = {**result.request, "interpreter": "python"}
         result.dropped.append("interpreter=pypy")
+    # More cores on the machine that wrote the file must not block it (#843). Rerun does not come this way.
+    workers = result.request.get("workers", 1)
+    try:
+        too_many = int(workers) > max_workers()
+    except (TypeError, ValueError, OverflowError):
+        too_many = False  # validate_job refuses it
+    if too_many:
+        result.request = {**result.request, "workers": max_workers()}
+        result.dropped.append(f"workers={workers}")
     if result.blocked is None:
         try:
             normalized, _ = validate_job("benchmark", result.request, None, pypy_available)
@@ -398,8 +410,8 @@ def without_removed_options(kind: str, request: dict[str, Any]) -> dict[str, Any
 
     Jobs saved before a solver lost an option (ProbSAT's noise and
     adaptive_noise) would otherwise fail validation on Rerun. A benchmark
-    gets the import's rule (clean_benchmark_request), which also drops
-    unknown segment fields and top-level keys. New requests are not
+    gets the import's rule for unknown settings, which also drops unknown
+    segment fields and top-level keys. New requests are not
     cleaned: a mistyped option there is still an error.
     """
 

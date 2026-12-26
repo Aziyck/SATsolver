@@ -2472,6 +2472,19 @@ class ManifestImportTests(ApiTestCase):
         self.assertEqual((taken["request"]["interpreter"], taken["dropped"]), ("python", ["interpreter=pypy"]))
         self.assertEqual(kept["dropped"], [])
 
+    def test_more_workers_than_this_machine_has_cores_are_lowered_and_named(self):
+        # #843: the file comes from a machine with more cores.
+        manifest = {"format_version": 2, "benchmarks": [
+            {"request": {**self.REQUEST, "workers": workers}} for workers in (64, "5", 4, 0, "many")
+        ]}
+        with mock.patch("os.cpu_count", return_value=4):
+            many, text, fits, none, word = read_manifest(manifest, pypy_available=False)["benchmarks"]
+        for entry, dropped in ((many, ["workers=64"]), (text, ["workers=5"]), (fits, [])):
+            self.assertEqual((entry["blocked"], entry["request"]["workers"], entry["dropped"]), (None, 4, dropped))
+        self.assertEqual(many["request"]["imported_from"]["dropped"], ["workers=64"])
+        for entry in (none, word):
+            self.assertIn("workers", entry["blocked"])
+
     def test_a_benchmark_entry_interpreter_counts_when_its_request_names_none(self):
         # #814: a mixed export has no top-level key, so each entry names what its benchmark ran on.
         def entry(recorded, **request):

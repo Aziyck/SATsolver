@@ -22,3 +22,9 @@ export function droppedInterpreterNote(entry: string): string {
   if (entry === PYPY_NOT_FOUND) return "PyPy was not found on this server, so these benchmarks run with Python.";
   return `The file names the interpreter "${entry.slice("interpreter=".length)}", which does not exist, so it was not used.`;
 }
+
+/** A dropped entry "workers=<n>": the manifest import lowered Parallel cases to this computer's CPU cores (#843). */
+export function isLoweredWorkers(entry: string): boolean {
+  return entry.startsWith("workers=");
+}
+export const LOWERED_WORKERS_NOTE = "Parallel cases was lowered to the number of CPU cores of this computer.";

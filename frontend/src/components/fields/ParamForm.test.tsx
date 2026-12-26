@@ -98,3 +98,34 @@ describe("ParamForm inside CompactHelp", () => {
     expect(row(screen.getByRole("radiogroup", { name: "Branching" }))).toBeNull();
   });
 });
+
+describe("ParamForm sweep", () => {
+  it("keeps the explanation of a choice field next to the count of several values", () => {
+    const fields = [
+      field({
+        name: "mode",
+        label: "Mode",
+        kind: "choice",
+        default: "a",
+        sweepable: true,
+        help: "What the mode does.",
+        choices: [
+          { value: "a", label: "Alpha", help: "" },
+          { value: "b", label: "Beta", help: "" },
+        ],
+      }),
+    ];
+    function Sweep() {
+      const [value, setValue] = useState<unknown>(["a"]);
+      return <ParamForm fields={fields} values={{ mode: value }} onChange={(_, next) => setValue(next)} sweep />;
+    }
+    renderWithApp(<Sweep />);
+    expect(screen.getByText("What the mode does.")).toBeTruthy();
+    expect(screen.queryByText(/one case each/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Beta" }));
+
+    expect(screen.getByText("What the mode does.")).toBeTruthy();
+    expect(screen.getByText("2 values, one case each")).toBeTruthy();
+  });
+});

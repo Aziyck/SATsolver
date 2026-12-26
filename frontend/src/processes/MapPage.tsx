@@ -19,7 +19,7 @@ const WIRES: [string, string][] = [
   ["buffer", "buffer or queue inside one process"],
   ["http", "HTTP request"],
   ["websocket", "WebSocket"],
-  ["flag", "flag, signal or counter"],
+  ["flag", "flag, signal or shared time"],
   ["spawn", "starts a process"],
   ["watch", "waits for the other end to end"],
   ["lock", "takes JobManager.lock to read or change jobs"],

@@ -79,16 +79,17 @@ describe("the catalogue of the process map", () => {
     }
   });
 
-  it("passes Stop and Skip to every pool worker through benchmark-mirror (run_parallel)", () => {
+  it("passes Stop to every pool worker through benchmark-mirror, and hands it the skip time (run_cases_in_pool)", () => {
     for (const n of ["1", "2"]) {
-      const kinds = CHANNELS.filter((c) => c.from[0] === "job-mirror" && c.to[0] === `w${n}-main`).map((c) => c.kind);
-      expect(kinds.sort(), n).toEqual(["counter", "flag"]);
+      const from = (part: string) => CHANNELS.filter((c) => c.from[0] === part && c.to[0] === `w${n}-main`).map((c) => c.id);
+      expect(from("job-mirror"), n).toEqual([`cancel-event-${n}`]);
+      expect(from("job-main"), n).toEqual([`skip-time-${n}`]);
     }
   });
 
   it("shows the threads of plan MUST 2", () => {
     const labels = ROWS.map((r) => r.label);
-    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "Start retry timer", "console writer", "parent watchdog", "event queue feeder", "Stop and Skip relay", "process pool threads", "lifeline (stdin)"]) {
+    for (const wanted of ["event loop", "endpoint thread pool", "job event reader", "Stop timer", "Start retry timer", "console writer", "parent watchdog", "event queue feeder", "Stop relay", "process pool threads", "lifeline (stdin)"]) {
       expect(labels, wanted).toContain(wanted);
     }
   });
@@ -180,7 +181,7 @@ describe("the helper threads switch", () => {
     expect(pipes.label).toBe("stdin \u00b7 stdout \u00b7 stderr");
     expect(pipes.both).toBe(true);
     const pool = channels.find((c) => c.merged?.includes("tasks-2"))!;
-    expect(pool.label).toBe("tasks \u00b7 results \u00b7 cancel event \u00b7 skip counter");
+    expect(pool.label).toBe("tasks \u00b7 results \u00b7 cancel event");
     expect(pool.kind).toBe("queue");
     // Channels whose ends were both shown stay apart.
     expect(channels.some((c) => c.id === "spawn-worker-2")).toBe(true);

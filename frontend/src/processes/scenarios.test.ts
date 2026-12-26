@@ -161,11 +161,11 @@ describe("scenarios 4, 5 and 6", () => {
     expect(s.steps.some((step) => step.why?.link.includes("0006"))).toBe(true);
   });
 
-  it("the parallel benchmark draws the pool, the relay and the skip counter, and no solver child", () => {
+  it("the parallel benchmark draws the pool, the relay and the skip time, and no solver child", () => {
     const ids = idsOf("benchmark-parallel");
     for (const wanted of ["job-pool", "job-mirror", "worker-1", "w1-main", "w1-watchdog", "worker-2", "w2-main"]) expect(ids, wanted).toContain(wanted);
     for (const unwanted of ["child-job", "child-1", "child-2", "job-writer"]) expect(ids, unwanted).not.toContain(unwanted);
-    expect(channelsOf("benchmark-parallel")).toEqual(expect.arrayContaining(["tasks-1", "results-1", "cancel-event-1", "skip-counter-1", "token", "watch-worker-1"]));
+    expect(channelsOf("benchmark-parallel")).toEqual(expect.arrayContaining(["tasks-1", "results-1", "cancel-event-1", "skip-time-1", "token", "watch-worker-1"]));
   });
 
   it("the pool is sent case numbers, never formulas", () => {
@@ -176,16 +176,16 @@ describe("scenarios 4, 5 and 6", () => {
     }
   });
 
-  it("Skip goes through the relay's counter and Stop two ways, with no line on the map for the second", () => {
+  it("Skip goes to both workers without the relay and Stop two ways, with no line on the map for the second", () => {
     for (const id of ["benchmark-parallel", "full-picture"]) {
       const s = byId(id);
-      const skip = s.steps.findIndex((step) => step.move?.some((m) => m.on === "skip-counter-1"));
+      const skip = s.steps.findIndex((step) => step.move?.some((m) => m.on === "skip-time-1"));
       expect(skip, id).toBeGreaterThan(0);
-      expect(s.steps[skip].light, id).toContain("job-mirror");
-      // Skip goes through the relay's counter, which both workers see, and never along a cancel event.
-      expect(s.steps[skip].move?.some((m) => m.on === "skip-counter-2"), id).toBe(true);
+      // Skip is one shared number, which both workers see: no relay carries it, and never a cancel event.
+      expect(s.steps[skip].light, id).not.toContain("job-mirror");
+      expect(s.steps[skip].move?.some((m) => m.on === "skip-time"), id).toBe(true);
+      expect(s.steps[skip].move?.some((m) => m.on === "skip-time-2"), id).toBe(true);
       expect(s.steps[skip].move?.some((m) => /^cancel-event/.test(m.on)), id).toBe(false);
-      expect(s.steps[skip].clock, id).toMatch(/0\.1 s/);
       // The relay sets the pool's cancel event every 0.1 s; the main thread sets it too, every 0.2 s and when a worker fails.
       const stop = s.steps.filter((step) => step.move?.some((m) => m.on === "cancel-event-1") && /0\.1 s/.test(step.clock ?? "") && /0\.2 s/.test(step.clock ?? ""));
       expect(stop.length, id).toBe(1);

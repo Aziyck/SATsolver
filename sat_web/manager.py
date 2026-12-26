@@ -658,15 +658,17 @@ class JobManager:
         event_queue = None
         # The setup is in the try too: it fails on the same shortages (no file descriptors, disk full),
         # and an error that left _schedule kept the job queued and killed a reader thread (#424).
-        # A setup error fails the job while it is still queued; the flags exist before it is running.
+        # A setup error fails the job while it is still queued; the cancel flag and the skip time exist before it is running.
         try:
             job.workdir.mkdir(parents=True, exist_ok=True)
             event_queue = self.context.Queue()
             job.cancel_event = self.context.Event()
-            job.skip_event = self.context.Event()
+            # No lock: one aligned 8-byte number is never half written, and a worker that is terminated
+            # while it holds a lock would block skip(), which holds JobManager.lock.
+            job.skip_time = self.context.Value("d", 0.0, lock=False)
             job.process = self.context.Process(
                 target=run_job,
-                args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_event, self.machine),
+                args=(job.kind, job.launch_request, str(job.workdir), event_queue, job.cancel_event, job.skip_time, self.machine),
                 # Not a daemon: a benchmark job may start its own worker pool,
                 # which daemon processes are not allowed to do. Jobs end with the
                 # server anyway: shutdown() stops them, and each job watches its
@@ -970,11 +972,13 @@ class JobManager:
             return [self.cancel(job.id) for job in active]
 
     def skip(self, job_id: int) -> Job:
+        # Before the wait for the lock: a case that starts during the wait is not the one the user meant (#850).
+        pressed = time.perf_counter()
         job = self.get(job_id)
         with self.lock:
-            if job.kind == "benchmark" and job.status == "running" and job.skip_event is not None:
-                job.skip_event.set()
-                self._log(job, "Skip requested; the unfinished runs of the current case will be marked SKIPPED.")
+            if job.kind == "benchmark" and job.status == "running" and job.skip_time is not None:
+                job.skip_time.value = pressed
+                self._log(job, "Skip requested; the unfinished runs of the cases that have already started will be marked SKIPPED.")
         return job
 
     def delete(self, job_id: int) -> None:

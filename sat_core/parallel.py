@@ -20,9 +20,9 @@ process sees the same cases.
 Cancel and skip reach the workers through shared objects:
 - cancel: one multiprocessing Event; every running solver stops at its next
   check.
-- skip: a shared counter. A worker remembers the counter's value when it
-  starts a case, and "skip requested" means the counter has moved since. So
-  Skip affects exactly the cases running at that moment, and no later ones.
+- skip: the shared time of the last Skip, which the server writes. A case is
+  skipped when it started before that time (RunToken.for_case), so Skip
+  affects exactly the cases running at that moment, and no later ones.
 
 Timings are wall-clock per run, as in sequential mode. With several workers
 the runs compete for CPU, caches and memory bandwidth, so absolute times are
@@ -38,7 +38,7 @@ import threading
 from typing import Any, Callable
 
 from sat_core.models import BenchmarkRow
-from sat_core.runtime import EVENT_CNF_FEATURES, EVENT_LOG, RunEvent, RunToken, cancel_requested, emit, skip_requested
+from sat_core.runtime import EVENT_CNF_FEATURES, EVENT_LOG, RunEvent, RunToken, cancel_requested, emit
 
 
 # Cases queued per worker. Keeping the queue short means a cancel does not
@@ -48,27 +48,7 @@ QUEUE_PER_WORKER = 2
 # State of a worker process, set once by _init_worker.
 _PLAN = None
 _CANCEL = None
-_SKIP_GENERATION = None
-
-
-class CaseToken(RunToken):
-    """
-    Cancellation token for one case inside a worker.
-
-    Cancel comes from the shared event (and timeouts work as usual through
-    child tokens); skip is "the shared counter moved since this case started".
-    """
-
-    def __init__(self, cancel_event, skip_generation) -> None:
-        super().__init__(cancel_event)
-        self._generation = skip_generation
-        self._seen = skip_generation.value
-
-    def skip_requested(self) -> bool:
-        return self._generation.value != self._seen
-
-    def clear_skip(self) -> None:
-        self._seen = self._generation.value
+_SKIP_TIME = None
 
 
 def exit_when_parent_dies(interval: float = 1.0) -> None:
@@ -93,13 +73,13 @@ def exit_when_parent_dies(interval: float = 1.0) -> None:
     threading.Thread(target=watch, daemon=True, name="parent-watchdog").start()
 
 
-def _init_worker(request: dict[str, Any], cancel_event, skip_generation) -> None:
-    global _PLAN, _CANCEL, _SKIP_GENERATION
+def _init_worker(request: dict[str, Any], cancel_event, skip_time) -> None:
+    global _PLAN, _CANCEL, _SKIP_TIME
     from sat_core.benchmark import parse_request
 
     _PLAN = parse_request(request)
     _CANCEL = cancel_event
-    _SKIP_GENERATION = skip_generation
+    _SKIP_TIME = skip_time
     exit_when_parent_dies()
 
 
@@ -113,7 +93,7 @@ def _solve_case(case_index: int, label: str):
         raise RuntimeError(f"worker plan differs from the job's plan at case {case_index + 1}")
     rows: list[BenchmarkRow] = []
     events: list[RunEvent] = []
-    run_case(_PLAN, case, rows.append, events.append, CaseToken(_CANCEL, _SKIP_GENERATION))
+    run_case(_PLAN, case, rows.append, events.append, RunToken(_CANCEL, skip_time=_SKIP_TIME))
     forwarded = [event for event in events if event.type in (EVENT_LOG, EVENT_CNF_FEATURES)]
     return rows, forwarded
 
@@ -124,23 +104,21 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
 
     add(row) is called in the job process for every row, in completion
     order; rows carry their final index, so the order does not matter.
+    A Skip reaches the workers only when the token was made with a shared
+    skip_time, as run_job does.
     """
 
     context = multiprocessing.get_context("spawn")
     cancel_event = context.Event()
-    skip_generation = context.Value("q", 0)
+    skip_time = cancel_token.skip_time if cancel_token is not None else None
     stop_mirror = threading.Event()
 
     def mirror() -> None:
-        # Forward Stop and Skip from the job's token (set by the web server)
-        # to the shared objects the workers watch.
+        # Forward Stop from the job's token (set by the web server) to the
+        # event the workers watch.
         while not stop_mirror.wait(0.1):
             if cancel_requested(cancel_token):
                 cancel_event.set()
-            if cancel_token is not None and skip_requested(cancel_token):
-                with skip_generation.get_lock():
-                    skip_generation.value += 1
-                cancel_token.clear_skip()
 
     mirror_thread = threading.Thread(target=mirror, daemon=True, name="benchmark-mirror")
     mirror_thread.start()
@@ -154,7 +132,7 @@ def run_cases_in_pool(plan, add: Callable, event_callback=None, cancel_token: Ru
             max_workers=workers,
             mp_context=context,
             initializer=_init_worker,
-            initargs=(plan.normalized, cancel_event, skip_generation),
+            initargs=(plan.normalized, cancel_event, skip_time),
         ) as pool:
             pending: set[Future] = set()
 

@@ -30,7 +30,7 @@ from unittest import mock
 from sat_core.export import write_snapshot
 from sat_core.models import BenchmarkRow
 from sat_core.params import ParamError
-from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ENVIRONMENT, EVENT_ERROR, EVENT_INSTANCE, EVENT_LOG, EVENT_RESULT, EVENT_ROW, RunEvent
+from sat_core.runtime import EVENT_CANCELLED, EVENT_DONE, EVENT_ENVIRONMENT, EVENT_ERROR, EVENT_INSTANCE, EVENT_LOG, EVENT_RESULT, EVENT_ROW, RunEvent, SkipTime
 from sat_web.config import Settings
 from sat_web.export_snapshot import _write_snapshot, export_estimate, export_sources
 from sat_web.manager import START_RETRY_SECONDS, JobManager
@@ -79,6 +79,15 @@ class OneAssignmentTests(unittest.TestCase):
         ]
 
         self.assertEqual(assignments, ["manager.py: job.status = status"])
+
+
+class SkipTests(ManagerCase):
+    def test_only_a_running_benchmark_takes_a_skip(self):
+        for kind, status in (("solve", "running"), ("benchmark", "cancelling")):
+            with self.subTest(kind=kind, status=status):
+                job = self.job_in(status, kind=kind, skip_time=SkipTime())
+                self.manager.skip(job.id)
+                self.assertEqual(job.skip_time.value, 0.0)
 
 
 class EventTests(ManagerCase):

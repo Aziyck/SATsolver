@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import unittest
+from multiprocessing import get_context
 from unittest import mock
 
 from child_process_spy import replace_child_program
@@ -75,9 +76,44 @@ class RunTokenTests(unittest.TestCase):
 
         parent.skip()
         self.assertTrue(child.skip_requested())
-        parent.clear_skip()
+        self.assertFalse(child.is_cancelled())
         parent.cancel()
         self.assertTrue(child.is_cancelled())
+
+    def test_a_skip_is_for_the_cases_that_started_before_it(self):
+        # #850: the skip flag did not say when the user pressed Skip.
+        job = RunToken()
+        job.skip()
+        running = job.for_case()
+        run = RunToken(timeout_seconds=60, parent=running)
+        self.assertFalse(running.skip_requested())
+
+        job.skip()
+        started_later = job.for_case()
+
+        self.assertTrue(running.skip_requested())
+        self.assertTrue(run.skip_requested())
+        # A run that starts after the press is skipped too: its case ran at the press.
+        self.assertTrue(RunToken(timeout_seconds=60, parent=running).skip_requested())
+        self.assertFalse(started_later.skip_requested())
+        self.assertFalse(RunToken(timeout_seconds=60, parent=started_later).skip_requested())
+
+    def test_a_case_sees_the_cancel_and_the_deadline_of_the_job(self):
+        job = RunToken()
+        case = job.for_case()
+        self.assertFalse(case.is_cancelled())
+        job.cancel()
+        self.assertTrue(case.is_cancelled())
+        self.assertTrue(RunToken(timeout_seconds=0).for_case().timed_out())
+
+    def test_every_process_reads_the_same_clock(self):
+        # Skip compares the time of the press, from the server, with the start of a case in a pool worker.
+        with get_context("spawn").Pool(1) as pool:
+            for _ in range(20):
+                before = time.perf_counter()
+                other = pool.apply(time.perf_counter)
+                self.assertLessEqual(before, other)
+                self.assertLessEqual(other, time.perf_counter())
 
     def test_zero_timeout_expires_immediately(self):
         self.assertTrue(RunToken(timeout_seconds=0).timed_out())

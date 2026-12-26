@@ -664,9 +664,6 @@ def run_benchmark(
             for case in plan.cases:
                 if not run_case(plan, case, add, event_callback, cancel_token):
                     break
-                if cancel_token is not None:
-                    # Also when no run was skipped: a Skip that came too late for this case is not for the next one (#849).
-                    cancel_token.clear_skip()
 
     return rows
 
@@ -680,6 +677,9 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
     in which cases finish. Returns False when the benchmark was cancelled.
     """
 
+    # First: a Skip is for the cases that had started when the user pressed it (#850).
+    if cancel_token is not None:
+        cancel_token = cancel_token.for_case()
     if cancel_requested(cancel_token):
         return False
 
@@ -720,8 +720,6 @@ def run_case(plan: BenchmarkPlan, case: BenchmarkCase, add, event_callback=None,
             emit(event_callback, EVENT_LOG, "   skip requested: remaining runs of this case are SKIPPED")
         for offset, skipped in enumerate(remaining):
             add(_row(case, instance, spec, skipped, first_index + position + offset, status=STATUS_SKIPPED, rule="skipped by user", cnf_sha256=cnf_sha256))
-        if cancel_token is not None:
-            cancel_token.clear_skip()
 
     for position, solver in enumerate(plan.solvers):
         index = first_index + position

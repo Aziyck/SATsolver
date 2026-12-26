@@ -482,7 +482,7 @@ def run_job(
     workdir: str | None,
     event_queue,
     cancel_event,
-    skip_event,
+    skip_time,
     machine: dict[str, Any] | None = None,
 ) -> None:
     """Process target: bridge execute_job to a multiprocessing queue."""
@@ -490,5 +490,5 @@ def run_job(
     from sat_core.parallel import exit_when_parent_dies
 
     exit_when_parent_dies()
-    token = RunToken(cancel_event, skip_event=skip_event)
+    token = RunToken(cancel_event, skip_time=skip_time)
     execute_job(kind, request, workdir, event_queue.put, token, machine)

@@ -13,12 +13,12 @@ export const PART_IDS = [
 export const CHANNEL_IDS = [
   "threadpool",
   "spawn-child-job", "pipe-stdin-job", "pipe-stdout-job", "pipe-stderr-job", "lifeline-job", "lines-job",
-  "stderr-tail-job", "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-counter-1",
+  "stderr-tail-job", "spawn-worker-1", "tasks-1", "results-1", "cancel-event-1", "skip-time-1",
   "watch-worker-1", "spawn-child-1", "pipe-stdin-1", "pipe-stdout-1", "pipe-stderr-1", "lifeline-1",
-  "lines-1", "stderr-tail-1", "spawn-worker-2", "tasks-2", "results-2", "cancel-event-2", "skip-counter-2",
+  "lines-1", "stderr-tail-1", "spawn-worker-2", "tasks-2", "results-2", "cancel-event-2", "skip-time-2",
   "watch-worker-2", "spawn-child-2", "pipe-stdin-2", "pipe-stdout-2", "pipe-stderr-2", "lifeline-2",
   "lines-2", "stderr-tail-2", "http", "websocket", "cache-patch", "cache-read", "spawn-job", "cancel-flag",
-  "skip-flag", "terminate", "event-queue", "watch-job", "lock-loop", "lock-pool", "lock-reader",
+  "skip-time", "terminate", "event-queue", "watch-job", "lock-loop", "lock-pool", "lock-reader",
   "lock-timer", "lock-retry", "db-save", "db-pool", "put", "token", "write-files", "download", "folder-pool",
 ] as const;
 

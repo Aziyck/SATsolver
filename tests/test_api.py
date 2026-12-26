@@ -50,10 +50,11 @@ from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import MAX_SWEEP_VALUES, ParamError
-from sat_core.runtime import EVENT_ERROR, RunEvent
+from sat_core.runtime import EVENT_ERROR, RunEvent, SkipTime
 from sat_web.api import CnfLineIndex, create_app, read_manifest
 from sat_web.config import Settings
 from sat_web.formula_files import write_inputs
+from sat_web.job import Job
 
 
 MACHINE_COLUMNS = ["python", "cpu", "cores", "ram_gb", "os", "wizsat_commit"]
@@ -777,6 +778,54 @@ class JobTests(ApiTestCase):
         self.assertIn("stopped unexpectedly", finished["error"])
         # The slot is free again: the next job runs.
         self.assertEqual(self.wait(self.submit("solve", {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"})["id"])["status"], "done")
+
+    def test_skip_case_skips_the_running_case_and_no_other(self):
+        # Through the real server and job processes, which share the time of the press (#850).
+        for workers in (1, 2):
+            with self.subTest(workers=workers):
+                # WalkSAT never ends on 3 queens (UNSAT), so case 1 of 4 runs until the Skip.
+                job = self.submit("benchmark", {
+                    "problems": ["n_queens"],
+                    "segments": [{"size": 3}, {"size": "4..6"}],
+                    "solvers": [{"solver": "walksat", "options": {"max_tries": 1_000_000}}, "cdcl"],
+                    "workers": workers,
+                })
+                # With one worker case 1 blocks the others; with two they end first, so the Skip meets case 1 alone.
+                ready = (lambda job: job["row_count"] == 6) if workers == 2 else (lambda job: any("encoded in" in line for _, line in job["logs"]))
+                deadline = time.monotonic() + 60
+                while not ready(self.client.get(f"/api/jobs/{job['id']}").json()):
+                    self.assertLess(time.monotonic(), deadline, "case 1 never ran alone")
+                    time.sleep(0.05)
+
+                self.assertEqual(self.client.post(f"/api/jobs/{job['id']}/skip").status_code, 200)
+
+                self.assertEqual(self.wait(job["id"])["status"], "done")
+                rows = sorted(self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"], key=lambda row: row["index"])
+                self.assertEqual([row["status"] for row in rows], ["SKIPPED"] * 2 + ["SAT"] * 6)
+                self.assertEqual({row["rule"] for row in rows[:2]}, {"skipped by user"})
+
+    def test_a_skip_counts_from_before_the_wait_for_the_lock(self):
+        # #850: a case that starts while the request waits for the manager's lock is not the one the user meant.
+        manager = self.client.app.state.manager
+        job = Job(id=1, kind="benchmark", title="t", request={}, created_at="", workdir=Path(self.folder.name), status="running", skip_time=SkipTime())
+        manager.jobs[1] = job
+        self.addCleanup(manager.jobs.pop, 1)
+        lock, taken = manager.lock, []
+
+        class NotedLock:
+            def __enter__(self):
+                taken.append(time.perf_counter())
+                lock.acquire()
+
+            def __exit__(self, *_):
+                lock.release()
+
+        with mock.patch.object(manager, "lock", NotedLock()):
+            self.assertEqual(self.client.post("/api/jobs/1/skip").status_code, 200)
+
+        self.assertGreater(job.skip_time.value, 0.0)
+        self.assertLessEqual(job.skip_time.value, taken[0])
+        self.assertEqual(self.client.post("/api/jobs/999999/skip").status_code, 404)
 
     def test_parallel_benchmark_job_runs_and_cancels(self):
         job = self.submit(

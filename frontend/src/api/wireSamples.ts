@@ -754,7 +754,8 @@ export const benchmarkRow = {
   "params": {
     "size": 4,
     "amo_encoding": "pairwise",
-    "implied_clauses": "off"
+    "implied_clauses": "off",
+    "symmetry_breaking": "off"
   },
   "repeat": 1,
   "solver": "cdcl",

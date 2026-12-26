@@ -22,6 +22,8 @@ SET_K2 = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5", "ta
 SWEEPS = [
     ("sudoku", "implied_clauses", "off, on", {"source": "generated", "size": 4, "seed": 1}),
     ("n_queens", "implied_clauses", "off, on", {"size": 4}),
+    ("n_queens", "symmetry_breaking", "off, on", {"size": 4}),
+    ("hamiltonian_path", "symmetry_breaking", "off, on", GRAPH),
     ("hamiltonian_path", "amo_encoding", "pairwise, sequential", GRAPH),
     ("independent_set", "set_encoding", "slots, counter", SET_K2),
     ("clique", "set_encoding", "slots, counter", SET_K2),

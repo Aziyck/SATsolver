@@ -57,7 +57,7 @@ class JobTests(unittest.TestCase):
             self.assertEqual(len(result["decoded"]["queens"]), 6)
 
             cnf = parse_dimacs((Path(workdir) / instance["cnf_file"]).read_text())
-            self.assertEqual(cnf.app_header, {"problem": "n_queens", "params": {"size": 6, "amo_encoding": "pairwise", "implied_clauses": "off"}})
+            self.assertEqual(cnf.app_header, {"problem": "n_queens", "params": {"size": 6, "amo_encoding": "pairwise", "implied_clauses": "off", "symmetry_breaking": "off"}})
             self.assertEqual(len(cnf.clauses), instance["clauses"])
             self.assertTrue((Path(workdir) / result["model_file"]).read_text().startswith("s SATISFIABLE"))
 

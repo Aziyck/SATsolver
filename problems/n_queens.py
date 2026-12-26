@@ -10,7 +10,10 @@ Clauses:
   exactly one per column);
 - no two queens share a diagonal;
 - with implied_clauses = on, every column also has at least one queen. This
-  follows from the clauses above, so no solution is lost.
+  follows from the clauses above, so no solution is lost;
+- with symmetry_breaking = on, the queen of row 1 is not in the columns
+  after ceil(n/2). A mirrored board is also a solution, and one of the two
+  keeps that queen in the left half or the middle column.
 
 Each row, column and diagonal is an "at most one" group, written in the
 encoding chosen by the field amo_encoding (problems/encoding.py); helper
@@ -40,7 +43,9 @@ def diagonals(size: int) -> list[list[tuple[int, int]]]:
     return [cells for cells in falling + rising if len(cells) > 1]
 
 
-def n_queens_clauses(size: int, amo_encoding: str = "pairwise", implied_clauses: str = "off") -> list[list[int]]:
+def n_queens_clauses(
+    size: int, amo_encoding: str = "pairwise", implied_clauses: str = "off", symmetry_breaking: str = "off"
+) -> list[list[int]]:
     helpers = HelperVars(n_queens_var(size, size, size))
     clauses = []
     for row in range(1, size + 1):
@@ -51,8 +56,10 @@ def n_queens_clauses(size: int, amo_encoding: str = "pairwise", implied_clauses:
         clauses += at_most_one([n_queens_var(row, col, size) for row in range(1, size + 1)], amo_encoding, helpers)
     for diagonal in diagonals(size):
         clauses += at_most_one([n_queens_var(row, col, size) for row, col in diagonal], amo_encoding, helpers)
-    if implied_clauses == "on":  # last, so the clauses above keep their order
+    if implied_clauses == "on":  # after the rules, so their clauses keep their order
         clauses += [[n_queens_var(row, col, size) for row in range(1, size + 1)] for col in range(1, size + 1)]
+    if symmetry_breaking == "on":
+        clauses += [[-n_queens_var(1, col, size)] for col in range((size + 1) // 2 + 1, size + 1)]
     return clauses
 
 
@@ -93,6 +100,18 @@ class NQueens(ProblemSpec):
             sweepable=True,
             help="N-Queens: On also says that every column has a queen. The solutions stay the same. n more clauses.",
         ),
+        ParamField(
+            "symmetry_breaking",
+            "Symmetry breaking",
+            "choice",
+            default="off",
+            choices=(
+                Choice("off", "Off", "N-Queens: only the rules, so a mirrored board is another solution. No extra clauses."),
+                Choice("on", "On", "N-Queens: keeps the queen of row 1 in the left half of the board or the middle column. It removes mirrored copies of a board. n/2 more clauses, rounded down."),
+            ),
+            sweepable=True,
+            help="N-Queens: On keeps the queen of row 1 in the left half of the board or the middle column. It removes mirrored copies of a board. n/2 more clauses, rounded down.",
+        ),
     )
 
     def estimate(self, params: dict[str, Any]) -> dict[str, int]:
@@ -101,20 +120,22 @@ class NQueens(ProblemSpec):
         groups = [(n, 2 * n + 2)] + [(length, 4) for length in range(2, n)]
         sizes = [(count, at_most_one_size(length, params["amo_encoding"])) for length, count in groups]
         implied = n if params["implied_clauses"] == "on" else 0
+        fixed = n // 2 if params["symmetry_breaking"] == "on" else 0
         return {
             "variables": n * n + sum(count * helpers for count, (helpers, _clauses) in sizes),
-            "clauses": n + implied + sum(count * clauses for count, (_helpers, clauses) in sizes),
+            "clauses": n + implied + fixed + sum(count * clauses for count, (_helpers, clauses) in sizes),
         }
 
     def case_label(self, params: dict[str, Any]) -> str:
-        return label_with_choice(label_with_amo(super().case_label(params), params), params, "implied_clauses", "off", "implied")
+        label = label_with_choice(label_with_amo(super().case_label(params), params), params, "implied_clauses", "off", "implied")
+        return label_with_choice(label, params, "symmetry_breaking", "off", "symmetry")
 
     def encode(self, params: dict[str, Any]) -> ProblemInstance:
         size = params["size"]
         return ProblemInstance(
             name=self.instance_name(params),
             problem_type=self.key,
-            clauses=n_queens_clauses(size, params["amo_encoding"], params["implied_clauses"]),
+            clauses=n_queens_clauses(size, params["amo_encoding"], params["implied_clauses"], params["symmetry_breaking"]),
             metadata={"size": size},
             decoder=lambda solution: decode_queens(solution, size),
         )

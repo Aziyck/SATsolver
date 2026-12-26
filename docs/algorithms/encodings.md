@@ -20,7 +20,7 @@ a field of the problem:
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
 | Sudoku, N-Queens | `implied_clauses` (implied clauses of [Sudoku](#implied-clauses-of-sudoku) and [N-Queens](#implied-clauses-of-n-queens)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
-| Graph Coloring | `symmetry_breaking` ([symmetry breaking](#symmetry-breaking-of-graph-coloring)) | `off` (default), `on` |
+| Graph Coloring, N-Queens, Hamiltonian Path | `symmetry_breaking` (symmetry breaking of [Graph Coloring](#symmetry-breaking-of-graph-coloring), [N-Queens](#symmetry-breaking-of-n-queens) and [Hamiltonian Path](#symmetry-breaking-of-hamiltonian-path)) | `off` (default), `on` |
 | Graph Coloring | `node_colors` ([colors per node](#graph-coloring)) | `exactly_one` (default), `at_least_one` |
 | Random 3-SAT, DIMACS input | none | one fixed encoding |
 
@@ -279,13 +279,28 @@ the column c, the clause is `x(1, c) or x(2, c) or ... or x(n, c)`.
 
 - **Size:** n more clauses of n literals, and no new variable. The number is
   the same for every `amo_encoding`.
-- **Order:** they come after all the other clauses, so the formula starts with
-  the clauses of `off`.
+- **Order:** they come after the clauses of the rules, so the formula starts
+  with the clauses of `off`. Only the symmetry-breaking clauses come later.
 - **Why it is correct:** each of the n rows has a queen, and no two queens
   share a column. So the n queens stand in n different columns, which are all
   the columns.
 
 They let unit propagation place a queen in a column that has only one free cell.
+
+### Symmetry breaking of N-Queens
+
+A board and its left-right mirror are two solutions. With `symmetry_breaking`
+= `on`, the queen of row 1 is not in the columns after ceil(n/2). The clauses
+are the unit clauses `not x(1, c)` for each such column c.
+
+- **Size:** n/2 more clauses, rounded down, and no new variable. The number is
+  the same for every `amo_encoding`.
+- **Order:** they come after all the other clauses, also after the implied
+  clauses.
+- **Why it is correct:** the mirror moves the queen in column c to column
+  n+1-c, and no two queens start to attack each other. So a solution with the
+  queen of row 1 in the right half has a mirror with it in the left half. For
+  odd n, both boards stay when that queen is in the middle column.
 
 ## Graph coloring
 
@@ -365,6 +380,20 @@ Another encoding adds 2n h helper variables and replaces the 2n C(n,2)
 pairwise clauses with 2n c clauses, where (h, c) is its size for a group of
 n in the table above. The non-edge clauses do not change, so on sparse
 graphs the gain is small.
+
+### Symmetry breaking of Hamiltonian Path
+
+A path read backwards is also a path. With `symmetry_breaking` = `on`, node 1
+is not in the positions after ceil(n/2). The clauses are the unit clauses
+`not x(i, 1)` for each such position i.
+
+- **Size:** n/2 more clauses, rounded down, and no new variable. The number is
+  the same for every `amo_encoding`.
+- **Order:** they come after all the other clauses.
+- **Why it is correct:** the reverse moves position i to position n+1-i, and
+  the graph is undirected, so the reverse is also a path. A path with node 1 in
+  the second half has a reverse with it in the first half. For odd n, both
+  paths stay when node 1 is in the middle position.
 
 ## Independent set
 

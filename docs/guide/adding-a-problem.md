@@ -73,7 +73,14 @@ them as a field, so that a benchmark can compare both values:
   each solution. Write down why they do: a wrong rule gives a false UNSAT,
   which the app cannot always detect.
 
-Leave the field out when neither case holds. When you offer one, copy
+- A field that leaves clauses out: the encoder writes clauses that the answer
+  does not need, such as "at most one color per node" in Graph Coloring
+  (`node_colors`). The decoder must still give a valid answer, and the kept
+  clauses keep their order. Its values name what they keep, the default is the
+  full formula, and the rules below about texts, `estimate()`, labels and test
+  tables hold for it too.
+
+Leave the field out when no case holds. When you add clauses, copy
 `implied_clauses` of `problems/sudoku.py`:
 
 - Use a `choice` field with the values `off` (default) and `on`, and

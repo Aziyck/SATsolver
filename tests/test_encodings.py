@@ -55,6 +55,14 @@ AGREEMENT_CASES = {
         {"graph_mode": "gnm", "nodes": 6, "edge_count": 8, "seed": 1},
         {"graph_mode": "gnm", "nodes": 10, "edge_count": 15, "seed": 2},
     ],
+    "graph_coloring": [
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0, "colors": 1},  # SAT, one node
+        {"graph_mode": "gnm", "nodes": 4, "edge_count": 0, "colors": 1},  # SAT, no edge
+        {"graph_mode": "manual", "nodes": 2, "edges": "1-2", "colors": 1},  # UNSAT
+        {"graph_mode": "manual", "nodes": 3, "edges": "1-2, 2-3, 1-3", "colors": 2},  # UNSAT, a triangle
+        {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1", "colors": 3},
+        {"graph_mode": "gnm", "nodes": 12, "edge_count": 30, "colors": 4, "seed": 1},
+    ],
     # 3 and 2 are UNSAT; 3 is the smallest board whose rows reach 3 literals.
     "n_queens": [{"size": 3}, {"size": 4}, {"size": 5}, {"size": 6}, {"size": 8}],
 }
@@ -66,6 +74,7 @@ ENUMERABLE_CASES = {
     "clique": {**PATH_5, "target": 2},  # 4 node sets, the edges
     "hamiltonian_path": {"graph_mode": "manual", "nodes": 4, "edges": "1-2, 2-3, 3-4, 4-1"},  # 8 paths
     "n_queens": {"size": 6},  # 4 solutions
+    "graph_coloring": {**PATH_5, "colors": 3},  # 48 colorings
 }
 
 # (problem, name of a field that changes its clauses, the default choice)
@@ -77,6 +86,7 @@ ENCODING_FIELDS = [
     ("n_queens", "implied_clauses", "off"),
     ("independent_set", "set_encoding", "slots"),
     ("clique", "set_encoding", "slots"),
+    ("graph_coloring", "node_colors", "exactly_one"),
 ]
 
 
@@ -356,6 +366,28 @@ class ProblemEncodingTests(unittest.TestCase):
             spec.check_size(off)
             with self.assertRaises(ParamError):
                 spec.check_size(on)
+
+    def test_at_least_one_leaves_out_only_the_at_most_one_color_clauses(self):
+        for params in AGREEMENT_CASES["graph_coloring"]:
+            with self.subTest(params=params):
+                _spec, full = build("graph_coloring", params)
+                spec, short = build("graph_coloring", {**params, "node_colors": "at_least_one"})
+                nodes, colors = params["nodes"], params["colors"]
+                left_out = [
+                    [-((v * 100) + a), -((v * 100) + b)]
+                    for v in range(1, nodes + 1)
+                    for a, b in itertools.combinations(range(1, colors + 1), 2)
+                ]
+                self.assertEqual(len(full.clauses) - len(short.clauses), nodes * colors * (colors - 1) // 2)
+                self.assertEqual(short.clauses, [clause for clause in full.clauses if clause not in left_out])
+                self.assertEqual(variables_of(short), variables_of(full))
+
+    def test_the_coloring_label_names_only_a_value_that_is_not_the_default(self):
+        spec = get_problem("graph_coloring")
+        default = spec.case_label(spec.parse({}))
+        short = spec.case_label(spec.parse({"node_colors": "at_least_one"}))
+        self.assertNotIn("node_colors", default)
+        self.assertEqual(short, f"{default} node_colors=at_least_one")
 
     def test_the_texts_of_an_added_field_name_their_problem(self):
         # A benchmark with several problems shows one text per field, that of the first problem.

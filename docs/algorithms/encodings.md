@@ -12,16 +12,18 @@ This page describes each encoding as implemented in `problems/`. Sizes are
 the ones `estimate()` reports.
 
 Some problems let the user choose how a part of the formula is written, or
-add clauses to it. The choice is a field of the problem:
+add clauses to it, or leave out clauses that it does not need. The choice is
+a field of the problem:
 
 | Problem | Field | Choices |
 |---|---|---|
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
 | Sudoku, N-Queens | `implied_clauses` (implied clauses of [Sudoku](#implied-clauses-of-sudoku) and [N-Queens](#implied-clauses-of-n-queens)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
-| Graph Coloring, Random 3-SAT, DIMACS input | none | one fixed encoding |
+| Graph Coloring | `node_colors` ([colors per node](#graph-coloring)) | `exactly_one` (default), `at_least_one` |
+| Random 3-SAT, DIMACS input | none | one fixed encoding |
 
-Every choice of a field gives the same solutions.
+Every choice of a field gives the same answers.
 
 ## CNF in a nutshell
 
@@ -289,12 +291,21 @@ They let unit propagation place a queen in a column that has only one free cell.
 neighbours differ?
 
 - Variable `x(v, c)`: node v has color c (`color_var(v, c, k)`).
-- Each node has **exactly one** color.
+- Each node has **at least one** color.
+- With `node_colors` = `exactly_one` (the default), each node has **at most
+  one** color.
 - For every edge (u, v) and every color c: `not x(u,c) or not x(v,c)`.
 
-Size: n k variables; n + n C(k,2) + |E| k clauses. The "at most one color"
-clauses are not needed for correctness (a node with two colors could drop
-one), but they make the decoded answer unambiguous.
+Size: n k variables; n + n C(k,2) + |E| k clauses with `exactly_one`.
+
+`at_least_one` leaves out the "at most one color" clauses: n k(k-1)/2 fewer
+clauses, and no new variable. The other clauses keep their order.
+
+- **Why it is correct:** a node with several colors can drop all but one, and
+  no edge clause breaks. So the graph has a coloring exactly when the formula
+  is satisfiable.
+- **Answer:** the decoder takes the lowest color of each node. The set of
+  decoded answers is the same for both values.
 
 Example: for edge (1, 2) and color 3 the clause is `-103 -203 0`.
 

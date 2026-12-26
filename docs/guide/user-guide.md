@@ -71,6 +71,13 @@ text under each field. A few special inputs:
   can sweep it, and a case label names *On* as `implied=on`. See the encodings
   of [Sudoku](../algorithms/encodings.md#implied-clauses-of-sudoku) and
   [N-Queens](../algorithms/encodings.md#implied-clauses-of-n-queens).
+- **Colors per node** (Graph Coloring): *At least one* leaves out the clauses
+  that forbid two colors on a node, k(k-1)/2 for each node. The answer uses
+  the lowest color of each node, so the same colorings are possible, but the
+  solver may find a different one. *Exactly one* is the
+  default. A benchmark can sweep it, and a case label names *At least one* as
+  `node_colors=at_least_one`. See
+  [encodings](../algorithms/encodings.md#graph-coloring).
 - **Set encoding** (Independent Set, Clique): how the k chosen nodes become
   clauses. *Slots* gives the set k slots, each holding one node, and repeats
   each edge rule for every pair of slots. *Counter* has one variable per

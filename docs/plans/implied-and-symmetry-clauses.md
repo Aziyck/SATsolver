@@ -196,7 +196,7 @@ selected value.
 
 `help` of the field holds the text that the builder shows. Each text names its
 problem, because a benchmark with several problems shows one text per field:
-that of the first problem.
+that of the first problem, or of the first one that always shows the field.
 
 ### Presets
 

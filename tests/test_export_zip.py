@@ -116,6 +116,27 @@ class CnfFileTests(ZipCase):
 
 
 class MismatchTests(ZipCase):
+    def test_a_suite_whose_cases_moved_keeps_its_files(self):
+        # Before ISC-9 (#837) Independent Set had no symmetry_breaking, so its row with "on" did not exist.
+        plan = parse_request(
+            {
+                "problems": ["independent_set", "graph_coloring"],
+                "segments": [{"graph_mode": "gnm", "nodes": 6, "edge_count": 5, "seed": 1, "symmetry_breaking": "on, off"}],
+                "solvers": [{"solver": "cdcl"}],
+                "seed": 1,
+            }
+        )
+        rows = [row.to_dict() for row in run_benchmark(plan)][1:]
+        for index, row in enumerate(rows):
+            row["index"] = row["case_index"] = index
+        del rows[0]["params"]["symmetry_breaking"]
+        only_on = {**plan.normalized, "segments": [{**plan.normalized["segments"][0], "symmetry_breaking": "on"}]}
+        for request, stored in ((plan.normalized, rows), (only_on, rows[:2])):
+            with self.subTest(segments=request["segments"]):
+                self.export([source(rows=stored, request=request)], files=("cnf",))
+                self.assertEqual(self.manifest()["mismatched_cases"], [])
+                self.assertEqual(self.cnf_names(), {f"cnf/{row['cnf_sha256']}.cnf" for row in stored})
+
     def test_a_changed_stored_hash_writes_no_file_marks_its_runs_false_and_is_listed(self):
         rows = copy.deepcopy(ROWS)
         original = rows[0]["cnf_sha256"]

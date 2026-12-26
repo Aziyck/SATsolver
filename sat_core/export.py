@@ -36,7 +36,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, TextIO
 
 from problems import all_problems
 from problems.base import ProblemSpec, get_problem
-from sat_core.benchmark import BenchmarkCase, parse_cases
+from sat_core.benchmark import BenchmarkCase, case_from_row, parse_cases
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import canonical_dimacs_lines
 from sat_core.models import ENCODING_FAILED, OLD_REPEAT_RULE, STATUSES, BenchmarkRow, made_under_old_repeat_rule
@@ -675,22 +675,24 @@ def _write_cnf_files(
     Returns the mismatched cases (the manifest's list). Only one case's formula is alive at a time.
     """
 
-    jobs = []  # (source, case index, the stored hashes of its rows, made under the old repeat rule), in the order of the sources
+    jobs = []  # (source, a row of the case, the stored hashes of its rows, made under the old repeat rule), in the order of the sources
     for source in sources:
         hashes: dict[int, list[str | None]] = {}
+        first_rows: dict[int, dict[str, Any]] = {}
         old_cases: set[int] = set()
         for row in source.rows:
             hashes.setdefault(row["case_index"], []).append(row.get("cnf_sha256"))
+            first_rows.setdefault(row["case_index"], row)
             if made_under_old_repeat_rule(row):
                 old_cases.add(row["case_index"])
-        jobs += [(source, index, hashes[index], index in old_cases) for index in sorted(hashes)]
+        jobs += [(source, first_rows[index], hashes[index], index in old_cases) for index in sorted(hashes)]
 
     mismatches: list[dict[str, Any]] = []
     written: set[str] = set()
     cases: dict[int, BenchmarkCase] = {}
     cases_of: ExportSource | None = None
     parse_error: str | None = None
-    for done, (source, index, stored, old_rule) in enumerate(jobs, start=1):
+    for done, (source, row, stored, old_rule) in enumerate(jobs, start=1):
         _check_stop(token)
         if source is not cases_of:  # the jobs are grouped by source: parse each request once
             cases_of, cases, parse_error = source, {}, None
@@ -704,12 +706,12 @@ def _write_cnf_files(
         try:
             if old_rule:
                 error = OLD_REPEAT_RULE
-            elif parse_error is not None:
+            elif (own := case_from_row(row)) is None and parse_error is not None:
                 error = parse_error
-            elif index not in cases:
-                error = f"the request has no case {index + 1}"
+            elif (case := own or cases.get(row["case_index"])) is None:
+                error = f"the request has no case {row['case_index'] + 1}"
             else:
-                clauses = build_case(cases[index])
+                clauses = build_case(case)
                 rebuilt = _canonical_sha256(clauses)
         except Exception as exc:  # noqa: BLE001 - one bad case must not stop the export
             error = _error_text(exc)
@@ -725,7 +727,7 @@ def _write_cnf_files(
                 {
                     "benchmark": source.label,
                     "benchmark_id": source.id,
-                    "case": index + 1,
+                    "case": row["case_index"] + 1,
                     "stored_sha256": sorted({sha for sha in stored if sha}),
                     "rebuilt_sha256": rebuilt,
                     "error": error,

@@ -41,7 +41,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from problems import all_problems, get_problem, release_parse_cache
 from problems.base import MAX_CLAUSES
-from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, default_title, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, max_workers, parse_cases, parse_request
+from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, DEFAULT_TIMEOUT, default_title, LIMIT_RULE_KEYS, SOLVER_ENTRY_KEYS, DPLL_FALLBACK_RULE, MAX_BENCHMARK_RUNS, case_from_row, max_workers, parse_cases, parse_request
 from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
@@ -1157,7 +1157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Cases do not depend on solvers: options a solver has since lost cannot fail this. Validating
         # every case would parse every formula of the benchmark (#260): list them unchecked, then read
         # and build only this row's.
-        case = parse_cases(with_file_marks(stored), validate=False)[row["case_index"]]
+        case = case_from_row(row) or parse_cases(with_file_marks(stored), validate=False)[row["case_index"]]
         try:
             case = replace(case, params=with_case_text(case.params, job.workdir))
         except MissingFormula as exc:

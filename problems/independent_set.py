@@ -7,7 +7,10 @@ into "exactly k distinct nodes", which is equivalent for this decision
 problem. Clauses:
 - each slot holds exactly one node;
 - a node fills at most one slot;
-- the two ends of an edge are never both chosen (k^2 clauses per edge).
+- the two ends of an edge are never both chosen (k^2 clauses per edge);
+- with symmetry_breaking = on, slot s holds a smaller node number than slot
+  s+1. The slots can hold the same nodes in any order, and only the rising
+  order stays. The counter has no slots, so the field is hidden there.
 
 counter: variable v = "node v is chosen", and a sequential counter
 (exactly_k in problems/encoding.py) allows exactly k chosen nodes. Its helper
@@ -20,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from problems.base import fact, register_problem
-from problems.encoding import HelperVars, comb2, exactly_k, exactly_k_size, pairwise_at_most_one, readable_pair_var
+from problems.encoding import HelperVars, comb2, exactly_k, exactly_k_size, label_with_choice, pairwise_at_most_one, readable_pair_var
 from problems.graph import Graph, GraphProblemSpec, expected_edges, graph_fields, validate_graph_params
 from sat_core.models import ProblemInstance
 from sat_core.params import Choice, ParamError, ParamField
@@ -55,6 +58,25 @@ def set_encoding_field(pair: str, slot_cost: str) -> ParamField:
     )
 
 
+def slot_symmetry_field(title: str) -> ParamField:
+    """The "Symmetry breaking" field of the slots; title is that of the problem."""
+
+    effect = "keeps the nodes of the k slots in rising order. It removes copies with the same nodes in another order. (k-1) n(n-1)/2 more clauses."
+    return ParamField(
+        "symmetry_breaking",
+        "Symmetry breaking",
+        "choice",
+        default="off",
+        choices=(
+            Choice("off", "Off", f"{title}: only the rules, so the same nodes in another order of the slots are another solution. No extra clauses."),
+            Choice("on", "On", f"{title}: {effect}"),
+        ),
+        sweepable=True,
+        show_if=(("set_encoding", ("slots",)),),
+        help=f"{title}: On {effect}",
+    )
+
+
 def node_var(node: int) -> int:
     """counter encoding: node v is chosen."""
 
@@ -77,6 +99,17 @@ def slot_clauses(nodes: int, target: int) -> list[list[int]]:
     return clauses
 
 
+def slot_order_clauses(nodes: int, target: int) -> list[list[int]]:
+    """Slot s holds a smaller node number than slot s+1. Equal numbers need no clause: a node fills at most one slot."""
+
+    return [
+        [-slot_var(slot, node, nodes), -slot_var(slot + 1, smaller, nodes)]
+        for slot in range(1, target)
+        for node in range(1, nodes + 1)
+        for smaller in range(1, node)
+    ]
+
+
 def counter_clauses(nodes: int, target: int) -> list[list[int]]:
     """Exactly target of the node variables are true; the helpers come after the highest node number."""
 
@@ -87,10 +120,9 @@ def decode_nodes(solution: dict[int, bool], nodes: int) -> dict[str, Any]:
     return {"selected": [node for node in range(1, nodes + 1) if solution.get(node_var(node))]}
 
 
-def set_encoding_label(label: str, params: dict[str, Any]) -> str:
-    # The default keeps today's labels; another encoding must not share them in a sweep.
-    encoding = params.get("set_encoding", "slots")
-    return label if encoding == "slots" else f"{label} set={encoding}"
+def set_label(label: str, params: dict[str, Any]) -> str:
+    label = label_with_choice(label, params, "set_encoding", "slots", "set")
+    return label_with_choice(label, params, "symmetry_breaking", "off", "symmetry")
 
 
 def decode_selection(solution: dict[int, bool], nodes: int, target: int) -> dict[str, Any]:
@@ -120,7 +152,7 @@ class IndependentSet(GraphProblemSpec):
         "Counter: one variable per node, a counter allows exactly k chosen nodes, and one clause per edge."
     )
     image = "independent_set.jpg"
-    fields = graph_fields() + (TARGET_FIELD, set_encoding_field("edge", "k^2"))
+    fields = graph_fields() + (TARGET_FIELD, set_encoding_field("edge", "k^2"), slot_symmetry_field(title))
 
     def validate(self, params: dict[str, Any]) -> None:
         validate_target(params)
@@ -130,11 +162,12 @@ class IndependentSet(GraphProblemSpec):
         if params["set_encoding"] == "counter":
             helpers, counter = exactly_k_size(n, k)
             return {"variables": n + helpers, "clauses": counter + int(expected_edges(params))}
-        clauses = k + k * comb2(n) + n * comb2(k) + expected_edges(params) * k * k
+        order = (k - 1) * comb2(n) if params["symmetry_breaking"] == "on" else 0
+        clauses = k + k * comb2(n) + n * comb2(k) + expected_edges(params) * k * k + order
         return {"variables": n * k, "clauses": int(clauses)}
 
     def case_label(self, params: dict[str, Any]) -> str:
-        return set_encoding_label(super().case_label(params), params)
+        return set_label(super().case_label(params), params)
 
     def encode_graph(self, graph: Graph, params: dict[str, Any]) -> ProblemInstance:
         nodes, target = graph.nodes, params["target"]
@@ -151,6 +184,8 @@ class IndependentSet(GraphProblemSpec):
             for first in range(1, target + 1):
                 for second in range(1, target + 1):
                     clauses.append([-slot_var(first, u, nodes), -slot_var(second, v, nodes)])
+        if params["symmetry_breaking"] == "on":  # last, so the clauses above keep their order
+            clauses += slot_order_clauses(nodes, target)
         return ProblemInstance(
             name=self.title,
             problem_type=self.key,

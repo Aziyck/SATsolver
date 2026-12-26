@@ -22,6 +22,7 @@ import {
   requestFromDraft,
   ruleText,
   sweepValue,
+  unionFields,
 } from "./benchmark";
 
 describe("field visibility", () => {
@@ -64,6 +65,26 @@ describe("benchmark drafts", () => {
     expect(request.workers).toBe(3);
     // Drafts stored before the setting existed run one case at a time.
     expect(requestFromDraft(catalog, { ...draft, workers: undefined as unknown as number }).workers).toBe(1);
+  });
+
+  it("keeps a field that one problem hides and another always shows, whatever the order of the problems", () => {
+    // Independent Set shows symmetry_breaking only for the slots, Graph Coloring always.
+    const encoding = field({ name: "set_encoding", kind: "choice", default: "slots", sweepable: true });
+    const always = field({ name: "symmetry_breaking", kind: "choice", default: "off", sweepable: true, help: "Colors" });
+    const both = {
+      ...catalog,
+      problems: [
+        { key: "sets", title: "Sets", fields: [encoding, { ...always, help: "Sets", show_if: { set_encoding: ["slots"] } }], graph_based: true },
+        { key: "colors", title: "Colors", fields: [always], graph_based: true },
+      ],
+    } as unknown as Catalog;
+    expect(unionFields(both, ["sets", "colors"]).map((item) => [item.name, item.help])).toEqual([["set_encoding", ""], ["symmetry_breaking", "Colors"]]);
+    const segment = { set_encoding: "counter", symmetry_breaking: "off, on" };
+    const sent = (problems: string[]) => requestFromDraft(both, draftFromRequest(both, { problems, segments: [segment], solvers: [] })).segments;
+    for (const problems of [["sets", "colors"], ["colors", "sets"]]) {
+      expect(sent(problems)).toEqual([{ set_encoding: ["counter"], symmetry_breaking: ["off", "on"] }]);
+    }
+    expect(sent(["sets"])).toEqual([{ set_encoding: ["counter"] }]);
   });
 
   it("reads a blank text timeout of the form as no limit, as the server does", () => {

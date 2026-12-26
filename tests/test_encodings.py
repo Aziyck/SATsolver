@@ -5,7 +5,8 @@ The problem tests are tables: a problem that gains an encoding field, or a field
 that adds or leaves out clauses, adds the field to ENCODING_FIELDS and its instances
 to AGREEMENT_CASES and ENUMERABLE_CASES. Every test then runs on every combination
 of the values of the problem's fields. A problem with symmetry_breaking also needs its
-instances in SYMMETRY_CASES and the copies of an answer in COPIES_OF_AN_ANSWER.
+instances in SYMMETRY_CASES and the copies of an answer in COPIES_OF_AN_ANSWER. When
+its decoder hides the difference between two copies, it also needs ANSWERS_WITH_COPIES.
 """
 
 import hashlib
@@ -107,6 +108,25 @@ SYMMETRY_CASES = {
     ],
     # 2 and 3 are UNSAT; 5 has queens of row 1 in the middle column.
     "n_queens": [{"size": size} for size in range(1, 7)],
+    "independent_set": [
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0, "target": 1},  # one slot, nothing to order
+        {"graph_mode": "gnm", "nodes": 3, "edge_count": 0, "target": 3},  # every node: one set, 6 orders
+        {**PATH_5, "target": 1},
+        {**PATH_5, "target": 2},
+        {**PATH_5, "target": 3},  # one set, 1-3-5
+        {**PATH_5, "target": 4},  # UNSAT
+        {**COMPLETE_4, "target": 2},  # UNSAT
+        {"graph_mode": "gnm", "nodes": 6, "edge_count": 6, "target": 3, "seed": 1},
+    ],
+    "clique": [
+        {"graph_mode": "gnm", "nodes": 1, "edge_count": 0, "target": 1},
+        {"graph_mode": "gnm", "nodes": 3, "edge_count": 0, "target": 2},  # UNSAT, no edge
+        {**PATH_5, "target": 2},
+        {**PATH_5, "target": 3},  # UNSAT, a path has no triangle
+        {**COMPLETE_4, "target": 3},
+        {**COMPLETE_4, "target": 4},  # every node: one set, 24 orders
+        {"graph_mode": "gnm", "nodes": 6, "edge_count": 11, "target": 3, "seed": 1},
+    ],
 }
 
 
@@ -127,8 +147,18 @@ def mirrored_boards(answer, params):
     return [answer, {**answer, "queens": [[row, params["size"] + 1 - col] for row, col in answer["queens"]]}]
 
 
+def reordered_slots(answer, params):
+    return [{"slots": list(order)} for order in itertools.permutations(answer["slots"])]
+
+
 # The copies of an answer, which symmetry_breaking may remove as long as it keeps one of them.
-COPIES_OF_AN_ANSWER = {"graph_coloring": renamed_colorings, "hamiltonian_path": reversed_paths, "n_queens": mirrored_boards}
+COPIES_OF_AN_ANSWER = {
+    "graph_coloring": renamed_colorings,
+    "hamiltonian_path": reversed_paths,
+    "n_queens": mirrored_boards,
+    "independent_set": reordered_slots,
+    "clique": reordered_slots,
+}
 
 # (problem, name of a field that changes its clauses, the default choice)
 ENCODING_FIELDS = [
@@ -140,7 +170,9 @@ ENCODING_FIELDS = [
     ("n_queens", "implied_clauses", "off"),
     ("n_queens", "symmetry_breaking", "off"),
     ("independent_set", "set_encoding", "slots"),
+    ("independent_set", "symmetry_breaking", "off"),
     ("clique", "set_encoding", "slots"),
+    ("clique", "symmetry_breaking", "off"),
     ("graph_coloring", "symmetry_breaking", "off"),
     ("graph_coloring", "node_colors", "exactly_one"),
 ]
@@ -151,10 +183,16 @@ def defaults_of(key):
 
 
 def combinations_of(key):
-    """Every combination of the values of the problem's fields in ENCODING_FIELDS, as params."""
+    """Every combination of the values of the problem's fields in ENCODING_FIELDS, as params. A hidden field has only its default."""
 
-    names = list(defaults_of(key))
-    return [dict(zip(names, values)) for values in itertools.product(*(choices_of(key, name) for name in names))]
+    defaults = defaults_of(key)
+    spec = get_problem(key)
+    combinations = [dict(zip(defaults, values)) for values in itertools.product(*(choices_of(key, name) for name in defaults))]
+    return [
+        options
+        for options in combinations
+        if all(value == defaults[name] or spec.field(name).visible(options) for name, value in options.items())
+    ]
 
 
 def readable_variables(key, params, options):
@@ -206,6 +244,19 @@ def decoded_answers(key, params, options):
         json.dumps({name: value for name, value in answer.items() if name not in spec.optional_answer_keys}, sort_keys=True)
         for answer in decoded
     }
+
+
+def slot_answers(key, params, options):
+    """The nodes of the slots of every model, in slot order: decode_selection sorts them, which hides the order."""
+
+    _spec, instance = build(key, {**params, **options})
+    models = projected_models(instance, sorted(readable_variables(key, params, options)))
+    # x(slot, node) has the number slot * 100 + node, so the sorted true variables are in slot order.
+    return {json.dumps({"slots": [var % 100 for var in sorted(model) if var > 0]}) for model in models}
+
+
+# How to list the answers of a problem whose decoder hides the difference between two copies.
+ANSWERS_WITH_COPIES = {"independent_set": slot_answers, "clique": slot_answers}
 
 
 class AtMostOneTests(unittest.TestCase):
@@ -364,13 +415,14 @@ class ProblemEncodingTests(unittest.TestCase):
     def test_symmetry_breaking_keeps_a_copy_of_every_answer(self):
         for key, cases in SYMMETRY_CASES.items():
             removed = 0
+            answers_of = ANSWERS_WITH_COPIES.get(key, decoded_answers)
             for params in cases:
                 for options in combinations_of(key):
                     if options["symmetry_breaking"] == "off":
                         continue
                     with self.subTest(problem=key, params=params, options=options):
-                        every = decoded_answers(key, params, {**options, "symmetry_breaking": "off"})
-                        kept = decoded_answers(key, params, options)
+                        every = answers_of(key, params, {**options, "symmetry_breaking": "off"})
+                        kept = answers_of(key, params, options)
                         copies = {json.dumps(copy, sort_keys=True) for answer in kept for copy in COPIES_OF_AN_ANSWER[key](json.loads(answer), params)}
                         self.assertLessEqual(kept, every)
                         self.assertEqual(copies, every)
@@ -453,6 +505,50 @@ class ProblemEncodingTests(unittest.TestCase):
                         _spec, without = build(key, {**params, "amo_encoding": encoding})
                         spec, on = build(key, {**params, "amo_encoding": encoding, "symmetry_breaking": "on"})
                         self.assertEqual(on.clauses, without.clauses + [[-variable(i)] for i in forbidden])
+
+    def test_symmetry_breaking_of_the_slots_keeps_only_the_rising_order(self):
+        for key in ("independent_set", "clique"):
+            for params in SYMMETRY_CASES[key]:
+                with self.subTest(problem=key, params=params):
+                    kept = [json.loads(answer)["slots"] for answer in slot_answers(key, params, {"symmetry_breaking": "on"})]
+                    self.assertEqual(kept, [sorted(slots) for slots in kept])
+
+    def test_symmetry_breaking_of_the_slots_adds_the_order_clauses_after_all_the_others(self):
+        for key in ("independent_set", "clique"):
+            for params in AGREEMENT_CASES[key] + SYMMETRY_CASES[key]:
+                with self.subTest(problem=key, params=params):
+                    _spec, without = build(key, params)
+                    spec, on = build(key, {**params, "symmetry_breaking": "on"})
+                    n, k = params["nodes"], params["target"]
+                    # Forbidden: slot s holds the higher node of a pair and slot s+1 the lower one.
+                    expected = {
+                        frozenset((-(slot * 100 + high), -((slot + 1) * 100 + low)))
+                        for slot in range(1, k)
+                        for low, high in itertools.combinations(range(1, n + 1), 2)
+                    }
+                    added = on.clauses[len(without.clauses):]
+                    self.assertEqual(on.clauses[: len(without.clauses)], without.clauses)
+                    self.assertEqual(len(added), (k - 1) * n * (n - 1) // 2)
+                    self.assertEqual({frozenset(clause) for clause in added}, expected)
+                    estimates = [spec.estimate(spec.parse({**params, "symmetry_breaking": value})) for value in ("off", "on")]
+                    self.assertEqual(estimates[1], {**estimates[0], "clauses": estimates[0]["clauses"] + len(added)})
+
+    def test_the_counter_ignores_symmetry_breaking(self):
+        # The field is hidden there, so a request that still names it reads as the default.
+        for key in ("independent_set", "clique"):
+            with self.subTest(problem=key):
+                spec = get_problem(key)
+                counter = {**PATH_5, "target": 2, "set_encoding": "counter"}
+                self.assertEqual(spec.parse({**counter, "symmetry_breaking": "on"}), spec.parse(counter))
+
+    def test_the_set_label_names_symmetry_breaking_only_when_it_is_on(self):
+        for key in ("independent_set", "clique"):
+            with self.subTest(problem=key):
+                spec = get_problem(key)
+                default = spec.case_label(spec.parse({}))
+                self.assertNotIn("symmetry", default)
+                self.assertEqual(spec.case_label(spec.parse({"symmetry_breaking": "on"})), default + " symmetry=on")
+                self.assertEqual(spec.case_label(spec.parse({"set_encoding": "counter"})), default + " set=counter")
 
     def test_an_invalid_value_is_refused_with_the_field_and_the_valid_values(self):
         for key, field_name, _default in ENCODING_FIELDS:

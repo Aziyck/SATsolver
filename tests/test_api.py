@@ -604,6 +604,34 @@ class JobTests(ApiTestCase):
         # Case 1 has the old row; its other row (null seed) does not save it.
         self.assertEqual(self.wait(export["id"])["result"]["mismatched_cases"], 1)
 
+    def test_a_row_of_a_stored_suite_is_rebuilt_as_its_own_problem_after_the_cases_moved(self):
+        # Before ISC-9 (#837) Independent Set had no symmetry_breaking, so this request made 6 cases and not 8.
+        job = self.submit(
+            "benchmark",
+            {
+                "problems": ["graph_coloring", "independent_set"],
+                "segments": [{"graph_mode": "gnm", "nodes": "6, 7", "edge_count": 5, "seed": 1, "symmetry_breaking": "off, on"}],
+                "solvers": ["cdcl"],
+            },
+        )
+        self.wait(job["id"])
+        url = f"/api/jobs/{job['id']}/rows"
+        rows = self.client.get(url).json()["rows"]
+        self.assertEqual([row["problem"] for row in rows], (["graph_coloring"] * 2 + ["independent_set"] * 2) * 2)
+        old = {**rows[4], "case_index": 3}  # Graph Coloring, 7 nodes: case 4 of 6 then, case 5 of 8 now
+        store = self.client.app.state.manager.store
+        store.add_row(job["id"], 3, old)
+        case = self.client.get(f"{url}/3/case").json()
+        self.assertEqual((case["problem"], case["params"]["nodes"], case["params"]["symmetry_breaking"]), ("graph_coloring", 7, "off"))
+        self.assertIn('"problem": "graph_coloring"', self.client.get(f"{url}/3/cnf").text.replace('":"', '": "'))
+
+        # An old set row names no symmetry_breaking: it is rebuilt without the clauses, although the request says "on".
+        params = {name: value for name, value in rows[3]["params"].items() if name != "symmetry_breaking"}
+        store.add_row(job["id"], 3, {**rows[3], "params": params})
+        case = self.client.get(f"{url}/3/case").json()
+        self.assertEqual((case["problem"], case["params"]["symmetry_breaking"]), ("independent_set", "off"))
+        self.assertEqual(case["instance"]["clauses"], rows[2]["clauses"])
+
     def test_a_running_benchmark_serves_its_rows_from_the_store_and_keeps_no_list(self):
         # A42 (#578): the job kept every row in the server's memory until it ended.
         job = self.submit(

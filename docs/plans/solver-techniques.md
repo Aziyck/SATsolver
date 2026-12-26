@@ -361,21 +361,23 @@ comparison needs the command line.
 
 ### Considered and rejected
 
-These CaDiCaL techniques stay out. Each was switched on in CaDiCaL 1.9.5, set
-up like our CDCL, on 2026-12-26. "Shuffled" numbers come from 422 pairs, with
-the 95% interval in brackets. "Single" numbers come from 15 to 25 formulas
-without shuffles, so a change below about 30% on a satisfiable family can be luck.
+Each technique was switched on in CaDiCaL 1.9.5 on 2026-12-26, on shuffled
+formulas. The interval is the 95% interval. The rows marked (A) had CaDiCaL set
+up like our CDCL (422 pairs). The rows marked (B) had target phases, rephasing
+and minimisation on as well (246 pairs: 3-SAT SAT and UNSAT, flat colouring,
+Sudoku 25x25, 3-colouring, Clique). The rows marked (C) are 15 formulas without
+shuffles, so a small change can be luck.
 
 | Technique | What it does | Change in conflicts | Why not |
 |---|---|---|---|
-| Trail reuse | keeps part of the assignment at a restart | shuffled: -4% on UNSAT 3-SAT, -3% on 3-colouring | too small for its code |
-| Glucose restarts with another variable order | restarts much more often | single: about twice as many on UNSAT 3-SAT | worse here |
-| Switching between two search modes | mixes the two restart styles | single: 55% more on UNSAT 3-SAT | worse here |
-| Reason bumping | raises the score of more variables | single: 11% more on UNSAT 3-SAT | no gain |
-| Chronological backtracking | undoes one level instead of many | single: 3% more on UNSAT 3-SAT | no gain |
-| Shrinking | shortens learned clauses further | single: no change against minimisation | no gain |
-| Random walk | a short local search that sets the values | single: 7% fewer on satisfiable 3-SAT | within luck; it belongs to the hybrid of the thesis (RQ3) |
-| On-the-fly subsumption, lucky phases | small shortcuts | single: 8% and 2% more on UNSAT 3-SAT | no gain |
+| Two search modes | takes turns between few restarts and very many restarts with another variable order | (B) more in all six families, clearly in four: UNSAT 3-SAT +44% (36 to 52), 3-colouring +49% (27 to 75), SAT 3-SAT +39% (5 to 82), Clique +22% (7 to 38) | worse here |
+| Only the second of the two modes (Glucose restarts) | very many restarts | (B) about twice as many on UNSAT 3-SAT, three times on SAT 3-SAT; no Sudoku finished | much worse here |
+| Reason bumping | also raises the score of the variables behind a learned clause | (B) Clique -40% (-42 to -37), Sudoku -30% (-50 to -3), no clear change on the other four | **open question**, see the risks table |
+| Chronological backtracking | undoes one level instead of many | (B) no clear gain; UNSAT 3-SAT +5% (0 to 10) | no gain |
+| Shrinking | shortens learned clauses further | (B) no clear gain; UNSAT 3-SAT +5% (1 to 9) | no gain |
+| Random walk | a short local search that sets the values | (B) SAT 3-SAT -9% (-17 to -1), no clear change elsewhere | small; it belongs to the hybrid of the thesis (RQ3) |
+| Trail reuse | keeps part of the assignment at a restart | (A) UNSAT 3-SAT -4% (-7 to -1), 3-colouring -3% (-5 to -1) | too small for its code |
+| On-the-fly subsumption, lucky phases | small shortcuts | (C) 8% and 2% more on UNSAT 3-SAT | no gain |
 | Variable elimination, probing, vivification, subsumption, and the other simplifying steps | make the formula smaller | depends on the family | they belong to the preprocessor plan |
 
 - **Rephasing** was first rejected here and is back in the plan: the owner asked
@@ -398,6 +400,7 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
 |---|---|---|---|
 | The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
 | The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
+| Does reason bumping join the plan as a fourth technique? | one more option and one more check of about 2 hours, twice; without it, the plan leaves out a gain that was measured | recommended: yes, with the same mark as rephasing. The owner decides | yes |
 | A technique helps in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
 | A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
 | A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |

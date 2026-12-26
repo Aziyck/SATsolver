@@ -1,6 +1,6 @@
-"""ENC-7: an encoding field sweeps and exports like any other parameter.
+"""ENC-7: an encoding field, or a field that adds or leaves out clauses, sweeps and exports like any other parameter.
 
-A benchmark segment that lists two encodings makes one case per encoding, the
+A benchmark segment that lists two values makes one case per value, the
 CSV export has a column for the field, and the limit rules see the helper
 variables of each encoding (docs/guide/benchmarking.md).
 """
@@ -20,6 +20,7 @@ GRAPH = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5"}
 SET_K2 = {"graph_mode": "manual", "nodes": 5, "edges": "1-2, 2-3, 3-4, 4-5", "target": 2}
 
 SWEEPS = [
+    ("sudoku", "implied_clauses", "off, on", {"source": "generated", "size": 4, "seed": 1}),
     ("hamiltonian_path", "amo_encoding", "pairwise, sequential", GRAPH),
     ("independent_set", "set_encoding", "slots, counter", SET_K2),
     ("clique", "set_encoding", "slots, counter", SET_K2),
@@ -46,7 +47,7 @@ class EncodingSweepTests(unittest.TestCase):
     def test_an_encoding_field_makes_one_case_per_value_and_a_csv_column(self):
         for problem, field, sweep, segment in SWEEPS:
             values = [value.strip() for value in sweep.split(",")]
-            with self.subTest(problem=problem):
+            with self.subTest(problem=problem, field=field):
                 plan = parse_request(request(problem, {**segment, field: sweep}))
                 self.assertEqual([case.params[field] for case in plan.cases], values)
                 # Each value gets its own label, so the cases stay apart in tables and charts.

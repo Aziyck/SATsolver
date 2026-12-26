@@ -63,6 +63,13 @@ text under each field. A few special inputs:
   square or position variables. The size badge counts the helper
   variables. A benchmark can sweep it, and a case label names any encoding other than *Pairwise*. See
   [encodings](../algorithms/encodings.md).
+- **Implied clauses** (Sudoku): *On* also says that each digit appears at
+  least once in every row, column and box. The other clauses already force
+  this, so the solutions stay the same. It adds 3n^2 clauses (243 for 9x9) and
+  no variables, and it works with every at-most-one encoding. *Off* is the
+  default. A benchmark can sweep it, and a case label names *On* as
+  `implied=on`. See
+  [encodings](../algorithms/encodings.md#implied-clauses-of-sudoku).
 - **Set encoding** (Independent Set, Clique): how the k chosen nodes become
   clauses. *Slots* gives the set k slots, each holding one node, and repeats
   each edge rule for every pair of slots. *Counter* has one variable per
@@ -355,7 +362,9 @@ these differences:
    - `10, 20, 30` (commas, semicolons or spaces);
    - `1..20` (whole numbers from 1 to 20);
    - `0.1..0.5:0.1` or `3..6:0.25` (start..stop:step);
-   - choices (such as the 3-SAT formula mode) are multi-selects.
+   - choices (such as the 3-SAT formula mode) are multi-selects. With
+     several values selected, a line under the choices says how many.
+     A field's explanation, when it has one, stays above that line.
 
    The cases are all combinations of the values. **Add another parameter
    grid** adds a second, independent grid (for example small n with many

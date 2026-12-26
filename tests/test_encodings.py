@@ -1,18 +1,21 @@
 """
 Tests of the shared encodings in problems/encoding.py and of each problem that offers a choice of them.
 
-The problem tests are tables: a problem that gains an encoding field adds its
-instances to AGREEMENT_CASES and ENUMERABLE_CASES, and every test runs on it
-for every choice of the field.
+The problem tests are tables: a problem that gains an encoding field, or a field
+that adds or leaves out clauses, adds the field to ENCODING_FIELDS and its instances
+to AGREEMENT_CASES and ENUMERABLE_CASES. Every test then runs on every combination
+of the values of the problem's fields.
 """
 
 import hashlib
 import itertools
 import json
 import unittest
+from unittest import mock
 
 from problems import get_problem
 from problems.encoding import AMO_ENCODINGS, HelperVars, amo_encoding_field, at_most_one, at_most_one_size, exactly_k, exactly_k_size
+from sat_core.params import ParamError
 from sat_core.solver_registry import run_solver
 
 
@@ -65,9 +68,10 @@ ENUMERABLE_CASES = {
     "n_queens": {"size": 6},  # 4 solutions
 }
 
-# (problem, name of its encoding field, the default choice)
+# (problem, name of a field that changes its clauses, the default choice)
 ENCODING_FIELDS = [
     ("sudoku", "amo_encoding", "pairwise"),
+    ("sudoku", "implied_clauses", "off"),
     ("hamiltonian_path", "amo_encoding", "pairwise"),
     ("n_queens", "amo_encoding", "pairwise"),
     ("independent_set", "set_encoding", "slots"),
@@ -75,15 +79,25 @@ ENCODING_FIELDS = [
 ]
 
 
-def readable_variables(key, params, field_name, choice):
-    """The variables a decoder reads. An at-most-one choice keeps those of the default; a set choice has its own."""
+def defaults_of(key):
+    return {field_name: default for problem, field_name, default in ENCODING_FIELDS if problem == key}
 
-    if field_name == "set_encoding" and choice == "counter":
+
+def combinations_of(key):
+    """Every combination of the values of the problem's fields in ENCODING_FIELDS, as params."""
+
+    names = list(defaults_of(key))
+    return [dict(zip(names, values)) for values in itertools.product(*(choices_of(key, name) for name in names))]
+
+
+def readable_variables(key, params, options):
+    """The variables a decoder reads: those of the default, except that the counter of a set has its own."""
+
+    if options.get("set_encoding") == "counter":
         from problems.independent_set import node_var
 
         return {node_var(node) for node in range(1, get_problem(key).parse(params)["nodes"] + 1)}
-    default = next(default for k, f, default in ENCODING_FIELDS if (k, f) == (key, field_name))
-    return variables_of(build(key, {**params, field_name: default})[1])
+    return variables_of(build(key, {**params, **defaults_of(key)})[1])
 
 
 def choices_of(key, field_name):
@@ -210,70 +224,135 @@ class AtMostOneTests(unittest.TestCase):
 
 
 class ProblemEncodingTests(unittest.TestCase):
+    def test_every_problem_with_a_field_is_in_both_case_tables(self):
+        # The other tests loop over the case tables, so a problem missing there would pass unchecked.
+        problems = {key for key, _field, _default in ENCODING_FIELDS}
+        self.assertEqual(set(AGREEMENT_CASES), problems)
+        self.assertEqual(set(ENUMERABLE_CASES), problems)
+
     def test_a_request_without_the_field_reads_as_the_default(self):
         for key, field_name, default in ENCODING_FIELDS:
             with self.subTest(problem=key):
                 self.assertEqual(get_problem(key).parse({})[field_name], default)
 
-    def test_every_choice_agrees_with_the_default_on_status_and_answers_check(self):
-        for key, field_name, default in ENCODING_FIELDS:
-            for params in AGREEMENT_CASES[key]:
-                _spec, reference = build(key, {**params, field_name: default})
+    def test_every_combination_agrees_with_the_default_on_status_and_answers_check(self):
+        for key, cases in AGREEMENT_CASES.items():
+            for params in cases:
+                _spec, reference = build(key, {**params, **defaults_of(key)})
                 for solver in ("cdcl", "dpll"):
                     expected = run_solver(reference.clauses, solver).status
                     self.assertIn(expected, ("SAT", "UNSAT"))
-                    for choice in choices_of(key, field_name):
-                        with self.subTest(problem=key, params=params, solver=solver, choice=choice):
-                            spec, instance = build(key, {**params, field_name: choice})
+                    for options in combinations_of(key):
+                        with self.subTest(problem=key, params=params, solver=solver, options=options):
+                            spec, instance = build(key, {**params, **options})
                             result = run_solver(instance.clauses, solver)
                             self.assertEqual(result.status, expected)
                             if result.status == "SAT":
                                 self.assertEqual(spec.check(instance, spec.decode(instance, result.solution)), [])
 
     def test_a_sat_answer_decodes_from_the_readable_variables_only(self):
-        for key, field_name, _default in ENCODING_FIELDS:
-            params = ENUMERABLE_CASES[key]
-            for choice in choices_of(key, field_name):
-                with self.subTest(problem=key, choice=choice):
-                    readable = readable_variables(key, params, field_name, choice)
-                    spec, instance = build(key, {**params, field_name: choice})
+        for key, params in ENUMERABLE_CASES.items():
+            for options in combinations_of(key):
+                with self.subTest(problem=key, options=options):
+                    readable = readable_variables(key, params, options)
+                    spec, instance = build(key, {**params, **options})
                     result = run_solver(instance.clauses, "cdcl")
                     readable_part = {var: value for var, value in result.solution.items() if var in readable}
                     decoded = spec.decode(instance, result.solution)
                     self.assertEqual(decoded, spec.decode(instance, readable_part))
                     self.assertEqual(spec.check(instance, decoded), [])
 
-    def test_every_choice_has_the_same_decoded_answers(self):
-        # Each choice lists its models on its own readable variables; the decoded answers must be the same set.
-        for key, field_name, default in ENCODING_FIELDS:
-            params = ENUMERABLE_CASES[key]
-            answers = {}
-            for choice in choices_of(key, field_name):
-                spec, instance = build(key, {**params, field_name: choice})
-                models = projected_models(instance, sorted(readable_variables(key, params, field_name, choice)))
-                answers[choice] = {
-                    json.dumps(spec.decode(instance, {abs(lit): lit > 0 for lit in model}), sort_keys=True) for model in models
-                }
-            self.assertGreater(len(answers[default]), 1)
-            for choice, decoded in answers.items():
-                with self.subTest(problem=key, choice=choice):
-                    self.assertEqual(decoded, answers[default])
+    def test_every_combination_has_the_same_decoded_answers(self):
+        # Each combination lists its models on its own readable variables; the decoded answers must be the same set.
+        for key, params in ENUMERABLE_CASES.items():
+            expected = None  # the first combination is the defaults
+            for options in combinations_of(key):
+                with self.subTest(problem=key, options=options):
+                    spec, instance = build(key, {**params, **options})
+                    models = projected_models(instance, sorted(readable_variables(key, params, options)))
+                    answers = {json.dumps(spec.decode(instance, {abs(lit): lit > 0 for lit in model}), sort_keys=True) for model in models}
+                    if expected is None:
+                        self.assertEqual(options, defaults_of(key))
+                        self.assertGreater(len(answers), 1)
+                        expected = answers
+                    self.assertEqual(answers, expected)
+
+    def test_implied_clauses_keep_the_set_of_models(self):
+        # Stricter than the decoded answers: a decoder could give two different models the same answer.
+        for key, params in ENUMERABLE_CASES.items():
+            if "implied_clauses" not in defaults_of(key):
+                continue
+            for options in combinations_of(key):
+                if options["implied_clauses"] == "off":
+                    continue
+                with self.subTest(problem=key, options=options):
+                    _spec, without = build(key, {**params, **options, "implied_clauses": "off"})
+                    _spec, with_implied = build(key, {**params, **options})
+                    readable = sorted(readable_variables(key, params, options))
+                    self.assertEqual(projected_models(with_implied, readable), projected_models(without, readable))
 
     def test_helper_numbers_are_above_every_readable_number(self):
-        for key, field_name, default in ENCODING_FIELDS:
-            for params in AGREEMENT_CASES[key]:
-                for choice in choices_of(key, field_name):
-                    with self.subTest(problem=key, params=params, choice=choice):
-                        readable = readable_variables(key, params, field_name, choice)
-                        spec, instance = build(key, {**params, field_name: choice})
+        for key, cases in AGREEMENT_CASES.items():
+            for params in cases:
+                for options in combinations_of(key):
+                    with self.subTest(problem=key, params=params, options=options):
+                        readable = readable_variables(key, params, options)
+                        spec, instance = build(key, {**params, **options})
                         variables = variables_of(instance)
                         helpers = variables - readable
                         # Every readable variable is in the formula, and nothing else sits among them.
                         self.assertEqual({var for var in variables if var <= max(readable)}, readable)
                         # Small groups are pairwise in commander and product, so a small board may have no helpers there.
-                        if choice != default and spec.estimate(instance.params)["variables"] > len(readable):
+                        if options != defaults_of(key) and spec.estimate(instance.params)["variables"] > len(readable):
                             self.assertTrue(helpers)
                         self.assertTrue(all(helper > max(readable) for helper in helpers))
+
+    def test_sudoku_implied_clauses_come_after_all_the_others(self):
+        # The oracle is written from the rule itself: each digit has a cell in each row, column and box.
+        for params in AGREEMENT_CASES["sudoku"]:
+            for encoding in AMO_ENCODINGS:
+                with self.subTest(params=params, encoding=encoding):
+                    _spec, without = build("sudoku", {**params, "amo_encoding": encoding})
+                    _spec, with_implied = build("sudoku", {**params, "amo_encoding": encoding, "implied_clauses": "on"})
+                    n = without.metadata["size"]
+                    k = without.metadata["box_size"]
+                    cells = list(itertools.product(range(1, n + 1), repeat=2))
+                    units = [[("row", r), ("column", c), ("box", (r - 1) // k, (c - 1) // k)] for r, c in cells]
+                    expected = {
+                        frozenset(r * 10_000 + c * 100 + value for (r, c), names in zip(cells, units) if unit in names)
+                        for value in range(1, n + 1)
+                        for unit in set(itertools.chain(*units))
+                    }
+                    self.assertEqual(with_implied.clauses[: len(without.clauses)], without.clauses)
+                    added = with_implied.clauses[len(without.clauses):]
+                    self.assertEqual(len(added), 3 * n * n)
+                    self.assertEqual({frozenset(clause) for clause in added}, expected)
+
+    def test_an_invalid_value_is_refused_with_the_field_and_the_valid_values(self):
+        for key, field_name, _default in ENCODING_FIELDS:
+            with self.subTest(problem=key, field=field_name):
+                with self.assertRaises(ParamError) as caught:
+                    get_problem(key).parse({field_name: "maybe"})
+                self.assertEqual(caught.exception.errors, {field_name: f"must be one of: {', '.join(choices_of(key, field_name))}"})
+
+    def test_the_size_guard_counts_the_implied_clauses(self):
+        spec = get_problem("sudoku")
+        off, on = (spec.parse({"implied_clauses": value}) for value in ("off", "on"))
+        with mock.patch("problems.base.MAX_CLAUSES", spec.estimate(off)["clauses"]):
+            spec.check_size(off)
+            with self.assertRaises(ParamError):
+                spec.check_size(on)
+
+    def test_the_texts_of_an_added_field_name_their_problem(self):
+        # A benchmark with several problems shows one text per field, that of the first problem.
+        for key, field_name, _default in ENCODING_FIELDS:
+            if field_name in ("amo_encoding", "set_encoding"):  # one text for every problem
+                continue
+            spec = get_problem(key)
+            field = spec.field(field_name)
+            for text in (field.help, *(choice.help for choice in field.choices)):
+                with self.subTest(problem=key, field=field_name, text=text):
+                    self.assertTrue(text.startswith(f"{spec.title}: "))
 
     def test_the_default_gives_the_clauses_of_the_fixed_encoding(self):
         # Sorted, so a change of clause order alone does not fail it.
@@ -350,21 +429,32 @@ class ProblemEncodingTests(unittest.TestCase):
                 _spec, instance = build(key, params)
                 self.assertEqual(hashlib.sha256(json.dumps(instance.clauses).encode()).hexdigest(), expected)
 
-    def test_each_choice_has_its_own_case_label(self):
-        for key, field_name, _default in ENCODING_FIELDS:
-            for params in AGREEMENT_CASES[key]:
+    def test_each_combination_has_its_own_case_label(self):
+        for key, cases in AGREEMENT_CASES.items():
+            for params in cases:
                 with self.subTest(problem=key, params=params):
                     spec = get_problem(key)
-                    labels = {spec.case_label(spec.parse({**params, field_name: choice})) for choice in choices_of(key, field_name)}
-                    self.assertEqual(len(labels), len(choices_of(key, field_name)))
+                    combinations = combinations_of(key)
+                    labels = {spec.case_label(spec.parse({**params, **options})) for options in combinations}
+                    self.assertEqual(len(labels), len(combinations))
+
+    def test_the_sudoku_label_names_only_values_that_are_not_the_default(self):
+        spec = get_problem("sudoku")
+        for options, label in (
+            ({}, "9x9 manual, 30 givens"),
+            ({"implied_clauses": "on"}, "9x9 manual, 30 givens implied=on"),
+            ({"amo_encoding": "binary", "implied_clauses": "on"}, "9x9 manual, 30 givens amo=binary implied=on"),
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(spec.case_label(spec.parse(options)), label)
 
     def test_estimate_equals_the_built_instance_or_is_at_most_5_percent_above(self):
-        for key, field_name, _default in ENCODING_FIELDS:
-            for params in AGREEMENT_CASES[key]:
-                for choice in choices_of(key, field_name):
-                    with self.subTest(problem=key, params=params, choice=choice):
+        for key, cases in AGREEMENT_CASES.items():
+            for params in cases:
+                for options in combinations_of(key):
+                    with self.subTest(problem=key, params=params, options=options):
                         spec = get_problem(key)
-                        parsed = spec.parse({**params, field_name: choice})
+                        parsed = spec.parse({**params, **options})
                         instance = spec.build(parsed)
                         estimate = spec.estimate(parsed)
                         for measure, built in (("variables", instance.variable_count), ("clauses", instance.clause_count)):

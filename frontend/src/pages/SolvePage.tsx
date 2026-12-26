@@ -33,7 +33,7 @@ import { AnswerView } from "../components/views/ProblemViews";
 import { GraphView } from "../components/views/GraphView";
 import { edgesAsText, formatEdges, parseEdges, toggleEdge } from "../lib/edges";
 import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
-import { defaultValues, visibleValues, type Values } from "../lib/params";
+import { defaultValues, visibleValues, withStoredValues, type Values } from "../lib/params";
 import { usePersistentState } from "../lib/storage";
 
 const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Enter" : "Ctrl+Enter";
@@ -76,7 +76,7 @@ export default function SolvePage() {
   useEffect(() => {
     const state = location.state as { params?: Record<string, unknown> } | null;
     if (!problem || !state?.params) return;
-    setAllValues((current) => ({ ...current, [problem.key]: { ...(current[problem.key] ?? {}), ...state.params } }));
+    setAllValues((current) => ({ ...current, [problem.key]: withStoredValues(problem.fields, current[problem.key], state.params ?? {}) }));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- router state from "Open in Solve" is applied once, then cleared
     setView("preview");
     navigate(location.pathname, { replace: true, state: null });
@@ -131,6 +131,11 @@ export default function SolvePage() {
     );
   };
 
+  const loadValues = (key: string, params: Values) => {
+    const fields = catalog.problems.find((item) => item.key === key)?.fields ?? [];
+    setAllValues((current) => ({ ...current, [key]: withStoredValues(fields, current[key], params) }));
+  };
+
   const editFromJob = async (job: JobDetail) => {
     const key = job.problems[0];
     if (!key || (job.kind !== "solve" && job.kind !== "generate")) return;
@@ -142,14 +147,14 @@ export default function SolvePage() {
       notifications.show({ color: "red", title: `Could not load ${job.label} for editing`, message: error instanceof Error ? error.message : String(error) });
       return;
     }
-    setAllValues((current) => ({ ...current, [key]: { ...(current[key] ?? {}), ...request.params } }));
+    loadValues(key, request.params);
     setInterpreter(interpreterOf(job));
     if (request.solver) {
       const solver = request.solver;
       setSettings((current) => ({
         ...current,
         solver,
-        options: { ...current.options, [solver]: { ...(current.options[solver] ?? {}), ...(request.options ?? {}) } },
+        options: { ...current.options, [solver]: withStoredValues(catalog.solvers.find((item) => item.key === solver)?.fields ?? [], current.options[solver], request.options ?? {}) },
         timeout: request.timeout ?? "",
         logLevel: request.log_level ?? current.logLevel,
       }));
@@ -158,7 +163,7 @@ export default function SolvePage() {
   };
 
   const openAs = (key: string, params: Record<string, unknown>) => {
-    setAllValues((current) => ({ ...current, [key]: { ...(current[key] ?? {}), ...params } }));
+    loadValues(key, params);
     navigate(`/solve/${key}`);
     setView("preview");
   };

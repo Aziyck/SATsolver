@@ -442,9 +442,16 @@ function SweepInput({ field, value, onChange, error }: { field: Field; value: un
             ))}
           </Group>
         </Chip.Group>
-        <Text size="xs" c={error ? "red" : "dimmed"}>
-          {error || (selected.length > 1 ? `${selected.length} values` : field.help)}
-        </Text>
+        {error || field.help ? (
+          <Text size="xs" c={error ? "red" : "dimmed"}>
+            {error || field.help}
+          </Text>
+        ) : null}
+        {!error && selected.length > 1 ? (
+          <Text size="xs" c="dimmed">
+            {selected.length} values
+          </Text>
+        ) : null}
       </Stack>
     );
   }

@@ -123,7 +123,17 @@ class Random3SAT(ProblemSpec):
             short="r",
             help="m = round(n x ratio). The phase transition is near 4.26.",
         ),
-        ParamField("mode", "Formula", "choice", default="planted", choices=MODES, sweepable=True, short="mode"),
+        ParamField(
+            "mode",
+            "Formula",
+            "choice",
+            default="planted",
+            choices=MODES,
+            sweepable=True,
+            short="mode",
+            help="Planted SAT always has a solution and Forced UNSAT never has one. "
+            "Mixed picks one of the two by SAT share. For Random, SAT or UNSAT is not known in advance.",
+        ),
         ParamField(
             "sat_percent",
             "SAT share",

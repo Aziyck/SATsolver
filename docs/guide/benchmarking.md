@@ -44,9 +44,16 @@ the presets do.
 Some problems offer a choice of encoding: **At-most-one encoding**
 (`amo_encoding`) for Sudoku, N-Queens and Hamiltonian Path, and **Set
 encoding** (`set_encoding`) for Independent Set and Clique. Both fields are sweepable
-like any other parameter. Type `pairwise, sequential` to get one case per
+like any other parameter. Select *Pairwise* and *Sequential* to get one case per
 encoding, with the other values the same. Every choice has the same
 solutions, so the cases differ only in their CNF.
+
+Sudoku also has the field **Implied clauses** (`implied_clauses`). Select both
+*Off* and *On* to compare the formula with and without them
+([what they add](../algorithms/encodings.md#implied-clauses-of-sudoku)). In a
+request to the API, write `"implied_clauses": "off, on"`. The points below
+about the CNF and the CSV hold for this field too. Implied clauses add no
+variable, so a limit rule treats both values the same.
 
 - Each encoding is a different CNF, with its own CNF hash and its own CNF
   features.

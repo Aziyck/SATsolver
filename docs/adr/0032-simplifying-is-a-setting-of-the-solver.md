@@ -32,7 +32,9 @@ where the time counts.
 
 ## Consequences
 
-- "CDCL" and "CDCL with simplifying" are two solver entries on one case.
+- "CDCL" and "CDCL with simplifying" are two solver entries on one case. The
+  benchmark builder makes them from ticks before the solvers, so it looks like an
+  encoding there.
 - The same formula is simplified once per solver entry and repeat.
 - Encode only has no solver, so it uses the setting of the selected one.
 - The simplified formula must be the same on each machine and interpreter.

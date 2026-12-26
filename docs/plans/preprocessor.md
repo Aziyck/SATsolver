@@ -60,11 +60,12 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
     When it is on, two more switches appear: **Probing** (`simplify_probing`) and
     **Elimination** (`simplify_elimination`).
 11. Each switch has an explanation next to it, like every other field, on the Solve
-    page and in the benchmark builder. It says what the step does, when it helps and
-    what it costs. "The explanations" below gives the texts.
+    page. Each tick in the benchmark builder has one too. It says what the step does,
+    when it helps and what it costs. "The explanations" below gives the texts.
 12. The switches stand in a section of their own, **Simplify the formula**, below
-    the choice of the solver and above that solver's settings. It is the same on
-    the Solve page, in the benchmark builder and in the settings tables of a result.
+    the choice of the solver and above that solver's settings. The settings tables
+    of a result show the same section. The benchmark builder has its own form of it
+    (MUST 19).
 13. Each solver has its own defaults for the three switches. Turning on Simplify
     first alone gives that solver its best measured setting. Until it is measured,
     both extra switches are on.
@@ -85,8 +86,11 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
 
 *Benchmarks and export*
 
-19. A solver entry of a benchmark has the same three switches. "CDCL" and "CDCL with
-    simplifying" run on the same case, and their labels differ.
+19. In the benchmark builder, the section **Simplify the formula** stands before the
+    solvers, and the user ticks one or more values: *Off*, *Basic*, *Basic +
+    Probing*, *Basic + Elimination*, *Basic + Probing + Elimination*, and *Best for
+    each solver*. Each solver entry runs once per ticked value, on the same case. The
+    user adds each solver once. "Simplifying in a benchmark" below has the rules.
 20. A row keeps the hash and the size of the **original** formula. It has three new
     statistics: variables after, clauses after, and simplifying time. They are CSV
     columns, and simplifying time is a chart measure. They are empty when the switch
@@ -99,8 +103,8 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
     The README of the zip says so, and says how to make a simplified one again.
 23. A limit rule compares the size of the original formula, which is known before
     the run.
-24. Two new presets compare off, Basic, Basic with Probing, Basic with Elimination,
-    and all: one for CDCL and DPLL, one for WalkSAT and ProbSAT.
+24. Two new presets tick the first five values of MUST 19: one for CDCL and DPLL, one
+    for WalkSAT and ProbSAT.
 
 *Measuring*
 
@@ -200,6 +204,40 @@ the same way, and a new solver gets the setting without own code. The time of
   `instance.simplified.cnf` in the job's folder. The calls that read a CNF take
   `version=simplified`; the default is the original.
 
+### Simplifying in a benchmark
+
+The request has one new field beside `solvers`. A request without it means Off, so a
+benchmark from before this plan keeps its results when it is started again.
+
+```json
+{"problems": ["sudoku"], "segments": [{"size": "16"}],
+ "simplify": ["off", "basic", "all"],
+ "solvers": [{"solver": "cdcl"}, {"solver": "dpll"}]}
+```
+
+| Value | Tick in the builder | Switches |
+|---|---|---|
+| `off` | Off | none |
+| `basic` | Basic | Simplify first |
+| `probing` | Basic + Probing | Simplify first, Probing |
+| `elimination` | Basic + Elimination | Simplify first, Elimination |
+| `all` | Basic + Probing + Elimination | all three |
+| `best` | Best for each solver | the measured defaults of that solver; Off for a solver that gains nothing |
+
+- `parse_request` makes one solver entry per solver and value. The example runs six
+  entries per case: 2 solvers x 3 values. The builder shows this number before the
+  start, and the limit on runs counts it.
+- The label of an entry names its value when more than one is ticked, for example
+  "CDCL, basic + probing".
+- When *Best for each solver* means the same switches as another ticked value, that
+  solver runs once, and its label names both.
+- A row stores the switches it ran with, among its solver options. So a reader needs
+  no other mark for a simplified run.
+- *Best for each solver* appears when the marks are measured. Before that there is no
+  best value to offer.
+- A solver entry in the builder does not show the three switches again. A tick is the
+  one place for them.
+
 ### Where the formula for the page comes from
 
 The page needs the simplified formula and its features. When the solver ran in the
@@ -275,6 +313,8 @@ ones. The time would count as encoding, where nobody sees it as a cost.
 The deciding reason: a benchmark must compare a solver with and without simplifying
 on the same case, and each solver needs its own best setting.
 
+The builder still offers it like an encoding: before the solvers, with ticks.
+
 **Downside of A:** the same formula is simplified again for each solver entry and
 each repeat. Encode only has no solver, so it borrows the setting of the selected
 one.
@@ -291,9 +331,13 @@ every at-most-one and set encoding.
 | Subsumption as a step of its own | not measured apart | it is a helper of Elimination |
 | Blocked, covered and globally blocked clauses, instantiation | off by default in CaDiCaL 1.9.5 | more code for steps that CaDiCaL itself leaves off |
 
-- **One choice with five values** (Off, Basic, + Probing, + Elimination, All).
-  Rejected by the owner for switches: they read better, and a new step is one more
-  switch.
+- **One choice with five values on the Solve page.** Rejected by the owner for
+  switches: they read better, and a new step is one more switch. The benchmark
+  builder has the values as ticks, because there the user picks several.
+- **A second solver entry by hand for each setting.** Rejected by the owner: with four
+  solvers and five settings that is 20 entries. The cost of the ticks is that one
+  benchmark cannot give two solvers different settings, except through *Best for each
+  solver*.
 - **A separate switch for Basic.** Rejected: the other steps find forced values, and
   only Basic applies them.
 - **CaDiCaL's preprocessor through PySAT.** Rejected: ADR 0018, and the thesis needs
@@ -320,6 +364,6 @@ of 1.5 seconds:
 | Python needs too long to simplify | easy formulas get slower | the work limits, and the marks decide the default | no |
 | WalkSAT and ProbSAT can now answer UNSAT | a reader takes it for a mistake, because local search cannot prove UNSAT | the log and the result say "decided by simplifying", and the glossary names the exception | no |
 | Elimination makes longer clauses, and pure literals take away solutions that local search could find | WalkSAT and ProbSAT get slower | each solver has its own defaults | no |
-| A new default changes an old benchmark when it is started again | old and new numbers differ | accepted, as in solver-techniques; the setting can be switched off | no |
+| Many ticks make a benchmark long | five values make five times as many runs | the builder shows the number of runs before the start, as today | no |
 | A PyPy job simplifies twice for the page | a few seconds more until the CNF tab is ready | after the result, outside the run's time | no |
 | The thesis starts in January | the plan competes with chapter 4 | Basic comes first and is useful alone. Probing and Elimination can be dropped one by one | no |

@@ -761,6 +761,20 @@ class ProblemEncodingTests(unittest.TestCase):
                                 unknown = min(params["colors"], params["nodes"]) - 1
                             self.assertLessEqual(estimate[measure], max(built * 1.05, built + unknown), measure)
 
+    def test_estimate_counts_exactly_the_clauses_that_an_option_adds_or_leaves_out(self):
+        # The 5 percent of the test above would hide a wrong count: 4n^2 for 3n^2 in Sudoku.
+        options = {"implied_clauses": "on", "symmetry_breaking": "on", "node_colors": "at_least_one"}
+        for key, cases in AGREEMENT_CASES.items():
+            spec = get_problem(key)
+            for field, value in options.items():
+                if field not in {item.name for item in spec.fields} or (key, field) == ("graph_coloring", "symmetry_breaking"):
+                    continue  # the size of the clique is known only once the graph is built
+                for params in cases:
+                    with self.subTest(problem=key, field=field, params=params):
+                        default, changed = spec.parse(params), spec.parse({**params, field: value})
+                        built = spec.build(changed).clause_count - spec.build(default).clause_count
+                        self.assertEqual(spec.estimate(changed)["clauses"] - spec.estimate(default)["clauses"], built)
+
 
 class ExactlyKTests(unittest.TestCase):
     def test_allows_exactly_the_assignments_with_k_true_and_fixes_the_helpers(self):

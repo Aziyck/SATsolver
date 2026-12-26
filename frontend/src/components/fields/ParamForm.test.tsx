@@ -107,6 +107,13 @@ describe("ParamForm sweep inputs", () => {
 
     const checked = screen.getAllByRole("checkbox").filter((box) => (box as HTMLInputElement).checked);
     expect(checked.map((box) => (box as HTMLInputElement).value)).toEqual(["4", "9"]);
-    expect(screen.getByText("2 values, one case each")).toBeTruthy();
+    // A case is also a seed and a repeat number, so the line counts values only.
+    expect(screen.getByText("2 values")).toBeTruthy();
+  });
+
+  it("does not call a CNF file one case, because repeats make several", () => {
+    renderWithApp(<ParamForm fields={[field({ name: "cnf", kind: "cnf", sweepable: true })]} values={{ cnf: [] }} onChange={() => {}} sweep />);
+
+    expect(screen.getByText("Each file is one instance.")).toBeTruthy();
   });
 });

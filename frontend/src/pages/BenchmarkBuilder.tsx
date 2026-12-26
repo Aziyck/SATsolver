@@ -448,7 +448,7 @@ function SegmentCard({
         <div>
           <Text fw={650}>{draft.segments.length > 1 ? `Parameter grid ${index + 1}` : "Parameters"}</Text>
           <Text size="xs" c="dimmed">
-            Comma-separated lists and ranges (1..20, 0.1..0.5:0.1) become one case per combination.
+            Comma-separated lists and ranges (1..20, 0.1..0.5:0.1) are combined: each combination is one instance.
           </Text>
         </div>
         <Group gap={4}>

@@ -443,7 +443,7 @@ function SweepInput({ field, value, onChange, error }: { field: Field; value: un
           </Group>
         </Chip.Group>
         <Text size="xs" c={error ? "red" : "dimmed"}>
-          {error || (selected.length > 1 ? `${selected.length} values, one case each` : field.help)}
+          {error || (selected.length > 1 ? `${selected.length} values` : field.help)}
         </Text>
       </Stack>
     );
@@ -481,7 +481,7 @@ function SweepInput({ field, value, onChange, error }: { field: Field; value: un
           </Group>
         ))}
         <Text size="xs" c={error ? "red" : "dimmed"}>
-          {error || "Each file is one benchmark case."}
+          {error || "Each file is one instance."}
         </Text>
       </Stack>
     );

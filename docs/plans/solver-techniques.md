@@ -69,42 +69,45 @@ compares our solvers with MiniSat and CaDiCaL.
 
 10. CDCL has an advanced option `target_phases`. "Target phases" below defines
     it.
-11. CDCL has an advanced option `minimise_learned`, measured with
-    `target_phases` at its new default.
-12. A technique that passes its mark ("Quality targets") stays as an option
+11. CDCL has an advanced option `rephase`, measured with `target_phases` at its
+    new default. "Rephasing" below defines it. Two runs with the same options
+    still give the same conflicts, also without a random seed.
+12. CDCL has an advanced option `minimise_learned`, measured with the other two
+    options at their new defaults.
+13. A technique that passes its mark ("Quality targets") stays as an option
     and is **on** by default. A technique that fails is removed from the code.
     The docs keep its numbers and the reason.
-13. With a new option off, the conflicts and the propagations are the same as
+14. With a new option off, the conflicts and the propagations are the same as
     before this plan, on every CDCL case of `scripts/solver_timings.py`.
-14. With each option on and off, CDCL agrees with brute force in
+15. With each option on and off, CDCL agrees with brute force in
     `tests/test_solver_agreement.py`.
 
 *The comparison*
 
-15. The script compares the solver rows of "What the full run compares" on two
+16. The script compares the solver rows of "What the full run compares" on two
     versions of each formula: the original, and the formula after CaDiCaL
     simplified it. DPLL is not in this table. It has its own table on the small
     set, with CDCL on the same formulas ("DPLL has its own table").
-16. The table shows for each cell: solved out of all, the median time, PAR-2,
+17. The table shows for each cell: solved out of all, the median time, PAR-2,
     and the median conflicts (flips for local search). A timeout counts as
     twice the limit in PAR-2. A count that is unknown is empty, never zero.
-17. Memory has its own table: the peak of the process, and how much of it the
+18. Memory has its own table: the peak of the process, and how much of it the
     solver added to the formula and the interpreter. A run that was ended at
     the limit without a number is empty, never zero.
-18. The time to simplify has its own table and is never added to a solving
+19. The time to simplify has its own table and is never added to a solving
     time.
-19. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
+20. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
     other cells show "-".
-20. Each finished run of the full run is measured three times, and the table
+21. Each finished run of the full run is measured three times, and the table
     uses the median. A local search run gets another solver seed each time. A
     timeout is not measured again.
-21. **The full run waits for the preprocessor plan.** It runs once, with a
+22. **The full run waits for the preprocessor plan.** It runs once, with a
     third version of each formula: simplified by WizSAT. Its task is blocked by
     #388 until that plan has a parent issue, and then by that parent issue.
 
 *Docs*
 
-22. A new page `docs/guide/solver-comparison.md` holds:
+23. A new page `docs/guide/solver-comparison.md` holds:
     - the result tables, with the machine, the interpreters, the limit and the
       commit;
     - what each number means, for a reader who does not know SAT solvers;
@@ -114,9 +117,9 @@ compares our solvers with MiniSat and CaDiCaL.
       numbers, and why it is left out;
     - the credits: CaDiCaL, MiniSat and PySAT are not ours, with their authors,
       licences and versions, and a link to SATLIB.
-23. `docs/algorithms/cdcl.md` explains each new option with a small example,
+24. `docs/algorithms/cdcl.md` explains each new option with a small example,
     and `docs/guide/user-guide.md` lists it with its default.
-24. The checklist of `docs/guide/benchmarking.md` no longer says to report only
+25. The checklist of `docs/guide/benchmarking.md` no longer says to report only
     CPython. It says to measure on both, and to name the interpreter of each
     number.
 
@@ -177,6 +180,27 @@ This is the simplest form in CaDiCaL (`target` on, `rephase` off), and the one
 that was measured. Inside CaDiCaL it gave 36% fewer conflicts on satisfiable
 random 3-SAT (interval -46% to -24%, 200 pairs), and no clear change on the four
 other families measured. It has not been tried in our CDCL.
+
+### Rephasing
+
+Now and then CDCL replaces the saved phase of every variable, so that the search
+looks at another part of the space. It also forgets the target phases then.
+
+- The first time is after 1,000 conflicts. Each wait is 1,000 conflicts longer
+  than the one before.
+- The new values follow the order of CaDiCaL: the opposite of the initial
+  phase, the best assignment so far, the opposite of the saved phase, best,
+  random, best, the initial phase, best, and then again from the start.
+- The random step uses a fixed seed when the run has none. Without that, CDCL
+  with its defaults would give other conflicts on each run.
+- CaDiCaL can also run a short local search here. That step stays out: it is the
+  hybrid of the thesis (RQ3).
+
+Inside CaDiCaL, compared with target phases alone, it gave 36% fewer conflicts
+on Sudoku 25x25 (interval -50% to -17%, only 12 puzzles), and 5 puzzles stayed
+unfinished instead of 9. The other four families showed no gain. 3-colouring got
+slightly worse (5% more, interval 0% to 9%). That fits: it starts after 1,000
+conflicts, so only long runs meet it.
 
 ### Learned-clause minimisation
 
@@ -268,11 +292,14 @@ technique. The gain is the geometric mean of the pairs, with its 95% interval.
 | Technique | Passes when all of these hold on CPython |
 |---|---|
 | Target phases | at least 20% fewer conflicts on satisfiable random 3-SAT; no family clearly worse; at most 5% more time per conflict |
+| Rephasing | at least 20% fewer conflicts on at least one family, with the whole interval below zero; no family clearly worse; at most 5% more time per conflict |
 | Minimisation | at least 10% less time on at least one family, with the whole interval below zero; no family clearly worse |
 
 - **Clearly worse** means that the whole interval of the conflicts is above
   zero, or that more than 5% fewer runs finish. The conflicts are compared on
   the pairs where both runs finished.
+- **A family with unfinished runs**, such as Sudoku, can also show its gain in
+  PAR-2: the same percentage, with the whole interval below zero.
 - **Twice.** The check runs twice, with other shuffles. A gain counts only when
   both runs show it on the same family, and a family is clearly worse only when
   both runs show it.
@@ -341,7 +368,6 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
 
 | Technique | What it does | Change in conflicts | Why not |
 |---|---|---|---|
-| Rephasing | resets the saved values now and then | shuffled, with target phases: -33% (-43 to -21) on satisfiable 3-SAT; target phases alone: -36% (-46 to -24) | no clear extra gain |
 | Trail reuse | keeps part of the assignment at a restart | shuffled: -4% on UNSAT 3-SAT, -3% on 3-colouring | too small for its code |
 | Glucose restarts with another variable order | restarts much more often | single: about twice as many on UNSAT 3-SAT | worse here |
 | Switching between two search modes | mixes the two restart styles | single: 55% more on UNSAT 3-SAT | worse here |
@@ -352,6 +378,8 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
 | On-the-fly subsumption, lucky phases | small shortcuts | single: 8% and 2% more on UNSAT 3-SAT | no gain |
 | Variable elimination, probing, vivification, subsumption, and the other simplifying steps | make the formula smaller | depends on the family | they belong to the preprocessor plan |
 
+- **Rephasing** was first rejected here and is back in the plan: the owner asked
+  for it, and its gain on Sudoku had been overlooked.
 - **A one-time measurement.** Rejected: the full run is needed again after the
   preprocessor.
 - **No option for a technique that wins.** Rejected: the thesis needs a before
@@ -370,7 +398,7 @@ without shuffles, so a change below about 30% on a satisfiable family can be luc
 |---|---|---|---|
 | The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
 | The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
-| Target phases help in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
+| A technique helps in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
 | A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
 | A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |
 | The full run waits for another plan | this plan and its closing task stay open for longer | wanted by the owner: one long run instead of two | no |

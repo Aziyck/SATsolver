@@ -1,0 +1,330 @@
+# Plan: solver techniques
+
+- **Written:** 2026-12-26
+- **Related:** idea #593 (this plan replaces it),
+  idea #388 (its Part A, the preprocessor, is the next plan),
+  [ADR 0031](../adr/0031-reference-solvers-stay-in-a-script.md)
+  (reference solvers stay in a script),
+  [ADR 0018](../adr/0018-the-solvers-stay-plain-python.md)
+  (the solvers stay plain Python),
+  [CDCL](../algorithms/cdcl.md),
+  [Solver performance](../guide/performance.md),
+  [thesis plan](../report/thesis-plan.md)
+- **Issues:** none yet
+
+## Problem statement
+
+Nothing compares WizSAT's solvers with the solvers used in practice. A reader
+cannot tell how much of the gap is the cost of Python, and how much is a
+better search. CaDiCaL also has search techniques that our CDCL lacks, and
+nobody has measured which of them would help here. Luck makes such a
+measurement hard: a setting that should not matter moved some results by up
+to 30%.
+
+The result needed: a fixed set of formulas that shows a real gain apart from
+luck, the CDCL techniques that pass a mark set in advance, and one table that
+compares our solvers with MiniSat and CaDiCaL.
+
+## Requirements
+
+### MUST
+
+*The comparison set*
+
+1. One list in the repository defines the **comparison set**: the eight
+   families of "The families" below. Each entry has its source, its known
+   status and its fingerprint (the CNF hash of the formula). The same entry
+   gives the same formula on each machine.
+2. One command downloads the SATLIB files into a folder that git ignores. It
+   refuses a file whose fingerprint differs from the list, and names the file.
+   The repository holds no SATLIB file.
+3. Each run uses a **shuffled** copy of its formula: the variables renamed and
+   the clauses reordered, from a seed. The signs of the literals do not change.
+
+*Running the set*
+
+4. Each run is written to a result file as soon as it ends. When the script,
+   the computer or a solver stops, all finished runs are kept, and the same
+   command continues with the first run that is missing.
+5. A solver that crashes or runs out of memory gives one `ERROR` row with its
+   message. The other runs go on.
+6. The script runs one solver at a time.
+7. Each run of a WizSAT solver happens on CPython and on PyPy. Both run in the
+   solver child, so both are measured in the same way.
+8. A SAT answer is checked against the original formula, also after the formula
+   was simplified. An answer that is wrong, or that differs from the known
+   status, is named in the output, and the script ends with an error.
+9. A **pilot** runs a few formulas of each family, and a bigger size of each of
+   our own families, with a limit of 10 minutes. It prints the time of each
+   run and the estimated length of a full run at limits of 30, 60 and 120
+   seconds. The owner then chooses the time limit and the sizes. Both are
+   written into the list before the first pass mark run.
+
+*Techniques in CDCL*
+
+10. CDCL has an advanced option `target_phases`. "Target phases" below defines
+    it.
+11. CDCL has an advanced option `minimise_learned`, measured with
+    `target_phases` at its new default.
+12. A technique that passes its mark ("Quality targets") stays as an option
+    and is **on** by default. A technique that fails is removed from the code.
+    The docs keep its numbers and the reason.
+13. With a new option off, the conflicts and the propagations are the same as
+    before this plan, on every CDCL case of `scripts/solver_timings.py`.
+14. With each option on and off, CDCL agrees with brute force in
+    `tests/test_solver_agreement.py`.
+
+*The comparison*
+
+15. The script compares the solver rows of "What the full run compares" on two
+    versions of each formula: the original, and the formula after CaDiCaL
+    simplified it.
+16. The table shows for each cell: solved out of all, the median time, PAR-2,
+    and the median conflicts (flips for local search). A timeout counts as
+    twice the limit in PAR-2. A count that is unknown is empty, never zero.
+17. The time to simplify has its own table and is never added to a solving
+    time.
+18. WalkSAT and ProbSAT run only on formulas known to be satisfiable. Their
+    other cells show "-".
+19. Each finished run of the full run is measured three times, and the table
+    uses the median. A local search run gets another solver seed each time. A
+    timeout is not measured again.
+20. **The full run waits for the preprocessor plan.** It runs once, with a
+    third version of each formula: simplified by WizSAT. Its task is blocked by
+    #388 until that plan has a parent issue, and then by that parent issue.
+
+*Docs*
+
+21. A new page `docs/guide/solver-comparison.md` holds:
+    - the result tables, with the machine, the interpreters, the limit and the
+      commit;
+    - what each number means, for a reader who does not know SAT solvers;
+    - the techniques that WizSAT does not use, each with what it does, its
+      numbers, and why it is left out;
+    - the credits: CaDiCaL, MiniSat and PySAT are not ours, with their authors,
+      licences and versions, and a link to SATLIB.
+22. `docs/algorithms/cdcl.md` explains each new option with a small example,
+    and `docs/guide/user-guide.md` lists it with its default.
+23. The checklist of `docs/guide/benchmarking.md` no longer says to report only
+    CPython. It says to measure on both, and to name the interpreter of each
+    number.
+
+### MUST NOT
+
+1. Show a reference solver in the app, or install one with the app.
+2. Change DPLL, WalkSAT or ProbSAT.
+3. Give the time of a reference solver without the words "written in C or C++"
+   in the same table.
+
+## Non-goals
+
+- **WizSAT's own preprocessor.** It is the next plan (#388, Part A). This plan
+  only measures what a very good one can bring.
+- **SATLIB formulas inside the app.** The Benchmarks page already takes `.cnf`
+  files, one file per case.
+- **SAT Competition formulas.** They are probably too large for solvers in
+  Python.
+- **Our CDCL rewritten in C++ or Rust** (an idea of #593). The row "CaDiCaL,
+  set up like CDCL" answers most of the same question for no extra code.
+- **UNSAT proofs** (#591) and **solving again with small changes** (#592).
+
+## Architecture and contracts
+
+### The families
+
+| Family | Source | Status |
+|---|---|---|
+| Random 3-SAT, 200 variables | SATLIB `uf200-860` | SAT |
+| Random 3-SAT, 150 variables | SATLIB `uuf150-645` | UNSAT |
+| Flat graph colouring | SATLIB `flat200-479` | SAT |
+| Logistics planning (4 files) | SATLIB `logistics` | SAT |
+| Sudoku 25x25, 40% givens | our encoder | SAT |
+| 3-colouring, 250 nodes, degree 4.6 | our encoder | both |
+| Clique of 6, 40 nodes, degree 12 | our encoder | from the pilot |
+| Hamiltonian path, 14 nodes, degree 3 | our encoder | both |
+
+The sizes are the starting point. The pilot can change them. N-Queens is not
+in the set: its formula has no random part. A family with too few files uses
+several shuffles of each file.
+
+### Target phases
+
+- CDCL keeps the longest assignment without a conflict that it reached in the
+  whole run (the **target phase** of each variable).
+- For a decision, it tries the target phase first, then the saved phase, then
+  the initial phase.
+- The option has no effect where the value is chosen in another way: with
+  "Random" as the initial phase, and with DLIS.
+- The longest assignment is compared and copied once per conflict, never in
+  propagation.
+
+This is the simplest form in CaDiCaL (`target` on, `rephase` off), and the one
+that was measured. Inside CaDiCaL it gave 36% fewer conflicts on satisfiable
+random 3-SAT (interval -46% to -24%, 200 pairs), and no clear change on the four
+other families measured. It has not been tried in our CDCL.
+
+### Learned-clause minimisation
+
+A learned clause loses each literal that its other literals imply. For example,
+"A or B or C" becomes "A or B" when the formula says that C implies B. The code
+exists in commit `03e36c3` ([#152](https://github.com/Aziyck/SATsolver/issues/152)).
+It must be adapted: two-literal clauses are no longer `Clause` objects (OPT-3).
+It was dropped then, because it saved about 3% of the time. Inside CaDiCaL it
+gave 10% fewer conflicts on UNSAT random 3-SAT (interval -13% to -7%, 60 pairs).
+Together with rephasing and target phases, Sudoku 25x25 needed 40% fewer
+(interval -60% to -10%), on only 12 puzzles.
+
+### The script
+
+`scripts/compare_solvers.py`, with the comparison set in its own file next to
+it:
+
+```bash
+python scripts/compare_solvers.py --download               # the SATLIB files
+python scripts/compare_solvers.py --pilot                  # how long things take
+python scripts/compare_solvers.py --option target_phases   # a pass mark: on against off
+python scripts/compare_solvers.py                          # the full run
+python scripts/compare_solvers.py --tables <result file>   # Markdown tables
+```
+
+- PyPy comes from `WIZSAT_SOLVER_PYTHON`, as in the app.
+- The result files are in `output/comparison/`, which git ignores. A file
+  starts with the commit, the machine, the interpreters, the versions of the
+  reference solvers and the limit.
+- `python-sat` goes into `requirements-dev.txt`. The app does not need it.
+
+### What the full run compares
+
+| Row | Interpreters |
+|---|---|
+| CDCL, before (the new options off) | CPython, PyPy |
+| CDCL, after (the defaults) | CPython, PyPy |
+| DPLL | CPython, PyPy |
+| WalkSAT, ProbSAT | CPython, PyPy |
+| MiniSat 2.2 | written in C++ |
+| CaDiCaL 1.9.5, as it is shipped | written in C++ |
+| CaDiCaL 1.9.5, set up like CDCL | written in C++ |
+
+"Set up like CDCL" means VSIDS, Luby restarts and no technique that our CDCL
+does not have. It separates the cost of Python from the gain of better
+techniques. CaDiCaL 1.9.5 is used because PySAT cannot change the settings of
+its newer 3.0.0.
+
+The full run has 10 formulas per family.
+
+## Quality targets
+
+These marks are set before our own CDCL is measured. A mark run compares the
+option on and off on the same shuffled formulas, 60 per family (20 for
+Sudoku). The two take turns on one machine, in the session that builds the
+technique. The gain is the geometric mean of the pairs, with its 95% interval.
+
+| Technique | Passes when all of these hold on CPython |
+|---|---|
+| Target phases | at least 20% fewer conflicts on satisfiable random 3-SAT; no family clearly worse; at most 5% more time per conflict |
+| Minimisation | at least 10% less time on at least one family, with the whole interval below zero; no family clearly worse |
+
+- **Clearly worse** means that the whole interval of the conflicts is above
+  zero, or that more than 5% fewer runs finish. The conflicts are compared on
+  the pairs where both runs finished.
+- **Twice.** The check runs twice, with other shuffles. A gain counts only when
+  both runs show it on the same family, and a family is clearly worse only when
+  both runs show it.
+- PyPy runs the same check. Its numbers are reported and decide nothing
+  ([ADR 0018](../adr/0018-the-solvers-stay-plain-python.md)).
+
+## Main flow and failures
+
+1. The owner downloads the SATLIB files once.
+2. The pilot shows how long the runs take. The owner chooses the limit and the
+   sizes.
+3. Each technique is built behind its option and runs its check. It becomes the
+   default, or it goes.
+4. The reference solvers and the simplified version are added to the script. A
+   small run of one formula per family shows that the whole table can be made.
+5. The preprocessor plan is built.
+6. The owner starts the full run on their own computer, overnight, with nothing
+   else running. It can take several nights.
+7. The tables go into `docs/guide/solver-comparison.md`. **Success point:** a
+   reader sees how each of our solvers compares, before and after.
+
+Failure paths:
+
+- **The computer stops in the middle of the full run.** The finished rows are
+  on the disk. The same command goes on from there. A half-written last line is
+  dropped, and that run is done again.
+- **The code, the machine or the limit changed before the run goes on.** The
+  numbers would not be comparable. The script names the difference and stops,
+  and the owner starts a new file.
+- **A reference solver does not stop at the limit.** PySAT cannot interrupt
+  CaDiCaL. Each run is therefore its own process, which is ended at the limit.
+  Its row says `TIMEOUT`, with empty counts.
+- **Simplifying alone solves the formula.** There is nothing left for a solver.
+  The table counts it apart, as "solved by simplifying".
+- **SATLIB is not reachable, or a file changed.** The download names the file
+  and stops. The families of our own encoders still run.
+- **Two solvers disagree.** This is a bug in one of them, and more important
+  than any time. The script ends with an error and names the formula.
+- **No technique passes.** The defaults of CDCL do not change. The comparison
+  still runs, with one CDCL row.
+
+## Solutions and decision
+
+**A. A script outside the app (chosen).** It runs the comparison set and writes
+tables. The reference solvers are a development dependency.
+
+**B. The reference solvers as solvers of the app** (the first idea of #593).
+They would appear in the forms, the charts and the CSV, and any problem could
+be compared with a few clicks. But CaDiCaL blocks the whole Python process
+while it runs, so Stop and the time limits need extra code. It does not run on
+PyPy, and one benchmark has one interpreter. Its times would stand in the
+charts next to those of pure Python.
+
+The deciding reason: a chart that mixes C++ and Python times misleads the
+reader, and the comparison is needed only a few times.
+
+**Downside of A:** the results are not on the Results page, and a new
+comparison needs the command line.
+
+### Considered and rejected
+
+These CaDiCaL techniques stay out. Each was switched on in CaDiCaL 1.9.5, set
+up like our CDCL, on 2026-12-26. "Shuffled" numbers come from 422 pairs, with
+the 95% interval in brackets. "Single" numbers come from 15 to 25 formulas
+without shuffles, so a change below about 30% on a satisfiable family can be luck.
+
+| Technique | What it does | Change in conflicts | Why not |
+|---|---|---|---|
+| Rephasing | resets the saved values now and then | shuffled, with target phases: -33% (-43 to -21) on satisfiable 3-SAT; target phases alone: -36% (-46 to -24) | no clear extra gain |
+| Trail reuse | keeps part of the assignment at a restart | shuffled: -4% on UNSAT 3-SAT, -3% on 3-colouring | too small for its code |
+| Glucose restarts with another variable order | restarts much more often | single: about twice as many on UNSAT 3-SAT | worse here |
+| Switching between two search modes | mixes the two restart styles | single: 55% more on UNSAT 3-SAT | worse here |
+| Reason bumping | raises the score of more variables | single: 11% more on UNSAT 3-SAT | no gain |
+| Chronological backtracking | undoes one level instead of many | single: 3% more on UNSAT 3-SAT | no gain |
+| Shrinking | shortens learned clauses further | single: no change against minimisation | no gain |
+| Random walk | a short local search that sets the values | single: 7% fewer on satisfiable 3-SAT | within luck; it belongs to the hybrid of the thesis (RQ3) |
+| On-the-fly subsumption, lucky phases | small shortcuts | single: 8% and 2% more on UNSAT 3-SAT | no gain |
+| Variable elimination, probing, vivification, subsumption, and the other simplifying steps | make the formula smaller | depends on the family | they belong to the preprocessor plan |
+
+- **A one-time measurement.** Rejected: the full run is needed again after the
+  preprocessor.
+- **No option for a technique that wins.** Rejected: the thesis needs a before
+  and after on the same code.
+- **Several runs at the same time, on several cores.** Rejected: the runs share
+  the memory and the processor's cache, so their times disturb each other.
+- **Changing signs in the shuffle.** Rejected for this set: CDCL tries "true"
+  first because that suits our encoders, and changed signs would hide it. The
+  scrambled check of the thesis plan stays a separate one.
+
+## Risks and open questions
+
+| Risk or question | Effect | Response | Blocks the decision |
+|---|---|---|---|
+| The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
+| The full run is long: 5 rows x 2 interpreters x 3 formula versions, three times | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
+| Target phases help in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
+| A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
+| A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |
+| The full run waits for another plan | this plan and its closing task stay open for longer | wanted by the owner: one long run instead of two | no |
+| No licence was found for the SATLIB files | the repository may not pass them on | they are downloaded, never committed | no |
+| PySAT stops shipping CaDiCaL 1.9.5 | the numbers cannot be repeated | the version of `python-sat` is pinned | no |

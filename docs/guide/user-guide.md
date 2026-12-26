@@ -71,6 +71,13 @@ text under each field. A few special inputs:
   can sweep it, and a case label names *On* as `implied=on`. See the encodings
   of [Sudoku](../algorithms/encodings.md#implied-clauses-of-sudoku) and
   [N-Queens](../algorithms/encodings.md#implied-clauses-of-n-queens).
+- **Symmetry breaking** (Graph Coloring): the same coloring with two colors
+  swapped is another solution. *On* gives the colors 1, 2, 3, ... to nodes that
+  are all joined to each other, at most k clauses. It removes such copies and
+  keeps at least one of each, so SAT stays SAT and UNSAT stays UNSAT. The size
+  badge counts the most clauses that *On* can add. *Off* is the default. A
+  benchmark can sweep it, and a case label names *On* as `symmetry=on`. See
+  [encodings](../algorithms/encodings.md#symmetry-breaking-of-graph-coloring).
 - **Colors per node** (Graph Coloring): *At least one* leaves out the clauses
   that forbid two colors on a node, k(k-1)/2 for each node. The answer uses
   the lowest color of each node, so the same colorings are possible, but the

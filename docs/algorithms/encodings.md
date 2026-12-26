@@ -20,10 +20,12 @@ a field of the problem:
 | Sudoku, N-Queens, Hamiltonian Path | `amo_encoding` ([at-most-one encodings](#at-most-one-encodings)) | `pairwise` (default), `sequential`, `commander`, `product`, `binary` |
 | Sudoku, N-Queens | `implied_clauses` (implied clauses of [Sudoku](#implied-clauses-of-sudoku) and [N-Queens](#implied-clauses-of-n-queens)) | `off` (default), `on` |
 | Independent Set, Clique | `set_encoding` ([set encodings](#set-encodings)) | `slots` (default), `counter` |
+| Graph Coloring | `symmetry_breaking` ([symmetry breaking](#symmetry-breaking-of-graph-coloring)) | `off` (default), `on` |
 | Graph Coloring | `node_colors` ([colors per node](#graph-coloring)) | `exactly_one` (default), `at_least_one` |
 | Random 3-SAT, DIMACS input | none | one fixed encoding |
 
-Every choice of a field gives the same answers.
+Every choice of a field gives the same answers, except `symmetry_breaking`: it
+removes copies of an answer and keeps at least one of them.
 
 ## CNF in a nutshell
 
@@ -309,6 +311,35 @@ clauses, and no new variable. The other clauses keep their order.
   color of each node that has two or more.
 
 Example: for edge (1, 2) and color 3 the clause is `-103 -203 0`.
+
+### Symmetry breaking of Graph Coloring
+
+The names of the colors do not matter: the same coloring with two colors
+swapped is another solution. With `symmetry_breaking` = `on`, the nodes of one
+**clique** (nodes that are all adjacent to each other) get the colors
+1, 2, 3, ... The clauses are the unit clauses `x(v1, 1)`, `x(v2, 2)`,
+`x(v3, 3)` and so on.
+
+- **The clique:** `greedy_clique` takes the nodes by falling degree, then by
+  rising number. It keeps each node that is adjacent to all the kept ones. The
+  same graph always gives the same clique, which is not always the largest one.
+- **Size:** one more clause for each node of the clique, at most k, and no new
+  variable. The size of the clique is known only once the graph is built, so
+  `estimate()` counts min(k, n) clauses.
+- **Order:** they come after all the other clauses, so the formula starts with
+  the clauses of `off`.
+- **Why it is correct:** in any coloring, the nodes of a clique all have
+  different colors. So the colors can be renamed until the clique has
+  1, 2, 3, ..., and no edge breaks. Each coloring is therefore a renamed copy
+  of one that is kept.
+- **A clique with more than k nodes:** only its first k nodes get a color. The
+  formula is UNSAT, as it is with `off`.
+- **With `node_colors` = `at_least_one`:** the decoder takes the lowest color
+  of a node, and that is still the fixed one. The node with color c is adjacent
+  to the nodes with the colors 1 to c-1, so it cannot have a lower color.
+
+With k colors and a clique of m nodes (m at most k), one coloring out of every
+k!/(k-m)! stays: 8 of the 48 colorings of a path of 5 nodes with 3 colors.
 
 ## Hamiltonian path
 

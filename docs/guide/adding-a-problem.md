@@ -57,7 +57,8 @@ UNSAT instances to `AGREEMENT_CASES`, and an instance with few solutions to
 field to `SWEEPS`. The tests then check every combination of the values of the
 problem's fields: the same status and answers, helpers above the readable
 numbers, an `estimate()` that matches the instance, a case label per
-combination and a CSV column.
+combination and a CSV column. `symmetry_breaking` differs in one point: it
+removes answers ([Optional clauses](#optional-clauses)).
 
 #### Optional clauses
 
@@ -93,15 +94,17 @@ Leave the field out when no case holds. When you add clauses, copy
   because the benchmark builder shows `help`.
 - Add the clauses after all the others. With `off`, the encoder must give the
   same clauses in the same order as without the field.
-- Count the clauses in `estimate()`.
+- Count the clauses in `estimate()`. When their number is known only once the
+  instance is built, count the most there can be, and allow the difference in
+  `test_estimate_equals_the_built_instance_or_is_at_most_5_percent_above`.
 - Add the value to the case label with `label_with_choice`
   (`problems/encoding.py`). It leaves the label of the default as it was.
-- Add the field to the same test tables as an encoding field. Symmetry
-  breaking removes solutions, so
-  `test_every_combination_has_the_same_decoded_answers` fails for a correct
-  rule. Change that test to skip the combinations with symmetry breaking `on`.
-  Add a test that each answer with `on` is also an answer with `off`, and that
-  each answer with `off` is a copy of one that is kept.
+- Add the field to the same test tables as an encoding field. For
+  `symmetry_breaking`, also add small instances to `SYMMETRY_CASES`, and to
+  `COPIES_OF_AN_ANSWER` a function that lists the copies of an answer. The
+  tests then check that each answer with `on` is also an answer with `off`, and
+  that each answer with `off` is a copy of one that is kept. Graph Coloring
+  (`problems/graph_coloring.py`) is the example.
 
 ### 2. Write the module
 
@@ -307,7 +310,8 @@ Good tests for any encoder:
 - `check()` accepts the solver's answer and rejects a broken one: add the
   problem to `WRONG_ANSWERS` in `tests/test_problems.py` (a test fails for a
   problem with its own `check()` that is missing there);
-- `estimate()` equals the real counts on a manual input;
+- `estimate()` equals the real counts on a manual input, or is an upper bound
+  when a count is known only once the instance is built;
 - for generators: the same seed gives the same instance;
 - for a graph problem: CDCL agrees with an answer found without SAT, on small
   random graphs. Add the problem to `tests/test_graph_encodings.py`.

@@ -59,55 +59,58 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
 10. Each solver has a switch **Simplify first** (`simplify`). It turns Basic on.
     When it is on, two more switches appear: **Probing** (`simplify_probing`) and
     **Elimination** (`simplify_elimination`).
-11. Each solver has its own defaults for the three switches. Turning on Simplify
+11. Each switch has an explanation next to it, like every other field, on the Solve
+    page and in the benchmark builder. It says what the step does, when it helps and
+    what it costs. "The explanations" below gives the texts.
+12. Each solver has its own defaults for the three switches. Turning on Simplify
     first alone gives that solver its best measured setting. Until it is measured,
     both extra switches are on.
-12. With Simplify first off, each solver does exactly what it does today: the same
+13. With Simplify first off, each solver does exactly what it does today: the same
     conflicts, propagations and flips.
-13. The time to simplify counts in the run's time and in its time limit. It is also
+14. The time to simplify counts in the run's time and in its time limit. It is also
     a number of its own, for example "2.1 s, of which 0.4 s simplifying".
 
 *Solve page*
 
-14. **Encode only** uses the Simplify first switches of the selected solver.
-15. After Encode only or Solve with the switch on, the CNF tab has two parts. The
+15. **Encode only** uses the Simplify first switches of the selected solver.
+16. After Encode only or Solve with the switch on, the CNF tab has two parts. The
     **Simplified** part opens first and says that the solver gets this formula. The
     **Original** part is next to it. Each part has its download and its table of CNF
     features.
-16. The result shows variables and clauses before and after, and how much each step
+17. The result shows variables and clauses before and after, and how much each step
     removed. With the switch off, the page looks as it does today.
 
 *Benchmarks and export*
 
-17. A solver entry of a benchmark has the same three switches. "CDCL" and "CDCL with
+18. A solver entry of a benchmark has the same three switches. "CDCL" and "CDCL with
     simplifying" run on the same case, and their labels differ.
-18. A row keeps the hash and the size of the **original** formula. It has three new
+19. A row keeps the hash and the size of the **original** formula. It has three new
     statistics: variables after, clauses after, and simplifying time. They are CSV
     columns, and simplifying time is a chart measure. They are empty when the switch
     is off.
-19. The details of a row show the sizes before and after. They offer both formulas
+20. The details of a row show the sizes before and after. They offer both formulas
     for download. The server builds the simplified one again for that. Its CNF
     features are those of the original, and the table says so.
-20. In the extended export, `runs.csv` and the data dictionary have the three new
+21. In the extended export, `runs.csv` and the data dictionary have the three new
     columns. `instances.csv` and the `cnf` folder hold the original formulas only.
     The README of the zip says so, and says how to make a simplified one again.
-21. A limit rule compares the size of the original formula, which is known before
+22. A limit rule compares the size of the original formula, which is known before
     the run.
-22. Two new presets compare off, Basic, Basic with Probing, Basic with Elimination,
+23. Two new presets compare off, Basic, Basic with Probing, Basic with Elimination,
     and all: one for CDCL and DPLL, one for WalkSAT and ProbSAT.
 
 *Measuring*
 
-23. The steps are measured with the comparison set and the script of the plan
+24. The steps are measured with the comparison set and the script of the plan
     solver-techniques, after its last CDCL technique (#887) is finished. "Quality
     targets" decides which steps stay and which defaults each solver gets.
 
 *Docs*
 
-24. A new page `docs/algorithms/preprocessing.md` explains each step with a small
+25. A new page `docs/algorithms/preprocessing.md` explains each step with a small
     example, how an answer is turned back, and the measured numbers. It is written
     so that the owner can use it in the thesis.
-25. The same page lists the steps that WizSAT does not have (equivalent variables
+26. The same page lists the steps that WizSAT does not have (equivalent variables
     and the others of "Considered and rejected"), with the numbers and the reason.
 
 ### MUST NOT
@@ -174,6 +177,15 @@ the same way, and a new solver gets the setting without own code. The time of
 
 - The three switches are `ParamField`s of the kind `bool`, shared by all solvers.
   The two extra ones have `show_if` on `simplify`.
+- The explanations are the `help` texts of the fields, so the forms, the settings
+  tables and the API have them without more code:
+
+| Switch | Explanation |
+|---|---|
+| Simplify first | "Makes the formula smaller before the solver starts: applies forced values and drops clauses that are true anyway. The answer stays correct for the original formula. Helps most on problems with givens, such as Sudoku. Its time counts in the run." |
+| Probing | "Tries each value for a moment. When one leads to a contradiction, the opposite must be true. Finds more forced values, but takes longer on big formulas." |
+| Elimination | "Removes variables by combining their clauses, when that does not make the formula larger. Can halve the number of variables, but the clauses that stay get longer, which can slow down WalkSAT and ProbSAT." |
+
 - An encode request takes the same three names, in an optional object:
   `{"problem": "sudoku", "params": {...}, "simplify": {"simplify": true, "simplify_probing": true, "simplify_elimination": false}}`.
 - The new statistics are `StatSpec`s: `simplified_variables`, `simplified_clauses`,
@@ -301,7 +313,7 @@ of 1.5 seconds:
 | A step is wrong for a rare formula | a false UNSAT that the app does not show as wrong | MUST 9 for every setting, with unit clauses, repeated literals, tautologies and empty formulas | no |
 | Python needs too long to simplify | easy formulas get slower | the work limits, and the marks decide the default | no |
 | WalkSAT and ProbSAT can now answer UNSAT | a reader takes it for a mistake, because local search cannot prove UNSAT | the log and the result say "decided by simplifying", and the glossary names the exception | no |
-| Elimination takes away solutions that local search could find | WalkSAT and ProbSAT get slower | each solver has its own defaults | no |
+| Elimination makes longer clauses, and pure literals take away solutions that local search could find | WalkSAT and ProbSAT get slower | each solver has its own defaults | no |
 | A new default changes an old benchmark when it is started again | old and new numbers differ | accepted, as in solver-techniques; the setting can be switched off | no |
 | A PyPy job simplifies twice for the page | a few seconds more until the CNF tab is ready | after the result, outside the run's time | no |
 | The thesis starts in January | the plan competes with chapter 4 | Basic comes first and is useful alone. Probing and Elimination can be dropped one by one | no |

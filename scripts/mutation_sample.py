@@ -4,25 +4,28 @@ change at a time, and see whether a test fails.
 
 Each mutant flips one comparison (== and !=, < and <=, in and not in, ...),
 swaps `and` and `or`, adds 1 to an integer or flips True and False. With
-`--since`, a mutant can also drop one condition of an `and` or an `or`. A
-mutant is "killed" when the tests fail and "survives" when they all pass. A
-survivor is either a missing test or an equivalent change (one that cannot
-alter behaviour, such as `n > 1` to `n >= 1` in `n * (n - 1) // 2`): read
-each one before acting on it.
+`--since`, a mutant can also drop one condition of an `and` or an `or`, or put
+`pass` in place of a statement that is only a call, such as `work.add(1)` or
+`await work.stop()`. A mutant is "killed" when the tests fail and "survives"
+when they all pass. A survivor is either a missing test or an equivalent change
+(one that cannot alter behaviour, such as `n > 1` to `n >= 1` in
+`n * (n - 1) // 2`): read each one before acting on it.
 
     python scripts/mutation_sample.py problems/n_queens.py sat_core/verify.py
     python scripts/mutation_sample.py sat_core/*.py --per-module 20 --seed 3
     python scripts/mutation_sample.py --since 1a2b3c4 sat_core/seeds.py
     python scripts/mutation_sample.py --since 1a2b3c4 --part 1/3 sat_core/*.py
     python scripts/mutation_sample.py --since 1a2b3c4 --workers 2 sat_core/*.py
+    python scripts/mutation_sample.py --since 1a2b3c4 --quick sat_core/*.py
 
 The script has two modes. By default it samples places from the whole of each
 file. With `--since <commit>` it tests every place in the lines that differ
 between that commit and the working tree, and no other place. The line of a
-place is the line of its operator or value. To test a branch, give the commit
-where it left main (`git merge-base origin/main HEAD`): `origin/main` itself
-also counts the lines that only main changed since. A renamed file counts as
-new, so all its lines are tested.
+place is the line of its operator or value, and a removed call covers every line
+of its statement. To test a branch, give the commit where it left main
+(`git merge-base origin/main HEAD`): `origin/main` itself also counts the lines
+that only main changed since. A renamed file counts as new, so all its lines
+are tested.
 
 A run of many mutants takes hours. `--part 1/3` tests a third of the places of
 all the files together; `--part 2/3` and `--part 3/3` test the others. Give each
@@ -33,28 +36,37 @@ the number of places in each file and runs no test.
 `--workers 2` tests two mutants at the same time, each in its own copy of the
 tree, and prints each result when it is known. Too many workers for the machine
 make the tests slow. A slow test can go past a time limit of its own, or a run
-past `--timeout`. Both count as killed, so a mutant that no test catches can
-look like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
-ended. It can be an endless loop, or too much load: test it again with one
-worker when in doubt.
+past the limit of its run. Both count as killed, so a mutant that no test
+catches can look like a tested one. A result `TIMEOUT` names a mutant that the
+limit ended. It can be an endless loop, a wait that never ends (a removed `set`
+or `release` call), too much load or a mutant that only makes the tests slow:
+test it again with one worker and a `--timeout` when in doubt.
+
+The limit of a mutant is 5 times what the same tests took without a mutant, at
+least 60 seconds and at most 300. A `--timeout` that you give is the limit of
+each run instead.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
-The `drop` mutants of `--since` show such a condition; the default mode does not
-make them, so that its samples stay comparable with older ones. A condition that
-is itself a group, such as `(b or c)`, is dropped when all its lines changed.
+The `drop` mutants of `--since` show such a condition. The default mode makes no
+`drop` mutant and removes no call, so that its samples stay comparable with
+older ones. A condition that is itself a group, such as `(b or c)`, is dropped
+when all its lines changed.
 
 A `killed` line ends with the name of the test that failed, after `<-`. A test
 can also fail by chance or from too much load: check that the named test is
 about the changed line.
 
-A mutant runs only the test files that import its module, so the first pass
-is fast; every survivor is then rerun against the whole suite before it is
-reported. A run ends at the first test that fails. Tests that already fail on
-the unchanged source would count every mutant as killed. So each worker runs
-them once before its first mutant of a file, and the script stops if they fail.
-Coverage cannot replace this: a function every test calls is fully covered
-even when no test checks its answer.
+A mutant runs only the test files that import its module, so the first pass is
+fast; every survivor is then rerun against the whole suite before it is
+reported. `--quick` leaves that rerun out, so a survivor takes seconds and not
+minutes, but a test elsewhere in the suite can still catch it. A module that no
+test file imports runs the whole suite also with `--quick`. A run ends at the
+first test that fails. Tests that already fail on the unchanged source would
+count every mutant as killed. So each worker runs them once before its first
+mutant of a file, and the script stops if they fail. Coverage cannot replace
+this: a function every test calls is fully covered even when no test checks its
+answer.
 
 The mutants are made in a temporary copy of the working tree, and the tests
 run there, so the script never writes to your files. The copy holds the
@@ -86,6 +98,11 @@ from queue import SimpleQueue
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# A mutant can make a test loop or wait for ever. The floor keeps load from ending the run of a fast test.
+LIMIT_FACTOR = 5
+LIMIT_FLOOR = 60
+LIMIT_CEILING = 300  # also the limit of the run without a mutant
+
 SWAPS = {
     ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
     ast.Lt: ast.LtE, ast.LtE: ast.Lt,
@@ -115,8 +132,9 @@ def mutation_sites(source, each_operator=False):
     `line` and `column` are where Python says the expression starts. In an expression
     over several lines, the mutant can alter other lines: those of its operators.
     The mutant of `a and b and c` swaps both operators. With `each_operator`, each
-    operator is a place of its own, so a mutant never alters an unchanged one, and each
-    condition is one too: its `drop` mutant removes it.
+    operator is a place of its own, so a mutant never alters an unchanged one. Each
+    condition is one too (its `drop` mutant removes it), and so is each statement that
+    is only a call (its `call` mutant removes it).
     """
 
     source_lines = source.encode("utf-8").split(b"\n")  # ast counts columns in UTF-8 bytes
@@ -148,6 +166,11 @@ def mutation_sites(source, each_operator=False):
             sites.append(("int+1", node.lineno, node.col_offset, 0, [node.lineno]))
         elif isinstance(node, ast.Constant) and type(node.value) is bool:
             sites.append(("bool", node.lineno, node.col_offset, 0, [node.lineno]))
+        elif each_operator and isinstance(node, ast.Expr):
+            value = node.value.value if isinstance(node.value, ast.Await) else node.value
+            if isinstance(value, ast.Call):
+                lines = list(range(node.lineno, node.end_lineno + 1))
+                sites.append(("call", node.lineno, node.col_offset, ast.unparse(node), lines))
     return sites
 
 
@@ -227,6 +250,8 @@ def mutate(source, site):
             node.value += 1
         elif kind == "bool" and isinstance(node, ast.Constant) and type(node.value) is bool:
             node.value = not node.value
+        elif kind == "call" and isinstance(node, ast.Expr):
+            node.value = ast.Name("pass")  # unparses to the statement `pass`
         else:
             continue
         return ast.unparse(tree)
@@ -410,6 +435,12 @@ def require_passing(tree, test_modules, timeout):
                  "When they pass on their own, give fewer --workers.")
 
 
+def time_limit(seconds):
+    """The limit of a mutant's run, from the seconds that its tests took without a mutant."""
+
+    return min(LIMIT_CEILING, max(LIMIT_FLOOR, LIMIT_FACTOR * seconds))
+
+
 def run_mutant(tree, path, site, test_modules, timeout):
     original = path.read_bytes()  # bytes, so that the line endings come back too
     path.write_text(mutate(path.read_text(encoding="utf-8"), site), encoding="utf-8")
@@ -446,8 +477,11 @@ def main():
     parser.add_argument("--workers", type=int, default=1, metavar="N",
                         help="test N mutants at the same time (default 1); too much load can push a test "
                              "past a time limit, which counts as killed")
-    parser.add_argument("--timeout", type=int, default=300,
-                        help="seconds per test run; a timeout counts as killed, and its line says TIMEOUT")
+    parser.add_argument("--quick", action="store_true",
+                        help="do not rerun a survivor against the whole suite")
+    parser.add_argument("--timeout", type=int,
+                        help="seconds per test run (default: 5 times the run without a mutant, at least 60, at most "
+                             "300); a timeout counts as killed, and its line says TIMEOUT")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be at least 1")
@@ -503,14 +537,18 @@ def sample(tree, args):
             jobs += [(path, test_modules, site) for site in chosen]
 
     outcomes = []
+    unchecked = 0  # survivors that --quick did not run against the whole suite
     with contextlib.closing(try_mutants(tree, jobs, args)) as results:  # a print that fails must stop the workers
-        for (path, _, site), outcome in results:
+        for (path, test_modules, site), outcome in results:
             outcomes.append(outcome)
+            unchecked += args.quick and bool(test_modules) and not outcome
             label = "TIMEOUT " if outcome == "timeout" else "killed  " if outcome else "SURVIVED"
             line = site[1] if args.since is None else min(changes[path].intersection(site[4]))
             text = sources[path].split("\n")[line - 1].strip()[:90]  # splitlines() also splits at a form feed
             if site[0] == "drop":  # a line can hold several conditions
                 text = f"`{site[3][3][:60]}` from: {text}"
+            elif site[0] == "call":  # the changed line can be an argument: show the whole statement
+                text = site[3][:90]
             if outcome and outcome != "timeout":
                 text = f"{text}  <- {outcome}"
             print(f"{label} {path.relative_to(tree)}:{line} {site[0]:8} {text}", flush=True)
@@ -523,6 +561,9 @@ def sample(tree, args):
         late = f", {outcomes.count('timeout')} of them by the timeout" if "timeout" in outcomes else ""
         print(f"\n{total - survived} of {total} mutants killed ({100 * (total - survived) // total}%){late}, "
               f"{survived} survived")
+    if unchecked:
+        print(f"--quick: {unchecked} of the survivors did not run against the whole suite, "
+              "only against the test files that import their module.")
 
 
 def try_mutants(tree, jobs, args):
@@ -539,25 +580,27 @@ def try_mutants(tree, jobs, args):
     trees.put(tree)
     for number in range(2, workers + 1):  # of the first copy: the working tree can change meanwhile
         trees.put(shutil.copytree(tree, tree.with_name(str(number)), symlinks=True))
-    checked = set()  # the copies whose tests passed without a mutant, for each file and for the whole suite
+    limits = {}  # by copy and file (None: the whole suite), once its tests passed without a mutant
 
     def check(copy, file, test_modules):
         # In each copy, because an earlier mutant can leave files behind in it that fail a test.
-        if (copy, file) not in checked:
-            require_passing(copy, test_modules, args.timeout)
-            checked.add((copy, file))
+        if (copy, file) not in limits:
+            start = time.monotonic()
+            require_passing(copy, test_modules, LIMIT_CEILING if args.timeout is None else args.timeout)
+            took = time.monotonic() - start
+            limits[copy, file] = time_limit(took) if args.timeout is None else args.timeout
+        return limits[copy, file]
 
     def verdict(job):
         path, test_modules, site = job
         copy = trees.get()
         try:
             target = copy / path.relative_to(tree)
-            check(copy, path, test_modules)  # no test modules: the whole suite
-            outcome = run_mutant(copy, target, site, test_modules, args.timeout)
-            if outcome or not test_modules:
+            limit = check(copy, path, test_modules)  # no test modules: the whole suite
+            outcome = run_mutant(copy, target, site, test_modules, limit)
+            if outcome or not test_modules or args.quick:
                 return outcome
-            check(copy, None, ())
-            return run_mutant(copy, target, site, (), args.timeout)
+            return run_mutant(copy, target, site, (), check(copy, None, ()))
         finally:
             trees.put(copy)
 

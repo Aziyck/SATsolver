@@ -74,7 +74,7 @@ together.
 |---|---|---|
 | easy | Sonnet, high effort | the checks in "Before you finish" |
 | medium | Sonnet, high effort | plus the `reviewer` agent at level `medium` (Opus, fresh context); fix what it confirms |
-| hard | Opus, high effort | plus the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
+| hard | Opus, high effort | plus the mutant run of `/do-item` step 5, then the `reviewer` agent at level `high`; for solver items, unchanged conflict counts and timings |
 
 - `/do-item` runs on the session's model, and the owner sets the model and the
   effort. Its model gate re-rates the item against the hard triggers, and

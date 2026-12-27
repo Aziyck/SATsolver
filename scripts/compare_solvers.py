@@ -10,12 +10,16 @@ the repository does not hold them.
 
 The results go into output/comparison/full.jsonl, one JSON object per line. The
 first line holds what the numbers depend on: the code, the machine, the
-interpreter and the limit. Each other line is one run, written as soon as it
+interpreters and the limit. Each other line is one run, written as soon as it
 ends. After a stop, the same command continues with the first run that is
 missing. When something in the first line changed, it stops instead.
 
-The solvers run on the interpreter that starts this script, whatever
-WIZSAT_SOLVER_PYTHON says.
+Each formula is solved on the CPython that starts this script and on PyPy, one
+after the other. PyPy is found as in the app: WIZSAT_SOLVER_PYTHON, else pypy3
+or pypy on PATH. Both run in the solver child, so their times and their peak
+memory are measured in the same way. The "stats" of a row hold the memory in
+MiB, or null when it is not known: a run that had to be ended at the limit
+cannot report it.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ import io
 import json
 import math
 import os
+import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -42,10 +47,10 @@ if str(ROOT) not in sys.path:
 
 from problems import build_problem  # noqa: E402
 from sat_core.dimacs import canonical_dimacs, parse_dimacs_text  # noqa: E402
-from sat_core.environment import run_environment  # noqa: E402
+from sat_core.environment import INTERPRETER_TIMEOUT_SECONDS, find_pypy, run_environment  # noqa: E402
 from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_UNSAT  # noqa: E402
 from sat_core.seeds import rng_for  # noqa: E402
-from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver  # noqa: E402
+from sat_core.solver_registry import INTERPRETERS, SOLVER_PYTHON_ENV, run_solver  # noqa: E402
 from sat_core.verify import check_assignment  # noqa: E402
 from sat_web.data_lock import DataFolderBusy, holding  # noqa: E402
 from scripts.comparison_set import MAIN_SET, SMALL_SET, Encoded, Entry, Satlib  # noqa: E402
@@ -71,12 +76,13 @@ class Run:
     shuffle_seed: int
     solver: str
     options: dict[str, Any] = field(default_factory=dict)
+    interpreter: str = "python"  # one of INTERPRETERS, as in the app: "python" is the CPython that starts this script
 
     @property
     def identity(self) -> dict[str, Any]:
         """What tells this run from the others in a result file."""
 
-        return {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options}
+        return {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options, "interpreter": self.interpreter}
 
 
 def _sha256(text: str) -> str:
@@ -184,9 +190,16 @@ def code_sha256() -> str:
     return digest.hexdigest()
 
 
-def _header(limit: float) -> dict[str, Any]:
-    # run_environment names this interpreter, and compare() runs the solvers in a child of the same one.
-    return {**run_environment(), "code_sha256": code_sha256(), "reference_solvers": {}, "limit_seconds": limit}
+def _pypy_version(path: str) -> str:
+    """All of PyPy's sys.version. find_pypy() gives the Python version alone, and PyPy releases with other speeds can share that."""
+
+    command = [path, "-c", "import sys; print(' '.join(sys.version.split()))"]
+    return subprocess.run(command, capture_output=True, text=True, check=True, timeout=INTERPRETER_TIMEOUT_SECONDS).stdout.strip()
+
+
+def _header(limit: float, pypy_version: str) -> dict[str, Any]:
+    # run_environment names this interpreter, which also runs the solvers of the "python" runs.
+    return {**run_environment(), "pypy_version": pypy_version, "code_sha256": code_sha256(), "reference_solvers": {}, "limit_seconds": limit}
 
 
 def _check_header(path: Path, old: dict[str, Any], new: dict[str, Any]) -> None:
@@ -215,12 +228,19 @@ def _key(identity: dict[str, Any]) -> str:
     return json.dumps(identity, sort_keys=True)
 
 
-def _run_row(run: Run, clauses: list[list[int]], limit: float) -> dict[str, Any]:
-    """Do one run in a process of its own and check its answer against `clauses`, the original formula."""
+def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> dict[str, Any]:
+    """Do one run in a child process of `python` and check its answer against `clauses`, the original formula."""
 
     copy, renamed = shuffled(clauses, run.shuffle_seed)
-    os.environ[SOLVER_PYTHON_ENV] = sys.executable  # so a solver that crashes does not take the script with it
-    result = run_solver(copy, run.solver, run.options, timeout=limit)
+    setting = os.environ.get(SOLVER_PYTHON_ENV)  # the user's, which find_pypy() reads
+    os.environ[SOLVER_PYTHON_ENV] = python  # also for CPython: a child reports its own memory, and its crash does not end the script
+    try:
+        result = run_solver(copy, run.solver, run.options, timeout=limit)
+    finally:
+        if setting is None:
+            del os.environ[SOLVER_PYTHON_ENV]
+        else:
+            os.environ[SOLVER_PYTHON_ENV] = setting
     wrong = None
     if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
         wrong = f"the answer is {result.status}, but the known status is {run.entry.status}"
@@ -230,7 +250,8 @@ def _run_row(run: Run, clauses: list[list[int]], limit: float) -> dict[str, Any]
         solution = None if names is None else {old: names[new] for old, new in renamed.items() if new in names}
         if not check_assignment(clauses, solution):
             wrong = "the answer SAT does not satisfy the original formula"
-    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": result.stats, "error": result.error, "wrong": wrong}
+    stats = {"baseline_memory_mb": None, "peak_memory_mb": None, **result.stats}
+    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": stats, "error": result.error, "wrong": wrong}
 
 
 def _check_answer(row: dict[str, Any]) -> None:
@@ -247,7 +268,16 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
     A formula that cannot be loaded does not hold up the others: the error comes after the last run.
     """
 
-    header = _header(limit)
+    pypy = find_pypy()
+    if pypy is None:
+        raise ComparisonError(
+            f"No PyPy with Python 3.10 or newer was found: {SOLVER_PYTHON_ENV} is '{os.environ.get(SOLVER_PYTHON_ENV, '')}'. "
+            "Set it to the path of PyPy, or leave it empty to use the pypy3 or pypy on PATH."
+        )
+    header = _header(limit, _pypy_version(pypy["path"]))
+    if header["python_implementation"] != "CPython":
+        raise ComparisonError("Start this script with CPython: it runs each solver on the Python that starts it and on PyPy.")
+    pythons = {"python": sys.executable, "pypy": pypy["path"]}
     missing: dict[str, str] = {}  # the error of each formula that cannot be loaded
     path.parent.mkdir(parents=True, exist_ok=True)
     # The lock keeps a second copy of the script away: two solvers at the same time disturb each other's times.
@@ -266,7 +296,7 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
             _check_answer(row)
         done = {_key(row["run"]) for row in rows}
         for number, run in enumerate(runs, 1):
-            if _key(run.identity) in done:
+            if _key(run.identity) in done or run.entry.name in missing:
                 continue
             try:
                 clauses = load_formula(run.entry, SATLIB_FOLDER)
@@ -274,13 +304,13 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
                 missing[run.entry.name] = str(error)
                 print(f"[{number}/{len(runs)}] {run.entry.name} is left out: {error}", flush=True)
                 continue
-            row = _run_row(run, clauses, limit)
+            row = _run_row(run, clauses, limit, pythons[run.interpreter])
             # The solver child reads the code from the disk, so an edit during a long night would mix two versions.
             if code_sha256() != header["code_sha256"]:
                 raise ComparisonError(f"The code changed during the run of {run.solver} on {run.entry.name}, so that run is not in {path}.")
             _append(file, row)
             rows.append(row)
-            print(f"[{number}/{len(runs)}] {run.entry.name} {run.solver} {row['status']} {row['elapsed']:.2f} s {row['error'] or ''}".rstrip(), flush=True)
+            print(f"[{number}/{len(runs)}] {run.entry.name} {run.solver} on {run.interpreter} {row['status']} {row['elapsed']:.2f} s {row['error'] or ''}".rstrip(), flush=True)
             _check_answer(row)
     errors = sum(row["status"] == STATUS_ERROR for row in rows)
     if errors:
@@ -302,7 +332,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"All SATLIB files are in {SATLIB_FOLDER}")
         else:
             path = RESULTS_FOLDER / "full.jsonl"
-            compare([Run(entry, 1, "cdcl") for family in MAIN_SET.values() for entry in family], args.limit, path)
+            entries = [entry for family in MAIN_SET.values() for entry in family]
+            compare([Run(entry, 1, "cdcl", interpreter=name) for entry in entries for name in INTERPRETERS], args.limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))

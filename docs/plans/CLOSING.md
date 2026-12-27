@@ -69,8 +69,8 @@ The closing task, in this order:
    - Start a part when the one before it has ended, with no other heavy job.
      Too much load can push a test past a time limit, which counts as killed.
    - A `TIMEOUT` in the output is a mutant that reached the time limit of the
-     run. When its change cannot cause an endless loop, run its part again
-     without `--workers`.
+     run. When its change cannot cause an endless loop or a wait that never
+     ends, run its part again without `--workers`.
    - Give each run the 2-hour limit, because the default limit is shorter.
    - A mutant that survives takes longer, because the whole suite also runs.
      When a run is killed before its last line, split that part in two: part

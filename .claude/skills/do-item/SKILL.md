@@ -172,10 +172,15 @@ and the report.
    `python scripts/mutation_sample.py --quick --workers 2 --since <merge base> <those files>`
    - Leave out a deleted file. Count the places first with `--per-module 0`.
      With more than 40 places, give `--per-module <N>` so that at most 40 run.
-   - Run it in the background, with no other heavy job.
-   - Read each survivor, a mutant that no test caught. Write each test that a
-     survivor shows to be missing.
-   - Keep the counts of killed and survived mutants for the pull request.
+   - Run it in the background with the 2-hour limit, and no other heavy job.
+     When it is killed before its last line, split the run with `--part`.
+   - Read each survivor, a mutant that passed the test files that import its
+     module. When it shows a missing test and no other test file covers the
+     line, write the test.
+   - After new tests, run the same command again: their mutants are now killed.
+     Check each `TIMEOUT` as the script's help text says.
+   - For the pull request, keep the number of places that `--per-module 0`
+     printed, and the killed and survived counts of each run.
 3. **Review** a medium or hard item: dispatch the `reviewer` agent with the
    level, the `Ruling:` lines and no `model` argument, and leave the working
    tree alone until it replies. For a closing task, also send the base commit

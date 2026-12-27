@@ -38,8 +38,8 @@ tree, and prints each result when it is known. Too many workers for the machine
 make the tests slow. A slow test can go past a time limit of its own, or a run
 past `--timeout`. Both count as killed, so a mutant that no test catches can
 look like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
-ended. It can be an endless loop, or too much load: test it again with one
-worker when in doubt.
+ended. It can be an endless loop, a wait that never ends (a removed `set` or
+`release` call) or too much load: test it again with one worker when in doubt.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.

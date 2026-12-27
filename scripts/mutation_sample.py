@@ -36,14 +36,15 @@ the number of places in each file and runs no test.
 `--workers 2` tests two mutants at the same time, each in its own copy of the
 tree, and prints each result when it is known. Too many workers for the machine
 make the tests slow. A slow test can go past a time limit of its own, or a run
-past the limit of the script. Both count as killed, so a mutant that no test
+past the limit of its run. Both count as killed, so a mutant that no test
 catches can look like a tested one. A result `TIMEOUT` names a mutant that the
-script's limit ended. It can be an endless loop, a wait that never ends (a
-removed `set` or `release` call) or too much load: test it again with one worker
-when in doubt.
+limit ended. It can be an endless loop, a wait that never ends (a removed `set`
+or `release` call), too much load or a mutant that only makes the tests slow:
+test it again with one worker and a `--timeout` when in doubt.
 
 The limit of a mutant is 5 times what the same tests took without a mutant, at
-least 60 seconds and at most `--timeout`.
+least 60 seconds and at most 300. A `--timeout` that you give is the limit of
+each run instead.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
@@ -100,6 +101,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # A mutant can make a test loop or wait for ever. The floor keeps load from ending the run of a fast test.
 LIMIT_FACTOR = 5
 LIMIT_FLOOR = 60
+LIMIT_CEILING = 300  # also the limit of the run without a mutant
 
 SWAPS = {
     ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
@@ -433,10 +435,10 @@ def require_passing(tree, test_modules, timeout):
                  "When they pass on their own, give fewer --workers.")
 
 
-def time_limit(seconds, timeout):
+def time_limit(seconds):
     """The limit of a mutant's run, from the seconds that its tests took without a mutant."""
 
-    return min(timeout, max(LIMIT_FLOOR, LIMIT_FACTOR * seconds))
+    return min(LIMIT_CEILING, max(LIMIT_FLOOR, LIMIT_FACTOR * seconds))
 
 
 def run_mutant(tree, path, site, test_modules, timeout):
@@ -477,9 +479,9 @@ def main():
                              "past a time limit, which counts as killed")
     parser.add_argument("--quick", action="store_true",
                         help="do not rerun a survivor against the whole suite")
-    parser.add_argument("--timeout", type=int, default=300,
-                        help="the most seconds per test run (default 300); a mutant gets less when its tests are "
-                             "fast; a timeout counts as killed, and its line says TIMEOUT")
+    parser.add_argument("--timeout", type=int,
+                        help="seconds per test run (default: 5 times the run without a mutant, at least 60, at most "
+                             "300); a timeout counts as killed, and its line says TIMEOUT")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be at least 1")
@@ -584,8 +586,9 @@ def try_mutants(tree, jobs, args):
         # In each copy, because an earlier mutant can leave files behind in it that fail a test.
         if (copy, file) not in limits:
             start = time.monotonic()
-            require_passing(copy, test_modules, args.timeout)
-            limits[copy, file] = time_limit(time.monotonic() - start, args.timeout)
+            require_passing(copy, test_modules, LIMIT_CEILING if args.timeout is None else args.timeout)
+            took = time.monotonic() - start
+            limits[copy, file] = time_limit(took) if args.timeout is None else args.timeout
         return limits[copy, file]
 
     def verdict(job):

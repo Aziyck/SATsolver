@@ -229,6 +229,21 @@ class HangTest(unittest.TestCase):
 """
 
 
+# On a mutant of `same`, the test is slow and still passes.
+SLOW_TEST = """\
+import time
+import unittest
+
+import mutant_target
+
+
+class SlowTest(unittest.TestCase):
+    def test_same(self):
+        if not mutant_target.same(1, 1):
+            time.sleep(3)
+"""
+
+
 class TimeLimitTest(unittest.TestCase):
     def test_a_mutant_that_waits_ends_long_before_the_timeout(self):
         passes = {
@@ -252,13 +267,29 @@ class TimeLimitTest(unittest.TestCase):
                     reruns = [call.args for call in run.call_args_list if call.args[2][1] == 2 and not call.args[3]]
                     self.assertEqual(len(reruns), 1, output.getvalue())
 
-    def test_the_limit_follows_the_run_between_the_floor_and_the_timeout(self):
+    def test_a_given_timeout_is_the_limit_of_each_run(self):
+        outputs = []
+        for options in ([], ["--timeout", "100"]):
+            script = load_script()
+            output = io.StringIO()
+            with tempfile.TemporaryDirectory() as folder:
+                root = make_root(folder, test_slow=SLOW_TEST)
+                argv = ["mutation_sample.py", "mutant_target.py", *options]
+                with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                        mock.patch.object(script, "LIMIT_FLOOR", 1), mock.patch.object(script, "LIMIT_FACTOR", 0), \
+                        contextlib.redirect_stdout(output):
+                    script.main()
+            outputs.append(output.getvalue())
+
+        self.assertRegex(outputs[0], r"TIMEOUT +mutant_target\.py:2 ", "the script's limit is 1 second here")
+        self.assertRegex(outputs[1], r"SURVIVED mutant_target\.py:2 ")
+
+    def test_the_limit_follows_the_run_between_the_floor_and_300_seconds(self):
         time_limit = load_script().time_limit
 
-        self.assertEqual(time_limit(1, 300), 60)
-        self.assertEqual(time_limit(20, 300), 100)
-        self.assertEqual(time_limit(100, 300), 300)
-        self.assertEqual(time_limit(1, 10), 10)
+        self.assertEqual(time_limit(1), 60)
+        self.assertEqual(time_limit(20), 100)
+        self.assertEqual(time_limit(100), 300)
 
 
 # Leaves a file behind when it runs.

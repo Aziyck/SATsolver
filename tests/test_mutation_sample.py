@@ -214,7 +214,7 @@ class QuickTest(unittest.TestCase):
         self.assertNotIn("did not run against the whole suite", output)
 
 
-# On a mutant of `same`, waits far longer than the run without a mutant takes. It finds the module as
+# On a mutant of `same`, waits longer than any limit that the script can set from a fast run. It finds the module as
 # `tests_importing` sees it or not, so the mutant waits in the first pass or in the whole suite.
 HANG_TEST = """\
 import time
@@ -224,7 +224,7 @@ import unittest
 class HangTest(unittest.TestCase):
     def test_same(self):
         if not __import__("mutant_" + "target").same(1, 1):
-            time.sleep(20)
+            time.sleep(200)
             self.fail("nothing stopped the wait")
 """
 
@@ -242,11 +242,15 @@ class TimeLimitTest(unittest.TestCase):
                 root = make_root(folder, **tests)
                 argv = ["mutation_sample.py", "mutant_target.py"]
                 with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
-                        mock.patch.object(script, "LIMIT_FLOOR", 3, create=True), \
+                        mock.patch.object(script, "LIMIT_FLOOR", 5), \
+                        mock.patch.object(script, "run_mutant", wraps=script.run_mutant) as run, \
                         contextlib.redirect_stdout(output):
                     script.main()
 
                 self.assertRegex(output.getvalue(), r"TIMEOUT +mutant_target\.py:2 ")
+                if name == "whole suite":  # the wait must be in the rerun, not in a first pass slowed by load
+                    reruns = [call.args for call in run.call_args_list if call.args[2][1] == 2 and not call.args[3]]
+                    self.assertEqual(len(reruns), 1, output.getvalue())
 
     def test_the_limit_follows_the_run_between_the_floor_and_the_timeout(self):
         time_limit = load_script().time_limit

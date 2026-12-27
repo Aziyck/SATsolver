@@ -36,10 +36,14 @@ the number of places in each file and runs no test.
 `--workers 2` tests two mutants at the same time, each in its own copy of the
 tree, and prints each result when it is known. Too many workers for the machine
 make the tests slow. A slow test can go past a time limit of its own, or a run
-past `--timeout`. Both count as killed, so a mutant that no test catches can
-look like a tested one. A result `TIMEOUT` names a mutant that `--timeout`
-ended. It can be an endless loop, a wait that never ends (a removed `set` or
-`release` call) or too much load: test it again with one worker when in doubt.
+past the limit of the script. Both count as killed, so a mutant that no test
+catches can look like a tested one. A result `TIMEOUT` names a mutant that the
+script's limit ended. It can be an endless loop, a wait that never ends (a
+removed `set` or `release` call) or too much load: test it again with one worker
+when in doubt.
+
+The limit of a mutant is 5 times what the same tests took without a mutant, at
+least 60 seconds and at most `--timeout`.
 
 A killed `and/or` mutant does not prove that each condition has a test: a test
 of one condition can also catch the swap of the operator next to another one.
@@ -92,6 +96,10 @@ from pathlib import Path
 from queue import SimpleQueue
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# A mutant can make a test loop or wait for ever. The floor keeps load from ending the run of a fast test.
+LIMIT_FACTOR = 5
+LIMIT_FLOOR = 60
 
 SWAPS = {
     ast.Eq: ast.NotEq, ast.NotEq: ast.Eq,
@@ -425,6 +433,12 @@ def require_passing(tree, test_modules, timeout):
                  "When they pass on their own, give fewer --workers.")
 
 
+def time_limit(seconds, timeout):
+    """The limit of a mutant's run, from the seconds that its tests took without a mutant."""
+
+    return min(timeout, max(LIMIT_FLOOR, LIMIT_FACTOR * seconds))
+
+
 def run_mutant(tree, path, site, test_modules, timeout):
     original = path.read_bytes()  # bytes, so that the line endings come back too
     path.write_text(mutate(path.read_text(encoding="utf-8"), site), encoding="utf-8")
@@ -464,7 +478,8 @@ def main():
     parser.add_argument("--quick", action="store_true",
                         help="do not rerun a survivor against the whole suite")
     parser.add_argument("--timeout", type=int, default=300,
-                        help="seconds per test run; a timeout counts as killed, and its line says TIMEOUT")
+                        help="the most seconds per test run (default 300); a mutant gets less when its tests are "
+                             "fast; a timeout counts as killed, and its line says TIMEOUT")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be at least 1")
@@ -563,25 +578,26 @@ def try_mutants(tree, jobs, args):
     trees.put(tree)
     for number in range(2, workers + 1):  # of the first copy: the working tree can change meanwhile
         trees.put(shutil.copytree(tree, tree.with_name(str(number)), symlinks=True))
-    checked = set()  # the copies whose tests passed without a mutant, for each file and for the whole suite
+    limits = {}  # by copy and file (None: the whole suite), once its tests passed without a mutant
 
     def check(copy, file, test_modules):
         # In each copy, because an earlier mutant can leave files behind in it that fail a test.
-        if (copy, file) not in checked:
+        if (copy, file) not in limits:
+            start = time.monotonic()
             require_passing(copy, test_modules, args.timeout)
-            checked.add((copy, file))
+            limits[copy, file] = time_limit(time.monotonic() - start, args.timeout)
+        return limits[copy, file]
 
     def verdict(job):
         path, test_modules, site = job
         copy = trees.get()
         try:
             target = copy / path.relative_to(tree)
-            check(copy, path, test_modules)  # no test modules: the whole suite
-            outcome = run_mutant(copy, target, site, test_modules, args.timeout)
+            limit = check(copy, path, test_modules)  # no test modules: the whole suite
+            outcome = run_mutant(copy, target, site, test_modules, limit)
             if outcome or not test_modules or args.quick:
                 return outcome
-            check(copy, None, ())
-            return run_mutant(copy, target, site, (), args.timeout)
+            return run_mutant(copy, target, site, (), check(copy, None, ()))
         finally:
             trees.put(copy)
 

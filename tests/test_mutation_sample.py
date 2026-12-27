@@ -2,7 +2,8 @@
 scripts/mutation_sample.py: each mutant gets its own test result (#579, #631),
 `--since` tests the changed lines and no others (#674), the script never
 writes to the working tree (#676), `--workers` changes no verdict (#746), and
-`--quick` and the removed calls of `--since` (#914).
+`--quick` and the removed calls of `--since` (#914), and a time limit that follows
+the run without a mutant (#916).
 """
 
 import ast
@@ -211,6 +212,49 @@ class QuickTest(unittest.TestCase):
         self.assertRegex(output, r"killed +mutant_target\.py:6 ")
         self.assertRegex(output, r"SURVIVED mutant_target\.py:2 ")
         self.assertNotIn("did not run against the whole suite", output)
+
+
+# On a mutant of `same`, waits far longer than the run without a mutant takes. It finds the module as
+# `tests_importing` sees it or not, so the mutant waits in the first pass or in the whole suite.
+HANG_TEST = """\
+import time
+import unittest
+
+
+class HangTest(unittest.TestCase):
+    def test_same(self):
+        if not __import__("mutant_" + "target").same(1, 1):
+            time.sleep(20)
+            self.fail("nothing stopped the wait")
+"""
+
+
+class TimeLimitTest(unittest.TestCase):
+    def test_a_mutant_that_waits_ends_long_before_the_timeout(self):
+        passes = {
+            "first pass": {"test_target": "import mutant_target\n" + HANG_TEST},
+            "whole suite": {"test_target": TEST.replace("mutant_target.same(1, 1)", "True"), "test_hang": HANG_TEST},
+        }
+        for name, tests in passes.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                script = load_script()
+                output = io.StringIO()
+                root = make_root(folder, **tests)
+                argv = ["mutation_sample.py", "mutant_target.py"]
+                with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                        mock.patch.object(script, "LIMIT_FLOOR", 3, create=True), \
+                        contextlib.redirect_stdout(output):
+                    script.main()
+
+                self.assertRegex(output.getvalue(), r"TIMEOUT +mutant_target\.py:2 ")
+
+    def test_the_limit_follows_the_run_between_the_floor_and_the_timeout(self):
+        time_limit = load_script().time_limit
+
+        self.assertEqual(time_limit(1, 300), 60)
+        self.assertEqual(time_limit(20, 300), 100)
+        self.assertEqual(time_limit(100, 300), 300)
+        self.assertEqual(time_limit(1, 10), 10)
 
 
 # Leaves a file behind when it runs.

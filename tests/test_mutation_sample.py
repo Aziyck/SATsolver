@@ -1,7 +1,8 @@
 """
 scripts/mutation_sample.py: each mutant gets its own test result (#579, #631),
 `--since` tests the changed lines and no others (#674), the script never
-writes to the working tree (#676), and `--workers` changes no verdict (#746).
+writes to the working tree (#676), `--workers` changes no verdict (#746), and
+`--quick` and the removed calls of `--since` (#914).
 """
 
 import ast
@@ -168,6 +169,48 @@ class FailedTestNameTest(unittest.TestCase):
         killed = [line for line in output.getvalue().splitlines() if line.startswith("killed")]
         self.assertEqual(len(killed), 1, output.getvalue())
         self.assertRegex(killed[0], r"return a == b  <- test_same \(tests\.test_target\.SameTest")
+
+
+# Imports the module in a way that `tests_importing` does not see, so only the whole suite runs it.
+HIDDEN_TEST = """\
+import unittest
+
+
+class HiddenTest(unittest.TestCase):
+    def test_differ(self):
+        self.assertTrue(__import__("mutant_" + "target").differ(1, 2))
+"""
+
+
+class QuickTest(unittest.TestCase):
+    def run_script(self, *arguments, **tests):
+        script = load_script()
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder, **tests)
+            argv = ["mutation_sample.py", "mutant_target.py", *arguments]
+            with mock.patch.object(script, "ROOT", root), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(output):
+                script.main()
+        return output.getvalue()
+
+    def test_a_survivor_of_its_own_tests_does_not_run_the_whole_suite(self):
+        tests = {"test_target": TEST, "test_hidden": HIDDEN_TEST}
+
+        full = self.run_script(**tests)
+        quick = self.run_script("--quick", **tests)
+
+        self.assertRegex(full, r"killed +mutant_target\.py:6 ")
+        self.assertNotIn("whole suite", full)
+        self.assertRegex(quick, r"SURVIVED mutant_target\.py:6 ")
+        self.assertIn("1 of the survivors did not run against the whole suite", quick)
+
+    def test_a_file_that_no_test_imports_still_runs_the_whole_suite(self):
+        output = self.run_script("--quick", test_hidden=HIDDEN_TEST)
+
+        self.assertRegex(output, r"killed +mutant_target\.py:6 ")
+        self.assertRegex(output, r"SURVIVED mutant_target\.py:2 ")
+        self.assertNotIn("did not run against the whole suite", output)
 
 
 # Leaves a file behind when it runs.
@@ -673,6 +716,21 @@ def ready(first, second, third):
             and third)
 """
 
+# A statement that is only a call: on one line, over several lines, awaited and alone in its block.
+CALLS = """\
+async def run(work, items):
+    '''A docstring.'''
+    work.add(1)
+    total = work.count()
+    work.add(
+        total,
+        2,
+    )
+    if items:
+        await work.stop()
+    return len(items)
+"""
+
 WHOLE_FILE_SAMPLE = [
     "mutant_target.py:6 compare", "mutant_target.py:2 compare",
     "conditions.py:7 int+1", "conditions.py:19 int+1", "conditions.py:11 int+1", "conditions.py:13 int+1",
@@ -710,6 +768,54 @@ class SinceTest(unittest.TestCase):
             script.main()
         mutants = re.findall(r"^(?:killed  |SURVIVED) (\S+ \S+)", output.getvalue(), re.MULTILINE)
         return output.getvalue(), mutants
+
+    def test_a_changed_statement_that_is_only_a_call_is_removed(self):
+        self.write("calls.py", CALLS)
+
+        _, mutants = self.run_script("--since", "HEAD", "calls.py")
+
+        removed = [mutant for mutant in mutants if mutant.endswith(" call")]
+        self.assertCountEqual(removed, ["calls.py:3 call", "calls.py:5 call", "calls.py:10 call"])
+
+    def test_the_mutant_of_a_call_leaves_pass_in_its_place(self):
+        script = load_script()
+        sites = [site for site in script.mutation_sites(CALLS, each_operator=True) if site[0] == "call"]
+
+        mutants = {site[1]: script.mutate(CALLS, site) for site in sites}
+
+        self.assertEqual(sorted(mutants), [3, 5, 10])
+        for mutant in mutants.values():
+            ast.parse(mutant)
+        self.assertNotIn("add(1)", mutants[3])
+        self.assertNotIn("add(total, 2)", mutants[5])
+        self.assertIn("add(1)", mutants[5])
+        self.assertRegex(mutants[10], r"if items:\n +pass\n")
+
+    def test_only_a_changed_call_is_removed(self):
+        self.write("calls.py", CALLS)
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "calls")
+        self.write("calls.py", CALLS.replace("        total,\n", "        total + 0,\n"))
+
+        output, mutants = self.run_script("--since", "HEAD", "calls.py")
+
+        self.assertEqual([mutant for mutant in mutants if mutant.endswith(" call")], ["calls.py:6 call"])
+        self.assertIn("work.add(total + 0, 2)", output)
+
+    def test_the_default_mode_removes_no_call(self):
+        sites = load_script().mutation_sites(CALLS)
+
+        self.assertNotIn("call", {site[0] for site in sites})
+
+    def test_the_removed_calls_are_counted_and_split_into_parts(self):
+        self.write("calls.py", "".join(f"work_{n}()\n" for n in range(5)))
+        run = ("--since", "HEAD", "calls.py")
+
+        count, _ = self.run_script(*run, "--per-module", "0")
+        parts = [self.run_script(*run, "--part", f"{number}/2")[1] for number in (1, 2)]
+
+        self.assertIn("calls.py: 5 places", count)
+        self.assertCountEqual(sum(parts, []), [f"calls.py:{line} call" for line in range(1, 6)])
 
     def test_a_place_in_an_unchanged_line_is_left_out(self):
         changed = TARGET.replace("a != b", "b != a")

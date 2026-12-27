@@ -77,7 +77,7 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
    - **Cause** (a bug or a finding): the cause in one sentence, the search
      command, and a `Place | What happened` table with every hit.
    - **Measurements** (an item with a baseline or a "Worth it when" bar, and the
-     mutant counts of a closing task): a before and after table.
+     mutant counts of a closing task or a hard item): a before and after table.
    - **Checks:** one line for all that passed, such as
      `Usual checks pass: ruff, mypy, 262 tests (2 skipped: Windows only, no IPv6).`
      Give a line of its own, in bold, only to what is out of the ordinary: a

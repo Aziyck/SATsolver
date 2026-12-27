@@ -166,7 +166,17 @@ and the report.
    `git merge-base origin/main HEAD`, then `git diff --stat <that ID>`. When
    a file matches a hard trigger, re-rate as in step 1 (with its two
    conditions) and pass the model gate. After a switch, read the whole diff before the review.
-2. **Review** a medium or hard item: dispatch the `reviewer` agent with the
+2. **Mutants**, for a hard item that changed Python files in `sat_core/`,
+   `sat_web/`, `problems/` or `solvers/`. A closing task skips this and runs
+   them as `docs/plans/CLOSING.md` says. Before the review, run:
+   `python scripts/mutation_sample.py --quick --workers 2 --since <merge base> <those files>`
+   - Leave out a deleted file. Count the places first with `--per-module 0`.
+     With more than 40 places, give `--per-module <N>` so that at most 40 run.
+   - Run it in the background, with no other heavy job.
+   - Read each survivor, a mutant that no test caught. Write each test that a
+     survivor shows to be missing.
+   - Keep the counts of killed and survived mutants for the pull request.
+3. **Review** a medium or hard item: dispatch the `reviewer` agent with the
    level, the `Ruling:` lines and no `model` argument, and leave the working
    tree alone until it replies. For a closing task, also send the base commit
    and paths (`docs/plans/CLOSING.md`).
@@ -187,7 +197,7 @@ and the report.
    - A reply with a `Review tool fault` heading is not a full review: file a
      `type: fix` issue about the reviewer, and say in the pull request that
      the review was by hand.
-3. **Checks.** Run "Before you finish" in `AGENTS.md` once, after the last
+4. **Checks.** Run "Before you finish" in `AGENTS.md` once, after the last
    edit, plus the plan's own rules. With a baseline from step 2, run its
    command again; when the search must stay the same, the conflicts column
    matches. An item that changes an agent or the

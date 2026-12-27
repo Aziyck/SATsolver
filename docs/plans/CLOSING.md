@@ -48,6 +48,7 @@ The closing task, in this order:
    `sat_web/`, `problems/` or `solvers/`, run
    `python scripts/mutation_sample.py --since <base commit> <those files>`.
    The script makes one small bug at a time, a mutant, and runs the tests.
+   Run it without `--quick`, so that each survivor also meets the whole suite.
    The base commit is the one of the review. Leave out the files that no
    longer exist, and give a renamed file its current name. Read each mutant
    that survived, which means that no test failed. One that shows a missing

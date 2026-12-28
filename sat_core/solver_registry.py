@@ -93,7 +93,6 @@ SIMPLIFY_FIELD = ParamField(
     "simplify",
     "Simplify first",
     "bool",
-    default=False,
     group="simplify",
     help=(
         "Makes the formula smaller before the solver starts: applies forced values and drops clauses that are "

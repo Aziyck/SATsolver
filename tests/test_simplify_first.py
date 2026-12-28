@@ -84,9 +84,11 @@ class RunTests(InThisProcess):
         for spec in all_solvers():
             seen = []
 
-            def spy(clauses, *args, real=spec.runner, seen=seen, **kwargs):
+            def spy(clauses, *args, real=spec.runner, seen=seen, hand_over=False):
+                # Handed over, also when the caller keeps its own formula: nobody else reads this one.
+                self.assertIs(hand_over, True)
                 seen.append([list(clause) for clause in clauses])
-                return real(clauses, *args, **kwargs)
+                return real(clauses, *args, hand_over=hand_over)
 
             with self.subTest(solver=spec.key), with_runner(spec.key, spy):
                 result, messages = run(LEFT_SAT, spec.key)

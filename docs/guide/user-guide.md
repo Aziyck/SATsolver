@@ -141,7 +141,16 @@ the clauses as you type.
 | WalkSAT | no, may answer UNKNOWN | large satisfiable formulas, especially random ones |
 | ProbSAT | no, may answer UNKNOWN | like WalkSAT; often best on large random k-SAT |
 
-Each solver shows its own options:
+Every solver has the switch **Simplify first**, off by default. It makes the
+formula smaller before the solver starts: it applies forced values and drops
+clauses that are true anyway. It helps most on problems with givens, such as
+Sudoku. The answer is still checked against the original formula. The time to
+simplify counts in the run and in its time limit, and the statistics show it
+apart, next to the number of variables and clauses that were left. Sometimes
+simplifying alone decides the formula. The solver then does not start, and the
+log says so.
+
+Each solver also shows its own options:
 
 - CDCL: branching heuristic (VSIDS, most frequent, MOMS, DLIS, random),
   initial phase and restarts.
@@ -166,7 +175,8 @@ solver's options at once. The *Advanced options* button says how many hidden
 options are changed.
 
 **Time limit (s)** stops the solver after that many seconds (blank means no
-limit). The limit starts with the solver, not while the formula is prepared.
+limit). The limit starts with the solver (or with simplifying, when it is on),
+not while the formula is encoded.
 **Log detail** controls how much the solver writes to the log:
 *Normal* (start and finish), *Progress* (periodic updates) or *Debug*
 (every decision; slow on big formulas).
@@ -214,8 +224,8 @@ drawer open solves on this page too.
 
 The **Result** tab shows:
 
-- the **answer** (SAT, UNSAT, UNKNOWN, TIMEOUT, ...), the solver time and the
-  solver;
+- the **answer** (SAT, UNSAT, UNKNOWN, TIMEOUT, ...), the time of the run
+  (the solver, and simplifying when it was on) and the solver;
 - **Verified** when the model satisfies every clause *and* the decoded answer
   passes the problem's own checks (for example, no two queens attack). A red
   alert appears if a check fails or if the answer contradicts a known expected
@@ -277,7 +287,7 @@ What the statuses mean:
 | Status | Meaning |
 |---|---|
 | SAT | a satisfying assignment was found (and checked) |
-| UNSAT | a complete solver proved that no assignment exists |
+| UNSAT | it is proven that no assignment exists: by a complete solver, or by simplifying before the search. So WalkSAT and ProbSAT can show it too, with **Simplify first** on |
 | UNKNOWN | an incomplete solver (WalkSAT, ProbSAT) gave up; this is **not** a proof of UNSAT |
 | TIMEOUT | the time limit was reached |
 | CANCELLED | you cancelled the job |

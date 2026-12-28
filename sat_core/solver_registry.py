@@ -4,13 +4,13 @@ Solver registry.
 Each SolverSpec declares its options as ParamFields (so the web UI can render
 them) and knows how to call the underlying algorithm in solvers/. run_solver
 is the single entry point used by jobs and benchmarks: it applies timeouts,
-emits start/finish logs, turns solver exceptions into an ERROR status instead
+simplifies the formula first when the options say so, emits start/finish logs, turns solver exceptions into an ERROR status instead
 of crashing the whole job, and strips bulky internals from the stats.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 import time
 from typing import Any, Callable
@@ -26,9 +26,18 @@ from sat_core.models import (
     SolveResult,
 )
 from sat_core.params import Choice, ParamError, ParamField, check_field_order, parse_params
-from sat_core.runtime import EVENT_LOG, RunToken, cancellation_status, collector_skips_formula, emit, stop_requested
+from sat_core.runtime import (
+    EVENT_LOG,
+    CancellationError,
+    RunToken,
+    cancellation_status,
+    collector_skips_formula,
+    emit,
+    stop_requested,
+)
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
+from solvers.preprocess import simplify
 from solvers.walksat import walksat
 
 
@@ -56,6 +65,7 @@ class SolverSpec:
     fields: tuple[ParamField, ...]
     runner: Runner
     progress_interval: int = 1000
+    simplify: bool = False  # the solver's own default of the switch Simplify first
 
     def parse_options(self, options: dict[str, Any] | None) -> dict[str, Any]:
         return parse_params(self.fields, options)
@@ -77,6 +87,20 @@ class SolverSpec:
 # ---------------------------------------------------------------------------
 # Option schemas
 # ---------------------------------------------------------------------------
+
+# register_solver puts it before the fields of every solver, with the solver's own default.
+SIMPLIFY_FIELD = ParamField(
+    "simplify",
+    "Simplify first",
+    "bool",
+    default=False,
+    group="simplify",
+    help=(
+        "Makes the formula smaller before the solver starts: applies forced values and drops clauses that are "
+        "true anyway. The answer stays correct for the original formula. Helps most on problems with givens, "
+        "such as Sudoku. Its time counts in the run."
+    ),
+)
 
 CDCL_BRANCHING = {
     "vsids": "VSIDS",
@@ -328,6 +352,7 @@ _SOLVERS: dict[str, SolverSpec] = {}
 def register_solver(spec: SolverSpec) -> SolverSpec:
     if spec.key in _SOLVERS:
         raise ValueError(f"Solver {spec.key} is already registered")
+    spec = replace(spec, fields=(replace(SIMPLIFY_FIELD, default=spec.simplify), *spec.fields))
     check_field_order(spec.fields)
     _SOLVERS[spec.key] = spec
     return spec
@@ -589,6 +614,28 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Time spent inside the solver, without encoding and checking.",
         unit="s",
     ),
+    # Not reported by a solver: run_solver adds these three when Simplify first is on, and only then.
+    StatSpec(
+        "simplified_variables",
+        "Variables after simplifying",
+        "",
+        "Variables in the formula that the solver got, after Simplify first; 0 when simplifying decided the formula.",
+    ),
+    StatSpec(
+        "simplified_clauses",
+        "Clauses after simplifying",
+        "",
+        "Clauses in the formula that the solver got, after Simplify first. When simplifying decided the formula, "
+        "0 for SAT and 1, the empty clause, for UNSAT.",
+    ),
+    StatSpec(
+        "simplify_seconds",
+        "Simplifying time",
+        "",
+        "Time to make the formula smaller and to turn the model back into one of the original formula. "
+        "It is part of the run's time, not of the solver time.",
+        unit="s",
+    ),
     # Not reported by a solver: solve_job (MEM-2) or the solver child (MEM-3) adds these two;
     # benchmark rows keep them only with measure_memory (MEM-4), so a row without them has an empty CSV
     # cell and "not measured" in the UI. The baseline is no chart measure: it is the subtrahend of the peak.
@@ -710,12 +757,15 @@ def run_solver(
     Run one solver on a CNF formula.
 
     timeout is in seconds (None means no limit, 0 times out immediately). It
-    limits the solver, not the start of a child process.
+    limits simplifying and the solver, not the start of a child process.
     hand_over=True is for a caller that does not read `clauses` afterwards:
     CDCL then empties the list while it reads it, so the formula is held once
     during the search (OPT-10). The other solvers leave it as it is, and so
     does a run in a child process (WIZSAT_SOLVER_PYTHON): the child hands
-    over its own copy.
+    over its own copy. With `simplify` on, the list is emptied for every
+    solver, once the smaller formula is made.
+    With the option `simplify` on, the solver gets the simplified formula, and
+    the result has a model of the original one.
     The returned SolveResult never raises for solver-side failures; they come
     back as status ERROR with a readable message.
     """
@@ -783,14 +833,25 @@ def run_solver(
     started = time.perf_counter()
     try:
         with collector_skips_formula():
-            solution, raw_stats = spec.runner(clauses, parsed, log_options, event_callback, token, hand_over=hand_over)
+            if parsed["simplify"]:
+
+                def solve(left):
+                    # Nobody else reads the simplified formula.
+                    return spec.runner(left, parsed, log_options, event_callback, token, hand_over=True)
+
+                solution, raw_stats = _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over)
+            else:
+                solution, raw_stats = spec.runner(clauses, parsed, log_options, event_callback, token, hand_over=hand_over)
     except Exception as exc:  # noqa: BLE001 - reported as an ERROR status
         elapsed = time.perf_counter() - started
         message = _error_message(spec, exc)
         emit(event_callback, EVENT_LOG, f"{name} error after {elapsed:.4f}s: {message}")
         return result(STATUS_ERROR, elapsed, error=message)
 
-    elapsed = raw_stats.get("elapsed", time.perf_counter() - started)
+    if parsed["simplify"]:
+        elapsed = raw_stats["simplify_seconds"] + raw_stats.get("elapsed", 0.0)  # no "elapsed": the solver did not start
+    else:
+        elapsed = raw_stats.get("elapsed", time.perf_counter() - started)
     default_status = STATUS_SAT if solution is not None else (STATUS_UNSAT if spec.complete else STATUS_UNKNOWN)
     status = raw_stats.get("status") or default_status
     stats = public_stats(raw_stats)
@@ -806,6 +867,57 @@ def run_solver(
     if status != STATUS_SAT:
         solution = None
     return result(status, elapsed, solution, stats)
+
+
+def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over) -> tuple[Any, dict[str, Any]]:
+    """
+    Simplify the formula, call `solve` on what is left, and turn its model back: (solution, stats).
+
+    `solve` is not called when simplifying decides the formula or is stopped. The
+    stats then hold the status and nothing of the solver, not even "elapsed".
+    """
+
+    started = time.perf_counter()
+    try:
+        simplified = simplify(clauses, probing=False, elimination=False, cancel_token=token)
+    except CancellationError:
+        emit(event_callback, EVENT_LOG, f"{name} was stopped while simplifying the formula; the solver did not start.")
+        return None, {"status": cancellation_status(token), "simplify_seconds": time.perf_counter() - started}
+    seconds = time.perf_counter() - started
+    if hand_over:
+        clauses.clear()
+
+    solution: dict[int, bool] | None
+    removed = sum(step["variables"] for step in simplified.steps.values())
+    stats: dict[str, Any] = {
+        "simplified_variables": 0 if simplified.status else len(simplified.variables) - removed,
+        "simplified_clauses": len(simplified.clauses),
+    }
+    if simplified.status is not None:
+        message = f"Simplifying decided the formula in {seconds:.4f}s: {simplified.status}. {name} did not start."
+        solution = {} if simplified.status == STATUS_SAT else None
+        stats["status"] = simplified.status
+    else:
+        steps = "; ".join(
+            f"{step} removed {counts['variables']} variables and {counts['clauses']} clauses"
+            for step, counts in simplified.steps.items()
+        )
+        message = (
+            f"{name} simplified the formula in {seconds:.4f}s: {stats['simplified_variables']} variables and "
+            f"{stats['simplified_clauses']} clauses are left ({steps})."
+        )
+    emit(event_callback, EVENT_LOG, message)
+
+    if simplified.status is None:
+        solver_started = time.perf_counter()
+        solution, solver_stats = solve(simplified.clauses)
+        stats = {"elapsed": time.perf_counter() - solver_started, **solver_stats, **stats}
+    if solution is not None:
+        restore_started = time.perf_counter()
+        solution = simplified.restore(solution)
+        seconds += time.perf_counter() - restore_started
+    stats["simplify_seconds"] = seconds
+    return solution, stats
 
 
 def _status_phrase(status: str) -> str:

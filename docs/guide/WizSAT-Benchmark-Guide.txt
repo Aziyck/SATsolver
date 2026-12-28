@@ -449,6 +449,14 @@ search can find a SAT witness. Exhausting the try/flip budget yields UNKNOWN. A
 time deadline can end either family of solver earlier. For a task that requires
 proving impossibility, include a complete solver.
 
+Every solver
+Simplify first [simplify]
+  Makes the formula smaller before the solver starts: applies forced values and
+  drops clauses that are true anyway. The answer stays correct for the original
+  formula. Helps most on problems with givens, such as Sudoku. Its time counts in
+  the run.
+  Default false
+
 CDCL [cdcl] | complete search
 Branching heuristic [branching]
   How CDCL chooses the next decision variable.
@@ -503,7 +511,7 @@ Random seed [random_seed]
 
 
 DPLL [dpll] | complete search
-  DPLL exposes no algorithm-specific options. Time limits, rules and other job
+  DPLL has no option of its own besides Simplify first. Time limits, rules and other job
   settings still apply.
 
 WalkSAT [walksat] | local search
@@ -867,7 +875,8 @@ raw measurements, use Runs or CSV. Job logs retain a bounded history.
 09  Interpret all run statuses and solver statistics
 ===================================================
 SAT        The solver returned a satisfying assignment. Check Verified.
-UNSAT      A complete solver established that no satisfying assignment exists.
+UNSAT      It is proven that no satisfying assignment exists: by a complete solver,
+           or by simplifying before the search.
 UNKNOWN    An incomplete solver exhausted its search without finding a model.
 TIMEOUT    The run hit its time allowance before obtaining an answer.
 SKIPPED    A limit rule or a user skip bypassed or stopped this run.
@@ -972,6 +981,18 @@ Stored literals [peak_stored_literals] | CSV, chart
 
 Solver time [elapsed] | CSV, chart, s
   Time spent inside the solver, without encoding and checking.
+
+Variables after simplifying [simplified_variables] | row detail when reported
+  Variables in the formula that the solver got, after Simplify first; 0 when
+  simplifying decided the formula.
+
+Clauses after simplifying [simplified_clauses] | row detail when reported
+  Clauses in the formula that the solver got, after Simplify first. When
+  simplifying decided the formula, 0 for SAT and 1, the empty clause, for UNSAT.
+
+Simplifying time [simplify_seconds] | row detail when reported, s
+  Time to make the formula smaller and to turn the model back into one of the
+  original formula. It is part of the run's time, not of the solver time.
 
 Peak memory [peak_memory_mb] | CSV, chart, MiB
   Highest resident memory of the solver process, including the interpreter and

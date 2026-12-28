@@ -452,7 +452,9 @@ seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
   next to the times (the status share chart and the tiles do this).
 - **UNKNOWN is not UNSAT.** WalkSAT and ProbSAT answer `UNKNOWN` when they
   run out of tries and flips. That says nothing about satisfiability. Only
-  CDCL and DPLL can prove `UNSAT`. Keep the two apart in tables.
+  CDCL and DPLL can prove `UNSAT` by search. Simplifying before the search
+  (**Simplify first**) can prove it too, so a WalkSAT run can end as `UNSAT`.
+  Keep `UNKNOWN` and `UNSAT` apart in tables.
 - **TIMEOUT and capped runs** are censored measurements: the true time is at
   least the cap. Medians are more robust than means when some runs time out.
   Before #140 (December 2026), the limit also covered the count of the
@@ -468,7 +470,7 @@ Measures available in the charts: time, and every `StatSpec` with
 
 | Measure | Solvers | Meaning |
 |---|---|---|
-| Time | all | wall-clock solver time, excluding encoding |
+| Time | all | wall-clock time of the run: the solver, and simplifying when it is on; excluding encoding |
 | Decisions | CDCL, DPLL | branching decisions |
 | Conflicts | CDCL, DPLL | dead ends reached |
 | Propagations | CDCL, DPLL | literals forced by unit propagation |
@@ -492,10 +494,10 @@ Every benchmark exports the same format, whatever the problem:
 | `status` | SAT, UNSAT, UNKNOWN, TIMEOUT, CANCELLED, SKIPPED or ERROR |
 | `expected` | SAT/UNSAT when known by construction, else empty |
 | `verified` | whether a SAT answer passed the checks |
-| `elapsed` | solver time in seconds |
+| `elapsed` | time of the run in seconds: the solver, and simplifying when it is on |
 | `cnf_variables`, `cnf_clauses` | size of the CNF |
 | `size_variables` | the size used by limit rules |
-| `timeout` | the time limit that applied to this run, counted from the start of the solver |
+| `timeout` | the time limit that applied to this run, counted from the start of the solver, or of simplifying when it is on |
 | `rule` | the limit rule that applied, if any |
 | `decisions`, `conflicts`, `propagations`, `learned_clauses`, `restarts` | CDCL/DPLL statistics (`learned_clauses` and `restarts` are CDCL only) |
 | `tries`, `flips`, `best_unsatisfied` | WalkSAT/ProbSAT statistics |

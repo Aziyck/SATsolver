@@ -122,7 +122,7 @@ ELIMINATION_FIELD = ParamField(
     show_if=PROBING_FIELD.show_if,
     help=(
         "Removes variables by combining their clauses, when that does not make the formula larger. Can halve the "
-        "number of variables, but the clauses that stay get longer, which can slow down WalkSAT and ProbSAT."
+        "number of variables, but the clauses that stay get longer, which can slow down DPLL, WalkSAT and ProbSAT."
     ),
 )
 

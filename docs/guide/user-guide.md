@@ -177,17 +177,22 @@ clauses, and `a` is gone.
   `(a or b or c)` next to `(a or b)`, and a clause that is there twice.
 - **When it tries again:** a variable that stayed can go later, when its other
   clauses are gone. So Elimination goes round again until nothing changes.
-- **When it stops early:** after 10 million steps, like Probing. That is 1 to 2
-  seconds on CPython, and before it, Elimination lists the whole formula once. For
-  example, 60-Queens (352,880 clauses) stays below the limit and takes about 2
-  seconds. 100-Queens (1,646,800 clauses) meets it after about 4 seconds, with 10
-  of its 10,000 variables removed.
+- **When it stops early:** after 10 million steps, like Probing. Before it counts,
+  it lists the whole formula once, which takes longer on a big formula. For
+  example, 60-Queens (352,880 clauses) stops after about 2 seconds, when all 60
+  variables that can go are gone. 100-Queens (1,646,800 clauses) stops after about
+  2.5 seconds, with 29 of 100 gone. On two random formulas with 0.7 and 1 million
+  clauses, Elimination took 5 seconds and removed nothing. A variable is always
+  replaced completely or not at all, so the formula stays correct at the limit.
 - **What it costs:** a combination can be longer than the clauses that it
   replaces. In 60-Queens, 60 variables go, but the formula has 1,109,200 literals
   after it and 709,240 before. Long clauses can slow down WalkSAT and ProbSAT,
-  and also DPLL, because fewer values are forced. For example, DPLL proves in 0.08
-  seconds that a graph of 100 nodes has no 3-coloring. With Elimination on, it did
-  not finish in 45 seconds. Turn the switch off when a solver gets slower.
+  and also DPLL, probably because fewer values are forced. For example, DPLL
+  proves in 0.08 seconds that a graph of 100 nodes has no 3-coloring. With
+  Elimination on, it did not finish in 45 seconds. Turn the switch off when a
+  solver gets slower. ProbSAT also chooses its weight function by the longest
+  clause, so with Elimination on, a **cb** that you set can get
+  [another meaning](../algorithms/walksat.md#probsat).
 - **What comes after it:** the first step runs once more, as after Probing.
 - **How the answer gets the variable back:** the run keeps the clauses that need
   it. When the solver has an answer, each removed variable gets the value that

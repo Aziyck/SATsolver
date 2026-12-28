@@ -318,7 +318,7 @@ def _probing(formula, variables, removed, work):
 def _elimination(formula, variables, removed, work):
     """
     Replace the clauses of a variable by their combinations, by variable number, when that does not
-    make more clauses. Before each round, drop every clause that contains a smaller one, or the same
+    make more clauses. After each round, drop every clause that contains a smaller one, or the same
     one again. Go round until nothing changes, or the work limit is met.
 
     Return the clauses that are left, or None when a combination is empty, which is a conflict.
@@ -346,6 +346,7 @@ def _elimination(formula, variables, removed, work):
         work.add(len(clauses))
         indices = [index for index, clause in enumerate(until_stopped(clauses, work.cancel_token)) if clause]
         indices.sort(key=lambda index: len(clauses[index]))
+        longest = len(clauses[indices[-1]]) if indices else 0
 
         def contains_a_shorter_one(clause):
             literals = set(clause)
@@ -372,7 +373,9 @@ def _elimination(formula, variables, removed, work):
                 else:
                     seen.add(literals)
                     kept.append(clause)
-            for clause in kept:
+            if len(clause) == longest:
+                return  # nothing is left to compare with these
+            for clause in work.read(kept):
                 shorter[min(clause, key=lambda lit: len(occurs[lit]))].append(clause)
 
     def eliminate(var):
@@ -414,10 +417,7 @@ def _elimination(formula, variables, removed, work):
             drop(index)
         return True
 
-    while work.done <= limit:
-        drop_larger_clauses()
-        if not todo:
-            break
+    while todo:
         todo.sort()
         this_round, todo[:] = todo[:], []
         for var in this_round:
@@ -426,6 +426,10 @@ def _elimination(formula, variables, removed, work):
             waiting.discard(var)
             if not eliminate(var):
                 return None
+        if work.done > limit:
+            break
+        # Not before the first round: on a big formula it would use up the limit, and no variable would go.
+        drop_larger_clauses()
 
     left = [clause for clause in until_stopped(clauses, work.cancel_token) if clause]
     # Dropping a clause makes the list shorter, and all else adds to `removed`.

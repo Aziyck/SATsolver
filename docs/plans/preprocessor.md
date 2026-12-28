@@ -197,7 +197,7 @@ the same way, and a new solver gets the setting without own code. The time of
 |---|---|
 | Simplify first | "Makes the formula smaller before the solver starts: applies forced values and drops clauses that are true anyway. The answer stays correct for the original formula. Helps most on problems with givens, such as Sudoku. Its time counts in the run." |
 | Probing | "Tries each value for a moment. When one leads to a contradiction, the opposite must be true. Finds more forced values, but takes longer on big formulas." |
-| Elimination | "Removes variables by combining their clauses, when that does not make the formula larger. Can halve the number of variables, but the clauses that stay get longer, which can slow down WalkSAT and ProbSAT." |
+| Elimination | "Removes variables by combining their clauses, when that does not make the formula larger. Can halve the number of variables, but the clauses that stay get longer, which can slow down DPLL, WalkSAT and ProbSAT." |
 
 - An encode request takes the same three names, in an optional object:
   `{"problem": "sudoku", "params": {...}, "simplify": {"simplify": true, "simplify_probing": true, "simplify_elimination": false}}`.

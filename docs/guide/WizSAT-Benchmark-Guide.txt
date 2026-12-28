@@ -466,7 +466,7 @@ Probing [simplify_probing]
 Elimination [simplify_elimination]
   Removes variables by combining their clauses, when that does not make the
   formula larger. Can halve the number of variables, but the clauses that stay
-  get longer, which can slow down WalkSAT and ProbSAT.
+  get longer, which can slow down DPLL, WalkSAT and ProbSAT.
   Default true
   Visible when simplify is True.
 

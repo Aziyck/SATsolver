@@ -207,8 +207,8 @@ class SolverAgreementTests(unittest.TestCase):
         digests = [
             "cee3e2b8dc4dfe3bfec994f8e761c6fc1989a52dcf2f1f54e262db237536f96f",
             "b45c36f5e6006847460cbced2ed0a146b9d0d986173a1215e6821d6725c8b532",
-            "7d99733f7b72e5d7510b5ca166f47f8627e4721c0100049cc44e2aa9ad3f44f7",
-            "0cbf3f8431f5e97122e0a238af41d6d5bd1976b2032a875f0aa5ce9632e54656",
+            "f35940261115228a3f95efc0c7bddf27dd193cf89e01873b391e085d660e87a4",
+            "15651ce77cb668c6da65e7161b311cd22e42ed239d4e3547ff3859be8bf59ce3",
         ]
         for setting, expected in zip(SETTINGS, digests, strict=True):
             with self.subTest(**setting):

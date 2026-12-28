@@ -335,7 +335,7 @@ class EliminationStepTests(unittest.TestCase):
         self.assertEqual(eliminated(self.REST).removed, [])
 
     def test_the_clauses_of_a_variable_become_their_combinations(self):
-        # The example of the issue, with a = 1, b = 5 and c = 11.
+        # The example of the issue, with a = 1, b = 5 and c = 12.
         for a in (1, -1):
             with self.subTest(a=a):
                 clauses = [[a, 5], [-a, 12], *self.REST]
@@ -606,6 +606,13 @@ class WorkLimitTests(unittest.TestCase):
         self.assertEqual(simplified.steps["elimination"]["variables"], 1)
         self.assertLess(sum(map(len, simplified.clauses)), 400_000)
 
+    def test_the_search_for_larger_clauses_does_not_use_up_the_limit(self):
+        # 1 can go. To read all clauses once takes more than the limit.
+        rng = random.Random(9)
+        clauses = [[1, 2], [-1, 3]] + [[rng.choice((-1, 1)) * var for var in rng.sample(range(2, 500), 5)] for _ in range(10_000)]
+        with mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", 20_000):
+            self.assertEqual(eliminated(clauses).steps["elimination"]["variables"], 1)
+
     def test_all_that_elimination_reads_counts_for_the_limit(self):
         # Each try reads both long clauses. When that does not count, the token is not asked.
         size = CHECK_EVERY_ITEMS
@@ -737,6 +744,21 @@ class StopTests(unittest.TestCase):
                 self.assertGreaterEqual(asked, 0.95 * steps / CHECK_EVERY_ITEMS)  # one step can count many literals at once
                 # Not more either: a value that followed from a harmless try is not tried again.
                 self.assertLessEqual(asked, 1.05 * steps / CHECK_EVERY_ITEMS)
+
+    def test_the_search_for_larger_clauses_asks_once_per_block(self):
+        # Counted, because this pass once took seconds without a question (review of #903). No variable can go. With only
+        # clauses of three there is nothing to compare; for one longer clause, all of them are filed under a literal.
+        rng = random.Random(8)
+        size = 20 * CHECK_EVERY_ITEMS
+        clauses = [[rng.choice((-1, 1)) * var for var in sorted(rng.sample(range(1, size // 8), 3))] for _ in range(size)]
+        clauses = [list(clause) for clause in dict.fromkeys(map(tuple, clauses))]
+        asked = []
+        for formula in (clauses, [*clauses, list(range(1, 6))]):
+            token = ProbeToken()
+            with mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", 10**9):
+                self.assertEqual(eliminated(formula, token).clauses, formula)
+            asked.append(len(token.asked_at))
+        self.assertGreater(asked[1] - asked[0], 0.9 * 4 * size / CHECK_EVERY_ITEMS)
 
     def test_a_time_limit_that_is_over_ends_it(self):
         for clauses in ([[1]], []):

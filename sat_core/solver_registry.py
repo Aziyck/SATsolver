@@ -100,6 +100,19 @@ SIMPLIFY_FIELD = ParamField(
         "such as Sudoku. Its time counts in the run."
     ),
 )
+# Follows it for every solver. On until the steps are measured (PRE-8).
+PROBING_FIELD = ParamField(
+    "simplify_probing",
+    "Probing",
+    "bool",
+    default=True,
+    group=SIMPLIFY_FIELD.group,
+    show_if=((SIMPLIFY_FIELD.name, (True,)),),
+    help=(
+        "Tries each value for a moment. When one leads to a contradiction, the opposite must be true. "
+        "Finds more forced values, but takes longer on big formulas."
+    ),
+)
 
 CDCL_BRANCHING = {
     "vsids": "VSIDS",
@@ -351,7 +364,7 @@ _SOLVERS: dict[str, SolverSpec] = {}
 def register_solver(spec: SolverSpec) -> SolverSpec:
     if spec.key in _SOLVERS:
         raise ValueError(f"Solver {spec.key} is already registered")
-    spec = replace(spec, fields=(replace(SIMPLIFY_FIELD, default=spec.simplify), *spec.fields))
+    spec = replace(spec, fields=(replace(SIMPLIFY_FIELD, default=spec.simplify), PROBING_FIELD, *spec.fields))
     check_field_order(spec.fields)
     _SOLVERS[spec.key] = spec
     return spec
@@ -840,7 +853,9 @@ def run_solver(
                     # Nobody else reads the simplified formula.
                     return spec.runner(left, own_options, log_options, event_callback, token, hand_over=True)
 
-                solution, raw_stats = _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over)
+                solution, raw_stats = _simplify_and_solve(
+                    clauses, solve, name, event_callback, token, hand_over, probing=parsed["simplify_probing"]
+                )
             else:
                 solution, raw_stats = spec.runner(clauses, own_options, log_options, event_callback, token, hand_over=hand_over)
     except Exception as exc:  # noqa: BLE001 - reported as an ERROR status
@@ -870,7 +885,7 @@ def run_solver(
     return result(status, elapsed, solution, stats)
 
 
-def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over) -> tuple[Any, dict[str, Any]]:
+def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over, *, probing) -> tuple[Any, dict[str, Any]]:
     """
     Simplify the formula, call `solve` on what is left, and turn its model back: (solution, stats).
 
@@ -880,7 +895,7 @@ def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over) 
 
     started = time.perf_counter()
     try:
-        simplified = simplify(clauses, probing=False, elimination=False, cancel_token=token)
+        simplified = simplify(clauses, probing=probing, elimination=False, cancel_token=token)
     except CancellationError:
         emit(event_callback, EVENT_LOG, f"{name} was stopped while simplifying the formula; the solver did not start.")
         return None, {"status": cancellation_status(token), "simplify_seconds": time.perf_counter() - started}

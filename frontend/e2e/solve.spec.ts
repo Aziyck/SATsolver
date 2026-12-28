@@ -181,7 +181,11 @@ test("solver options reset to their defaults and show up in the job's settings",
 test("Simplify first stays on for another solver, simplifies the formula and shows in the job's settings", async ({ page }) => {
   await page.goto("/solve/sudoku");
   const simplify = page.getByRole("switch", { name: /Simplify first/ });
+  const probing = page.getByRole("switch", { name: /Probing/ });
+  await expect(simplify).toBeVisible();
+  await expect(probing).toHaveCount(0);
   await simplify.check({ force: true });
+  await expect(probing).toBeChecked();
   await page.locator('label[for$="-dpll"]').click();
   await expect(simplify).toBeChecked();
   await page.getByRole("button", { name: "Solve", exact: true }).click();
@@ -191,6 +195,7 @@ test("Simplify first stays on for another solver, simplifies the formula and sho
   await page.getByRole("tab", { name: "Settings" }).click();
   await expect(page.getByRole("row", { name: "Simplify the formula" })).toBeVisible();
   await expect(page.getByRole("row", { name: /^Simplify first / })).toContainText("On");
+  await expect(page.getByRole("row", { name: /^Probing / })).toContainText("On");
 
   await page.getByRole("button", { name: "Reset Simplify first to its default" }).click();
   await expect(simplify).not.toBeChecked();

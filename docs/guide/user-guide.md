@@ -143,18 +143,39 @@ apart, next to the number of variables and clauses that were left. Sometimes
 simplifying alone decides the formula. The solver then does not start, and the
 log says so.
 
-Each solver has its own default for the switch. The card shows the default of
-the selected solver until you touch the switch. After that, your choice stays
-when you change the solver. When your choice differs from the default of the
-selected solver, a back-arrow and **Reset 1 changed option** show. Both bring
-that default back, and the switch follows the solver again. **Edit** on a past
-job counts its switch as your choice only when it differs from the default of
-the job's solver.
+When **Simplify first** is on, a second switch shows: **Probing**, on by
+default. It sets each value for a moment. When a value leads to a
+contradiction, the opposite value must be true. So it finds more forced values,
+but takes longer on big formulas.
 
-**Encode only** does not use the switch yet: it always builds the original
+- **What it tries:** true and false for every variable that is still in the
+  formula. It leaves out a value that followed from another try without a
+  contradiction, because that value cannot fail either. After each value that it
+  fixes, an earlier try can fail, so it goes round again until no value fails.
+- **When it stops early:** after 10 million steps, about 1 second on CPython. A
+  step is one clause or one literal that it reads. The run goes on with what it
+  found. The limit is not in seconds, so the same formula gives the same result
+  on each computer.
+- **What comes after it:** when Probing found a value, the first step (forced
+  values, and variables that occur with one sign only) runs once more. Fewer
+  clauses can leave more such variables. Probing itself does not run again.
+
+When something is left to solve, the log says how many variables and clauses
+each step removed. It calls the first step *basic* and adds its two runs
+together.
+
+Each solver has its own default for **Simplify first**. The card shows the
+default of the selected solver until you touch a switch. After that, your choice
+stays when you change the solver. A switch that differs from the default of the
+selected solver shows a back-arrow, and the card shows **Reset N changed
+options** for all of them. Both bring the default back, and the switch follows
+the solver again. **Edit** on a past job counts a switch as your choice only
+when it differs from the default of the job's solver.
+
+**Encode only** does not use the switches yet: it always builds the original
 formula.
 
-In the benchmark builder, the switch is an option of each solver in the list.
+In the benchmark builder, the switches are options of each solver in the list.
 
 ### Pick a solver
 

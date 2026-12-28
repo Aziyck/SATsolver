@@ -457,6 +457,12 @@ Simplify first [simplify]
   the run.
   Default false
 
+Probing [simplify_probing]
+  Tries each value for a moment. When one leads to a contradiction, the opposite
+  must be true. Finds more forced values, but takes longer on big formulas.
+  Default true
+  Visible when simplify is True.
+
 CDCL [cdcl] | complete search
 Branching heuristic [branching]
   How CDCL chooses the next decision variable.
@@ -511,7 +517,7 @@ Random seed [random_seed]
 
 
 DPLL [dpll] | complete search
-  DPLL has no option of its own besides Simplify first. Time limits, rules and other job
+  DPLL has no option of its own besides Simplify first and Probing. Time limits, rules and other job
   settings still apply.
 
 WalkSAT [walksat] | local search

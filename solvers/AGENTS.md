@@ -38,6 +38,6 @@ Solvers know nothing about problems, files or the web. They take
   the clauses and literals it reads, never seconds, and leaves a valid formula.
   `_Work` counts them and asks the token: read clauses through it, also in a
   pass that looks short.
-  `tests/test_solver_agreement.py` holds a digest of the results of Basic for
-  both interpreters: change it only when the result has to change.
+  `tests/test_solver_agreement.py` holds one digest per setting for both
+  interpreters: change it only when the result has to change.
 - A new solver: follow `docs/guide/adding-a-problem.md`.

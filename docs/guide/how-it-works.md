@@ -263,9 +263,10 @@ A field can name a `group`, the fields that belong together. There are two:
 - `graph`: the fields that describe a graph (`problems/graph.py`). A benchmark
   uses them to build the same graph for several graph problems.
 - `simplify`: the switches that make the formula smaller before the solver
-  starts. Today it has one, **Simplify first** (`SIMPLIFY_FIELD` in
-  `sat_core/solver_registry.py`). No solver declares it: `register_solver` puts
-  it before the fields of every solver, with that solver's own default. The
+  starts. There are two, **Simplify first** and **Probing** (`SIMPLIFY_FIELD` and
+  `PROBING_FIELD` in `sat_core/solver_registry.py`). Probing shows only when
+  Simplify first is on. No solver declares them: `register_solver` puts them
+  before the fields of every solver, Simplify first with that solver's own default. The
   Solve page draws the group as a card of its own above the solver, and the
   settings tables as a section of their own (`lib/simplify.ts`).
 

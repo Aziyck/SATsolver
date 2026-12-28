@@ -746,19 +746,34 @@ class StopTests(unittest.TestCase):
                 self.assertLessEqual(asked, 1.05 * steps / CHECK_EVERY_ITEMS)
 
     def test_the_search_for_larger_clauses_asks_once_per_block(self):
-        # Counted, because this pass once took seconds without a question (review of #903). No variable can go. With only
-        # clauses of three there is nothing to compare; for one longer clause, all of them are filed under a literal.
+        # Counted, because this search once took seconds without a question (review of #903). No variable can go and
+        # no clause contains another, so after the search only one pass over the list of clauses is left.
         rng = random.Random(8)
         size = 20 * CHECK_EVERY_ITEMS
-        clauses = [[rng.choice((-1, 1)) * var for var in sorted(rng.sample(range(1, size // 8), 3))] for _ in range(size)]
-        clauses = [list(clause) for clause in dict.fromkeys(map(tuple, clauses))]
-        asked = []
-        for formula in (clauses, [*clauses, list(range(1, 6))]):
+        short, long = (
+            [list(clause) for clause in dict.fromkeys(tuple(sorted(rng.sample(range(1, size // 8), length))) for _ in range(count))]
+            for length, count in ((3, size), (5, size // 4))
+        )
+        for clause in short + long:
+            clause[:] = [rng.choice((-1, 1)) * var for var in clause]
+        cases = [
+            # Each clause is read once.
+            ("one length", short, 4 + 1),
+            # All short ones are read once more, to file them under a literal. Each long one is compared with about 20 of them.
+            ("two lengths", short + long, 4 + 1 + 4 + (6 + 1 + 20 * 4) / 4),
+        ]
+        for name, clauses, steps in cases:
             token = ProbeToken()
-            with mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", 10**9):
-                self.assertEqual(eliminated(formula, token).clauses, formula)
-            asked.append(len(token.asked_at))
-        self.assertGreater(asked[1] - asked[0], 0.9 * 4 * size / CHECK_EVERY_ITEMS)
+            before = []
+
+            def noting_groupby(*args, before=before, token=token, **kwargs):  # the search begins with it
+                before.append(len(token.asked_at))
+                return itertools.groupby(*args, **kwargs)
+
+            with self.subTest(name), mock.patch.multiple(preprocess, ELIMINATION_WORK_LIMIT=10**9, groupby=noting_groupby):
+                self.assertEqual(eliminated(clauses, token).clauses, clauses)
+                self.assertEqual(len(before), 1)
+                self.assertGreater(len(token.asked_at) - before[0], 0.8 * steps * size / CHECK_EVERY_ITEMS)
 
     def test_a_time_limit_that_is_over_ends_it(self):
         for clauses in ([[1]], []):

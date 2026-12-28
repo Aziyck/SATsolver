@@ -435,15 +435,18 @@ class StopTests(unittest.TestCase):
         cases = [
             # Per variable: 3 to read its clause of two, 1 to go over it, 4 for one try of two values.
             ("many tries", self.PROBING_SHAPES["many tries"](size // 2), 8 * size),
-            # Per four clauses: 15 to read them, 29 for the clauses that the tries visit.
-            ("one long try", probes(size), 44 * size),
+            # Per four clauses: 15 to read them, 29 for the clauses that the tries visit, 3 for the variables.
+            ("one long try", probes(size), 47 * size),
         ]
         for name, formula, steps in cases:
             with self.subTest(name):
                 without, with_probing = ProbeToken(), ProbeToken()
                 basic(formula, without)
                 self.assertEqual(probed(formula, with_probing).clauses, formula)
-                self.assertGreaterEqual(len(with_probing.asked_at) - len(without.asked_at), steps // (CHECK_EVERY_ITEMS + 4) - 5)
+                asked = len(with_probing.asked_at) - len(without.asked_at)
+                self.assertGreaterEqual(asked, 0.95 * steps / CHECK_EVERY_ITEMS)  # one step can count many literals at once
+                # Not more either: a value that followed from a harmless try is not tried again.
+                self.assertLessEqual(asked, 1.05 * steps / CHECK_EVERY_ITEMS)
 
     def test_a_time_limit_that_is_over_ends_it(self):
         for clauses in ([[1]], []):

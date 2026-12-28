@@ -69,11 +69,11 @@ def binary_heavy_formula(rng):
 
 
 def three_literal_formula(rng):
-    """Two clauses of two literals, the rest of three: Probing finds values in many, and often something is left."""
-    variables = 11
+    """One or two clauses of two literals, the rest of three: Probing finds values in many, and often something is left."""
+    variables, pairs = 11, rng.randint(1, 2)
     return [
-        [rng.choice((-1, 1)) * var for var in rng.sample(range(1, variables + 1), 2 if index < 2 else 3)]
-        for index in range(rng.randint(35, 60))
+        [rng.choice((-1, 1)) * var for var in rng.sample(range(1, variables + 1), 2 if index < pairs else 3)]
+        for index in range(rng.randint(40, 70))
     ], variables
 
 
@@ -177,9 +177,11 @@ class SolverAgreementTests(unittest.TestCase):
         started = dict.fromkeys(itertools.product((False, True), ("SAT", "UNSAT")), 0)
         for case, (clauses, variables) in enumerate(formulas):
             expected = "SAT" if brute_force_sat(clauses, variables) else "UNSAT"
+            decided_with = {on: simplify(clauses, probing=on, elimination=False).status is not None for on in (False, True)}
+            for on, decided in decided_with.items():
+                started[on, expected] += not decided
             for probing, spec in itertools.product((False, True), all_solvers()):
-                decided = simplify(clauses, probing=probing, elimination=False).status is not None
-                started[probing, expected] += not decided
+                decided = decided_with[probing]
                 options = {"simplify": True, "simplify_probing": probing, **budgets.get(spec.key, {})}
                 if spec.key in budgets:
                     options["random_seed"] = case
@@ -191,7 +193,7 @@ class SolverAgreementTests(unittest.TestCase):
                     if expected == "SAT":
                         self.assertTrue(check_assignment(clauses, result.solution), clauses)
                         self.assertEqual(set(result.solution), {abs(lit) for clause in clauses for lit in clause})
-        self.assertGreater(min(started.values()), 10, started)
+        self.assertGreater(min(started.values()), 20, started)
 
     def test_simplifying_gives_the_same_formula_on_every_python(self):
         # One digest per setting, for CPython and PyPy. It changes only when a change of a step changes its result.

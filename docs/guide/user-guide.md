@@ -147,16 +147,16 @@ When **Simplify first** is on, a second switch shows: **Probing**, on by
 default. It sets each value for a moment. When a value leads to a
 contradiction, the opposite value must be true. So it finds more forced values,
 but takes longer on big formulas. It stops after a fixed amount of work, and the
-run goes on with what it found. The log says how many variables and clauses
-each step removed.
+run goes on with what it found. When something is left to solve, the log says
+how many variables and clauses each step removed.
 
 Each solver has its own default for **Simplify first**. The card shows the
 default of the selected solver until you touch a switch. After that, your choice
-stays when you change the solver. When your choice differs from the default of the
-selected solver, a back-arrow and **Reset 1 changed option** show. Both bring
-that default back, and the switch follows the solver again. **Edit** on a past
-job counts its switch as your choice only when it differs from the default of
-the job's solver.
+stays when you change the solver. A switch that differs from the default of the
+selected solver shows a back-arrow, and the card shows **Reset N changed
+options** for all of them. Both bring the default back, and the switch follows
+the solver again. **Edit** on a past job counts a switch as your choice only
+when it differs from the default of the job's solver.
 
 **Encode only** does not use the switches yet: it always builds the original
 formula.

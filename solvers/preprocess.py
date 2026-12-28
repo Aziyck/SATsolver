@@ -26,8 +26,8 @@ from solvers.formula import CHECK_EVERY_ITEMS, normalise_formula, until_stopped
 # count and not seconds, so that a slow machine gives the same formula. Cleaning and
 # listing the formula comes before and is not limited: without it nothing gets smaller.
 BASIC_WORK_LIMIT = 10_000_000
-# Probing starts no new try after this much work. The try in progress ends first: it costs
-# no more than a few reads of the formula, which is little next to cleaning and listing it.
+# Probing makes no more values true after this much work, also inside a try. Making one value true
+# reads each clause at most once. Listing the formula comes before and is not limited, as in Basic.
 PROBING_WORK_LIMIT = 10_000_000
 
 
@@ -92,13 +92,16 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
     """
     started = time.perf_counter()
     work = _Work(cancel_token)
-    formula, variables, has_empty_clause = normalise_formula(work.read(clauses))
+    # No other name for the clean formula: it is freed as soon as a step has made a smaller one.
+    left: list[list[int]] | None
+    left, variables, has_empty_clause = normalise_formula(work.read(clauses))
+    if has_empty_clause:
+        left = None
     removed: list[int] = []
     order = [("basic", _basic)]
     if probing:
         order += [("probing", _probing), ("basic", _basic)]
     steps = {name: {"variables": 0, "clauses": 0, "seconds": 0.0} for name, _ in order}
-    left = None if has_empty_clause else formula
     size = (len(variables), len(clauses))
     for number, (name, run_step) in enumerate(order):
         values_before = len(removed)
@@ -116,7 +119,7 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
         steps[name]["seconds"] += now - started
         started = now
         if not left or (number and len(removed) == values_before):
-            break  # decided, or a step changed nothing: then Basic has nothing new to do either
+            break  # decided, or Probing found nothing: Basic would only go on if it had met its limit
     if left is None:
         return Simplified([[]], "UNSAT", variables, [], steps)
     return Simplified(left, None if left else "SAT", variables, removed, steps)
@@ -209,21 +212,30 @@ def _probing(formula, variables, removed, work):
     """
     implied = defaultdict(list)  # literal -> the literals it forces, each through a clause of two
     watches = defaultdict(list)  # literal -> the longer clauses that watch it: two literals of each clause
+    occurring = set()
     for clause in work.read(formula):
+        occurring.update(clause)
         if len(clause) == 2:
             implied[-clause[0]].append(clause[1])
             implied[-clause[1]].append(clause[0])
-        elif len(clause) > 2:  # one literal is left only when Basic met its limit, and Basic applies it
+        elif len(clause) > 2:  # Basic leaves a clause of one only at its limit; leaving it out here is safe
             clause = clause[:]  # propagate() changes the order of its literals
             watches[clause[0]].append(clause)
             watches[clause[1]].append(clause)
+    variables = [var for var in until_stopped(variables, work.cancel_token) if var in occurring or -var in occurring]
     true = set()
+    limit = work.done + PROBING_WORK_LIMIT
 
     def propagate(lit):
-        """Make lit true, and all that follows. Return the new literals in order, and whether that worked."""
+        """
+        Make lit true, and all that follows. Return the new literals in order, and False for a conflict.
+        At the work limit it stops early: the literals so far do follow, and no conflict was seen.
+        """
         true.add(lit)
         trail = [lit]
         for lit in trail:  # grows while it is read
+            if work.done > limit:
+                break
             forced = implied.get(lit, ())
             work.add(1 + len(forced))
             for other in forced:
@@ -264,7 +276,6 @@ def _probing(formula, variables, removed, work):
 
     found = []
     harmless = set()  # tried since the last find, or followed from such a try: no conflict now either
-    limit = work.done + PROBING_WORK_LIMIT
     found_before = -1
     while found_before < len(found) and work.done <= limit:
         found_before = len(found)

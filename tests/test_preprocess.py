@@ -302,14 +302,16 @@ class WorkLimitTests(unittest.TestCase):
         self.assertGreater(len(sizes), 3)
         self.assertEqual(min(sizes), 7)
 
-    def test_probing_takes_a_formula_that_basic_did_not_finish(self):
-        # At the limit of Basic, clauses with one literal can be left.
+    def test_the_answer_stays_when_basic_or_probing_stops_in_the_middle(self):
+        # At the limit of Basic, clauses with one literal can be left. At the limit of Probing, a try or a find is cut off.
         rng = random.Random(4)
-        for limit in (0, 5, 20, 60):
+        bits = [dict(enumerate(values, 1)) for values in itertools.product((False, True), repeat=9)]
+        limits = [("BASIC_WORK_LIMIT", limit) for limit in (0, 5, 20, 60)] + [("PROBING_WORK_LIMIT", limit) for limit in (0, 5, 15, 30, 60)]
+        for name, limit in limits:
+            lengths, count = ((1, 2, 2, 3), 14) if name == "BASIC_WORK_LIMIT" else ((2, 2, 3), 22)
             for case in range(60):
-                clauses = [[rng.choice((-1, 1)) * rng.randint(1, 9) for _ in range(rng.choice((1, 2, 2, 3)))] for _ in range(14)]
-                bits = [dict(enumerate(values, 1)) for values in itertools.product((False, True), repeat=9)]
-                with self.subTest(limit=limit, case=case), mock.patch.object(preprocess, "BASIC_WORK_LIMIT", limit):
+                clauses = [[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 10), rng.choice(lengths))] for _ in range(count)]
+                with self.subTest(name=name, limit=limit, case=case), mock.patch.object(preprocess, name, limit):
                     simplified = probed(clauses)
                     left = next((model for model in bits if check_assignment(simplified.clauses, model)), None)
                     self.assertEqual(left is not None, any(check_assignment(clauses, model) for model in bits))
@@ -344,6 +346,27 @@ class WorkLimitTests(unittest.TestCase):
         # 1,000 clauses take 6,000 to clean and list; the values that 1 forces take 5 to 6 each.
         with mock.patch.object(preprocess, "BASIC_WORK_LIMIT", 3_000):
             self.assertLess(len(basic([*chain(1_000), [-1_000, 1_001], [-1_001, 1_000]]).clauses), 700)
+
+
+    def test_one_try_cannot_go_far_past_the_limit(self):
+        # Trying -1 makes the literals of the long clause false one by one, and each time the clause is read from its start.
+        size = CHECK_EVERY_ITEMS
+        clauses = [[var, -(var + 1)] for var in range(1, size)] + [list(range(1, size + 1)), [-1, -size, 5], [-2, -3, -4]]
+        without, with_probing = ProbeToken(), ProbeToken()
+        basic(clauses, without)
+        with mock.patch.object(preprocess, "PROBING_WORK_LIMIT", 10 * size):
+            probed(clauses, with_probing)
+        # The limit, and a few reads of a formula of 4 blocks. Without it, the try alone takes 1,000 blocks.
+        self.assertLess(len(with_probing.asked_at) - len(without.asked_at), 40)
+
+    def test_the_variables_that_basic_removed_are_not_tried(self):
+        size = 20 * CHECK_EVERY_ITEMS
+        clauses = [[var] for var in range(10, size)] + ProbingStepTests.REST
+        without, with_probing = ProbeToken(), ProbeToken()
+        basic(clauses, without)
+        self.assertEqual(probed(clauses, with_probing).clauses, ProbingStepTests.REST)
+        # One pass over the variables, to leave them out.
+        self.assertLessEqual(len(with_probing.asked_at) - len(without.asked_at), 20)
 
 
 class OrderTests(unittest.TestCase):
@@ -433,10 +456,10 @@ class StopTests(unittest.TestCase):
     def test_probing_asks_once_per_block_of_its_own_work(self):
         size = 20 * CHECK_EVERY_ITEMS
         cases = [
-            # Per variable: 3 to read its clause of two, 1 to go over it, 4 for one try of two values.
-            ("many tries", self.PROBING_SHAPES["many tries"](size // 2), 8 * size),
-            # Per four clauses: 15 to read them, 29 for the clauses that the tries visit, 3 for the variables.
-            ("one long try", probes(size), 47 * size),
+            # Per variable: 3 to read its clause of two, 2 to go over it twice, 4 for one try of two values.
+            ("many tries", self.PROBING_SHAPES["many tries"](size // 2), 9 * size),
+            # Per four clauses: 15 to read them, 29 for the clauses that the tries visit, 6 for the variables.
+            ("one long try", probes(size), 50 * size),
         ]
         for name, formula, steps in cases:
             with self.subTest(name):

@@ -75,7 +75,7 @@ ESTIMATE_LIMITS = (30, 60, 120)
 FORMULA_VERSIONS = 3  # the original, simplified by CaDiCaL, simplified by WizSAT
 PASSES = 3
 LEAST_FORMULAS, MOST_FORMULAS = 10, 50
-TRIVIAL_SECONDS = 0.05  # a family solved faster than this gets another size: such a time says little
+TRIVIAL_SECONDS = 0.1  # a family solved faster than this gets another size: such a time says little
 
 
 class FormulaError(Exception):

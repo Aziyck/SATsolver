@@ -2,9 +2,9 @@
 The comparison set: the formulas that scripts/compare_solvers.py runs.
 
 MAIN_SET holds the eight families of docs/plans/solver-techniques.md, SMALL_SET
-the formulas for DPLL. The sizes and the numbers of formulas are a starting
-point: the pilot can change them, and they stay fixed from the first pass mark
-run on.
+the formulas for DPLL, and OTHER_SIZES what the pilot tries beside them. The
+sizes and the numbers of formulas are a starting point: the pilot can change
+them, and they stay fixed from the first pass mark run on.
 
 Each entry holds the CNF hash of its formula (ADR 0009; the plan calls it the
 fingerprint). load_formula refuses a formula with another one, so an entry is
@@ -225,4 +225,78 @@ SMALL_SET: dict[str, tuple[Entry, ...]] = {
     ),
     "Clique of 6, 40 nodes, degree 12": MAIN_SET["Clique of 6, 40 nodes, degree 12"],
     "Hamiltonian path, 14 nodes, degree 3": MAIN_SET["Hamiltonian path, 14 nodes, degree 3"],
+}
+
+# Three formulas of each other size that the pilot times: family -> size -> formulas. The sizes are bigger, with two
+# exceptions. The generator makes no Sudoku above 25x25, and that one often runs into the limit, so its other size is
+# easier. DPLL has trouble with 100 nodes in 3-colouring, so there the other size is smaller.
+OTHER_SIZES: dict[str, dict[str, tuple[Entry, ...]]] = {
+    "Random 3-SAT, 200 variables": {
+        "Random 3-SAT, 250 variables": _satlib(
+            "RND3SAT/uf250-1065.tar.gz",
+            ("uf250-01.cnf", SAT, "ab5d964bd9e9299bf749474d3dcc5ccf666cc963a101c484f6def958d910cbed"),
+            ("uf250-02.cnf", SAT, "e06bc767c8853cfdbcd707aff011cab2bcbe07f81d00335599b899006bce1cb2"),
+            ("uf250-03.cnf", SAT, "be0de840736e757efb400aca8bd39a672f6ac4b04f91060b7df5e15add7ed55d"),
+        ),
+    },
+    "Sudoku 25x25, 40% givens": {
+        "Sudoku 25x25, 50% givens": _encoded(
+            "sudoku25g50",
+            "sudoku",
+            {"source": "generated", "size": 25, "givens": 50},
+            (1, SAT, "5eaf8f0fd2c7b4d07cebe9eb34c75ef23b3259caebbfbcd854cc12cf017dfc7e"),
+            (2, SAT, "badbcd784515113fcfffb4827a83ca170588fb879d8747c8eda2b806fa47d20d"),
+            (3, SAT, "e31ee51ed8b249cc90f2574f15998032e596add4633cd7750445a9fdb759b87e"),
+        ),
+    },
+    "3-colouring, 250 nodes, degree 4.6": {
+        "3-colouring, 300 nodes, degree 4.6": _encoded(
+            "colouring300",
+            "graph_coloring",
+            {"graph_mode": "gnd", "nodes": 300, "average_degree": 4.6, "colors": 3},
+            (1, SAT, "b6bb4fa8ca5a720cbf9945aff765e0473087d3ec08b7057873034f4cc4d7790d"),
+            (2, UNSAT, "8900eaecc4df3df85c8ed05e21d36353d864db984ef05908fb2f34256ec5646e"),
+            (3, UNSAT, "c8c0724ffb7d7dafd439e7a904aab9655979319ce5ff696dd44837d32e918348"),
+        ),
+    },
+    "Clique of 6, 40 nodes, degree 12": {
+        "Clique of 6, 45 nodes, degree 12": _encoded(
+            "clique45",
+            "clique",
+            {"graph_mode": "gnd", "nodes": 45, "average_degree": 12, "target": 6},
+            (1, UNSAT, "f00079d93ba462a2b498a753b731c9e81f1f80a89775a2cbc1c6d39e1f3c0ca1"),
+            (2, UNSAT, "85bc375cc0e260f30f3edec7a3dd1a072324cb0a0d2a8b3ba8ce165fa41537c5"),
+            (3, UNSAT, "9ac746e298f3f103b48a66bcc67f02c0470c8efb436593d039e8f13c40c03584"),
+        ),
+    },
+    "Hamiltonian path, 14 nodes, degree 3": {
+        "Hamiltonian path, 16 nodes, degree 3": _encoded(
+            "hamiltonian16",
+            "hamiltonian_path",
+            {"graph_mode": "gnd", "nodes": 16, "average_degree": 3},
+            (1, UNSAT, "33ab148308b25b84c9d267eb446b07f2c5239d1759437157c24530335abdca8e"),
+            (2, UNSAT, "b590e2866d028f873bab425d0bf6a1cea582716dd6600a5793c8f0a2834f7610"),
+            (3, SAT, "bba148ba8bb79c41fcc222f4b9440efed21d9a2b789a86bc9b63f0305c14288b"),
+        ),
+    },
+    "Sudoku 9x9, 40% givens": {
+        "Sudoku 16x16, 50% givens": _encoded(
+            "sudoku16",
+            "sudoku",
+            {"source": "generated", "size": 16, "givens": 50},
+            (1, SAT, "0522de7b26c4672865a7d77585372f4946f2b9c5403c0d2e1d1f147b474ce497"),
+            (2, SAT, "1b13e193b4d1a8204395e3985d450bb6a12a667f7e668c662994d6555a70092b"),
+            (3, SAT, "36dbe8846ebb62134f8a90b0c599f1a658c8684cc769bd428cbe7ee24256943b"),
+        ),
+    },
+    "3-colouring, 100 nodes, degree 4.6": {
+        "3-colouring, 75 nodes, degree 4.6": _encoded(
+            "colouring75",
+            "graph_coloring",
+            {"graph_mode": "gnd", "nodes": 75, "average_degree": 4.6, "colors": 3},
+            (1, UNSAT, "1e2de0ebc2e05d4bf6373181d1bfb2985d6ab682ed08a0be04568baa000e72ed"),
+            (2, UNSAT, "58317c94792037b1906f898d1837eda2e16091967d4cbf6384411af54eef04e0"),
+            (3, SAT, "415d652f5c32d5795ed7d3facb80a898df0672294ee06b0f6c4f542feb0c126a"),
+        ),
+    },
 }

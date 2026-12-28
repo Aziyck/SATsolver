@@ -132,6 +132,51 @@ limit is 2,000,000 clauses (`WIZSAT_MAX_CLAUSES`).
 The **Input preview** tab on the right draws the graph, board or a sample of
 the clauses as you type.
 
+### Simplify the formula
+
+The card **Simplify the formula**, above the solver, has the switch **Simplify
+first**, off by default. It makes the formula smaller before the solver starts:
+it applies forced values and drops clauses that are true anyway. It helps most
+on problems with givens, such as Sudoku. The answer is still checked against the original formula. The time to
+simplify counts in the run and in its time limit, and the statistics show it
+apart, next to the number of variables and clauses that were left. Sometimes
+simplifying alone decides the formula. The solver then does not start, and the
+log says so.
+
+When **Simplify first** is on, a second switch shows: **Probing**, on by
+default. It sets each value for a moment. When a value leads to a
+contradiction, the opposite value must be true. So it finds more forced values,
+but takes longer on big formulas.
+
+- **What it tries:** true and false for every variable that is still in the
+  formula. It leaves out a value that followed from another try without a
+  contradiction, because that value cannot fail either. After each value that it
+  fixes, an earlier try can fail, so it goes round again until no value fails.
+- **When it stops early:** after 10 million steps, about 1 second on CPython. A
+  step is one clause or one literal that it reads. The run goes on with what it
+  found. The limit is not in seconds, so the same formula gives the same result
+  on each computer.
+- **What comes after it:** when Probing found a value, the first step (forced
+  values, and variables that occur with one sign only) runs once more. Fewer
+  clauses can leave more such variables. Probing itself does not run again.
+
+When something is left to solve, the log says how many variables and clauses
+each step removed. It calls the first step *basic* and adds its two runs
+together.
+
+Each solver has its own default for **Simplify first**. The card shows the
+default of the selected solver until you touch a switch. After that, your choice
+stays when you change the solver. A switch that differs from the default of the
+selected solver shows a back-arrow, and the card shows **Reset N changed
+options** for all of them. Both bring the default back, and the switch follows
+the solver again. **Edit** on a past job counts a switch as your choice only
+when it differs from the default of the job's solver.
+
+**Encode only** does not use the switches yet: it always builds the original
+formula.
+
+In the benchmark builder, the switches are options of each solver in the list.
+
 ### Pick a solver
 
 | Solver | Complete? | Good for |
@@ -166,7 +211,8 @@ solver's options at once. The *Advanced options* button says how many hidden
 options are changed.
 
 **Time limit (s)** stops the solver after that many seconds (blank means no
-limit). The limit starts with the solver, not while the formula is prepared.
+limit). The limit starts with the solver (or with simplifying, when it is on),
+not while the formula is encoded.
 **Log detail** controls how much the solver writes to the log:
 *Normal* (start and finish), *Progress* (periodic updates) or *Debug*
 (every decision; slow on big formulas).
@@ -214,8 +260,8 @@ drawer open solves on this page too.
 
 The **Result** tab shows:
 
-- the **answer** (SAT, UNSAT, UNKNOWN, TIMEOUT, ...), the solver time and the
-  solver;
+- the **answer** (SAT, UNSAT, UNKNOWN, TIMEOUT, ...), the time of the run
+  (the solver, and simplifying when it was on) and the solver;
 - **Verified** when the model satisfies every clause *and* the decoded answer
   passes the problem's own checks (for example, no two queens attack). A red
   alert appears if a check fails or if the answer contradicts a known expected
@@ -253,7 +299,8 @@ The **Result** tab shows:
     memory the process that ran the solver used, the formula and the
     interpreter included (a few MiB even for a trivial run), and the same
     peak once the formula was ready and the solver had not started. Their
-    difference is the solver's own share. That process is the job's own, or,
+    difference is the share of the solver, and of simplifying when it was
+    on. That process is the job's own, or,
     for a job run on PyPy, the solver child of the run; benchmark runs on
     PyPy show both in the run drawer too. A computer that cannot report
     memory shows neither; the rows are absent, never 0.
@@ -277,7 +324,7 @@ What the statuses mean:
 | Status | Meaning |
 |---|---|
 | SAT | a satisfying assignment was found (and checked) |
-| UNSAT | a complete solver proved that no assignment exists |
+| UNSAT | it is proven that no assignment exists: by a complete solver, or by simplifying before the search. So WalkSAT and ProbSAT can show it too, with **Simplify first** on |
 | UNKNOWN | an incomplete solver (WalkSAT, ProbSAT) gave up; this is **not** a proof of UNSAT |
 | TIMEOUT | the time limit was reached |
 | CANCELLED | you cancelled the job |
@@ -511,7 +558,8 @@ change it until the benchmark ends.
 ### Results
 
 - **Tiles**: runs done, SAT, UNSAT, no answer (UNKNOWN + TIMEOUT), skipped and
-  errors, total solver time.
+  errors, and the run time of all runs together (the solver, and simplifying
+  when it was on).
 - **Suspicious runs** alert: rows whose answer failed verification or
   contradicts the known expected answer. The Runs tab can filter to them.
 - **Compare with other benchmarks**: pick earlier benchmarks to show their
@@ -553,7 +601,8 @@ change it until the benchmark ends.
   for the list: the error message of an `ERROR` run, "no CNF features" when
   the formula has no hash, or the name of a statistic that other runs of the
   same solver in the same benchmark have ("no statistics" when the run has
-  none, as when a time limit stops it at once). A `SKIPPED` or `CANCELLED` run is
+  none, as when a time limit stops it at once). A run that ended while
+  simplifying lacks no statistics, because its solver did not start. A `SKIPPED` or `CANCELLED` run is
   never marked. The detail panel shows the same list. Charts and the CSV
   export leave out what a run lacks.
   Click a row (or press Enter on it) for details: parameters, the

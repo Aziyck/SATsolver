@@ -277,6 +277,8 @@
   "solver": "cdcl",
   "solver_label": "CDCL",
   "options": {
+   "simplify": false,
+   "simplify_probing": true,
    "branching": "vsids",
    "phase": "positive",
    "restarts": true,

@@ -219,6 +219,7 @@ Python is enough.
 | `show_if=(("graph_mode", ("manual",)),)` | the field exists only while another field has one of those values; a hidden field keeps its default |
 | `short="n"` | the field is part of the case label (`n=50 r=4.26 ...`) |
 | `advanced=True` | the field sits under "Advanced options" |
+| `group` | the fields that belong together: `graph` for the shared graph fields, `simplify` for the switches that simplify the formula before a solver starts |
 
 A new field whose default keeps the old formula changes no derived solver
 seed. A changed default does change the derived seeds of the problem: say so
@@ -429,6 +430,13 @@ register_solver(
 `log_options` holds the log settings only. `hand_over` is `True` when the caller
 no longer reads `clauses`; only CDCL uses it, and a runner that does not may
 ignore it, as `_run_my_solver` does.
+
+Do not declare the switches **Simplify first** and **Probing**: `register_solver`
+puts them before the fields of every solver. Simplify first is off, unless the
+`SolverSpec` has `simplify=True`. When it is on, `run_solver()` gives the runner the simplified
+formula and turns the runner's model back into one of the original. The solver
+needs no code for it, and `options` holds only the fields that the solver
+declares.
 
 `run_solver()` turns Python's garbage collector off before it calls the
 runner. Call `search_starts()` (`sat_core/runtime.py`) in the solver once its

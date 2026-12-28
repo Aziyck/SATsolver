@@ -213,7 +213,9 @@ were touched.
 | `UNKNOWN` | every try used all its flips (`termination_reason = budget_exhausted`) |
 | `TIMEOUT` / `CANCELLED` | the time limit or the user stopped it |
 
-`UNKNOWN` is never `UNSAT`. The default budget is 10 tries x 100,000 flips.
+`UNKNOWN` is never `UNSAT`. A run can still end as `UNSAT`: with **Simplify
+first** on, simplifying can prove it before the search starts, and the log says
+so. The default budget is 10 tries x 100,000 flips.
 On an unsatisfiable formula, the solver spends the whole budget before it
 says `UNKNOWN`: about 1 to 10 seconds, depending on the formula. In
 benchmarks with UNSAT cases, a limit rule such as "cap WalkSAT at 1 s"

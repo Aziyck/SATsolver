@@ -37,9 +37,11 @@ export interface ParamFormProps {
   hide?: string[];
   /** Show a reset button on every field that differs from its default. */
   resettable?: boolean;
+  /** What that button does, when it is more than a change to the default. */
+  onReset?: (name: string) => void;
 }
 
-export function ParamForm({ fields, values, onChange, errors = {}, sweep = false, hide = [], resettable = false }: ParamFormProps) {
+export function ParamForm({ fields, values, onChange, errors = {}, sweep = false, hide = [], resettable = false, onReset }: ParamFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const compact = useContext(CompactHelp);
   const visible = fields.filter((field) => isVisible(field, values) && !hide.includes(field.name));
@@ -51,7 +53,7 @@ export function ParamForm({ fields, values, onChange, errors = {}, sweep = false
     const input = <ParamInput key={field.name} field={field} value={values[field.name]} values={values} onChange={onChange} error={errors[field.name]} sweep={sweep} />;
     if (!resettable) return input;
     return (
-      <ResettableField key={field.name} field={field} value={values[field.name]} onReset={() => onChange(field.name, cloneValue(field.default))}>
+      <ResettableField key={field.name} field={field} value={values[field.name]} onReset={() => (onReset ? onReset(field.name) : onChange(field.name, cloneValue(field.default)))}>
         {input}
       </ResettableField>
     );

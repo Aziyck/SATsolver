@@ -90,8 +90,10 @@ example).
 A `ProblemSpec` has `key`, `title`, `summary`, `description`, `category`,
 `image`, `result_view` (`sudoku`, `queens`, `graph` or `assignment`),
 `graph_based` and `fields`. A `SolverSpec` has `key`, `title`, `complete`,
-`summary`, `description` and `fields`. A `StatSpec` declares one statistic a
-solver reports: `key`, `label`, `short` (the name in the log line; empty when
+`summary`, `description` and `fields`. The first two fields of every solver are
+`simplify` (Simplify first, `false` by default) and `simplify_probing` (Probing, `true`
+by default, used only when `simplify` is `true`). A `StatSpec` declares one
+statistic of a run: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the
 log summary and the CSV columns. A `CnfFeatureSpec` declares one CNF
@@ -111,7 +113,9 @@ features are listed (`CNF_FEATURE_SPECS` in
 ```
 
 `kind` is one of `int`, `float`, `bool`, `choice`, `text`, `seed`, `edges`,
-`sudoku_grid`, `cnf`. A preset is `{key, title, description, labels, request,
+`sudoku_grid`, `cnf`. `group` names the fields that belong together, and is
+empty for the rest: `graph` for the fields that describe a graph, `simplify` for
+the switches that simplify the formula before a solver starts. A preset is `{key, title, description, labels, request,
 cases, runs, rules}`, where `request` is a benchmark request (below).
 
 ### `POST /api/problems/{key}/preview`

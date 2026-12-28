@@ -36,7 +36,7 @@ documents; this file only pins the meaning.
 | Term | Meaning |
 |---|---|
 | SAT | A model was found. |
-| UNSAT | A complete solver proved that no model exists. |
+| UNSAT | It is proven that no model exists: by a complete solver, or by simplifying before the search. |
 | UNKNOWN | An incomplete solver gave up. Says nothing about satisfiability; never treat it as UNSAT. |
 | TIMEOUT | The time limit ended the run. |
 | CANCELLED | The user stopped the job. |

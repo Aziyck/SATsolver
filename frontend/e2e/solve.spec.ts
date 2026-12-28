@@ -18,7 +18,7 @@ test("solve graph coloring and check the answer", async ({ page }) => {
   await page.getByRole("button", { name: "Solve", exact: true }).click();
 
   await expect(page.getByText("Verified", { exact: true })).toBeVisible();
-  await expect(page.getByText("Solver time")).toBeVisible();
+  await expect(page.getByText("Run time")).toBeVisible();
   await expect(page).toHaveURL(/job=\d+/);
 
   await page.getByRole("tab", { name: /CNF/ }).click();
@@ -43,7 +43,7 @@ test("open a DIMACS file", async ({ page }) => {
   await page.locator('input[type="file"]').setInputFiles(path.join(REPO, "input/examples/sudoku_4x4.cnf"));
   await expect(page.getByText("sudoku_4x4.cnf", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Solve", exact: true }).click();
-  await expect(page.getByText("Solver time")).toBeVisible();
+  await expect(page.getByText("Run time")).toBeVisible();
   await expect(page.getByText("SAT", { exact: true }).first()).toBeVisible();
 });
 
@@ -176,6 +176,29 @@ test("solver options reset to their defaults and show up in the job's settings",
   await expect(page.getByText("Machine", { exact: true })).toBeVisible();
   // A paragraph, not the "Run with" switch, whose PyPy option also carries a version.
   await expect(page.locator("p").filter({ hasText: /^(CPython|PyPy) \d+\.\d+/ })).toBeVisible();
+});
+
+test("Simplify first stays on for another solver, simplifies the formula and shows in the job's settings", async ({ page }) => {
+  await page.goto("/solve/sudoku");
+  const simplify = page.getByRole("switch", { name: /Simplify first/ });
+  const probing = page.getByRole("switch", { name: /Probing/ });
+  await expect(simplify).toBeVisible();
+  await expect(probing).toHaveCount(0);
+  await simplify.check({ force: true });
+  await expect(probing).toBeChecked();
+  await page.locator('label[for$="-dpll"]').click();
+  await expect(simplify).toBeChecked();
+  await page.getByRole("button", { name: "Solve", exact: true }).click();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Statistics" }).click();
+  await expect(page.getByText("Clauses after simplifying")).toBeVisible();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(page.getByRole("row", { name: "Simplify the formula" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^Simplify first / })).toContainText("On");
+  await expect(page.getByRole("row", { name: /^Probing / })).toContainText("On");
+
+  await page.getByRole("button", { name: "Reset Simplify first to its default" }).click();
+  await expect(simplify).not.toBeChecked();
 });
 
 test("Ctrl+Enter solves from inside a field, and the Solve button stays in view", async ({ page }) => {

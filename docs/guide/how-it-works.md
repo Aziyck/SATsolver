@@ -258,6 +258,17 @@ The fields of Sudoku, simplified:
 | `givens` | float | 40 | 0 to 100, unit `%`; sweepable; shown if `source` is `generated` |
 | `seed` | seed | 1 | optional; sweepable; shown if `source` is `generated` |
 
+A field can name a `group`, the fields that belong together. There are two:
+
+- `graph`: the fields that describe a graph (`problems/graph.py`). A benchmark
+  uses them to build the same graph for several graph problems.
+- `simplify`: the switches that make the formula smaller before the solver
+  starts. Today it has one, **Simplify first** (`SIMPLIFY_FIELD` in
+  `sat_core/solver_registry.py`). No solver declares it: `register_solver` puts
+  it before the fields of every solver, with that solver's own default. The
+  Solve page draws the group as a card of its own above the solver, and the
+  settings tables as a section of their own (`lib/simplify.ts`).
+
 [Frontend](#frontend) describes the frontend half. The backend half is
 `sat_core/params.py`. Solve forms, solver options and benchmarks all use it:
 
@@ -512,7 +523,8 @@ Code never reads the flag alone. It calls `stop_requested(token)`, which
 checks everything at once: the cancel flag and the deadline, also those of the
 parent token, and the skip time. The deadline check compares the time since
 the token was made with its timeout. `run_solver` makes the token just
-before the solver starts. So the time limit covers the solver, and a run
+before the run starts. So the time limit covers simplifying (when it is on) and
+the solver, and a run
 that ends as `TIMEOUT` reports an `elapsed` that is not shorter than its
 limit, apart from the moment between the two clocks. When the answer is yes,
 `cancellation_status(token)` names the reason, in this order: `TIMEOUT`,
@@ -526,7 +538,7 @@ The table shows where and when code asks the token:
 | CDCL (`solvers/cdcl.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation and of the main search loop |
 | DPLL (`solvers/dpll.py`) | every 2,048 clauses or variables while it prepares the formula, and every 2,048 steps of propagation |
 | WalkSAT, ProbSAT (`solvers/walksat.py`) | every 2,048 clauses or variables while it prepares the formula and while it starts a try, at the start of every try, and every 1,024 steps while flipping |
-| `simplify` (`solvers/preprocess.py`), which no solver uses yet | once before it starts, and after every 2,048 clauses and literals that it reads; it raises `CancellationError` |
+| `simplify` (`solvers/preprocess.py`), when Simplify first is on | once before it starts, and after every 2,048 clauses and literals that it reads; it raises `CancellationError`, and `run_solver` turns that into the status of the stop |
 | CNF features (`sat_core/cnf_features.py`), in solve and encode jobs | between its passes (Stop only); a stopped computation returns its `error`, and the job then ends `cancelled` |
 | solve job (`sat_core/jobs.py`) | once between encoding and solving (Stop only; the deadline belongs to the run) |
 | benchmark (`sat_core/benchmark.py`) | before each case (Stop), and before each solver entry (Stop and Skip) |
@@ -560,13 +572,17 @@ What each of the three does:
   after the press, so nothing has to reset the time. A Skip before the first
   case starts skips nothing.
 - **A timeout** is not a flag. It is a deadline that the token calculates
-  from the start of the solver, so nobody has to set anything. A benchmark
+  from the start of the run, so nobody has to set anything. A benchmark
   gives each run its own deadline, and a limit rule can make it shorter.
 
 The time of a run comes from the solver. Each solver reads the clock
 (`time.perf_counter()`) when it starts and when it ends, and reports the
 difference as `elapsed`. `run_solver` times the call itself only for a
-solver that reports no time. Log lines have no part in it. In a solver
+solver that reports no time. With **Simplify first** on, `run_solver` measures
+the time to simplify and to turn the model back, reports it as
+`simplify_seconds`, and adds it to the time of the solver. When simplifying
+decides the formula or is stopped, it is the whole time of the run. That time
+includes sending the one log line about simplifying. Other log lines have no part in it. In a solver
 child, the same `run_solver` runs inside the child. So the time is the same
 number, without the start of the child or the pipe.
 

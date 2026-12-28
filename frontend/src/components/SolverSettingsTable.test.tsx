@@ -117,6 +117,21 @@ describe("SolverSettingsTable", () => {
     expect(screen.queryByRole("cell", { name: /noise/i })).toBeNull();
   });
 
+  it("shows the switches that simplify the formula in a section of their own, before the solver's options", () => {
+    const simplify = field({ name: "simplify", label: "Simplify first", kind: "bool", default: false, group: "simplify" });
+    renderWithApp(<SolverSettingsTable spec={{ ...CDCL, fields: [simplify, ...CDCL.fields] }} options={{ simplify: true }} />);
+    const rows = screen.getAllByRole("row").map((item) => item.textContent ?? "");
+    const at = (text: string) => rows.findIndex((item) => item.startsWith(text));
+    expect([at("Simplify the formula"), at("Simplify first"), at("CDCL"), at("Restarts")]).toEqual([1, 2, 3, 4]);
+    // The sentence above the table is about the solver's own options.
+    expect(screen.getByText(/CDCL: .* Every option at its default\./)).toBeTruthy();
+  });
+
+  it("shows no sections for a solver without those switches", () => {
+    renderWithApp(<SolverSettingsTable spec={CDCL} options={{}} />);
+    expect(screen.queryByText("Simplify the formula")).toBeNull();
+  });
+
   it("shows the placeholder for a blank optional value", () => {
     renderWithApp(<SolverSettingsTable spec={CDCL} options={{ learned_limit: null }} />);
     const [, used] = within(row("Learned clause limit")).getAllByRole("cell");

@@ -449,6 +449,14 @@ search can find a SAT witness. Exhausting the try/flip budget yields UNKNOWN. A
 time deadline can end either family of solver earlier. For a task that requires
 proving impossibility, include a complete solver.
 
+Every solver
+Simplify first [simplify]
+  Makes the formula smaller before the solver starts: applies forced values and
+  drops clauses that are true anyway. The answer stays correct for the original
+  formula. Helps most on problems with givens, such as Sudoku. Its time counts in
+  the run.
+  Default false
+
 CDCL [cdcl] | complete search
 Branching heuristic [branching]
   How CDCL chooses the next decision variable.
@@ -503,7 +511,7 @@ Random seed [random_seed]
 
 
 DPLL [dpll] | complete search
-  DPLL exposes no algorithm-specific options. Time limits, rules and other job
+  DPLL has no option of its own besides Simplify first. Time limits, rules and other job
   settings still apply.
 
 WalkSAT [walksat] | local search
@@ -789,7 +797,8 @@ Hover over the icon or open the detail panel. An ERROR row shows its error.
 A row without a formula hash shows "no CNF features". Missing statistics
 are identified using other runs of the same solver in the same benchmark.
 A run with no statistics shows "no statistics", for example after an
-immediate timeout. SKIPPED and CANCELLED runs are excluded from these markers.
+immediate timeout. SKIPPED and CANCELLED runs are excluded from these markers. A
+run that ended while simplifying lacks no statistics: its solver did not start.
 Charts and CSV represent absent values as missing. An empty value cannot
 contribute a zero to an average.
 
@@ -820,10 +829,10 @@ facts.
 ======================================
 Start with the summary tiles. Runs shows stored rows against the plan. SAT and
 UNSAT count definite answers. No answer groups UNKNOWN and TIMEOUT. Skipped /
-errors gives two separate counts. Solver time sums the rows' elapsed times. For a
-job using four workers, that sum can exceed elapsed job duration. With a
-comparison open, the header tiles describe the main job. The Runs and Charts tabs
-can include overlaid benchmarks.
+errors gives two separate counts. Run time sums the rows' elapsed times (the
+solver, and simplifying when it was on). For a job using four workers, that sum
+can exceed elapsed job duration. With a comparison open, the header tiles describe
+the main job. The Runs and Charts tabs can include overlaid benchmarks.
 
 Charts. Choose a varying parameter for X axis, or "each case" for a categorical
 view by case label. A numeric axis with several values draws lines. Categories use
@@ -867,7 +876,8 @@ raw measurements, use Runs or CSV. Job logs retain a bounded history.
 09  Interpret all run statuses and solver statistics
 ===================================================
 SAT        The solver returned a satisfying assignment. Check Verified.
-UNSAT      A complete solver established that no satisfying assignment exists.
+UNSAT      It is proven that no satisfying assignment exists: by a complete solver,
+           or by simplifying before the search.
 UNKNOWN    An incomplete solver exhausted its search without finding a model.
 TIMEOUT    The run hit its time allowance before obtaining an answer.
 SKIPPED    A limit rule or a user skip bypassed or stopped this run.
@@ -970,8 +980,24 @@ Stored literals [peak_stored_literals] | CSV, chart
   clauses for CDCL. Independent of Python and the machine, so it compares
   algorithms.
 
-Solver time [elapsed] | CSV, chart, s
-  Time spent inside the solver, without encoding and checking.
+Time [elapsed] | CSV, chart, s
+  Time of the run: the solver, and simplifying when it is on, without encoding and
+  checking.
+
+Solver time [elapsed] | row detail, s
+  Time spent inside the solver, without simplifying, encoding and checking.
+
+Variables after simplifying [simplified_variables] | row detail when reported
+  Variables in the formula that the solver got, after Simplify first; 0 when
+  simplifying decided the formula.
+
+Clauses after simplifying [simplified_clauses] | row detail when reported
+  Clauses in the formula that the solver got, after Simplify first. When
+  simplifying decided the formula, 0 for SAT and 1, the empty clause, for UNSAT.
+
+Simplifying time [simplify_seconds] | row detail when reported, s
+  Time to make the formula smaller and to turn the model back into one of the
+  original formula. It is part of the run's time, not of the solver time.
 
 Peak memory [peak_memory_mb] | CSV, chart, MiB
   Highest resident memory of the solver process, including the interpreter and

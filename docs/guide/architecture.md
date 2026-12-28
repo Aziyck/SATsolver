@@ -353,6 +353,11 @@ flowchart LR
     classDef deep fill:#d8f0e0,stroke:#1b6e3c,stroke-width:2px,color:#10331f
 ```
 
+With the option **Simplify first** on, `run_solver` calls `simplify`
+(`solvers/preprocess.py`) before the solver and turns the model back after it.
+When simplifying decides the formula, the solver does not start. The caller sees
+only the original formula and a model of it.
+
 `run_solver` reads `WIZSAT_SOLVER_PYTHON`: unset, the solver runs in the
 calling process; set, `run_in_child` (`sat_core/solver_process.py`) runs it in
 a child of that interpreter. No other code asks which. The server's own
@@ -409,7 +414,7 @@ flowchart LR
     classDef deep fill:#d8f0e0,stroke:#1b6e3c,stroke-width:2px,color:#10331f
 ```
 
-Each statistic a solver reports is one `StatSpec`: label, log name, explanation, CSV and chart flags. The frontend keeps no list of statistic keys.
+Each statistic of a run is one `StatSpec`: label, log name, explanation, CSV and chart flags. The frontend keeps no list of statistic keys.
 
 ### Job status
 
@@ -565,7 +570,7 @@ problems/        one module per problem, each a registered ProblemSpec
   graph.py         shared graph fields (gnp/gnm/gnd/manual + seed) and GraphProblemSpec
 solvers/         dpll.py (iterative), cdcl.py, walksat.py (WalkSAT and ProbSAT)
   formula.py       input preparation, option and log setup shared by the solvers
-  preprocess.py    simplify(): a smaller formula before the search, and its model turned back (no solver uses it yet)
+  preprocess.py    simplify(): a smaller formula before the search, and its model turned back (run_solver calls it)
 sat_core/
   params.py        ParamField schema: parsing, validation, sweeps ("1..30", "0.1..0.5:0.1")
   models.py        ProblemInstance, SolveResult, BenchmarkRow, STATUS_* constants

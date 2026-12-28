@@ -204,6 +204,11 @@ describe("benchmark drafts", () => {
     expect(isEmptyDraft(catalog, { ...emptyDraft(catalog), repeats: 2 })).toBe(false);
     const draft = emptyDraft(catalog);
     expect(isEmptyDraft(catalog, { ...draft, solvers: [{ ...draft.solvers[0], options: { restarts: true } }] })).toBe(false);
+    // Nor does an option that the solver got after the draft was saved change an empty form.
+    const [solver, ...others] = catalog.solvers;
+    const later = { ...catalog, solvers: [{ ...solver, fields: [field({ name: "simplify", kind: "bool", default: false }), ...solver.fields] }, ...others] };
+    expect(isEmptyDraft(later, draft)).toBe(true);
+    expect(isEmptyDraft(later, { ...draft, solvers: [{ ...draft.solvers[0], options: { simplify: true } }] })).toBe(false);
   });
 
   it("titles an import with its request's title, and with its label when the title is blank (#480)", () => {

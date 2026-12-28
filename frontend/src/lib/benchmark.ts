@@ -145,11 +145,20 @@ export function importedTitle(imported: { label: string; request: BenchmarkReque
 
 /**
  * True when the draft is still the form of a fresh visit: opening an import over it loses nothing (#481).
- * Solver ids are new on every emptyDraft, and drafts saved before measureMemory existed have none.
+ * Solver ids are new on every emptyDraft, and a draft saved before measureMemory or a solver option existed has none.
  */
 export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
+  const options = (entry: BenchmarkDraft["solvers"][number]) => ({
+    ...defaultValues(catalog.solvers.find((solver) => solver.key === entry.solver)?.fields ?? []),
+    ...entry.options,
+  });
   const comparable = (item: BenchmarkDraft) =>
-    JSON.stringify({ ...item, tag: item.tag || undefined, measureMemory: item.measureMemory ?? false, solvers: item.solvers.map((solver) => ({ ...solver, id: 0 })) });
+    JSON.stringify({
+      ...item,
+      tag: item.tag || undefined,
+      measureMemory: item.measureMemory ?? false,
+      solvers: item.solvers.map((solver) => ({ ...solver, id: 0, options: options(solver) })),
+    });
   return comparable(draft) === comparable(emptyDraft(catalog));
 }
 

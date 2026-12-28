@@ -188,7 +188,7 @@ export function SolveResultPanel({
             </div>
             <div>
               <Text size="xs" c="dimmed">
-                Solver time
+                Run time
               </Text>
               <Text fw={650} size="lg">
                 {formatSeconds(result.elapsed)}

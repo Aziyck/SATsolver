@@ -162,7 +162,7 @@ export default function BenchmarkResults() {
   const done = job.row_count;
   const counts = statusCounts(ownRows);
   const suspicious = suspiciousRows(ownRows);
-  const solverTime = ownRows.reduce((sum, row) => sum + row.elapsed, 0);
+  const runTime = ownRows.reduce((sum, row) => sum + row.elapsed, 0);
 
   const editAsNew = async () => {
     // The job detail carries each CNF file's length only (#255): the copy needs the full request.
@@ -258,7 +258,7 @@ export default function BenchmarkResults() {
         <StatTile label="UNSAT" value={formatCount(counts.UNSAT ?? 0)} />
         <StatTile label="No answer" value={formatCount((counts.UNKNOWN ?? 0) + (counts.TIMEOUT ?? 0))} hint="UNKNOWN + TIMEOUT" />
         <StatTile label="Skipped / errors" value={`${formatCount(counts.SKIPPED ?? 0)} / ${formatCount(counts.ERROR ?? 0)}`} />
-        <StatTile label="Solver time" value={formatSeconds(solverTime)} />
+        <StatTile label="Run time" value={formatSeconds(runTime)} />
       </SimpleGrid>
 
       {suspicious.length ? (

@@ -12,13 +12,16 @@ runs this file under PyPy too.
 
 import hashlib
 import itertools
+import os
 import random
 import unittest
+from unittest import mock
 
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
 from solvers.preprocess import simplify
 from solvers.walksat import walksat
+from sat_core.solver_registry import all_solvers, run_solver
 from sat_core.verify import check_assignment
 
 
@@ -139,6 +142,40 @@ class SolverAgreementTests(unittest.TestCase):
                     self.assertTrue(check_assignment(clauses, model), clauses)
                     self.assertEqual(set(model), {abs(lit) for clause in clauses for lit in clause})
         self.assertGreater(min(decided.values()), 30, decided)
+
+    # In this interpreter: with the setting, each of the runs would start a child process.
+    @mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": ""})
+    def test_every_solver_agrees_with_brute_force_when_it_simplifies_first(self):
+        rng = random.Random(901)
+        formulas = [
+            ([], 1),
+            ([[]], 1),
+            ([[1], []], 1),
+            ([[1, -1]], 1),
+            ([[1, -1], []], 1),
+            ([[1, 1], [-1, -1]], 1),
+            ([[2, 2, -1], [1], [3, -3, 2]], 3),
+        ]
+        formulas += [(random_formula if case % 2 else binary_heavy_formula)(rng) for case in range(800)]
+        budgets = {"walksat": {"max_tries": 5, "max_flips": 1000}, "probsat": {"max_tries": 5, "max_flips": 1000}}
+        started = {"SAT": 0, "UNSAT": 0}
+        for case, (clauses, variables) in enumerate(formulas):
+            expected = "SAT" if brute_force_sat(clauses, variables) else "UNSAT"
+            decided = simplify(clauses, probing=False, elimination=False).status is not None
+            started[expected] += not decided
+            for spec in all_solvers():
+                options = {"simplify": True, **budgets.get(spec.key, {})}
+                if spec.key in budgets:
+                    options["random_seed"] = case
+                with self.subTest(case=case, solver=spec.key):
+                    result = run_solver(clauses, spec.key, options)
+                    # Local search proves UNSAT only when simplifying decided it.
+                    gives_up = expected == "UNSAT" and not decided and not spec.complete
+                    self.assertEqual(result.status, "UNKNOWN" if gives_up else expected, clauses)
+                    if expected == "SAT":
+                        self.assertTrue(check_assignment(clauses, result.solution), clauses)
+                        self.assertEqual(set(result.solution), {abs(lit) for clause in clauses for lit in clause})
+        self.assertGreater(min(started.values()), 30, started)
 
     def test_simplifying_gives_the_same_formula_on_every_python(self):
         # One digest for CPython and PyPy. It changes only when a change of Basic changes its result.

@@ -610,7 +610,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "elapsed",
         "Solver time",
         "",
-        "Time spent inside the solver, without encoding and checking.",
+        "Time spent inside the solver, without simplifying, encoding and checking.",
         unit="s",
     ),
     # Not reported by a solver: run_solver adds these three when Simplify first is on, and only then.
@@ -773,8 +773,8 @@ def run_solver(
     parsed = spec.parse_options(options)
     name = label or spec.title
     clause_count = len(clauses)  # counted now: a handed-over list is empty after the solve
-    # Made just before the clock of the run starts (simplifying, or the solver's own):
-    # a timed-out run's elapsed is then no shorter than its limit.
+    # Made just before the clock of the run starts (simplifying, or the solver's own): a timed-out
+    # run's elapsed is then no shorter than its limit, apart from the moment between the two clocks.
     token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
 
     def result(status, elapsed=0.0, solution=None, stats=None, error=None):

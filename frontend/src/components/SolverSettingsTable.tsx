@@ -26,16 +26,16 @@ export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { 
   const values: Values = { ...defaultValues(spec.fields), ...(options ?? {}) };
   const fields = spec.fields.filter((field) => isVisible(field, values));
   const { simplify, own } = splitFields(fields);
+  const changed = own.filter((field) => !isDefaultValue(field, values[field.name])).length;
   const row = (field: Field) => <SettingRow key={field.name} field={field} value={values[field.name]} used={used[field.name]} />;
   const known = new Set(spec.fields.map((field) => field.name));
   const unknown = Object.entries(options ?? {}).filter(([name]) => !known.has(name));
-  const changed = fields.filter((field) => !isDefaultValue(field, values[field.name])).length;
 
   return (
     <Stack gap="xs">
       <Text size="sm" c="dimmed">
         {spec.title}: {spec.summary}{" "}
-        {fields.length ? (changed ? `${changed} of ${fields.length} options changed from the default.` : "Every option at its default.") : null}
+        {own.length ? (changed ? `${changed} of ${own.length} options changed from the default.` : "Every option at its default.") : null}
       </Text>
       <Table withTableBorder verticalSpacing={6} fz="sm" className="wz-settings">
         <Table.Thead>

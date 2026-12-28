@@ -797,7 +797,8 @@ Hover over the icon or open the detail panel. An ERROR row shows its error.
 A row without a formula hash shows "no CNF features". Missing statistics
 are identified using other runs of the same solver in the same benchmark.
 A run with no statistics shows "no statistics", for example after an
-immediate timeout. SKIPPED and CANCELLED runs are excluded from these markers.
+immediate timeout. SKIPPED and CANCELLED runs are excluded from these markers. A
+run that ended while simplifying lacks no statistics: its solver did not start.
 Charts and CSV represent absent values as missing. An empty value cannot
 contribute a zero to an average.
 

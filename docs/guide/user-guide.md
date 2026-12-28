@@ -145,8 +145,14 @@ log says so.
 
 Each solver has its own default for the switch. The card shows the default of
 the selected solver until you touch the switch. After that, your choice stays
-when you change the solver. The back-arrow or **Reset 1 changed option** brings
-the default back, and the switch follows the solver again.
+when you change the solver. When your choice differs from the default of the
+selected solver, a back-arrow and **Reset 1 changed option** show. Both bring
+that default back, and the switch follows the solver again. **Edit** on a past
+job counts its switch as your choice only when it differs from the default of
+the job's solver.
+
+**Encode only** does not use the switch yet: it always builds the original
+formula.
 
 In the benchmark builder, the switch is an option of each solver in the list.
 
@@ -272,7 +278,8 @@ The **Result** tab shows:
     memory the process that ran the solver used, the formula and the
     interpreter included (a few MiB even for a trivial run), and the same
     peak once the formula was ready and the solver had not started. Their
-    difference is the solver's own share. That process is the job's own, or,
+    difference is the share of the solver, and of simplifying when it was
+    on. That process is the job's own, or,
     for a job run on PyPy, the solver child of the run; benchmark runs on
     PyPy show both in the run drawer too. A computer that cannot report
     memory shows neither; the rows are absent, never 0.

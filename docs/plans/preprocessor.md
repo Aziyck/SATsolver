@@ -319,8 +319,8 @@ on the same case, and each solver needs its own best setting.
 The builder still offers it like an encoding: before the solvers, with ticks.
 
 **Downside of A:** the same formula is simplified again for each solver entry and
-each repeat. Encode only has no solver, so it borrows the defaults of the selected
-one.
+each repeat. Encode only has no solver, so it uses the switches as the card shows
+them.
 
 ### Considered and rejected
 

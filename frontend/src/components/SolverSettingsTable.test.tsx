@@ -123,6 +123,8 @@ describe("SolverSettingsTable", () => {
     const rows = screen.getAllByRole("row").map((item) => item.textContent ?? "");
     const at = (text: string) => rows.findIndex((item) => item.startsWith(text));
     expect([at("Simplify the formula"), at("Simplify first"), at("CDCL"), at("Restarts")]).toEqual([1, 2, 3, 4]);
+    // The sentence above the table is about the solver's own options.
+    expect(screen.getByText(/CDCL: .* Every option at its default\./)).toBeTruthy();
   });
 
   it("shows no sections for a solver without those switches", () => {

@@ -581,7 +581,8 @@ difference as `elapsed`. `run_solver` times the call itself only for a
 solver that reports no time. With **Simplify first** on, `run_solver` measures
 the time to simplify and to turn the model back, reports it as
 `simplify_seconds`, and adds it to the time of the solver. When simplifying
-decides the formula or is stopped, it is the whole time of the run. Log lines have no part in it. In a solver
+decides the formula or is stopped, it is the whole time of the run. That time
+includes sending the one log line about simplifying. Other log lines have no part in it. In a solver
 child, the same `run_solver` runs inside the child. So the time is the same
 number, without the start of the child or the pipe.
 

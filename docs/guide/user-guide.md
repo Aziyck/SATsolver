@@ -146,9 +146,23 @@ log says so.
 When **Simplify first** is on, a second switch shows: **Probing**, on by
 default. It sets each value for a moment. When a value leads to a
 contradiction, the opposite value must be true. So it finds more forced values,
-but takes longer on big formulas. It stops after a fixed amount of work, and the
-run goes on with what it found. When something is left to solve, the log says
-how many variables and clauses each step removed.
+but takes longer on big formulas.
+
+- **What it tries:** true and false for every variable that is still in the
+  formula. It leaves out a value that followed from another try without a
+  contradiction, because that value cannot fail either. After each value that it
+  fixes, an earlier try can fail, so it goes round again until no value fails.
+- **When it stops early:** after 10 million steps, about 1 second on CPython. A
+  step is one clause or one literal that it reads. The run goes on with what it
+  found. The limit is not in seconds, so the same formula gives the same result
+  on each computer.
+- **What comes after it:** when Probing found a value, the first step (forced
+  values, and variables that occur with one sign only) runs once more. Fewer
+  clauses can leave more such variables. Probing itself does not run again.
+
+When something is left to solve, the log says how many variables and clauses
+each step removed. It calls the first step *basic* and adds its two runs
+together.
 
 Each solver has its own default for **Simplify first**. The card shows the
 default of the selected solver until you touch a switch. After that, your choice

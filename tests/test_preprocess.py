@@ -489,6 +489,35 @@ class WorkLimitTests(unittest.TestCase):
                     if left is not None:
                         self.assertTrue(check_assignment(clauses, simplified.restore(left)))
 
+    def test_the_answer_and_the_counts_stay_right_when_every_step_stops_early(self):
+        rng = random.Random(6)
+        bits = [dict(enumerate(values, 1)) for values in itertools.product((False, True), repeat=9)]
+        names = ("BASIC_WORK_LIMIT", "PROBING_WORK_LIMIT", "ELIMINATION_WORK_LIMIT")
+        seen = {"SAT": 0, "UNSAT": 0, None: 0}
+        for case in range(1_500):
+            count = rng.randint(12, 45)
+            clauses = [[rng.choice((-1, 1)) * rng.randint(1, 9) for _ in range(rng.choice((1, 2, 3, 3, 3, 4)))] for _ in range(count)]
+            if case % 2:  # no forced value to start from, so more is left for the later steps
+                clauses = [clause for clause in clauses if len(set(clause)) > 1]
+            limits = {name: rng.choice((0, 10, 40, 100, 300, 1_000)) for name in names}
+            with self.subTest(case=case, limits=limits), mock.patch.multiple(preprocess, **limits):
+                simplified = simplify(clauses, probing=True, elimination=True)
+                seen[simplified.status] += 1
+                left = next((model for model in bits if check_assignment(simplified.clauses, model)), None)
+                self.assertEqual(left is not None, any(check_assignment(clauses, model) for model in bits))
+                if left is None:
+                    continue
+                variables = {abs(lit) for clause in simplified.clauses for lit in clause}
+                # As a solver answers: only the variables that are left.
+                model = simplified.restore({var: left[var] for var in variables})
+                self.assertTrue(check_assignment(clauses, model))
+                self.assertEqual(set(model), {abs(lit) for clause in clauses for lit in clause})
+                # What the steps report adds up to the formula that is left.
+                counts = simplified.steps.values()
+                self.assertEqual(len(model) - sum(step["variables"] for step in counts), len(variables))
+                self.assertEqual(len(clauses) - sum(step["clauses"] for step in counts), len(simplified.clauses))
+        self.assertGreater(min(seen.values()), 100, seen)
+
     def test_at_any_limit_the_formula_is_valid(self):
         clauses = [*chain(12), [-12, 101, 102], [-101, -102]]
         sizes = set()
@@ -567,6 +596,15 @@ class WorkLimitTests(unittest.TestCase):
                 # The limit is 200 blocks, and listing the formula comes before it.
                 self.assertLess(len(with_elimination.asked_at) - len(without.asked_at), 300)
                 self.assertLess(sum(map(len, simplified.clauses)), 40 * size)
+
+    def test_the_combinations_that_are_made_count_for_the_limit(self):
+        # Each of ten variables fits below the limit, and all ten do not: 600 combinations of 600 literals each.
+        clauses = [clause for a in range(1, 11) for clause in ([a, *range(100, 700)], *([-a, var] for var in range(1_000, 1_600)))]
+        clauses += [[-var, -var - 900] for var in range(100, 700)]
+        with mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", 400_000):
+            simplified = eliminated(clauses)
+        self.assertEqual(simplified.steps["elimination"]["variables"], 1)
+        self.assertLess(sum(map(len, simplified.clauses)), 400_000)
 
     def test_all_that_elimination_reads_counts_for_the_limit(self):
         # Each try reads both long clauses. When that does not count, the token is not asked.

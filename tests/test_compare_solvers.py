@@ -1,10 +1,12 @@
-"""scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), and the runner (SOLT-2, #880)."""
+"""scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
+and the two interpreters with the peak memory (SOLT-3, #881)."""
 
 import contextlib
 import io
 import json
 import os
 import re
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -13,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from problems import build_problem
+from sat_core import solver_process
 from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNSAT
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
 from sat_web.data_lock import holding
@@ -206,10 +209,17 @@ class RunnerTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.path = self.folder / "comparison" / "full.jsonl"
-        environment = mock.patch.dict(os.environ)  # the runner sets the interpreter of the solver child
+        environment = mock.patch.dict(os.environ)  # some tests set the interpreter of the solver child
         environment.start()
         self.addCleanup(environment.stop)
+        self.set_pypy({"path": sys.executable, "version": "3.10.14"})  # so the tests need no real PyPy
         self.calls = []
+
+    def set_pypy(self, found):
+        """Make `found` the answer of find_pypy()."""
+        pypy = mock.patch.object(compare_solvers, "find_pypy", return_value=found)
+        pypy.start()
+        self.addCleanup(pypy.stop)
 
     def compare(self, runs=RUNS, limit=20, solver=run_solver, path=None):
         """Run compare() with `solver` in the place of run_solver; self.calls gets the solver of each run that started."""
@@ -248,10 +258,49 @@ class RunnerTests(unittest.TestCase):
         for fact in ("git_commit", "os", "cpu_model", "ram_total_gb", "python_implementation", "python_version"):
             self.assertIn(fact, header)
         self.assertEqual([row["status"] for row in rows], [STATUS_SAT, STATUS_UNSAT, STATUS_SAT])
-        self.assertEqual(rows[1]["run"], {"formula": "queens3", "shuffle_seed": 1, "solver": "cdcl", "options": {"branching": "dlis"}})
+        self.assertEqual(rows[1]["run"], {"formula": "queens3", "shuffle_seed": 1, "solver": "cdcl", "options": {"branching": "dlis"}, "interpreter": "python"})
         self.assertGreater(rows[0]["elapsed"], 0)
         self.assertIn("conflicts", rows[0]["stats"])
-        self.assertIn("peak_memory_mb", rows[0]["stats"])  # only a solver child reports it
+        self.assertGreater(rows[0]["stats"]["peak_memory_mb"], 0)  # only a solver child reports it
+
+    def test_each_run_uses_its_own_interpreter_and_its_row_names_it(self):
+        pypy = write_fake_python(str(self.folder), line="3.10.14 [PyPy 7.3.17]")
+        self.set_pypy({"path": pypy, "version": "3.10.14"})
+        used = []
+
+        def solver(*args, **kwargs):
+            used.append(os.environ[SOLVER_PYTHON_ENV])
+            os.environ[SOLVER_PYTHON_ENV] = sys.executable
+            return run_solver(*args, **kwargs)
+
+        # The setting says where PyPy is, so a second compare() in the same process needs it as it was.
+        for number, setting in enumerate(("the setting", None), 1):
+            os.environ.pop(SOLVER_PYTHON_ENV, None)
+            if setting:
+                os.environ[SOLVER_PYTHON_ENV] = setting
+            self.compare([Run(QUEENS4, number, "cdcl", {}, name) for name in ("python", "pypy")], solver=solver)
+            self.assertEqual(os.environ.get(SOLVER_PYTHON_ENV), setting)
+        self.assertEqual(used, [sys.executable, pypy] * 2)
+        self.assertEqual([row["run"]["interpreter"] for row in self.rows()], ["python", "pypy"] * 2)
+        self.assertEqual(self.lines()[0]["pypy_version"], "3.10.14 [PyPy 7.3.17]")
+
+    def test_without_pypy_or_when_started_by_pypy_nothing_runs(self):
+        environment = {**compare_solvers.run_environment(), "python_implementation": "PyPy"}
+        with mock.patch.object(compare_solvers, "run_environment", return_value=environment), self.assertRaisesRegex(ComparisonError, "CPython"):
+            self.compare()
+        self.set_pypy(None)
+        os.environ[SOLVER_PYTHON_ENV] = "/old/pypy3"  # a wrong setting hides a PyPy on PATH, so the message names it
+        with self.assertRaisesRegex(ComparisonError, "WIZSAT_SOLVER_PYTHON is '/old/pypy3'"):
+            self.compare()
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.path.exists())
+
+    def test_a_run_that_was_ended_at_the_limit_has_an_empty_peak_memory(self):
+        # A margin this small ends the child at once, before it can report anything.
+        with mock.patch.object(solver_process, "KILL_MARGIN_SECONDS", -1000):
+            self.compare(RUNS[:1])
+        self.assertEqual(self.rows()[0]["status"], STATUS_TIMEOUT)
+        self.assertEqual(self.rows()[0]["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
 
     def test_a_row_is_on_the_disk_before_the_next_run_starts(self):
         on_disk = []
@@ -310,6 +359,10 @@ class RunnerTests(unittest.TestCase):
             mock.patch.object(compare_solvers, "run_environment", return_value=environment),
             self.assertRaisesRegex(ComparisonError, "cpu_model: .*Another CPU"),
         ):
+            self.compare()
+        # Another PyPy release with the same Python version: its JIT differs, and so do its times.
+        self.set_pypy({"path": write_fake_python(str(self.folder), line="3.10.14 [PyPy 7.3.16]"), "version": "3.10.14"})
+        with self.assertRaisesRegex(ComparisonError, "pypy_version: .*PyPy 7.3.16"):
             self.compare()
         with mock.patch.object(compare_solvers, "code_sha256", return_value="0" * 64), self.assertRaisesRegex(ComparisonError, "code_sha256"):
             self.compare()
@@ -399,13 +452,14 @@ class RunnerTests(unittest.TestCase):
     def test_a_missing_satlib_file_does_not_hold_up_the_other_formulas(self):
         clauses = build_problem("n_queens", {"size": 4}).clauses
         missing = Entry("first", Satlib("tiny.tar.gz", "first.cnf"), STATUS_SAT, cnf_sha256(clauses))
-        runs = [Run(missing, 1, "cdcl"), Run(QUEENS4, 1, "dpll")]
+        runs = [Run(missing, 1, "cdcl"), Run(missing, 1, "cdcl", {}, "pypy"), Run(QUEENS4, 1, "dpll")]
         with mock.patch.object(compare_solvers, "SATLIB_FOLDER", self.folder):
             with self.assertRaisesRegex(ComparisonError, "first.cnf"):
                 self.compare(runs)
             self.assertEqual(self.calls, ["dpll"])
             output = self.output.getvalue()  # named at once, not only after a long night
             self.assertLess(output.index("first.cnf"), output.index("dpll"))
+            self.assertEqual(output.count("first.cnf"), 1)  # one line for the formula, not one for each of its runs
             (self.folder / "first.cnf").mkdir()  # there, but it cannot be read
             with self.assertRaisesRegex(ComparisonError, "first.cnf"):
                 self.compare([runs[0], Run(QUEENS4, 2, "dpll")])
@@ -413,14 +467,15 @@ class RunnerTests(unittest.TestCase):
             (self.folder / "first.cnf").rmdir()
             (self.folder / "first.cnf").write_bytes(cnf(clauses))
             self.compare(runs)
-        self.assertEqual(self.calls, ["cdcl"])
+        self.assertEqual(self.calls, ["cdcl", "cdcl"])
 
-    def test_the_command_runs_cdcl_on_the_main_set_and_ends_with_the_error(self):
+    def test_the_command_runs_cdcl_on_the_main_set_on_both_interpreters_and_ends_with_the_error(self):
         with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")) as runner:
             with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
                 compare_solvers.main(["--limit", "30"])
         runs, limit, path = runner.call_args.args
-        self.assertEqual([run.entry for run in runs], [entry for family in MAIN_SET.values() for entry in family])
+        entries = [entry for family in MAIN_SET.values() for entry in family]
+        self.assertEqual([(run.entry, run.interpreter) for run in runs], [(entry, name) for entry in entries for name in ("python", "pypy")])
         self.assertEqual(limit, 30)
         self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
 

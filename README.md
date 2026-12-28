@@ -116,7 +116,7 @@ Environment variables:
 | `WIZSAT_MAX_CLAUSES` | `2000000` | instances larger than this are refused before encoding |
 | `WIZSAT_FRONTEND_DIST` | `frontend/dist/` | the built web UI to serve |
 | `WIZSAT_ALLOWED_HOSTS` | empty | extra host names, comma-separated, that the server answers for |
-| `WIZSAT_SOLVER_PYTHON` | empty | path of a PyPy the app may run solvers in; without it the server looks for `pypy3` or `pypy` on `PATH` ([below](#running-the-solvers-under-pypy)) |
+| `WIZSAT_SOLVER_PYTHON` | empty | path of a PyPy the app and `scripts/compare_solvers.py` may run solvers in; without it they look for `pypy3` or `pypy` on `PATH` ([below](#running-the-solvers-under-pypy)) |
 
 The server has no login. It answers only requests addressed to one of these
 names, on any port: `localhost`, `127.0.0.1`, `[::1]`, the `--host` value

@@ -189,6 +189,7 @@ test("Simplify first stays on for another solver, simplifies the formula and sho
   await simplify.check({ force: true });
   await expect(probing).toBeChecked();
   await expect(elimination).toBeChecked();
+  await page.locator(".wz-label-help", { hasText: "Elimination" }).locator(".wz-help-icon").hover();
   await expect(page.getByText(/Removes variables by combining their clauses/)).toBeVisible();
   await page.locator('label[for$="-dpll"]').click();
   await expect(simplify).toBeChecked();

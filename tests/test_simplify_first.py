@@ -19,7 +19,7 @@ from solvers.preprocess import Simplified, simplify
 
 ON = {"simplify": True}
 STATS = {"simplified_variables", "simplified_clauses", "simplify_seconds"}
-# 4 is forced; 1 to 3 stay, with 6 of the 8 clauses. The variable 5 occurs in a tautology only.
+# 4 is forced; 1 to 3 stay, with 6 of the 8 clauses, until Probing decides it. The variable 5 occurs in a tautology only.
 UNDECIDED = [[4], [-4, 1, 2], [-1, -2], [1, 3], [-1, -3], [2, 3], [-2, -3, 1], [5, -5]]
 # Every solver answers it. No clause has one literal, and no variable has one sign.
 LEFT_SAT = [[4], [-4, 1, 2, 3], [-1, -2], [-1, -3], [-2, -3], [5, -5]]
@@ -57,15 +57,24 @@ class SwitchTests(unittest.TestCase):
                 self.assertEqual((field.name, field.label, field.kind, field.group), ("simplify", "Simplify first", "bool", "simplify"))
                 self.assertIs(field.default, False)
                 self.assertIn("Its time counts in the run.", field.help)
-                # Probing and Elimination come with their steps (PRE-3, PRE-4).
-                self.assertEqual([other.name for other in spec.fields if other.group == "simplify"], ["simplify"])
+                # Elimination comes with its step (PRE-4).
+                self.assertEqual([other.name for other in spec.fields if other.group == "simplify"], ["simplify", "simplify_probing"])
+
+    def test_every_solver_has_the_switch_probing_when_it_simplifies(self):
+        for spec in all_solvers():
+            with self.subTest(solver=spec.key):
+                field = spec.fields[1]
+                self.assertEqual((field.name, field.label, field.kind, field.group), ("simplify_probing", "Probing", "bool", "simplify"))
+                self.assertIs(field.default, True)
+                self.assertIn("the opposite must be true", field.help)
+                self.assertEqual([field.visible({"simplify": on}) for on in (False, True)], [False, True])
 
     def test_a_new_solver_gets_the_switch_and_can_have_its_own_default(self):
         with mock.patch.dict(solver_registry._SOLVERS):
             for key, extra in (("plain", {}), ("eager", {"simplify": True})):
                 register_solver(SolverSpec(key, key, True, "", "", (), lambda *args, **kwargs: (None, {}), **extra))
-            self.assertEqual(get_solver("plain").default_options(), {"simplify": False})
-            self.assertEqual(get_solver("eager").default_options(), {"simplify": True})
+            self.assertEqual(get_solver("plain").default_options(), {"simplify": False, "simplify_probing": True})
+            self.assertEqual(get_solver("eager").default_options(), {"simplify": True, "simplify_probing": True})
             self.assertEqual(get_solver("cdcl").default_options()["simplify"], False)
 
 
@@ -159,7 +168,7 @@ class RunTests(InThisProcess):
                 runner = mock.Mock(return_value=(None, {}))
                 with self.subTest(solver=spec.key, on=on), with_runner(spec.key, runner):
                     run(LEFT_SAT, spec.key, {"simplify": on})
-                    self.assertEqual(set(runner.call_args.args[1]), {field.name for field in spec.fields} - {"simplify"})
+                    self.assertEqual(set(runner.call_args.args[1]), {field.name for field in spec.fields if field.group != "simplify"})
 
     def test_simplifying_uses_up_the_time_limit_of_the_solver(self):
         def slow_simplify(*args, **kwargs):
@@ -168,7 +177,7 @@ class RunTests(InThisProcess):
             return simplified
 
         with mock.patch.object(solver_registry, "simplify", slow_simplify):
-            result, _ = run(UNDECIDED, "walksat", {**ON, **ENDLESS}, timeout=0.5)
+            result, _ = run(UNDECIDED, "walksat", {**ON, "simplify_probing": False, **ENDLESS}, timeout=0.5)
         self.assertEqual(result.status, "TIMEOUT")
         self.assertGreater(result.stats["flips"], 0)
         self.assertGreater(result.elapsed, 0.45)

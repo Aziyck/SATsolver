@@ -174,6 +174,7 @@ export const jobDetail = {
     "solver": "cdcl",
     "options": {
       "simplify": false,
+      "simplify_probing": true,
       "branching": "vsids",
       "phase": "positive",
       "restarts": true,
@@ -428,6 +429,7 @@ export const jobDetail = {
     "solver_label": "CDCL",
     "options": {
       "simplify": false,
+      "simplify_probing": true,
       "branching": "vsids",
       "phase": "positive",
       "restarts": true,
@@ -634,6 +636,7 @@ export const benchmarkJobDetail = {
         "solver": "cdcl",
         "options": {
           "simplify": false,
+          "simplify_probing": true,
           "branching": "vsids",
           "phase": "positive",
           "restarts": true,
@@ -832,6 +835,7 @@ export const manifestImport = {
             "solver": "probsat",
             "options": {
               "simplify": false,
+              "simplify_probing": true,
               "max_tries": 10,
               "max_flips": 100000,
               "cb": null,

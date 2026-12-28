@@ -1,9 +1,12 @@
 """
 Make a formula smaller before the search, and turn a model of the smaller one back.
 
-simplify() keeps a formula SAT exactly when the original is SAT. It has one
-step, Basic: apply forced values and pure literals until nothing changes. The
-design, with the steps still to come, is docs/plans/preprocessor.md.
+simplify() keeps a formula SAT exactly when the original is SAT. It has two steps:
+
+- Basic applies forced values and pure literals until nothing changes.
+- Probing sets a literal for a try and propagates. A conflict proves the opposite value.
+
+The design, with the step still to come, is docs/plans/preprocessor.md.
 
 The same formula has to give the same result on CPython and PyPy, so an order
 goes by variable number or by position. The sets here answer `in` and are
@@ -23,6 +26,9 @@ from solvers.formula import CHECK_EVERY_ITEMS, normalise_formula, until_stopped
 # count and not seconds, so that a slow machine gives the same formula. Cleaning and
 # listing the formula comes before and is not limited: without it nothing gets smaller.
 BASIC_WORK_LIMIT = 10_000_000
+# Probing starts no new try after this much work. The try in progress ends first: it costs
+# no more than a few reads of the formula, which is little next to cleaning and listing it.
+PROBING_WORK_LIMIT = 10_000_000
 
 
 class _Work:
@@ -64,7 +70,7 @@ class Simplified:
     variables: list[int]
     # The literals that got the value true, in the order of their removal.
     removed: list[int] = field(default_factory=list)
-    # Per step: how many variables and clauses it removed (0 when it ended in a conflict), and its seconds.
+    # Per step that is on: how many variables and clauses it removed (0 when it ended in a conflict), and its seconds.
     steps: dict[str, dict[str, float]] = field(default_factory=dict)
 
     def restore(self, model: dict[int, bool]) -> dict[int, bool]:
@@ -81,28 +87,39 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
     """
     Simplify a formula; the input stays as it is, and variables keep their numbers.
 
-    `probing` and `elimination` do nothing yet. Raises CancellationError once
-    cancel_token asks to stop.
+    `elimination` does nothing yet. Raises CancellationError once cancel_token
+    asks to stop.
     """
     started = time.perf_counter()
     work = _Work(cancel_token)
     formula, variables, has_empty_clause = normalise_formula(work.read(clauses))
     removed: list[int] = []
-    left = None if has_empty_clause else _basic(formula, variables, removed, work)
-    step = {"variables": 0, "clauses": 0, "seconds": 0.0}
-    status: str | None = "UNSAT"
+    order = [("basic", _basic)]
+    if probing:
+        order += [("probing", _probing), ("basic", _basic)]
+    steps = {name: {"variables": 0, "clauses": 0, "seconds": 0.0} for name, _ in order}
+    left = None if has_empty_clause else formula
+    size = (len(variables), len(clauses))
+    for number, (name, run_step) in enumerate(order):
+        values_before = len(removed)
+        if left is not None:
+            left = run_step(left, variables, removed, work)
+        # The first step counts what cleaning removed too; after that, no value means no change.
+        if left is not None and (number == 0 or len(removed) > values_before):
+            variables_left: set[int] = set()
+            for clause in work.read(left):
+                variables_left.update(map(abs, clause))
+            steps[name]["variables"] += size[0] - len(variables_left)
+            steps[name]["clauses"] += size[1] - len(left)
+            size = (len(variables_left), len(left))
+        now = time.perf_counter()
+        steps[name]["seconds"] += now - started
+        started = now
+        if not left or (number and len(removed) == values_before):
+            break  # decided, or a step changed nothing: then Basic has nothing new to do either
     if left is None:
-        # A conflict made nothing smaller: it ended the step.
-        left = [[]]
-    else:
-        status = None if left else "SAT"
-        variables_left: set[int] = set()
-        for clause in work.read(left):
-            variables_left.update(map(abs, clause))
-        step["variables"] = len(variables) - len(variables_left)
-        step["clauses"] = len(clauses) - len(left)
-    step["seconds"] = time.perf_counter() - started
-    return Simplified(left, status, variables, removed, {"basic": step})
+        return Simplified([[]], "UNSAT", variables, [], steps)
+    return Simplified(left, None if left else "SAT", variables, removed, steps)
 
 
 def _basic(formula, variables, removed, work):
@@ -165,13 +182,108 @@ def _basic(formula, variables, removed, work):
 
     if not trail:
         return formula
+    removed.extend(trail)
     # The work limit can leave values that are not worked on: apply all of them here.
+    return _apply(true, formula, work)
+
+
+def _apply(true, formula, work):
+    """The clauses that no literal of `true` satisfies, without their false literals; None for a conflict."""
     left = []
-    for index, clause in enumerate(work.read(formula)):
-        if alive[index] and true.isdisjoint(clause):
+    for clause in work.read(formula):
+        if true.isdisjoint(clause):
             clause = [lit for lit in clause if -lit not in true]
             if not clause:
                 return None
             left.append(clause)
-    removed.extend(trail)
     return left
+
+
+def _probing(formula, variables, removed, work):
+    """
+    Try each value, by variable number, and fix the opposite of one that leads to a conflict.
+    Go round again until no value does, or the work limit is met.
+
+    Return the clauses that are left, or None when both values of a variable
+    lead to a conflict. The literals that become true are added to `removed`.
+    """
+    implied = defaultdict(list)  # literal -> the literals it forces, each through a clause of two
+    watches = defaultdict(list)  # literal -> the longer clauses that watch it: two literals of each clause
+    for clause in work.read(formula):
+        if len(clause) == 2:
+            implied[-clause[0]].append(clause[1])
+            implied[-clause[1]].append(clause[0])
+        elif len(clause) > 2:  # one literal is left only when Basic met its limit, and Basic applies it
+            clause = clause[:]  # propagate() changes the order of its literals
+            watches[clause[0]].append(clause)
+            watches[clause[1]].append(clause)
+    true = set()
+
+    def propagate(lit):
+        """Make lit true, and all that follows. Return the new literals in order, and whether that worked."""
+        true.add(lit)
+        trail = [lit]
+        for lit in trail:  # grows while it is read
+            forced = implied.get(lit, ())
+            work.add(1 + len(forced))
+            for other in forced:
+                if other not in true:
+                    if -other in true:
+                        return trail, False
+                    true.add(other)
+                    trail.append(other)
+            false = -lit
+            watching = watches.get(false)
+            if not watching:
+                continue
+            kept = watches[false] = []
+            for position, clause in enumerate(watching):
+                if clause[0] == false:
+                    clause[0], clause[1] = clause[1], false
+                first = clause[0]
+                if first in true:
+                    work.add(1)
+                    kept.append(clause)
+                    continue
+                for index in range(2, len(clause)):
+                    other = clause[index]
+                    if -other not in true:
+                        clause[1], clause[index] = other, false
+                        watches[other].append(clause)
+                        work.add(index)
+                        break
+                else:
+                    work.add(len(clause))
+                    kept.append(clause)
+                    if -first in true:
+                        kept.extend(watching[position + 1 :])
+                        return trail, False
+                    true.add(first)
+                    trail.append(first)
+        return trail, True
+
+    found = []
+    harmless = set()  # tried since the last find, or followed from such a try: no conflict now either
+    limit = work.done + PROBING_WORK_LIMIT
+    found_before = -1
+    while found_before < len(found) and work.done <= limit:
+        found_before = len(found)
+        for lit in (lit for var in until_stopped(variables, work.cancel_token) for lit in (var, -var)):
+            if work.done > limit:
+                break
+            if lit in harmless or lit in true or -lit in true:
+                continue
+            trail, worked = propagate(lit)
+            true.difference_update(trail)
+            if worked:
+                harmless.update(trail)
+                continue
+            trail, worked = propagate(-lit)
+            if not worked:
+                return None
+            found.extend(trail)
+            harmless.clear()
+    if not found:
+        return formula
+    removed.extend(found)
+    return _apply(true, formula, work)

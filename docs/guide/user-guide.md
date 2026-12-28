@@ -132,6 +132,24 @@ limit is 2,000,000 clauses (`WIZSAT_MAX_CLAUSES`).
 The **Input preview** tab on the right draws the graph, board or a sample of
 the clauses as you type.
 
+### Simplify the formula
+
+The card **Simplify the formula**, above the solver, has the switch **Simplify
+first**, off by default. It makes the formula smaller before the solver starts:
+it applies forced values and drops clauses that are true anyway. It helps most
+on problems with givens, such as Sudoku. The answer is still checked against the original formula. The time to
+simplify counts in the run and in its time limit, and the statistics show it
+apart, next to the number of variables and clauses that were left. Sometimes
+simplifying alone decides the formula. The solver then does not start, and the
+log says so.
+
+Each solver has its own default for the switch. The card shows the default of
+the selected solver until you touch the switch. After that, your choice stays
+when you change the solver. The back-arrow or **Reset 1 changed option** brings
+the default back, and the switch follows the solver again.
+
+In the benchmark builder, the switch is an option of each solver in the list.
+
 ### Pick a solver
 
 | Solver | Complete? | Good for |
@@ -141,16 +159,7 @@ the clauses as you type.
 | WalkSAT | no, may answer UNKNOWN | large satisfiable formulas, especially random ones |
 | ProbSAT | no, may answer UNKNOWN | like WalkSAT; often best on large random k-SAT |
 
-Every solver has the switch **Simplify first**, off by default. It makes the
-formula smaller before the solver starts: it applies forced values and drops
-clauses that are true anyway. It helps most on problems with givens, such as
-Sudoku. The answer is still checked against the original formula. The time to
-simplify counts in the run and in its time limit, and the statistics show it
-apart, next to the number of variables and clauses that were left. Sometimes
-simplifying alone decides the formula. The solver then does not start, and the
-log says so.
-
-Each solver also shows its own options:
+Each solver shows its own options:
 
 - CDCL: branching heuristic (VSIDS, most frequent, MOMS, DLIS, random),
   initial phase and restarts.

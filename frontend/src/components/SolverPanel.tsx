@@ -1,12 +1,16 @@
 import { Group, NumberInput, SegmentedControl, Select, Stack, Text } from "@mantine/core";
 import { defaultValues, type Values } from "../lib/params";
+import { splitFields } from "../lib/simplify";
 import type { Catalog, Interpreter, SolverSpec } from "../api/types";
 import { FieldLabel, ParamForm, ResetToDefaults, useHelpLine } from "./fields/ParamForm";
 import { InterpreterSwitch } from "./InterpreterSwitch";
 
 export interface SolverSettings {
   solver: string;
+  /** The own options of each solver, by solver key. */
   options: Record<string, Values>;
+  /** The switches of SimplifyPanel that the user touched. They hold for every solver. */
+  simplify?: Values;
   timeout: number | string;
   logLevel: string;
 }
@@ -37,6 +41,7 @@ export function SolverPanel({
 }) {
   const spec = solvers.find((solver) => solver.key === settings.solver) ?? solvers[0];
   const helpLine = useHelpLine();
+  const fields = splitFields(spec.fields).own;
   const options = settings.options[spec.key] ?? {};
   const optionErrors = Object.fromEntries(
     Object.entries(errors)
@@ -83,15 +88,15 @@ export function SolverPanel({
           {spec.summary}
         </Text>
         <ResetToDefaults
-          fields={spec.fields}
-          values={{ ...defaultValues(spec.fields), ...options }}
-          onReset={() => onChange({ ...settings, options: { ...settings.options, [spec.key]: defaultValues(spec.fields) } })}
+          fields={fields}
+          values={{ ...defaultValues(fields), ...options }}
+          onReset={() => onChange({ ...settings, options: { ...settings.options, [spec.key]: defaultValues(fields) } })}
         />
       </Group>
-      {spec.fields.length ? (
+      {fields.length ? (
         <ParamForm
-          fields={spec.fields}
-          values={{ ...defaultValues(spec.fields), ...options }}
+          fields={fields}
+          values={{ ...defaultValues(fields), ...options }}
           errors={optionErrors}
           resettable
           onChange={(name, value) => onChange({ ...settings, options: { ...settings.options, [spec.key]: { ...options, [name]: value } } })}

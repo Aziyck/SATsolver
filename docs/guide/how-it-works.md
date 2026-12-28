@@ -265,7 +265,9 @@ A field can name a `group`, the fields that belong together. There are two:
 - `simplify`: the switches that make the formula smaller before the solver
   starts. Today it has one, **Simplify first** (`SIMPLIFY_FIELD` in
   `sat_core/solver_registry.py`). No solver declares it: `register_solver` puts
-  it before the fields of every solver, with that solver's own default.
+  it before the fields of every solver, with that solver's own default. The
+  Solve page draws the group as a card of its own above the solver, and the
+  settings tables as a section of their own (`lib/simplify.ts`).
 
 [Frontend](#frontend) describes the frontend half. The backend half is
 `sat_core/params.py`. Solve forms, solver options and benchmarks all use it:

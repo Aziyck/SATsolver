@@ -178,6 +178,24 @@ test("solver options reset to their defaults and show up in the job's settings",
   await expect(page.locator("p").filter({ hasText: /^(CPython|PyPy) \d+\.\d+/ })).toBeVisible();
 });
 
+test("Simplify first stays on for another solver, simplifies the formula and shows in the job's settings", async ({ page }) => {
+  await page.goto("/solve/sudoku");
+  const simplify = page.getByRole("switch", { name: /Simplify first/ });
+  await simplify.check({ force: true });
+  await page.locator('label[for$="-dpll"]').click();
+  await expect(simplify).toBeChecked();
+  await page.getByRole("button", { name: "Solve", exact: true }).click();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Statistics" }).click();
+  await expect(page.getByText("Clauses after simplifying")).toBeVisible();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(page.getByRole("row", { name: "Simplify the formula" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^Simplify first / })).toContainText("On");
+
+  await page.getByRole("button", { name: "Reset Simplify first to its default" }).click();
+  await expect(simplify).not.toBeChecked();
+});
+
 test("Ctrl+Enter solves from inside a field, and the Solve button stays in view", async ({ page }) => {
   await page.goto("/solve/random_3sat");
   await page.getByRole("textbox", { name: "Variables n" }).click();

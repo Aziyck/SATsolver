@@ -110,3 +110,108 @@ describe("Values from a job made before a field existed (#829)", () => {
     expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "5");
   });
 });
+
+describe("Simplify the formula", () => {
+  // Two solvers with other defaults, as after the measurements of the preprocessor plan (PRE-8).
+  const simplify = (on: boolean) => field({ name: "simplify", label: "Simplify first", kind: "bool", default: on, group: "simplify" });
+  const noise = field({ name: "noise", label: "Noise", kind: "int", default: 5 });
+  const solver = testCatalog.solvers[0];
+  const twoSolvers = {
+    ...testCatalog,
+    solvers: [
+      { ...solver, fields: [simplify(false), noise] },
+      { ...solver, key: "dpll", title: "DPLL", fields: [simplify(true)] },
+    ],
+  };
+  const sent: { options: Record<string, unknown> }[] = [];
+
+  function open(state?: unknown, stored: Record<string, unknown> = {}) {
+    sent.length = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/jobs/7/request") return new Response(JSON.stringify(stored));
+      if (url.startsWith("/api/jobs/7")) return new Response(JSON.stringify({ ...jobDetail, id: 7, problems: ["dimacs"], request: stored }));
+      if (url === "/api/jobs" && init?.method === "POST") {
+        sent.push(JSON.parse(String(init.body)).request);
+        return new Response(JSON.stringify({ message: "stop here" }), { status: 422 });
+      }
+      return new Response(JSON.stringify({ estimate: null, too_large: false }));
+    });
+    renderWithApp(
+      <Routes>
+        <Route path="/solve/:problem" element={<SolvePage />} />
+      </Routes>,
+      { queryData: [[["catalog"], twoSolvers]], initialEntries: [{ pathname: "/solve/dimacs", state }] },
+    );
+  }
+  const theSwitch = () => screen.getByRole("switch", { name: /Simplify first/ }) as HTMLInputElement;
+  const pick = (title: string) => fireEvent.click(screen.getByRole("radio", { name: title }));
+  const solve = async () => {
+    const before = sent.length;
+    fireEvent.click(screen.getByRole("button", { name: "Solve" }));
+    await waitFor(() => expect(sent.length).toBe(before + 1));
+    return sent[before].options;
+  };
+
+  it("stands in a card of its own, before the solver", () => {
+    open();
+    const titles = screen.getAllByText(/^(Input|Simplify the formula|Solver)$/).map((item) => item.textContent);
+    expect(titles).toEqual(["Input", "Simplify the formula", "Solver"]);
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+  });
+
+  it("follows the default of the selected solver until it is touched", async () => {
+    open();
+    expect(theSwitch().checked).toBe(false);
+    pick("DPLL");
+    expect(theSwitch().checked).toBe(true);
+    expect(await solve()).toEqual({ simplify: true });
+    pick("CDCL");
+    expect(theSwitch().checked).toBe(false);
+    expect(await solve()).toEqual({ simplify: false, noise: 5 });
+  });
+
+  it("keeps the user's choice when the solver changes, also a choice that is this solver's default", async () => {
+    open();
+    fireEvent.click(theSwitch());
+    fireEvent.click(theSwitch());
+    pick("DPLL");
+    expect(theSwitch().checked).toBe(false);
+    expect(await solve()).toEqual({ simplify: false });
+  });
+
+  it.each(["Reset Simplify first to its default", "Reset 1 changed option"])("%s: back to the solver's default, and it follows the solver again", (button) => {
+    open();
+    fireEvent.click(theSwitch());
+    expect(theSwitch().checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    expect(theSwitch().checked).toBe(false);
+    pick("DPLL");
+    expect(theSwitch().checked).toBe(true);
+  });
+
+  it("is not reset with the solver's own options", () => {
+    open();
+    fireEvent.click(theSwitch());
+    fireEvent.change(screen.getByRole("textbox", { name: "Noise" }), { target: { value: "7" } });
+    const resets = screen.getAllByRole("button", { name: "Reset 1 changed option" });
+    expect(resets).toHaveLength(2);
+    fireEvent.click(resets[1]);
+    expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "5");
+    expect(theSwitch().checked).toBe(true);
+  });
+
+  it("Edit brings back the switch of the job; one at its default follows the solver", async () => {
+    open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, solver: "cdcl", options: { simplify: true, noise: 8 } });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "8"));
+    expect(theSwitch().checked).toBe(true);
+  });
+
+  it("Edit of a job at the default leaves the switch untouched", async () => {
+    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver: "cdcl", options: {}, simplify: { simplify: true }, timeout: 60, logLevel: "normal" }));
+    open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, solver: "cdcl", options: { noise: 8 } });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "8"));
+    expect(theSwitch().checked).toBe(false);
+    pick("DPLL");
+    expect(theSwitch().checked).toBe(true);
+  });
+});

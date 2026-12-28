@@ -27,6 +27,7 @@ import { EstimateBadge } from "../components/Display";
 import { CompactHelp, ParamForm } from "../components/fields/ParamForm";
 import { JobCard } from "../components/JobsDrawer";
 import { ProblemCards, ProblemInfo } from "../components/ProblemPicker";
+import { SimplifyPanel } from "../components/SimplifyPanel";
 import { SolveResultPanel } from "../components/SolveResultPanel";
 import { SolverPanel, type SolverSettings } from "../components/SolverPanel";
 import { AnswerView } from "../components/views/ProblemViews";
@@ -34,6 +35,7 @@ import { GraphView } from "../components/views/GraphView";
 import { edgesAsText, formatEdges, parseEdges, toggleEdge } from "../lib/edges";
 import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
 import { defaultValues, visibleValues, withStoredValues, type Values } from "../lib/params";
+import { chosenIn, simplifyValues, splitFields } from "../lib/simplify";
 import { usePersistentState } from "../lib/storage";
 
 const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Enter" : "Ctrl+Enter";
@@ -41,7 +43,7 @@ const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Enter" : "Ctr
 function initialSolverSettings(solvers: SolverSpec[], timeout: number): SolverSettings {
   return {
     solver: "cdcl",
-    options: Object.fromEntries(solvers.map((solver) => [solver.key, defaultValues(solver.fields)])),
+    options: Object.fromEntries(solvers.map((solver) => [solver.key, defaultValues(splitFields(solver.fields).own)])),
     timeout,
     logLevel: "normal",
   };
@@ -61,6 +63,7 @@ export default function SolvePage() {
   const [settings, setSettings] = usePersistentState<SolverSettings>("wizsat.solve.solver", () =>
     initialSolverSettings(catalog.solvers, catalog.defaults.solve_timeout),
   );
+  const solverSpec = catalog.solvers.find((solver) => solver.key === settings.solver) ?? catalog.solvers[0];
   const values = useMemo(() => (problem ? { ...defaultValues(problem.fields), ...(allValues[problem.key] ?? {}) } : {}), [problem, allValues]);
   const setValue = (name: string, value: unknown) => {
     if (!problem) return;
@@ -107,8 +110,8 @@ export default function SolvePage() {
         ? {
             problem: problem.key,
             params: payload,
-            solver: settings.solver,
-            options: visibleValues(catalog.solvers.find((solver) => solver.key === settings.solver)?.fields ?? [], settings.options[settings.solver] ?? {}),
+            solver: solverSpec.key,
+            options: visibleValues(solverSpec.fields, { ...settings.options[solverSpec.key], ...simplifyValues(solverSpec.fields, settings.simplify) }),
             timeout: settings.timeout === "" ? null : settings.timeout,
             log_level: settings.logLevel,
             interpreter: effectiveInterpreter(interpreter, catalog.interpreters.pypy.available),
@@ -151,10 +154,12 @@ export default function SolvePage() {
     setInterpreter(interpreterOf(job));
     if (request.solver) {
       const solver = request.solver;
+      const fields = catalog.solvers.find((item) => item.key === solver)?.fields ?? [];
       setSettings((current) => ({
         ...current,
         solver,
-        options: { ...current.options, [solver]: withStoredValues(catalog.solvers.find((item) => item.key === solver)?.fields ?? [], current.options[solver], request.options ?? {}) },
+        options: { ...current.options, [solver]: withStoredValues(splitFields(fields).own, current.options[solver], request.options ?? {}) },
+        simplify: chosenIn(fields, request.options ?? {}),
         timeout: request.timeout ?? "",
         logLevel: request.log_level ?? current.logLevel,
       }));
@@ -212,8 +217,6 @@ export default function SolvePage() {
 
   const selectedJob = view === "result" ? jobParam : null;
 
-  const solverTitle = catalog.solvers.find((solver) => solver.key === settings.solver)?.title ?? settings.solver;
-
   return (
     <Stack gap="md" style={{ "--wz-actionbar-height": `${barHeight}px` } as CSSProperties}>
       {/* Title and actions stay at the top while the form scrolls. */}
@@ -237,7 +240,7 @@ export default function SolvePage() {
                 Encode only
               </Button>
             </Tooltip>
-            <Tooltip label={`Run ${solverTitle} (${SHORTCUT})`}>
+            <Tooltip label={`Run ${solverSpec.title} (${SHORTCUT})`}>
               <Button leftSection={<IconPlayerPlay size={16} />} onClick={() => submit("solve")} loading={createJob.isPending} disabled={preview.data?.too_large}>
                 Solve
               </Button>
@@ -265,6 +268,7 @@ export default function SolvePage() {
                 </Text>
                 <ParamForm fields={problem.fields} values={values} onChange={setValue} errors={errors} />
               </Card>
+              <SimplifyPanel spec={solverSpec} chosen={settings.simplify} onChange={(simplify) => setSettings({ ...settings, simplify })} errors={submitErrors} />
               <Card>
                 <Text fw={650} mb="sm">
                   Solver

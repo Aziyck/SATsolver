@@ -62,13 +62,16 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
 11. Each switch has an explanation next to it, like every other field, on the Solve
     page. Each tick in the benchmark builder has one too. It says what the step does,
     when it helps and what it costs. "The explanations" below gives the texts.
-12. The switches stand in a section of their own, **Simplify the formula**, below
-    the choice of the solver and above that solver's settings. The settings tables
-    of a result show the same section. The benchmark builder has its own form of it
-    (MUST 19).
+12. The switches stand in a card of their own, **Simplify the formula**, above the
+    card of the solver, so that they do not read as an option of that solver (owner,
+    2026-12-28). The settings tables of a result show the same section. The benchmark
+    builder has its own form of it (MUST 19).
 13. Each solver has its own defaults for the three switches. Turning on Simplify
     first alone gives that solver its best measured setting. Until it is measured,
-    both extra switches are on.
+    both extra switches are on. A switch shows the default of the selected solver until
+    the user touches it. After that, the choice stays when the solver changes. A reset
+    brings back the solver's default, and the switch follows the solver again (owner,
+    2026-12-28).
 14. With Simplify first off, each solver does exactly what it does today: the same
     conflicts, propagations and flips.
 15. The time to simplify counts in the run's time and in its time limit. It is also
@@ -76,7 +79,7 @@ to the formula, and a benchmark shows for which problems and solvers it pays.
 
 *Solve page*
 
-16. **Encode only** uses the Simplify first switches of the selected solver.
+16. **Encode only** uses the switches as the card shows them.
 17. After Encode only or Solve with the switch on, the CNF tab has two parts. The
     **Simplified** part opens first and says that the solver gets this formula. The
     **Original** part is next to it. Each part has its download and its table of CNF
@@ -184,8 +187,8 @@ the same way, and a new solver gets the setting without own code. The time of
 
 - The three switches are `ParamField`s of the kind `bool`, shared by all solvers.
   They have the `group` "simplify". The forms draw a section from the group, so the
-  frontend names no field. The section shows the values of the selected solver, and
-  changes with it.
+  frontend names no field. The section shows what the user chose, and else the
+  defaults of the selected solver.
   The two extra ones have `show_if` on `simplify`.
 - The explanations are the `help` texts of the fields, so the forms, the settings
   tables and the API have them without more code:
@@ -316,7 +319,7 @@ on the same case, and each solver needs its own best setting.
 The builder still offers it like an encoding: before the solvers, with ticks.
 
 **Downside of A:** the same formula is simplified again for each solver entry and
-each repeat. Encode only has no solver, so it borrows the setting of the selected
+each repeat. Encode only has no solver, so it borrows the defaults of the selected
 one.
 
 ### Considered and rejected

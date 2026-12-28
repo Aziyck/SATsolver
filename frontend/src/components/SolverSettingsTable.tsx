@@ -4,6 +4,7 @@ import type { Field, RunEnvironment, SolverSpec, Stats } from "../api/types";
 import { machineFacts } from "../lib/environment";
 import { formatSeconds, formatStat, statHelp, statLabel } from "../lib/format";
 import { defaultValues, displayValue, isBlank, isDefaultValue, isVisible, type Values } from "../lib/params";
+import { SIMPLIFY_TITLE, splitFields } from "../lib/simplify";
 import { FactsList } from "./Display";
 
 /** A setting that is not a solver option (time limit, log level), shown in the same table. */
@@ -24,6 +25,8 @@ export interface ExtraSetting {
 export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { spec: SolverSpec; options: Record<string, unknown> | undefined; used?: Record<string, unknown>; extra?: ExtraSetting[] }) {
   const values: Values = { ...defaultValues(spec.fields), ...(options ?? {}) };
   const fields = spec.fields.filter((field) => isVisible(field, values));
+  const { simplify, own } = splitFields(fields);
+  const row = (field: Field) => <SettingRow key={field.name} field={field} value={values[field.name]} used={used[field.name]} />;
   const known = new Set(spec.fields.map((field) => field.name));
   const unknown = Object.entries(options ?? {}).filter(([name]) => !known.has(name));
   const changed = fields.filter((field) => !isDefaultValue(field, values[field.name])).length;
@@ -43,9 +46,14 @@ export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { 
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {fields.map((field) => (
-            <SettingRow key={field.name} field={field} value={values[field.name]} used={used[field.name]} />
-          ))}
+          {simplify.length ? (
+            <>
+              <SectionRow title={SIMPLIFY_TITLE} />
+              {simplify.map(row)}
+              {own.length || extra.length ? <SectionRow title={spec.title} /> : null}
+            </>
+          ) : null}
+          {own.map(row)}
           {extra.map((setting) => (
             <Table.Tr key={setting.label}>
               <Table.Td>
@@ -76,6 +84,16 @@ export function SolverSettingsTable({ spec, options, used = {}, extra = [] }: { 
         </Text>
       ) : null}
     </Stack>
+  );
+}
+
+function SectionRow({ title }: { title: string }) {
+  return (
+    <Table.Tr>
+      <Table.Th colSpan={3} scope="colgroup">
+        {title}
+      </Table.Th>
+    </Table.Tr>
   );
 }
 

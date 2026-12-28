@@ -142,6 +142,25 @@ class RunTests(InThisProcess):
                 self.assertGreaterEqual(result.stats["elapsed"], solver_seconds)
                 self.assertAlmostEqual(result.elapsed, result.stats["simplify_seconds"] + result.stats["elapsed"], places=4)
 
+    def test_the_time_to_free_a_handed_over_formula_is_in_elapsed(self):
+        # The limit runs meanwhile, so a timed-out run would else report less than its limit.
+        class SlowToClear(list):
+            def clear(self):
+                time.sleep(0.2)
+                super().clear()
+
+        for clauses in (LEFT_SAT, DECIDED["UNSAT"]):
+            result, _ = run(SlowToClear(clauses), hand_over=True)
+            self.assertGreaterEqual(result.elapsed, 0.19)
+
+    def test_the_solver_gets_its_own_options_only(self):
+        for spec in all_solvers():
+            for on in (True, False):
+                runner = mock.Mock(return_value=(None, {}))
+                with self.subTest(solver=spec.key, on=on), with_runner(spec.key, runner):
+                    run(LEFT_SAT, spec.key, {"simplify": on})
+                    self.assertEqual(set(runner.call_args.args[1]), {field.name for field in spec.fields} - {"simplify"})
+
     def test_simplifying_uses_up_the_time_limit_of_the_solver(self):
         def slow_simplify(*args, **kwargs):
             simplified = simplify(*args, **kwargs)

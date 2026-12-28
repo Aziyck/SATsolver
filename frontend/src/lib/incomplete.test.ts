@@ -53,6 +53,15 @@ describe("missingInformation", () => {
     expect(missingInformation(run, [run, skipped])).toEqual([]);
   });
 
+  it("expects no statistic of a solver that did not start, because simplifying decided the run or used up its time", () => {
+    const solved = row({ index: 0, cnf_sha256: SHA, stats: { ...full, elapsed: 0.1, simplified_clauses: 20, simplify_seconds: 0.1 } });
+    const decided = row({ index: 1, cnf_sha256: SHA, stats: { simplified_clauses: 0, simplify_seconds: 0.1 } });
+    const stopped = row({ index: 2, status: "TIMEOUT", cnf_sha256: SHA, stats: { simplify_seconds: 5 } });
+    const lacking = row({ index: 3, cnf_sha256: SHA, stats: { decisions: 10, elapsed: 0.1, simplified_clauses: 20, simplify_seconds: 0.1 } });
+    const rows = [solved, decided, stopped, lacking];
+    expect([...incompleteRuns(rows)]).toEqual([[lacking, ["conflicts"]]]);
+  });
+
   it("lists the statistics of an ERROR run only through its message", () => {
     const bad = row({ index: 0, status: "ERROR", error: "boom", cnf_sha256: SHA, stats: {} });
     expect(missingInformation(bad, [bad, row({ index: 1, cnf_sha256: SHA, stats: full })])).toEqual(["error: boom"]);

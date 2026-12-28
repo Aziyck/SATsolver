@@ -655,7 +655,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Memory before the solver",
         "",
         "The same process's peak once the formula was ready and the solver had not started: "
-        "subtract it from the peak for the solver's own share.",
+        "subtract it from the peak for the share of the solver, and of simplifying when it is on.",
         unit="MiB",
         csv=True,
     ),
@@ -773,7 +773,8 @@ def run_solver(
     parsed = spec.parse_options(options)
     name = label or spec.title
     clause_count = len(clauses)  # counted now: a handed-over list is empty after the solve
-    # Made just before the solver starts its own clock: a timed-out run's elapsed is then no shorter than its limit.
+    # Made just before the clock of the run starts (simplifying, or the solver's own):
+    # a timed-out run's elapsed is then no shorter than its limit.
     token = RunToken(timeout_seconds=timeout, parent=cancel_token) if timeout is not None else cancel_token
 
     def result(status, elapsed=0.0, solution=None, stats=None, error=None):
@@ -827,6 +828,7 @@ def run_solver(
             return result(status, elapsed)
         return result(line["status"], line["elapsed"], line["solution"], line["stats"], line["error"])
 
+    own_options = {field.name: parsed[field.name] for field in spec.fields if field.group != SIMPLIFY_FIELD.group}
     seed = parsed.get("random_seed")
     emit(event_callback, EVENT_LOG, f"Solving with {name}{'' if seed is None else f' (run seed {seed})'}...")
     started = time.perf_counter()
@@ -836,11 +838,11 @@ def run_solver(
 
                 def solve(left):
                     # Nobody else reads the simplified formula.
-                    return spec.runner(left, parsed, log_options, event_callback, token, hand_over=True)
+                    return spec.runner(left, own_options, log_options, event_callback, token, hand_over=True)
 
                 solution, raw_stats = _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over)
             else:
-                solution, raw_stats = spec.runner(clauses, parsed, log_options, event_callback, token, hand_over=hand_over)
+                solution, raw_stats = spec.runner(clauses, own_options, log_options, event_callback, token, hand_over=hand_over)
     except Exception as exc:  # noqa: BLE001 - reported as an ERROR status
         elapsed = time.perf_counter() - started
         message = _error_message(spec, exc)
@@ -882,9 +884,9 @@ def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over) 
     except CancellationError:
         emit(event_callback, EVENT_LOG, f"{name} was stopped while simplifying the formula; the solver did not start.")
         return None, {"status": cancellation_status(token), "simplify_seconds": time.perf_counter() - started}
-    seconds = time.perf_counter() - started
     if hand_over:
         clauses.clear()
+    seconds = time.perf_counter() - started
 
     solution: dict[int, bool] | None
     removed = sum(step["variables"] for step in simplified.steps.values())
@@ -907,6 +909,8 @@ def _simplify_and_solve(clauses, solve, name, event_callback, token, hand_over) 
         )
     emit(event_callback, EVENT_LOG, message)
 
+    # Read again: the time limit runs until the solver starts, so nothing before that may be left out.
+    seconds = time.perf_counter() - started
     if simplified.status is None:
         solver_started = time.perf_counter()
         solution, solver_stats = solve(simplified.clauses)

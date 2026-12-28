@@ -18,7 +18,7 @@ test("solve graph coloring and check the answer", async ({ page }) => {
   await page.getByRole("button", { name: "Solve", exact: true }).click();
 
   await expect(page.getByText("Verified", { exact: true })).toBeVisible();
-  await expect(page.getByText("Solver time")).toBeVisible();
+  await expect(page.getByText("Run time")).toBeVisible();
   await expect(page).toHaveURL(/job=\d+/);
 
   await page.getByRole("tab", { name: /CNF/ }).click();
@@ -43,7 +43,7 @@ test("open a DIMACS file", async ({ page }) => {
   await page.locator('input[type="file"]').setInputFiles(path.join(REPO, "input/examples/sudoku_4x4.cnf"));
   await expect(page.getByText("sudoku_4x4.cnf", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Solve", exact: true }).click();
-  await expect(page.getByText("Solver time")).toBeVisible();
+  await expect(page.getByText("Run time")).toBeVisible();
   await expect(page.getByText("SAT", { exact: true }).first()).toBeVisible();
 });
 

@@ -828,10 +828,10 @@ facts.
 ======================================
 Start with the summary tiles. Runs shows stored rows against the plan. SAT and
 UNSAT count definite answers. No answer groups UNKNOWN and TIMEOUT. Skipped /
-errors gives two separate counts. Solver time sums the rows' elapsed times. For a
-job using four workers, that sum can exceed elapsed job duration. With a
-comparison open, the header tiles describe the main job. The Runs and Charts tabs
-can include overlaid benchmarks.
+errors gives two separate counts. Run time sums the rows' elapsed times (the
+solver, and simplifying when it was on). For a job using four workers, that sum
+can exceed elapsed job duration. With a comparison open, the header tiles describe
+the main job. The Runs and Charts tabs can include overlaid benchmarks.
 
 Charts. Choose a varying parameter for X axis, or "each case" for a categorical
 view by case label. A numeric axis with several values draws lines. Categories use
@@ -979,8 +979,12 @@ Stored literals [peak_stored_literals] | CSV, chart
   clauses for CDCL. Independent of Python and the machine, so it compares
   algorithms.
 
-Solver time [elapsed] | CSV, chart, s
-  Time spent inside the solver, without encoding and checking.
+Time [elapsed] | CSV, chart, s
+  Time of the run: the solver, and simplifying when it is on, without encoding and
+  checking.
+
+Solver time [elapsed] | row detail, s
+  Time spent inside the solver, without simplifying, encoding and checking.
 
 Variables after simplifying [simplified_variables] | row detail when reported
   Variables in the formula that the solver got, after Simplify first; 0 when

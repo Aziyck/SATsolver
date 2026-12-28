@@ -435,8 +435,8 @@ Do not declare the switch **Simplify first**: `register_solver` puts it before
 the fields of every solver. It is off, unless the `SolverSpec` has
 `simplify=True`. When it is on, `run_solver()` gives the runner the simplified
 formula and turns the runner's model back into one of the original. The solver
-needs no code for it. `options["simplify"]` reaches the runner with the other
-options, which can ignore it.
+needs no code for it, and `options` holds only the fields that the solver
+declares.
 
 `run_solver()` turns Python's garbage collector off before it calls the
 runner. Call `search_starts()` (`sat_core/runtime.py`) in the solver once its

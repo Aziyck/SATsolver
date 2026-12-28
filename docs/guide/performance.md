@@ -689,7 +689,8 @@ process keeps its own copy to check the answer. So `serve()` in
 CDCL lets go of each of the request's clauses as it reads it
 (`_handed_over` in `solvers/cdcl.py`). The child holds the formula once:
 every PyPy solve, and every CPython benchmark case with **Measure memory**
-on. A solve job on CPython runs the solver in the job process, which checks
+on. With **Simplify first** on, the child holds both formulas while it
+simplifies, and frees the original before the solver starts. A solve job on CPython runs the solver in the job process, which checks
 the answer against its list after the solve, so it keeps both copies.
 
 CPython frees a released clause at once. PyPy frees it only at a major

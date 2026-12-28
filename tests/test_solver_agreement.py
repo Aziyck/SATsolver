@@ -12,8 +12,10 @@ runs this file under PyPy too.
 
 import hashlib
 import itertools
+import os
 import random
 import unittest
+from unittest import mock
 
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
@@ -141,6 +143,8 @@ class SolverAgreementTests(unittest.TestCase):
                     self.assertEqual(set(model), {abs(lit) for clause in clauses for lit in clause})
         self.assertGreater(min(decided.values()), 30, decided)
 
+    # In this interpreter: with the setting, each of the runs would start a child process.
+    @mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": ""})
     def test_every_solver_agrees_with_brute_force_when_it_simplifies_first(self):
         rng = random.Random(901)
         formulas = [

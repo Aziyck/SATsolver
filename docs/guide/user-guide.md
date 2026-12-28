@@ -521,7 +521,8 @@ change it until the benchmark ends.
 ### Results
 
 - **Tiles**: runs done, SAT, UNSAT, no answer (UNKNOWN + TIMEOUT), skipped and
-  errors, total solver time.
+  errors, and the run time of all runs together (the solver, and simplifying
+  when it was on).
 - **Suspicious runs** alert: rows whose answer failed verification or
   contradicts the known expected answer. The Runs tab can filter to them.
 - **Compare with other benchmarks**: pick earlier benchmarks to show their
@@ -563,7 +564,8 @@ change it until the benchmark ends.
   for the list: the error message of an `ERROR` run, "no CNF features" when
   the formula has no hash, or the name of a statistic that other runs of the
   same solver in the same benchmark have ("no statistics" when the run has
-  none, as when a time limit stops it at once). A `SKIPPED` or `CANCELLED` run is
+  none, as when a time limit stops it at once). A run that ended while
+  simplifying lacks no statistics, because its solver did not start. A `SKIPPED` or `CANCELLED` run is
   never marked. The detail panel shows the same list. Charts and the CSV
   export leave out what a run lacks.
   Click a row (or press Enter on it) for details: parameters, the

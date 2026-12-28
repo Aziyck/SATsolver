@@ -29,6 +29,42 @@ def probed(clauses, cancel_token=None):
     return simplify(clauses, probing=True, elimination=False, cancel_token=cancel_token)
 
 
+def eliminated(clauses, cancel_token=None):
+    return simplify(clauses, probing=False, elimination=True, cancel_token=cancel_token)
+
+
+def core(first):
+    """
+    28 clauses over seven variables that no step can make smaller. The variables are the points of the Fano
+    plane, and each of its seven lines has four clauses, with an even number of minus signs. Two lines share
+    one point only, so each variable has 24 combinations for its 12 clauses. All True is a model.
+    """
+    lines = [[first + (point + step) % 7 for step in (0, 1, 3)] for point in range(7)]
+    return [clause for x, y, z in lines for clause in ([x, y, z], [x, -y, -z], [-x, y, -z], [-x, -y, z])]
+
+
+def one_per_round(length):
+    """
+    Each of the variables 1 to length can go only after the next one has gone, so each round
+    removes one. The core of 1001 holds their other literals.
+    """
+    return [
+        clause
+        for var in range(1, length + 1)
+        for clause in ([-var, -1001, -1002], *([var + 1, -var, x] for x in (1001, 1002, 1003) if var < length))
+    ] + [[1, 1001, 1004], [1, 1002, 1004], [1, 1003, 1004], *core(1001)]
+
+
+def in_long_clauses(variables):
+    """
+    Each variable is in both long clauses and in three short ones. It has 6 combinations and 5 clauses,
+    so it stays until the work limit, and each try reads the long clauses.
+    """
+    long = [[*range(1, variables + 1), last] for last in (1_000_001, 1_000_002)]
+    pairs = itertools.combinations((1_000_003, 1_000_004, 1_000_005), 2)
+    return long + [[-var, *pair] for pair in pairs for var in range(1, variables + 1)] + core(1_000_001)
+
+
 def chain(length):
     """1 is forced, and each value forces the next one; the last clause of the list is used first."""
     return [[-var, var + 1] for var in range(length - 1, 0, -1)] + [[1]]
@@ -86,6 +122,13 @@ def values_by_probing(clauses):
                 if found is None:
                     return None
     return found
+
+
+def combinations(clauses, var):
+    """All combinations of the clauses with var and those with -var, as sets, without tautologies."""
+    with_var, without = ([set(clause) - {lit} for clause in clauses if lit in clause] for lit in (var, -var))
+    both = [one | other for one in with_var for other in without]
+    return [clause for clause in both if not any(-lit in clause for lit in clause)]
 
 
 class NoIteration(set):
@@ -283,6 +326,131 @@ class ProbingStepTests(unittest.TestCase):
                 self.assertEqual(list(probed(clauses).steps), ["basic", "probing"])
 
 
+class EliminationStepTests(unittest.TestCase):
+    REST = core(5) + core(12)
+
+    def test_the_rest_of_these_tests_stays_as_it_is(self):
+        for step in (basic, probed, eliminated):
+            self.assertEqual(step(self.REST).clauses, self.REST)
+        self.assertEqual(eliminated(self.REST).removed, [])
+
+    def test_the_clauses_of_a_variable_become_their_combinations(self):
+        # The example of the issue, with a = 1, b = 5 and c = 11.
+        for a in (1, -1):
+            with self.subTest(a=a):
+                clauses = [[a, 5], [-a, 12], *self.REST]
+                self.assertEqual(probed(clauses).clauses, clauses)
+                simplified = eliminated(clauses)
+                self.assertEqual(simplified.clauses, [*self.REST, [5, 12] if a > 0 else [12, 5]])
+                self.assertIsNone(simplified.status)
+                for b, c in ((True, False), (False, True)):
+                    # The clause that b or c leaves open needs a.
+                    model = dict.fromkeys(range(5, 19), True) | {5: b, 12: c}
+                    restored = simplified.restore(model)
+                    self.assertEqual(restored, model | {1: (a > 0) is c})
+                    self.assertTrue(check_assignment(clauses[:2], restored))
+
+    def test_a_combination_that_is_always_true_is_left_out(self):
+        # 1 has three clauses per sign, and 5 of the 9 combinations are always true.
+        clauses = [[1, 5, 12], [1, -5, 13], [1, 6, -12], [-1, -5, 12], [-1, 5, 14], [-1, -6, -12], *self.REST]
+        self.assertEqual([sorted(clause) for clause in combinations(clauses, 1)], [[5, 12, 14], [-5, 12, 13], [-12, -6, -5, 13], [-12, 5, 6, 14]])
+        self.assertNotIn(1, {abs(lit) for clause in eliminated(clauses).clauses for lit in clause})
+
+    def test_a_variable_goes_only_when_that_does_not_make_more_clauses(self):
+        # 2 x 2 combinations for 4 clauses; with 2 x 3 there would be 6 for 5.
+        four = [[1, 5], [1, 6], [-1, 12], [-1, 13]]
+        simplified = eliminated([*four, *self.REST])
+        self.assertEqual(simplified.clauses[len(self.REST) :], [[5, 12], [5, 13], [6, 12], [6, 13]])
+        five = [*four, [-1, 14], *self.REST]
+        self.assertEqual(eliminated(five).clauses, five)
+
+    def test_a_clause_that_contains_a_smaller_one_goes(self):
+        # Also the same clause again, with its literals in another order.
+        extra = [[8, 5, 12], [5, 13, 12, 6], [12, 5], [5, 12], [-5, 12, 7, 14], [7, -5, 12]]
+        simplified = eliminated([*extra, *self.REST])
+        self.assertEqual(simplified.clauses, [[12, 5], [7, -5, 12], *self.REST])
+        self.assertEqual((simplified.steps["elimination"]["variables"], simplified.steps["elimination"]["clauses"]), (0, 4))
+        self.assertEqual(probed([*extra, *self.REST]).clauses, [*extra, *self.REST])
+
+    def test_a_variable_gets_another_try_when_others_go(self):
+        clauses = one_per_round(20)
+        self.assertEqual(probed(clauses).clauses, clauses)
+        simplified = eliminated(clauses)
+        self.assertEqual({abs(lit) for clause in simplified.clauses for lit in clause}, set(range(1001, 1008)))
+        self.assertTrue(check_assignment(clauses, simplified.restore(dict.fromkeys(range(1001, 1008), True))))
+
+    def test_it_can_decide_the_formula(self):
+        xor = [[1, 2, 3], [1, -2, -3], [-1, 2, -3], [-1, -2, 3]]
+        self.assertIsNone(probed([*xor, *([-lit for lit in clause] for clause in xor)]).status)
+        simplified = eliminated([*xor, *([-lit for lit in clause] for clause in xor)])
+        self.assertEqual((simplified.status, simplified.clauses, simplified.removed), ("UNSAT", [[]], []))
+        self.assertEqual((simplified.steps["elimination"]["variables"], simplified.steps["elimination"]["clauses"]), (0, 0))
+        simplified = eliminated(xor)
+        self.assertEqual((simplified.status, simplified.clauses), ("SAT", []))
+        self.assertTrue(check_assignment(xor, simplified.restore({})))
+
+    def test_a_combination_can_be_a_forced_value(self):
+        # 1 and 2 leave (5), and then 5 and all its clauses go.
+        clauses = [[1, 2, 5], [1, -2, 5], [-1, 2, 5], [-1, -2, 5], *self.REST]
+        simplified = eliminated(clauses)
+        self.assertNotIn(5, {abs(lit) for clause in simplified.clauses for lit in clause})
+        model = simplified.restore({abs(lit): True for clause in simplified.clauses for lit in clause})
+        self.assertIs(model[5], True)
+        self.assertTrue(check_assignment(clauses, model))
+        # At its limit it can leave that to Basic.
+        forced = set()
+        for limit in range(1_200):
+            with mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", limit):
+                simplified = eliminated(clauses)
+            forced.add(5 in simplified.removed)
+            self.assertGreater(min(map(len, simplified.clauses)), 1)
+        self.assertEqual(forced, {False, True})
+
+    def test_it_stops_only_when_nothing_is_left_to_do(self):
+        """Against the definition: no variable that is left can go, and no clause contains another."""
+        rng = random.Random(903)
+        gone = left_over = 0
+        for case in range(400):
+            variables = rng.randint(8, 25)
+            clauses = [
+                [rng.choice((-1, 1)) * var for var in rng.sample(range(1, variables + 1), rng.choice((2, 3, 3, 3, 4)))]
+                for _ in range(int(variables * rng.uniform(3, 7)))
+            ]
+            simplified = eliminated(clauses)
+            if simplified.status is not None:
+                continue
+            gone += simplified.steps["elimination"]["variables"] > 0
+            left_over += 1
+            with self.subTest(case=case):
+                left = simplified.clauses
+                self.assertLessEqual(len(left), len(basic(clauses).clauses))
+                for var in sorted({abs(lit) for clause in left for lit in clause}):
+                    self.assertGreater(len(combinations(left, var)), sum(var in map(abs, clause) for clause in left), var)
+                for one, other in itertools.permutations(map(set, left), 2):
+                    self.assertFalse(one <= other, (one, other))
+        self.assertGreater(min(gone, left_over), 100, (gone, left_over))
+
+    def test_numbers_stay_and_the_input_is_not_changed(self):
+        clauses = [[10203, 5], [-10203, 2_000_000_000], [-2_000_000_000, 12], *self.REST]
+        before = [list(clause) for clause in clauses]
+        simplified = eliminated(clauses)
+        self.assertEqual(simplified.clauses, [*self.REST, [5, 12]])
+        self.assertEqual(clauses, before)
+        self.assertEqual(simplified.variables, [*range(5, 19), 10203, 2_000_000_000])
+
+    def test_each_step_counts_what_it_removed(self):
+        # Basic: 30 and its two clauses. Probing: 1, 2 and two clauses. Elimination: 3, 4, and one clause for each.
+        clauses = [[30], [30, 1], [-1, 2], [-1, -2], [1, 3, 5], [-3, 12, 4], [-4, 13], *self.REST]
+        for probing, expected in ((False, {"basic": (1, 2), "elimination": (4, 4)}), (True, {"basic": (1, 2), "probing": (2, 2), "elimination": (2, 2)})):
+            with self.subTest(probing=probing):
+                simplified = simplify(clauses, probing=probing, elimination=True)
+                steps = simplified.steps
+                self.assertEqual({name: (step["variables"], step["clauses"]) for name, step in steps.items()}, expected)
+                self.assertEqual(list(steps), list(expected))
+                self.assertGreater(steps["elimination"]["seconds"], 0)
+                self.assertEqual(simplified.clauses, [*self.REST, [5, 12, 13]])
+
+
 class WorkLimitTests(unittest.TestCase):
     def test_probing_at_any_limit_leaves_a_valid_formula(self):
         # 1, 11, 21, ... each fail; the last two variables stay.
@@ -307,12 +475,15 @@ class WorkLimitTests(unittest.TestCase):
         rng = random.Random(4)
         bits = [dict(enumerate(values, 1)) for values in itertools.product((False, True), repeat=9)]
         limits = [("BASIC_WORK_LIMIT", limit) for limit in (0, 5, 20, 60)] + [("PROBING_WORK_LIMIT", limit) for limit in (0, 5, 15, 30, 60)]
-        for name, limit in limits:
+        limits += [("ELIMINATION_WORK_LIMIT", limit) for limit in (0, 50, 100, 200, 400)]
+        for (name, limit), elimination in itertools.product(limits, (False, True)):
+            if name == "ELIMINATION_WORK_LIMIT" and not elimination:
+                continue
             lengths, count = ((1, 2, 2, 3), 14) if name == "BASIC_WORK_LIMIT" else ((2, 2, 3), 22)
             for case in range(60):
                 clauses = [[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 10), rng.choice(lengths))] for _ in range(count)]
-                with self.subTest(name=name, limit=limit, case=case), mock.patch.object(preprocess, name, limit):
-                    simplified = probed(clauses)
+                with self.subTest(name=name, limit=limit, elimination=elimination, case=case), mock.patch.object(preprocess, name, limit):
+                    simplified = simplify(clauses, probing=name != "ELIMINATION_WORK_LIMIT", elimination=elimination)
                     left = next((model for model in bits if check_assignment(simplified.clauses, model)), None)
                     self.assertEqual(left is not None, any(check_assignment(clauses, model) for model in bits))
                     if left is not None:
@@ -359,6 +530,53 @@ class WorkLimitTests(unittest.TestCase):
         # The limit, and a few reads of a formula of 4 blocks. Without it, the try alone takes 1,000 blocks.
         self.assertLess(len(with_probing.asked_at) - len(without.asked_at), 40)
 
+    def test_elimination_at_any_limit_leaves_a_valid_formula(self):
+        clauses = [clause for a in range(1, 60, 10) for clause in ([a, 101], [-a, a + 1], [-a - 1, 111], [a + 1, 102, 112])]
+        clauses += core(101) + core(111)
+        counts = []
+        for limit in range(1_500):
+            with self.subTest(limit=limit), mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", limit):
+                simplified = eliminated(clauses)
+                counts.append(len(simplified.clauses))
+                self.assertIsNone(simplified.status)
+                model = {abs(lit): True for clause in simplified.clauses for lit in clause}
+                self.assertTrue(check_assignment(simplified.clauses, model))
+                self.assertTrue(check_assignment(clauses, simplified.restore(model)))
+        # The limit goes through each elimination in turn, so none of them makes more clauses.
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        self.assertEqual(counts[0], len(clauses))
+        self.assertGreater(len(set(counts)), 6)
+        self.assertEqual(set(counts[-200:]), {counts[-1]})  # the largest ones do not stop the step
+
+    def test_elimination_cannot_go_far_past_the_limit(self):
+        size = 5 * CHECK_EVERY_ITEMS
+        many = range(2, size)
+        cases = {
+            # 1 and -1 have size clauses each, and each combination is always true.
+            "tries": [clause for var in many for clause in ([1, 2, -var - 1], [-1, -2, var + 1])],
+            # The combinations of 1: size clauses with size literals.
+            "literals": [[1, *many], *([-1, size + var] for var in many), *([-size - var, -var] for var in many)],
+            # All pairs go in the first round. Each later one has a small formula, and a long list of clauses that are gone.
+            "rounds": one_per_round(200) + [[sign * var, sign * (var + 1)] for var in range(10_000, 10_000 + size, 2) for sign in (1, -1)],
+        }
+        for name, clauses in cases.items():
+            without, with_elimination = ProbeToken(), ProbeToken()
+            basic(clauses, without)
+            with self.subTest(name), mock.patch.object(preprocess, "ELIMINATION_WORK_LIMIT", 40 * size):
+                simplified = eliminated(clauses, with_elimination)
+                # The limit is 200 blocks, and listing the formula comes before it.
+                self.assertLess(len(with_elimination.asked_at) - len(without.asked_at), 300)
+                self.assertLess(sum(map(len, simplified.clauses)), 40 * size)
+
+    def test_all_that_elimination_reads_counts_for_the_limit(self):
+        # Each try reads both long clauses. When that does not count, the token is not asked.
+        size = CHECK_EVERY_ITEMS
+        clauses = in_long_clauses(size)
+        without, with_elimination = ProbeToken(), ProbeToken()
+        basic(clauses, without)
+        self.assertEqual(eliminated(clauses, with_elimination).clauses, clauses)
+        self.assertGreater(len(with_elimination.asked_at) - len(without.asked_at), 2 * size)
+
     def test_the_variables_that_basic_removed_are_not_tried(self):
         size = 20 * CHECK_EVERY_ITEMS
         clauses = [[var] for var in range(10, size)] + ProbingStepTests.REST
@@ -378,8 +596,10 @@ class OrderTests(unittest.TestCase):
         with mock.patch.object(preprocess, "set", NoIteration, create=True):
             for _ in range(100):
                 probed([[rng.choice((-1, 1)) * rng.randint(1, 12) for _ in range(rng.randint(1, 3))] for _ in range(15)])
-            for _ in range(100):  # Basic decides none of these, and Probing finds values
-                probed([[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 21), rng.choice((2, 3)))] for _ in range(40)])
+            for _ in range(100):  # Basic decides none of these, Probing finds values, and Elimination has work
+                clauses = [[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 21), rng.choice((2, 3)))] for _ in range(40)]
+                probed(clauses)
+                eliminated(clauses)
 
 
 class StopTests(unittest.TestCase):
@@ -399,10 +619,19 @@ class StopTests(unittest.TestCase):
         + [[-1, var] for var in range(2, 2_500)],
     }
 
+    # The same for Elimination: many variables that go, one that reads many clauses, and long clauses to compare.
+    ELIMINATION_SHAPES = {
+        "many variables": lambda size: [clause for var in range(1, 3 * size, 3) for clause in ([var, var + 1], [-var, var + 2], [-var - 1, -var - 2])],
+        "one variable": lambda size: [clause for var in range(3, 3 + round(size**0.5)) for clause in ([1, 2, -var - 1], [-1, -2, var + 1])],
+        "long clauses": lambda size: [clause for clause in long_clauses(2 * size) for clause in (clause, [-lit for lit in clause])]
+        + [[-1, var] for var in range(2, 2_500)],
+    }
+
     def shapes(self):
         """(name, shape, step to run)"""
         yield from ((name, shape, basic) for name, shape in self.SHAPES.items())
         yield from ((f"probing, {name}", shape, probed) for name, shape in self.PROBING_SHAPES.items())
+        yield from ((f"elimination, {name}", shape, eliminated) for name, shape in self.ELIMINATION_SHAPES.items())
 
     def test_a_stop_at_any_question_ends_it_at_once(self):
         for name, shape, step in self.shapes():

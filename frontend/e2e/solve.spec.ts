@@ -182,10 +182,14 @@ test("Simplify first stays on for another solver, simplifies the formula and sho
   await page.goto("/solve/sudoku");
   const simplify = page.getByRole("switch", { name: /Simplify first/ });
   const probing = page.getByRole("switch", { name: /Probing/ });
+  const elimination = page.getByRole("switch", { name: /Elimination/ });
   await expect(simplify).toBeVisible();
   await expect(probing).toHaveCount(0);
+  await expect(elimination).toHaveCount(0);
   await simplify.check({ force: true });
   await expect(probing).toBeChecked();
+  await expect(elimination).toBeChecked();
+  await expect(page.getByText(/Removes variables by combining their clauses/)).toBeVisible();
   await page.locator('label[for$="-dpll"]').click();
   await expect(simplify).toBeChecked();
   await page.getByRole("button", { name: "Solve", exact: true }).click();
@@ -196,6 +200,7 @@ test("Simplify first stays on for another solver, simplifies the formula and sho
   await expect(page.getByRole("row", { name: "Simplify the formula" })).toBeVisible();
   await expect(page.getByRole("row", { name: /^Simplify first / })).toContainText("On");
   await expect(page.getByRole("row", { name: /^Probing / })).toContainText("On");
+  await expect(page.getByRole("row", { name: /^Elimination / })).toContainText("On");
 
   await page.getByRole("button", { name: "Reset Simplify first to its default" }).click();
   await expect(simplify).not.toBeChecked();

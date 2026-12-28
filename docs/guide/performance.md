@@ -691,7 +691,9 @@ CDCL lets go of each of the request's clauses as it reads it
 every PyPy solve, and every CPython benchmark case with **Measure memory**
 on. With **Simplify first** on, the child holds both formulas while it
 simplifies, and frees the original before the solver starts. **Probing** also
-holds a copy of the clauses with three or more literals while it runs. A solve job on CPython runs the solver in the job process, which checks
+holds a copy of the clauses with three or more literals while it runs.
+**Elimination** keeps some clauses of each variable that it removes until the run
+ends: they give that variable its value in the answer. A solve job on CPython runs the solver in the job process, which checks
 the answer against its list after the solve, so it keeps both copies.
 
 CPython frees a released clause at once. PyPy frees it only at a major

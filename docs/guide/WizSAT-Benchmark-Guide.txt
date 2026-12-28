@@ -463,6 +463,13 @@ Probing [simplify_probing]
   Default true
   Visible when simplify is True.
 
+Elimination [simplify_elimination]
+  Removes variables by combining their clauses, when that does not make the
+  formula larger. Can halve the number of variables, but the clauses that stay
+  get longer, which can slow down WalkSAT and ProbSAT.
+  Default true
+  Visible when simplify is True.
+
 CDCL [cdcl] | complete search
 Branching heuristic [branching]
   How CDCL chooses the next decision variable.
@@ -517,8 +524,8 @@ Random seed [random_seed]
 
 
 DPLL [dpll] | complete search
-  DPLL has no option of its own besides Simplify first and Probing. Time limits, rules and other job
-  settings still apply.
+  DPLL has no option of its own besides Simplify first, Probing and Elimination.
+  Time limits, rules and other job settings still apply.
 
 WalkSAT [walksat] | local search
 Max tries [max_tries]

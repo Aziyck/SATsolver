@@ -143,8 +143,11 @@ apart, next to the number of variables and clauses that were left. Sometimes
 simplifying alone decides the formula. The solver then does not start, and the
 log says so.
 
-When **Simplify first** is on, a second switch shows: **Probing**, on by
-default. It sets each value for a moment. When a value leads to a
+When **Simplify first** is on, two more switches show, both on by default. Each
+adds a step that runs after the first one: first **Probing**, then
+**Elimination**.
+
+**Probing** sets each value for a moment. When a value leads to a
 contradiction, the opposite value must be true. So it finds more forced values,
 but takes longer on big formulas.
 
@@ -160,8 +163,42 @@ but takes longer on big formulas.
   values, and variables that occur with one sign only) runs once more. Fewer
   clauses can leave more such variables. Probing itself does not run again.
 
+**Elimination** removes a variable by combining its clauses. For example, `a`
+is in two clauses, `(a or b)` and `(not a or c)`. When `a` is false, `b` must be
+true, and when `a` is true, `c` must be true. So `(b or c)` can replace both
+clauses, and `a` is gone.
+
+- **What it tries:** every variable that is still in the formula, by variable
+  number. It combines each clause that has the variable with each clause that has
+  its opposite, and leaves out a combination that is always true. The variable
+  goes only when there are at most as many combinations as clauses that they
+  replace. So the number of clauses never grows.
+- **What else it removes:** a clause that contains a smaller one, such as
+  `(a or b or c)` next to `(a or b)`, and a clause that is there twice.
+- **When it tries again:** a variable that stayed can go later, when its other
+  clauses are gone. So Elimination goes round again until nothing changes.
+- **When it stops early:** after 10 million steps, like Probing. That is 1 to 2
+  seconds on CPython, and before it, Elimination lists the whole formula once. For
+  example, 60-Queens (352,880 clauses) stays below the limit and takes about 2
+  seconds. 100-Queens (1,646,800 clauses) meets it after about 4 seconds, with 10
+  of its 10,000 variables removed.
+- **What it costs:** a combination can be longer than the clauses that it
+  replaces. In 60-Queens, 60 variables go, but the formula has 1,109,200 literals
+  after it and 709,240 before. Long clauses can slow down WalkSAT and ProbSAT,
+  and also DPLL, because fewer values are forced. For example, DPLL proves in 0.08
+  seconds that a graph of 100 nodes has no 3-coloring. With Elimination on, it did
+  not finish in 45 seconds. Turn the switch off when a solver gets slower.
+- **What comes after it:** the first step runs once more, as after Probing.
+- **How the answer gets the variable back:** the run keeps the clauses that need
+  it. When the solver has an answer, each removed variable gets the value that
+  makes its own clauses true.
+
+It helps most when each variable is in few clauses. For example, a
+3-coloring of 250 nodes with average degree 4.6 goes from 750 to 361 variables and
+from 2,725 to 1,692 clauses in 0.04 seconds.
+
 When something is left to solve, the log says how many variables and clauses
-each step removed. It calls the first step *basic* and adds its two runs
+each step removed. It calls the first step *basic* and adds all its runs
 together.
 
 Each solver has its own default for **Simplify first**. The card shows the

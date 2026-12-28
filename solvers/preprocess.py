@@ -1,12 +1,13 @@
 """
 Make a formula smaller before the search, and turn a model of the smaller one back.
 
-simplify() keeps a formula SAT exactly when the original is SAT. It has two steps:
+simplify() keeps a formula SAT exactly when the original is SAT. It has three steps:
 
 - Basic applies forced values and pure literals until nothing changes.
 - Probing sets a literal for a try and propagates. A conflict proves the opposite value.
+- Elimination replaces the clauses of a variable by their combinations.
 
-The design, with the step still to come, is docs/plans/preprocessor.md.
+The design is docs/plans/preprocessor.md.
 
 The same formula has to give the same result on CPython and PyPy, so an order
 goes by variable number or by position. The sets here answer `in` and are
@@ -17,6 +18,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from itertools import groupby
+from operator import neg
 import time
 
 from sat_core.runtime import CancellationError, stop_requested
@@ -29,6 +32,9 @@ BASIC_WORK_LIMIT = 10_000_000
 # Probing makes no more values true after this much work, also inside a try. Making one value true
 # reads each clause at most once. Listing the formula comes before and is not limited, as in Basic.
 PROBING_WORK_LIMIT = 10_000_000
+# Elimination starts nothing new after this much work. The combinations of a variable count before
+# they are made, so one variable cannot go past it either.
+ELIMINATION_WORK_LIMIT = 10_000_000
 
 
 class _Work:
@@ -68,8 +74,9 @@ class Simplified:
     status: str | None
     # The variables of the original, sorted.
     variables: list[int]
-    # The literals that got the value true, in the order of their removal.
-    removed: list[int] = field(default_factory=list)
+    # In the order of their removal: a literal that got the value true, or a clause of an eliminated
+    # variable. Such a clause has the literal of that variable first, which is true when no other one is.
+    removed: list[int | list[int]] = field(default_factory=list)
     # Per step that is on: how many variables and clauses it removed (0 when it ended in a conflict), and its seconds.
     steps: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -78,8 +85,11 @@ class Simplified:
 
         # A variable that is in no clause that is left and got no value can take any: True, as in DPLL.
         restored = {var: model.get(var, True) for var in self.variables}
-        for lit in reversed(self.removed):
-            restored[abs(lit)] = lit > 0
+        for entry in reversed(self.removed):
+            if isinstance(entry, int):
+                restored[abs(entry)] = entry > 0
+            elif not any(restored[abs(lit)] == (lit > 0) for lit in entry):
+                restored[abs(entry[0])] = entry[0] > 0
         return restored
 
 
@@ -87,8 +97,7 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
     """
     Simplify a formula; the input stays as it is, and variables keep their numbers.
 
-    `elimination` does nothing yet. Raises CancellationError once cancel_token
-    asks to stop.
+    Raises CancellationError once cancel_token asks to stop.
     """
     started = time.perf_counter()
     work = _Work(cancel_token)
@@ -97,29 +106,35 @@ def simplify(clauses, *, probing: bool, elimination: bool, cancel_token=None) ->
     left, variables, has_empty_clause = normalise_formula(work.read(clauses))
     if has_empty_clause:
         left = None
-    removed: list[int] = []
-    order = [("basic", _basic)]
-    if probing:
-        order += [("probing", _probing), ("basic", _basic)]
-    steps = {name: {"variables": 0, "clauses": 0, "seconds": 0.0} for name, _ in order}
+    removed: list[int | list[int]] = []
+    steps: dict[str, dict[str, float]] = {}
     size = (len(variables), len(clauses))
-    for number, (name, run_step) in enumerate(order):
-        values_before = len(removed)
-        if left is not None:
-            left = run_step(left, variables, removed, work)
-        # The first step counts what cleaning removed too; after that, no value means no change.
-        if left is not None and (number == 0 or len(removed) > values_before):
+
+    def run(name, step):
+        """Run a step and count what it removed. True when it changed the formula and something is left to solve."""
+        nonlocal left, size, started
+        counts = steps.setdefault(name, {"variables": 0, "clauses": 0, "seconds": 0.0})
+        before = left if len(steps) > 1 else None  # the first step counts what cleaning removed too
+        if left:
+            left = step(left, variables, removed, work)
+        changed = left is not before
+        if left is not None and changed:
             variables_left: set[int] = set()
             for clause in work.read(left):
                 variables_left.update(map(abs, clause))
-            steps[name]["variables"] += size[0] - len(variables_left)
-            steps[name]["clauses"] += size[1] - len(left)
+            counts["variables"] += size[0] - len(variables_left)
+            counts["clauses"] += size[1] - len(left)
             size = (len(variables_left), len(left))
         now = time.perf_counter()
-        steps[name]["seconds"] += now - started
+        counts["seconds"] += now - started
         started = now
-        if not left or (number and len(removed) == values_before):
-            break  # decided, or Probing found nothing: Basic would only go on if it had met its limit
+        return changed and bool(left)
+
+    run("basic", _basic)
+    for on, name, step in ((probing, "probing", _probing), (elimination, "elimination", _elimination)):
+        # Without a change, Basic would only go on if it had met its limit.
+        if on and run(name, step):
+            run("basic", _basic)
     if left is None:
         return Simplified([[]], "UNSAT", variables, [], steps)
     return Simplified(left, None if left else "SAT", variables, removed, steps)
@@ -298,3 +313,120 @@ def _probing(formula, variables, removed, work):
         return formula
     removed.extend(found)
     return _apply(true, formula, work)
+
+
+def _elimination(formula, variables, removed, work):
+    """
+    Replace the clauses of a variable by their combinations, by variable number, when that does not
+    make more clauses. Before each round, drop every clause that contains a smaller one, or the same
+    one again. Go round until nothing changes, or the work limit is met.
+
+    Return the clauses that are left, or None when a combination is empty, which is a conflict.
+    For each variable, `removed` gets the clauses that restore() needs to find its value.
+    """
+    removed_before = len(removed)
+    clauses = list(formula)  # None for a clause that is gone; the combinations go to the end
+    occurs = defaultdict(list)  # literal -> indices of its clauses, also of some that are gone
+    for index, clause in enumerate(work.read(formula)):
+        for lit in clause:
+            occurs[lit].append(index)
+    todo = [var for var in until_stopped(variables, work.cancel_token) if var in occurs or -var in occurs]
+    waiting = set(todo)
+    limit = work.done + ELIMINATION_WORK_LIMIT
+
+    def drop(index):
+        for lit in clauses[index]:
+            if abs(lit) not in waiting:  # it has fewer clauses now, so try it again
+                waiting.add(abs(lit))
+                todo.append(abs(lit))
+        clauses[index] = None
+
+    def drop_larger_clauses():
+        shorter = defaultdict(list)  # literal -> shorter clauses, each under its rarest literal only
+        work.add(len(clauses))
+        indices = [index for index, clause in enumerate(until_stopped(clauses, work.cancel_token)) if clause]
+        indices.sort(key=lambda index: len(clauses[index]))
+
+        def contains_a_shorter_one(clause):
+            literals = set(clause)
+            for lit in clause:
+                for other in shorter.get(lit, ()):
+                    work.add(1 + len(other))
+                    if literals.issuperset(other):
+                        return True
+                    if work.done > limit:
+                        return False
+            return False
+
+        for _, same_length in groupby(indices, key=lambda index: len(clauses[index])):
+            seen = set()
+            kept = []
+            for index in same_length:
+                clause = clauses[index]
+                work.add(1 + len(clause))
+                if work.done > limit:
+                    return
+                literals = tuple(sorted(clause))
+                if literals in seen or contains_a_shorter_one(clause):
+                    drop(index)
+                else:
+                    seen.add(literals)
+                    kept.append(clause)
+            for clause in kept:
+                shorter[min(clause, key=lambda lit: len(occurs[lit]))].append(clause)
+
+    def eliminate(var):
+        """False for a conflict."""
+        for lit in (var, -var):
+            work.add(len(occurs[lit]))
+            occurs[lit] = [index for index in occurs[lit] if clauses[index]]
+        lit = var if len(occurs[var]) <= len(occurs[-var]) else -var
+        few, many = occurs[lit], occurs[-lit]
+        rests = []  # the clauses of `few`, without lit
+        pairs = []
+        size = 0
+        for index in few:
+            work.add(1 + len(clauses[index]))
+            rest = [other for other in clauses[index] if other != lit]
+            rests.append(rest)
+            opposite = set(map(neg, rest))
+            opposite.add(lit)
+            for other_index in many:
+                clause = clauses[other_index]
+                work.add(1 + len(clause))
+                if opposite.isdisjoint(clause):  # else the combination is always true
+                    pairs.append((rest, opposite, clause))
+                    size += len(rest) + len(clause)
+                if len(pairs) > len(few) + len(many) or work.done + size > limit:
+                    return True
+        for rest, opposite, clause in pairs:
+            work.add(len(rest) + len(clause))
+            combination = rest + [other for other in clause if -other not in opposite]
+            if not combination:
+                return False
+            for other in combination:
+                occurs[other].append(len(clauses))
+            clauses.append(combination)
+        removed.extend([lit, *rest] for rest in rests)
+        if many:
+            removed.append(-lit)
+        for index in (*few, *many):
+            drop(index)
+        return True
+
+    while work.done <= limit:
+        drop_larger_clauses()
+        if not todo:
+            break
+        todo.sort()
+        this_round, todo[:] = todo[:], []
+        for var in this_round:
+            if work.done > limit:
+                break
+            waiting.discard(var)
+            if not eliminate(var):
+                return None
+
+    left = [clause for clause in until_stopped(clauses, work.cancel_token) if clause]
+    # Dropping a clause makes the list shorter, and all else adds to `removed`.
+    return formula if len(left) == len(formula) and len(removed) == removed_before else left

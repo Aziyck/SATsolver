@@ -279,6 +279,7 @@
   "options": {
    "simplify": false,
    "simplify_probing": true,
+   "simplify_elimination": true,
    "branching": "vsids",
    "phase": "positive",
    "restarts": true,

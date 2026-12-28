@@ -431,7 +431,7 @@ register_solver(
 no longer reads `clauses`; only CDCL uses it, and a runner that does not may
 ignore it, as `_run_my_solver` does.
 
-Do not declare the switches **Simplify first** and **Probing**: `register_solver`
+Do not declare the switches **Simplify first**, **Probing** and **Elimination**: `register_solver`
 puts them before the fields of every solver. Simplify first is off, unless the
 `SolverSpec` has `simplify=True`. When it is on, `run_solver()` gives the runner the simplified
 formula and turns the runner's model back into one of the original. The solver

@@ -122,7 +122,8 @@ first clause. On 25-Queens the scan was about a quarter of the run time
 before this change (OPT-9, [Solver performance](../guide/performance.md#where-dpll-and-walksat-spend-their-time)).
 
 The value tried first is always `True`, then `False`. In the app, DPLL has
-no option of its own; like every solver, it has **Simplify first** and **Probing**.
+no option of its own; like every solver, it has the switches of
+[Simplify the formula](../guide/user-guide.md#simplify-the-formula).
 
 ### Cancel and timeouts
 

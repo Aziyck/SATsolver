@@ -143,9 +143,18 @@ apart, next to the number of variables and clauses that were left. Sometimes
 simplifying alone decides the formula. The solver then does not start, and the
 log says so.
 
-When **Simplify first** is on, two more switches show, both on by default. Each
-adds a step that runs after the first one: first **Probing**, then
-**Elimination**.
+When **Simplify first** is on, two more switches show, both on by default:
+**Probing** and **Elimination**. Each adds a step after the first one, which the
+log calls *basic*. With both on, the order is:
+
+1. Basic.
+2. Probing.
+3. Basic again, only when Probing found a value.
+4. Elimination.
+5. Basic again, only when Elimination changed the formula.
+
+The steps run in this order once. When a step decides the formula, the others do
+not run. A switch that is off leaves out its step and the Basic after it.
 
 **Probing** sets each value for a moment. When a value leads to a
 contradiction, the opposite value must be true. So it finds more forced values,
@@ -193,7 +202,9 @@ clauses, and `a` is gone.
   solver gets slower. ProbSAT also chooses its weight function by the longest
   clause, so with Elimination on, a **cb** that you set can get
   [another meaning](../algorithms/walksat.md#probsat).
-- **What comes after it:** the first step runs once more, as after Probing.
+- **What comes after it:** the first step runs once more, as after Probing. It
+  usually finds nothing, because Elimination also applies forced values. When
+  Elimination stops at its limit, a forced value can be left for it.
 - **How the answer gets the variable back:** the run keeps the clauses that need
   it. When the solver has an answer, each removed variable gets the value that
   makes its own clauses true.

@@ -77,6 +77,10 @@ def three_literal_formula(rng):
     ], variables
 
 
+# The extra steps of simplify(): neither, each alone, and both.
+SETTINGS = [{"probing": probing, "elimination": elimination} for elimination in (False, True) for probing in (False, True)]
+
+
 class SolverAgreementTests(unittest.TestCase):
     def test_complete_solvers_agree_with_brute_force(self):
         rng = random.Random(2024)
@@ -127,21 +131,24 @@ class SolverAgreementTests(unittest.TestCase):
                         self.assertEqual(stats["status"], "UNKNOWN")
 
     def test_a_simplified_formula_has_the_answer_of_its_original(self):
-        for probing in (False, True):
-            with self.subTest(probing=probing):
-                self.check_simplified_formulas(probing)
+        for setting in SETTINGS:
+            with self.subTest(**setting):
+                self.check_simplified_formulas(setting)
 
-    def check_simplified_formulas(self, probing):
+    def check_simplified_formulas(self, setting):
         rng = random.Random(900)
         decided = {"SAT": 0, "UNSAT": 0, None: 0}
+        eliminated = 0  # formulas where Elimination removed a variable and left something to solve
         shapes = [binary_heavy_formula, random_formula] * 300 + [three_literal_formula] * 300
         for case, shape in enumerate(shapes):
             clauses, variables = shape(rng)
             if case % 100 == 0:
                 clauses.append([])
             with self.subTest(case=case):
-                simplified = simplify(clauses, probing=probing, elimination=False)
+                simplified = simplify(clauses, **setting)
                 decided[simplified.status] += 1
+                if setting["elimination"] and simplified.status is None:
+                    eliminated += simplified.steps["elimination"]["variables"] > 0
                 expected = brute_force_sat(clauses, variables)
                 self.assertEqual(brute_force_sat(simplified.clauses, variables), expected, clauses)
                 if simplified.status is not None:
@@ -157,6 +164,7 @@ class SolverAgreementTests(unittest.TestCase):
                     self.assertTrue(check_assignment(clauses, model), clauses)
                     self.assertEqual(set(model), {abs(lit) for clause in clauses for lit in clause})
         self.assertGreater(min(decided.values()), 30, decided)
+        self.assertEqual(eliminated > 20, setting["elimination"], eliminated)
 
     # In this interpreter: with the setting, each of the runs would start a child process.
     @mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": ""})
@@ -174,18 +182,17 @@ class SolverAgreementTests(unittest.TestCase):
         formulas += [(random_formula if case % 2 else binary_heavy_formula)(rng) for case in range(800)]
         formulas += [three_literal_formula(rng) for _ in range(300)]
         budgets = {"walksat": {"max_tries": 5, "max_flips": 1000}, "probsat": {"max_tries": 5, "max_flips": 1000}}
-        started = dict.fromkeys(itertools.product((False, True), ("SAT", "UNSAT")), 0)
+        started = dict.fromkeys(itertools.product(range(len(SETTINGS)), ("SAT", "UNSAT")), 0)
         for case, (clauses, variables) in enumerate(formulas):
             expected = "SAT" if brute_force_sat(clauses, variables) else "UNSAT"
-            decided_with = {on: simplify(clauses, probing=on, elimination=False).status is not None for on in (False, True)}
-            for on, decided in decided_with.items():
-                started[on, expected] += not decided
-            for probing, spec in itertools.product((False, True), all_solvers()):
-                decided = decided_with[probing]
-                options = {"simplify": True, "simplify_probing": probing, **budgets.get(spec.key, {})}
+            decided_with = [simplify(clauses, **setting).status is not None for setting in SETTINGS]
+            for number, decided in enumerate(decided_with):
+                started[number, expected] += not decided
+            for (setting, decided), spec in itertools.product(zip(SETTINGS, decided_with), all_solvers()):
+                options = {"simplify": True, **{f"simplify_{step}": on for step, on in setting.items()}, **budgets.get(spec.key, {})}
                 if spec.key in budgets:
                     options["random_seed"] = case
-                with self.subTest(case=case, probing=probing, solver=spec.key):
+                with self.subTest(case=case, solver=spec.key, **setting):
                     result = run_solver(clauses, spec.key, options)
                     # Local search proves UNSAT only when simplifying decided it.
                     gives_up = expected == "UNSAT" and not decided and not spec.complete
@@ -197,25 +204,30 @@ class SolverAgreementTests(unittest.TestCase):
 
     def test_simplifying_gives_the_same_formula_on_every_python(self):
         # One digest per setting, for CPython and PyPy. It changes only when a change of a step changes its result.
-        digests = {
-            False: "cee3e2b8dc4dfe3bfec994f8e761c6fc1989a52dcf2f1f54e262db237536f96f",
-            True: "b45c36f5e6006847460cbced2ed0a146b9d0d986173a1215e6821d6725c8b532",
-        }
-        for probing, expected in digests.items():
-            with self.subTest(probing=probing):
-                self.assertEqual(self.digest_of_simplified_formulas(probing), expected)
+        digests = [
+            "cee3e2b8dc4dfe3bfec994f8e761c6fc1989a52dcf2f1f54e262db237536f96f",
+            "b45c36f5e6006847460cbced2ed0a146b9d0d986173a1215e6821d6725c8b532",
+            "f35940261115228a3f95efc0c7bddf27dd193cf89e01873b391e085d660e87a4",
+            "15651ce77cb668c6da65e7161b311cd22e42ed239d4e3547ff3859be8bf59ce3",
+        ]
+        for setting, expected in zip(SETTINGS, digests, strict=True):
+            with self.subTest(**setting):
+                self.assertEqual(self.digest_of_simplified_formulas(setting), expected)
 
-    def digest_of_simplified_formulas(self, probing):
+    def digest_of_simplified_formulas(self, setting):
         rng = random.Random(17)
         digest = hashlib.sha256()
         undecided = 0
+        # Elimination decides nearly all formulas of the first shape.
+        clause_count, lengths = (150, (3, 3, 4, 4)) if setting["elimination"] else (90, (2, 3, 3, 4))
         for _ in range(200):
             clauses = [
-                [rng.choice((-1, 1)) * 10203 * rng.randint(1, 40) for _ in range(rng.choice((2, 3, 3, 4)) if index > 3 else 1)]
-                for index in range(90)
+                [rng.choice((-1, 1)) * 10203 * rng.randint(1, 40) for _ in range(rng.choice(lengths) if index > 3 else 1)]
+                for index in range(clause_count)
             ]
-            simplified = simplify(clauses, probing=probing, elimination=False)
-            undecided += simplified.status is None and bool(simplified.removed)
+            simplified = simplify(clauses, **setting)
+            changed = simplified.steps["elimination"]["variables"] if setting["elimination"] else simplified.removed
+            undecided += simplified.status is None and bool(changed)
             digest.update(repr((simplified.clauses, simplified.status, simplified.removed)).encode())
         self.assertGreater(undecided, 80)
         return digest.hexdigest()

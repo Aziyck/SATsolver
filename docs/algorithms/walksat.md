@@ -117,6 +117,12 @@ because it punishes breaks harder. A lower cb is more random. Leave it blank
 to use the defaults above. The stats report the `cb` actually used and the
 `weight_function`.
 
+ProbSAT looks at the formula that it gets. With **Simplify first** and
+**Elimination** on, that formula can have clauses that are longer than those of the
+original. Then a 3-SAT formula gets the second function, `cb ^ -b`, and a `cb` that
+you set becomes its base. Below 1 it would prefer the flips that break most
+clauses. So check the `weight_function` in the stats when you set `cb` there.
+
 ### WalkSAT or ProbSAT?
 
 On random 3-SAT the two are close; ProbSAT tends to win on very large random

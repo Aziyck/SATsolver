@@ -90,9 +90,10 @@ example).
 A `ProblemSpec` has `key`, `title`, `summary`, `description`, `category`,
 `image`, `result_view` (`sudoku`, `queens`, `graph` or `assignment`),
 `graph_based` and `fields`. A `SolverSpec` has `key`, `title`, `complete`,
-`summary`, `description` and `fields`. The first two fields of every solver are
-`simplify` (Simplify first, `false` by default) and `simplify_probing` (Probing, `true`
-by default, used only when `simplify` is `true`). A `StatSpec` declares one
+`summary`, `description` and `fields`. The first three fields of every
+solver are `simplify` (Simplify first, `false` by default), `simplify_probing`
+(Probing) and `simplify_elimination` (Elimination). The last two are `true` by
+default, and are used only when `simplify` is `true`. A `StatSpec` declares one
 statistic of a run: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the

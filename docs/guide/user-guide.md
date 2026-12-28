@@ -143,8 +143,20 @@ apart, next to the number of variables and clauses that were left. Sometimes
 simplifying alone decides the formula. The solver then does not start, and the
 log says so.
 
-When **Simplify first** is on, a second switch shows: **Probing**, on by
-default. It sets each value for a moment. When a value leads to a
+When **Simplify first** is on, two more switches show, both on by default:
+**Probing** and **Elimination**. Each adds a step after the first one, which the
+log calls *basic*. With both on, the order is:
+
+1. Basic.
+2. Probing.
+3. Basic again, only when Probing found a value.
+4. Elimination.
+5. Basic again, only when Elimination changed the formula.
+
+The steps run in this order once. When a step decides the formula, the others do
+not run. A switch that is off leaves out its step and the Basic after it.
+
+**Probing** sets each value for a moment. When a value leads to a
 contradiction, the opposite value must be true. So it finds more forced values,
 but takes longer on big formulas.
 
@@ -160,8 +172,49 @@ but takes longer on big formulas.
   values, and variables that occur with one sign only) runs once more. Fewer
   clauses can leave more such variables. Probing itself does not run again.
 
+**Elimination** removes a variable by combining its clauses. For example, `a`
+is in two clauses, `(a or b)` and `(not a or c)`. When `a` is false, `b` must be
+true, and when `a` is true, `c` must be true. So `(b or c)` can replace both
+clauses, and `a` is gone.
+
+- **What it tries:** every variable that is still in the formula, by variable
+  number. It combines each clause that has the variable with each clause that has
+  its opposite, and leaves out a combination that is always true. The variable
+  goes only when there are at most as many combinations as clauses that they
+  replace. So the number of clauses never grows.
+- **What else it removes:** a clause that contains a smaller one, such as
+  `(a or b or c)` next to `(a or b)`, and a clause that is there twice.
+- **When it tries again:** a variable that stayed can go later, when its other
+  clauses are gone. So Elimination goes round again until nothing changes.
+- **When it stops early:** after 10 million steps, like Probing. Before it counts,
+  it lists the whole formula once, which takes longer on a big formula. For
+  example, 60-Queens (352,880 clauses) stops after about 2 seconds, when all 60
+  variables that can go are gone. 100-Queens (1,646,800 clauses) stops after about
+  2.5 seconds, with 29 of 100 gone. On two random formulas with 0.7 and 1 million
+  clauses, Elimination took 5 seconds and removed nothing. A variable is always
+  replaced completely or not at all, so the formula stays correct at the limit.
+- **What it costs:** a combination can be longer than the clauses that it
+  replaces. In 60-Queens, 60 variables go, but the formula has 1,109,200 literals
+  after it and 709,240 before. Long clauses can slow down WalkSAT and ProbSAT,
+  and also DPLL, probably because fewer values are forced. For example, DPLL
+  proves in 0.08 seconds that a graph of 100 nodes has no 3-coloring. With
+  Elimination on, it did not finish in 45 seconds. Turn the switch off when a
+  solver gets slower. ProbSAT also chooses its weight function by the longest
+  clause, so with Elimination on, a **cb** that you set can get
+  [another meaning](../algorithms/walksat.md#probsat).
+- **What comes after it:** the first step runs once more, as after Probing. It
+  usually finds nothing, because Elimination also applies forced values. When
+  Elimination stops at its limit, a forced value can be left for it.
+- **How the answer gets the variable back:** the run keeps the clauses that need
+  it. When the solver has an answer, each removed variable gets the value that
+  makes its own clauses true.
+
+It helps most when each variable is in few clauses. For example, a
+3-coloring of 250 nodes with average degree 4.6 goes from 750 to 361 variables and
+from 2,725 to 1,692 clauses in 0.04 seconds.
+
 When something is left to solve, the log says how many variables and clauses
-each step removed. It calls the first step *basic* and adds its two runs
+each step removed. It calls the first step *basic* and adds all its runs
 together.
 
 Each solver has its own default for **Simplify first**. The card shows the

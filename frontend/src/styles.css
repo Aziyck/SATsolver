@@ -238,6 +238,7 @@ body {
   gap: 4px;
 }
 .wz-help-icon {
+  position: relative; /* above the invisible input of a Switch, which else takes the hover */
   display: inline-flex;
   color: var(--wz-muted);
   cursor: help;

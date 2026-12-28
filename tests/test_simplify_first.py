@@ -6,6 +6,7 @@ the statistics, the time, the log, a stop, and the solver child.
 """
 
 import dataclasses
+import itertools
 import os
 import sys
 import time
@@ -15,9 +16,13 @@ from unittest import mock
 from sat_core import jobs, solver_registry
 from sat_core.runtime import EVENT_LOG, EVENT_RESULT, RunToken
 from sat_core.solver_registry import SolverSpec, all_solvers, get_solver, register_solver, run_solver
+from sat_core.verify import check_assignment
 from solvers.preprocess import Simplified, simplify
+from test_preprocess import core
 
-ON = {"simplify": True}
+# Without Elimination, which decides the small formulas below; ALL_ON has it.
+ON = {"simplify": True, "simplify_elimination": False}
+ALL_ON = {"simplify": True}
 STATS = {"simplified_variables", "simplified_clauses", "simplify_seconds"}
 # 4 is forced; 1 to 3 stay, with 6 of the 8 clauses, until Probing decides it. The variable 5 occurs in a tautology only.
 UNDECIDED = [[4], [-4, 1, 2], [-1, -2], [1, 3], [-1, -3], [2, 3], [-2, -3, 1], [5, -5]]
@@ -57,24 +62,30 @@ class SwitchTests(unittest.TestCase):
                 self.assertEqual((field.name, field.label, field.kind, field.group), ("simplify", "Simplify first", "bool", "simplify"))
                 self.assertIs(field.default, False)
                 self.assertIn("Its time counts in the run.", field.help)
-                # Elimination comes with its step (PRE-4).
-                self.assertEqual([other.name for other in spec.fields if other.group == "simplify"], ["simplify", "simplify_probing"])
+                self.assertEqual(
+                    [other.name for other in spec.fields if other.group == "simplify"],
+                    ["simplify", "simplify_probing", "simplify_elimination"],
+                )
 
-    def test_every_solver_has_the_switch_probing_when_it_simplifies(self):
+    def test_every_solver_has_a_switch_for_each_step_when_it_simplifies(self):
+        steps = [
+            ("simplify_probing", "Probing", "the opposite must be true"),
+            ("simplify_elimination", "Elimination", "Removes variables by combining their clauses"),
+        ]
         for spec in all_solvers():
-            with self.subTest(solver=spec.key):
-                field = spec.fields[1]
-                self.assertEqual((field.name, field.label, field.kind, field.group), ("simplify_probing", "Probing", "bool", "simplify"))
-                self.assertIs(field.default, True)
-                self.assertIn("the opposite must be true", field.help)
-                self.assertEqual([field.visible({"simplify": on}) for on in (False, True)], [False, True])
+            for field, (name, label, explanation) in zip(spec.fields[1:3], steps, strict=True):
+                with self.subTest(solver=spec.key, name=name):
+                    self.assertEqual((field.name, field.label, field.kind, field.group), (name, label, "bool", "simplify"))
+                    self.assertIs(field.default, True)
+                    self.assertIn(explanation, field.help)
+                    self.assertEqual([field.visible({"simplify": on}) for on in (False, True)], [False, True])
 
     def test_a_new_solver_gets_the_switch_and_can_have_its_own_default(self):
         with mock.patch.dict(solver_registry._SOLVERS):
             for key, extra in (("plain", {}), ("eager", {"simplify": True})):
                 register_solver(SolverSpec(key, key, True, "", "", (), lambda *args, **kwargs: (None, {}), **extra))
-            self.assertEqual(get_solver("plain").default_options(), {"simplify": False, "simplify_probing": True})
-            self.assertEqual(get_solver("eager").default_options(), {"simplify": True, "simplify_probing": True})
+            self.assertEqual(get_solver("plain").default_options(), {"simplify": False, "simplify_probing": True, "simplify_elimination": True})
+            self.assertEqual(get_solver("eager").default_options(), {"simplify": True, "simplify_probing": True, "simplify_elimination": True})
             self.assertEqual(get_solver("cdcl").default_options()["simplify"], False)
 
 
@@ -109,6 +120,26 @@ class RunTests(InThisProcess):
                 line = next(message for message in messages if "simplified" in message)
                 self.assertIn("3 variables and 4 clauses are left", line)
                 self.assertIn("basic removed 2 variables and 2 clauses", line)
+
+    def test_each_switch_runs_its_own_step(self):
+        for probing, elimination in itertools.product((False, True), repeat=2):
+            options = {"simplify": True, "simplify_probing": probing, "simplify_elimination": elimination}
+            with self.subTest(options=options), mock.patch.object(solver_registry, "simplify", wraps=simplify) as spy:
+                run(LEFT_SAT, options=options)
+                self.assertEqual((spy.call_args.kwargs["probing"], spy.call_args.kwargs["elimination"]), (probing, elimination))
+
+    def test_elimination_makes_the_formula_smaller_and_its_model_is_turned_back(self):
+        # 1 and 2 go, and (5 or 12) comes; the rest stays.
+        clauses = [[1, 5], [-1, 2], [-2, 12], *core(5), *core(12)]
+        for spec in all_solvers():
+            with self.subTest(solver=spec.key):
+                result, messages = run(clauses, spec.key, ALL_ON)
+                self.assertEqual(result.status, "SAT")
+                self.assertTrue(check_assignment(clauses, result.solution))
+                self.assertEqual(set(result.solution), {1, 2, *range(5, 19)})
+                self.assertEqual((result.stats["simplified_variables"], result.stats["simplified_clauses"]), (14, 57))
+                line = next(message for message in messages if "simplified" in message)
+                self.assertIn("elimination removed 2 variables and 2 clauses", line)
 
     def test_a_formula_that_simplifying_decides_never_reaches_the_solver(self):
         for spec in all_solvers():
@@ -167,7 +198,7 @@ class RunTests(InThisProcess):
             for on in (True, False):
                 runner = mock.Mock(return_value=(None, {}))
                 with self.subTest(solver=spec.key, on=on), with_runner(spec.key, runner):
-                    run(LEFT_SAT, spec.key, {"simplify": on})
+                    run(LEFT_SAT, spec.key, {**ON, "simplify": on})
                     self.assertEqual(set(runner.call_args.args[1]), {field.name for field in spec.fields if field.group != "simplify"})
 
     def test_simplifying_uses_up_the_time_limit_of_the_solver(self):

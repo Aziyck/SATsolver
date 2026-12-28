@@ -175,6 +175,7 @@ export const jobDetail = {
     "options": {
       "simplify": false,
       "simplify_probing": true,
+      "simplify_elimination": true,
       "branching": "vsids",
       "phase": "positive",
       "restarts": true,
@@ -430,6 +431,7 @@ export const jobDetail = {
     "options": {
       "simplify": false,
       "simplify_probing": true,
+      "simplify_elimination": true,
       "branching": "vsids",
       "phase": "positive",
       "restarts": true,
@@ -637,6 +639,7 @@ export const benchmarkJobDetail = {
         "options": {
           "simplify": false,
           "simplify_probing": true,
+          "simplify_elimination": true,
           "branching": "vsids",
           "phase": "positive",
           "restarts": true,
@@ -836,6 +839,7 @@ export const manifestImport = {
             "options": {
               "simplify": false,
               "simplify_probing": true,
+              "simplify_elimination": true,
               "max_tries": 10,
               "max_flips": 100000,
               "cb": null,

@@ -21,7 +21,7 @@ from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
 from sat_web.data_lock import holding
 from scripts import compare_solvers
 from scripts.compare_solvers import ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, pilot_report, pilot_runs, shuffled
-from scripts.comparison_set import MAIN_SET, OTHER_SIZES, SMALL_SET, Encoded, Entry, Satlib
+from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
 FIRST = [[1, -2], [2, 3], [-1, -3]]
@@ -56,6 +56,9 @@ class ComparisonSetTests(unittest.TestCase):
     def test_every_entry_has_a_known_status_and_its_own_name_and_formula(self):
         others = {name: entries for sizes in OTHER_SIZES.values() for name, entries in sizes.items()}
         entries = {entry.name: entry for family in (*MAIN_SET.values(), *SMALL_SET.values(), *others.values()) for entry in family}
+        # A result file tells formulas apart by their name, so two sets may share a formula but not a name.
+        formulas = {(entry.name, entry.cnf_sha256) for family in (*MAIN_SET.values(), *SMALL_SET.values(), *others.values()) for entry in family}
+        self.assertEqual(len(formulas), len(entries))
         for families in (MAIN_SET, SMALL_SET):
             listed = [entry for family in families.values() for entry in family]
             self.assertEqual(len({entry.name for entry in listed}), len(listed))
@@ -64,8 +67,24 @@ class ComparisonSetTests(unittest.TestCase):
             self.assertIn(entry.status, (STATUS_SAT, STATUS_UNSAT), entry.name)
             self.assertRegex(entry.cnf_sha256, re.compile(r"\A[0-9a-f]{64}\Z"), entry.name)
 
-    def test_the_main_set_has_eight_families(self):
-        self.assertEqual(len(MAIN_SET), 8)
+    def test_the_list_holds_the_choice_of_the_owner(self):
+        self.assertEqual(
+            {family: len(entries) for family, entries in MAIN_SET.items()},
+            {
+                "Random 3-SAT, 200 variables": 50,
+                "Random 3-SAT, 150 variables": 50,
+                "Flat graph colouring": 50,
+                "Logistics planning": 4,
+                "Sudoku 25x25, 40% givens": 10,
+                "3-colouring, 250 nodes, degree 4.6": 50,
+                "Clique of 6, 40 nodes, degree 12": 50,
+                "Hamiltonian path, 25 nodes, degree 4.5": 50,
+            },
+        )
+        self.assertEqual({len(entries) for entries in SMALL_SET.values()}, {10})
+        self.assertIn("Sudoku 16x16, 50% givens", SMALL_SET)
+        self.assertIn("Hamiltonian path, 14 nodes, degree 3", SMALL_SET)
+        self.assertEqual((LIMIT_SECONDS, SHUFFLES), (120, {"Logistics planning": 12}))
 
     def test_our_encoders_still_build_the_listed_formulas_without_any_satlib_file(self):
         # One entry of each family, because a 25x25 Sudoku takes a second: load_formula checks the others when they are used.
@@ -256,6 +275,10 @@ class RunnerTests(unittest.TestCase):
         header, *rows = self.lines()
         self.assertEqual(header["limit_seconds"], 20)
         self.assertEqual(header["reference_solvers"], {})
+        # The options of a row hold only what it changes, so the header names the setting of each other option.
+        self.assertEqual(sorted(header["solver_defaults"]), ["cdcl", "dpll", "probsat", "walksat"])
+        self.assertEqual(header["solver_defaults"]["walksat"], {"max_tries": 10, "max_flips": 100_000, "noise": 0.567, "adaptive_noise": False, "random_seed": None})
+        self.assertEqual(header["solver_defaults"]["cdcl"]["restart_interval"], 100)
         for fact in ("git_commit", "os", "cpu_model", "ram_total_gb", "python_implementation", "python_version"):
             self.assertIn(fact, header)
         self.assertEqual([row["status"] for row in rows], [STATUS_SAT, STATUS_UNSAT, STATUS_SAT])
@@ -475,10 +498,14 @@ class RunnerTests(unittest.TestCase):
         with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")) as runner:
             with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
                 compare_solvers.main(["--limit", "30"])
+            self.assertEqual(runner.call_args.args[1], 30)
+            with self.assertRaises(SystemExit):
+                compare_solvers.main([])
         runs, limit, path = runner.call_args.args
-        entries = [entry for family in MAIN_SET.values() for entry in family]
-        self.assertEqual([(run.entry, run.interpreter) for run in runs], [(entry, name) for entry in entries for name in ("python", "pypy")])
-        self.assertEqual(limit, 30)
+        copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, 13 if family == "Logistics planning" else 2)]
+        self.assertEqual([(run.entry, run.shuffle_seed, run.interpreter) for run in runs], [(*copy, name) for copy in copies for name in ("python", "pypy")])
+        self.assertEqual({run.solver for run in runs}, {"cdcl"})
+        self.assertEqual(limit, LIMIT_SECONDS)
         self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
 
     def test_a_second_copy_of_the_script_is_refused(self):
@@ -540,29 +567,34 @@ class PilotTests(unittest.TestCase):
         done = {(run.entry.name, run.solver, run.interpreter) for run in runs}
         for families, solvers in ((MAIN_SET, ("cdcl",)), (SMALL_SET, ("dpll", "cdcl"))):
             for family, entries in families.items():
-                for size in (entries, *OTHER_SIZES.get(family, {}).values()):
+                for size in (entries[:10], *OTHER_SIZES.get(family, {}).values()):
                     for entry in size:
                         for solver in solvers:
                             self.assertLessEqual({(entry.name, solver, "python"), (entry.name, solver, "pypy")}, done)
         # Each family that our own encoders make for the main set has another size.
         self.assertLessEqual({family for family, entries in MAIN_SET.items() if isinstance(entries[0].source, Encoded)}, set(OTHER_SIZES))
         self.assertIn(("uf200-01", "walksat", "pypy"), done)
+        self.assertNotIn("uf200-011", {run.entry.name for run in runs})  # ten formulas of a family are enough for an estimate
         for run in runs:
             if run.solver in ("walksat", "probsat"):
                 self.assertEqual((run.entry.status, run.options), (STATUS_SAT, {"random_seed": 1}))
 
     def report(self, main, small, others, times):
-        """The report on sets of made-up formulas. `times`: (formula, solver) -> (seconds on CPython, on PyPy); 600 is a timeout."""
+        """
+        The report on sets of made-up formulas, which are UNSAT unless their name starts with "sat".
+        `times`: (formula, solver) -> (seconds on CPython, on PyPy); 600 is a timeout.
+        """
 
         def entries(name, number):
-            return tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), STATUS_UNSAT, "") for i in range(number))
+            status = STATUS_SAT if name.startswith("sat") else STATUS_UNSAT
+            return tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), status, "") for i in range(number))
 
         def sets(sizes):
             return {name: entries(name, number) for name, number in sizes.items()}
 
         def row(run):
             seconds = times[run.entry.name.rsplit("-", 1)[0], run.solver][run.interpreter == "pypy"]
-            status = STATUS_TIMEOUT if seconds == 600 else STATUS_UNSAT
+            status = STATUS_TIMEOUT if seconds == 600 else run.entry.status
             return {"run": run.identity, "status": status, "elapsed": seconds, "wall": seconds + 1, "stats": {}, "error": None, "wrong": None}
 
         with (
@@ -603,6 +635,12 @@ class PilotTests(unittest.TestCase):
         # The later ones have no timeouts: slow 0, tiny (9+1 + 1+1 + 1+1) x 30 s = 0.1167.
         self.assertIn("| 30 s | 3.1 h | 1.8 h | 6.6 h |", report)
         self.assertIn("| slow-0 | cdcl | TIMEOUT | UNSAT 99.00 s |", report)
+
+    def test_only_cdcl_counts_twice_beside_the_local_search(self):
+        times = {("sat", "cdcl"): (1, 1), ("sat", "walksat"): (10, 2), ("sat", "probsat"): (10, 2), ("tiny", "cdcl"): (1, 1), ("tiny", "dpll"): (1, 1)}
+        report = self.report({"sat": 10}, {"tiny": 10}, {}, times)
+        # A formula: CDCL (1+1 + 1+1) x 2 s, WalkSAT and ProbSAT (10+1 + 2+1) s each, so 36 s; 10 formulas x 3 versions.
+        self.assertEqual(self.cells(report, "sat"), ["0.30 h, take 10"] * 3)
 
     def test_the_proposed_size_is_not_trivial_and_is_mostly_finished(self):
         report = self.report(

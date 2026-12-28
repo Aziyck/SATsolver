@@ -57,8 +57,8 @@ compares our solvers with MiniSat and CaDiCaL.
 8. A SAT answer is checked against the original formula, also after the formula
    was simplified. An answer that is wrong, or that differs from the known
    status, is named in the output, and the script ends with an error.
-9. A **pilot** runs a few formulas of each family, and a bigger size of each of
-   our own families, with a limit of 10 minutes. It prints the time of each
+9. A **pilot** runs up to ten formulas of each family, and three of another size
+   of each of our own families, with a limit of 10 minutes. It prints the time of each
    run and the estimated length of a full run at limits of 30, 60 and 120
    seconds. It also proposes the number of formulas of each family ("What
    the full run compares"). The owner then chooses the time limit, the sizes
@@ -110,8 +110,8 @@ compares our solvers with MiniSat and CaDiCaL.
 *Docs*
 
 24. A new page `docs/guide/solver-comparison.md` holds:
-    - the result tables, with the machine, the interpreters, the limit and the
-      commit;
+    - the result tables, with the machine, the interpreters, the limit, the
+      commit and the settings of each solver;
     - what each number means, for a reader who does not know SAT solvers;
     - why the row "CaDiCaL, set up like CDCL" stands in for a rewrite of our
       CDCL in C++;
@@ -152,20 +152,21 @@ compares our solvers with MiniSat and CaDiCaL.
 
 ### The families
 
-| Family | Source | Status |
-|---|---|---|
-| Random 3-SAT, 200 variables | SATLIB `uf200-860` | SAT |
-| Random 3-SAT, 150 variables | SATLIB `uuf150-645` | UNSAT |
-| Flat graph colouring | SATLIB `flat200-479` | SAT |
-| Logistics planning (4 files) | SATLIB `logistics` | SAT |
-| Sudoku 25x25, 40% givens | our encoder | SAT |
-| 3-colouring, 250 nodes, degree 4.6 | our encoder | both |
-| Clique of 6, 40 nodes, degree 12 | our encoder | from the pilot |
-| Hamiltonian path, 14 nodes, degree 3 | our encoder | both |
+| Family | Source | Status | Formulas |
+|---|---|---|---|
+| Random 3-SAT, 200 variables | SATLIB `uf200-860` | SAT | 50 |
+| Random 3-SAT, 150 variables | SATLIB `uuf150-645` | UNSAT | 50 |
+| Flat graph colouring | SATLIB `flat200-479` | SAT | 50 |
+| Logistics planning | SATLIB `logistics` | SAT | 4, with 12 shuffles each |
+| Sudoku 25x25, 40% givens | our encoder | SAT | 10 |
+| 3-colouring, 250 nodes, degree 4.6 | our encoder | both | 50 |
+| Clique of 6, 40 nodes, degree 12 | our encoder | both, mostly UNSAT | 50 |
+| Hamiltonian path, 25 nodes, degree 4.5 | our encoder | both, mostly SAT | 50 |
 
-The sizes are the starting point. The pilot can change them. N-Queens is not
-in the set: its formula has no random part. A family with too few files uses
-several shuffles of each file.
+The owner chose the sizes, the numbers and the time limit of 120 seconds on
+2026-12-28, after the pilot. The list is `scripts/comparison_set.py`. N-Queens
+is not in the set: its formula has no random part. A family with too few files
+uses several shuffles of each file.
 
 ### Target phases
 
@@ -248,7 +249,7 @@ python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 - PyPy comes from `WIZSAT_SOLVER_PYTHON`, as in the app.
 - The result files are in `output/comparison/`, which git ignores. A file
   starts with the commit, the machine, the interpreters, the versions of the
-  reference solvers and the limit.
+  reference solvers, the default settings of our solvers and the limit.
 - `python-sat` goes into `requirements-dev.txt`. The app does not need it.
 
 ### What the full run compares
@@ -276,36 +277,52 @@ Logistics has only 4 files, so there it is more shuffles, not more formulas. A
 family that is solved in a few milliseconds gets a bigger size first: such a
 time says little.
 
-**More formulas or harder ones.** This plan does not settle it. The owner decides
-it in the task of the pilot, with its times on the table. When time is left, a
-family can get more formulas, harder ones (such as `uf250-1065` for 3-SAT), or
-both. The list is fixed before the first pass mark run, so that nobody picks the
-formulas after seeing the results.
+**More formulas or harder ones.** The owner took the numbers that the pilot
+proposed, and changed one size. Hamiltonian path started with 14 nodes and
+degree 3, where most formulas were solved in milliseconds, so it has 25 nodes
+and degree 4.5 now. The harder 3-SAT formulas (`uf250-1065`) stay out: ten of them would
+add about two hours to the first pass. The list is fixed before the first pass
+mark run, so that nobody picks the formulas after seeing the results.
+
+**The settings.** Our solvers run with their default settings, the same for each
+family. Only the row "CDCL, before" switches the new options off. A setting
+picked for one family would hide what the solver does without help: choosing it
+is the work of the automatic choice (#867). The result file names all settings.
+
+**The length.** With this list, the first pass takes about 8.8 hours on the
+owner's computer, and each later pass about 7.6 hours. This is an estimate from
+up to ten formulas of each family. It leaves out the reference solvers and the
+time to simplify.
 
 ### DPLL has its own table
 
 DPLL was the first algorithm of WizSAT, written to learn how SAT solving works.
 It has no learned clauses, so on the families above it mostly runs into the
-time limit: with a limit of 5 seconds it finished on 2 of the 8. Those
-timeouts would make the full run much longer and say little.
+time limit: with a limit of 5 seconds it finished on 2 of the 8 in a first try,
+with 14 nodes in Hamiltonian path. Those timeouts would make the full run much
+longer and say little.
 
 DPLL therefore runs on the small set, with CDCL (the defaults) on the same
 formulas. The table has the same formula versions as the main one, and the page
-says why DPLL stands apart. The small set starts from these formulas, and the
-pilot picks sizes that DPLL mostly finishes:
+says why DPLL stands apart. The small set has 10 formulas of each family, in
+sizes that DPLL mostly finishes. One is much harder than the others:
+`sudoku16-10` needs 111 seconds on PyPy and reaches the limit on CPython. It
+stays, because nobody drops a formula after seeing its result.
 
 | Family | Source |
 |---|---|
 | Random 3-SAT, 100 variables, SAT and UNSAT | SATLIB `uf100-430`, `uuf100-430` |
-| Sudoku 9x9 | our encoder |
-| 3-colouring, fewer nodes than in the main set | our encoder |
-| Clique and Hamiltonian path, as in the main set | our encoder |
+| Sudoku 16x16, 50% givens | our encoder |
+| 3-colouring, 100 nodes, degree 4.6 | our encoder |
+| Clique of 6, 40 nodes, degree 12, as in the main set | our encoder |
+| Hamiltonian path, 14 nodes, degree 3 | our encoder |
 
 ## Quality targets
 
 These marks are set before our own CDCL is measured. A mark run compares the
 option on and off on the same shuffled formulas, 60 per family (20 for
-Sudoku). The two take turns on one machine, in the session that builds the
+Sudoku): the first ten formulas of a family with 6 shuffles each (2 for Sudoku),
+and the 4 logistics files with 15. The two take turns on one machine, in the session that builds the
 technique. The gain is the geometric mean of the pairs, with its 95% interval.
 
 | Technique | Passes when all of these hold on CPython |
@@ -418,7 +435,6 @@ shuffles, so a small change can be luck.
 
 | Risk or question | Effect | Response | Blocks the decision |
 |---|---|---|---|
-| The time limit and the sizes are not chosen yet | the length of the runs is unknown | the pilot measures it, and the owner chooses before the first mark run | no |
 | The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
 | A technique helps in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
 | A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |

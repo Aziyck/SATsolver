@@ -1,5 +1,5 @@
 """scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
-and the two interpreters with the peak memory (SOLT-3, #881)."""
+the two interpreters with the peak memory (SOLT-3, #881), and the pilot (SOLT-4, #882)."""
 
 import contextlib
 import io
@@ -16,12 +16,12 @@ from unittest import mock
 
 from problems import build_problem
 from sat_core import solver_process
-from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNSAT
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
 from sat_web.data_lock import holding
 from scripts import compare_solvers
-from scripts.compare_solvers import ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, shuffled
-from scripts.comparison_set import MAIN_SET, SMALL_SET, Encoded, Entry, Satlib
+from scripts.compare_solvers import ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, pilot_report, pilot_runs, shuffled
+from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
 FIRST = [[1, -2], [2, 3], [-1, -3]]
@@ -54,7 +54,11 @@ def archive(files):
 
 class ComparisonSetTests(unittest.TestCase):
     def test_every_entry_has_a_known_status_and_its_own_name_and_formula(self):
-        entries = {entry.name: entry for family in (*MAIN_SET.values(), *SMALL_SET.values()) for entry in family}
+        others = {name: entries for sizes in OTHER_SIZES.values() for name, entries in sizes.items()}
+        entries = {entry.name: entry for family in (*MAIN_SET.values(), *SMALL_SET.values(), *others.values()) for entry in family}
+        # A result file tells formulas apart by their name, so two sets may share a formula but not a name.
+        formulas = {(entry.name, entry.cnf_sha256) for family in (*MAIN_SET.values(), *SMALL_SET.values(), *others.values()) for entry in family}
+        self.assertEqual(len(formulas), len(entries))
         for families in (MAIN_SET, SMALL_SET):
             listed = [entry for family in families.values() for entry in family]
             self.assertEqual(len({entry.name for entry in listed}), len(listed))
@@ -63,13 +67,29 @@ class ComparisonSetTests(unittest.TestCase):
             self.assertIn(entry.status, (STATUS_SAT, STATUS_UNSAT), entry.name)
             self.assertRegex(entry.cnf_sha256, re.compile(r"\A[0-9a-f]{64}\Z"), entry.name)
 
-    def test_the_main_set_has_eight_families(self):
-        self.assertEqual(len(MAIN_SET), 8)
+    def test_the_list_holds_the_choice_of_the_owner(self):
+        self.assertEqual(
+            {family: len(entries) for family, entries in MAIN_SET.items()},
+            {
+                "Random 3-SAT, 200 variables": 50,
+                "Random 3-SAT, 150 variables": 50,
+                "Flat graph colouring": 50,
+                "Logistics planning": 4,
+                "Sudoku 25x25, 40% givens": 10,
+                "3-colouring, 250 nodes, degree 4.6": 50,
+                "Clique of 6, 40 nodes, degree 12": 50,
+                "Hamiltonian path, 25 nodes, degree 4.5": 50,
+            },
+        )
+        self.assertEqual({len(entries) for entries in SMALL_SET.values()}, {10})
+        self.assertIn("Sudoku 16x16, 50% givens", SMALL_SET)
+        self.assertIn("Hamiltonian path, 14 nodes, degree 3", SMALL_SET)
+        self.assertEqual((LIMIT_SECONDS, SHUFFLES), (120, {"Logistics planning": 12}))
 
     def test_our_encoders_still_build_the_listed_formulas_without_any_satlib_file(self):
         # One entry of each family, because a 25x25 Sudoku takes a second: load_formula checks the others when they are used.
         with tempfile.TemporaryDirectory() as folder:
-            for family in (*MAIN_SET.values(), *SMALL_SET.values()):
+            for family in (*MAIN_SET.values(), *SMALL_SET.values(), *(entries for sizes in OTHER_SIZES.values() for entries in sizes.values())):
                 if isinstance(family[0].source, Encoded):
                     with self.subTest(family[0].name):
                         self.assertTrue(load_formula(family[0], Path(folder)))
@@ -255,11 +275,17 @@ class RunnerTests(unittest.TestCase):
         header, *rows = self.lines()
         self.assertEqual(header["limit_seconds"], 20)
         self.assertEqual(header["reference_solvers"], {})
+        # The options of a row hold only what it changes, so the header names the setting of each other option.
+        self.assertEqual(sorted(header["solver_defaults"]), ["cdcl", "dpll", "probsat", "walksat"])
+        # Not the whole dict: a new option must not break this test.
+        self.assertLessEqual({"max_tries": 10, "max_flips": 100_000, "noise": 0.567, "adaptive_noise": False}.items(), header["solver_defaults"]["walksat"].items())
+        self.assertEqual(header["solver_defaults"]["cdcl"]["restart_interval"], 100)
         for fact in ("git_commit", "os", "cpu_model", "ram_total_gb", "python_implementation", "python_version"):
             self.assertIn(fact, header)
         self.assertEqual([row["status"] for row in rows], [STATUS_SAT, STATUS_UNSAT, STATUS_SAT])
         self.assertEqual(rows[1]["run"], {"formula": "queens3", "shuffle_seed": 1, "solver": "cdcl", "options": {"branching": "dlis"}, "interpreter": "python"})
         self.assertGreater(rows[0]["elapsed"], 0)
+        self.assertGreater(rows[0]["wall"], rows[0]["elapsed"])  # also the start of the child and the shuffle
         self.assertIn("conflicts", rows[0]["stats"])
         self.assertGreater(rows[0]["stats"]["peak_memory_mb"], 0)  # only a solver child reports it
 
@@ -473,10 +499,14 @@ class RunnerTests(unittest.TestCase):
         with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")) as runner:
             with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
                 compare_solvers.main(["--limit", "30"])
+            self.assertEqual(runner.call_args.args[1], 30)
+            with self.assertRaises(SystemExit):
+                compare_solvers.main([])
         runs, limit, path = runner.call_args.args
-        entries = [entry for family in MAIN_SET.values() for entry in family]
-        self.assertEqual([(run.entry, run.interpreter) for run in runs], [(entry, name) for entry in entries for name in ("python", "pypy")])
-        self.assertEqual(limit, 30)
+        copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, 13 if family == "Logistics planning" else 2)]
+        self.assertEqual([(run.entry, run.shuffle_seed, run.interpreter) for run in runs], [(*copy, name) for copy in copies for name in ("python", "pypy")])
+        self.assertEqual({run.solver for run in runs}, {"cdcl"})
+        self.assertEqual(limit, LIMIT_SECONDS)
         self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
 
     def test_a_second_copy_of_the_script_is_refused(self):
@@ -494,6 +524,172 @@ class RunnerTests(unittest.TestCase):
         for limit in ("0", "-1", "nan", "inf", "x"):
             with self.subTest(limit), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 compare_solvers.main(["--limit", limit])
+
+    def test_the_pilot_has_a_limit_of_ten_minutes_and_a_file_of_its_own(self):
+        with (
+            mock.patch.object(compare_solvers, "compare", return_value=[]) as runner,
+            mock.patch.object(compare_solvers, "pilot_report", return_value="the report") as report,
+            mock.patch.object(compare_solvers, "load_formula") as load,
+            mock.patch.object(compare_solvers, "RESULTS_FOLDER", self.folder),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            compare_solvers.main(["--pilot"])
+        runs, limit, path = runner.call_args.args
+        self.assertEqual((runs, limit, path.name), (pilot_runs(), 600, "pilot.jsonl"))
+        report.assert_called_once_with([])
+        self.assertIn("the report", output.getvalue())
+        # The result file cannot be read again after an edit of the list, so the report has a file too.
+        self.assertEqual((self.folder / "pilot.md").read_text(), "the report\n")
+        self.assertIn("uf250-03", [call.args[0].name for call in load.call_args_list])
+        # Another limit would leave a file that the real pilot cannot continue.
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            compare_solvers.main(["--pilot", "--limit", "5"])
+
+    def test_the_pilot_does_not_start_without_all_its_files(self):
+        with (
+            mock.patch.object(compare_solvers, "SATLIB_FOLDER", self.folder),
+            mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("the pilot started")),
+            self.assertRaisesRegex(SystemExit, "uf200-01.cnf is missing.*--download"),
+        ):
+            compare_solvers.main(["--pilot"])
+
+    def test_the_report_gets_the_rows_of_a_run_that_was_continued(self):
+        self.interrupted(finished=1)
+        with mock.patch.object(compare_solvers, "run_solver", run_solver), contextlib.redirect_stdout(io.StringIO()):
+            rows = compare(RUNS, 20, self.path)
+        self.assertEqual([row["run"] for row in rows], [run.identity for run in RUNS])
+
+
+class PilotTests(unittest.TestCase):
+    def test_the_pilot_covers_each_size_on_both_interpreters_and_does_no_run_twice(self):
+        runs = pilot_runs()
+        keys = [json.dumps(run.identity, sort_keys=True) for run in runs]
+        self.assertEqual(len(set(keys)), len(keys))
+        done = {(run.entry.name, run.solver, run.interpreter) for run in runs}
+        for families, solvers in ((MAIN_SET, ("cdcl",)), (SMALL_SET, ("dpll", "cdcl"))):
+            for family, entries in families.items():
+                for size in (entries[:10], *OTHER_SIZES.get(family, {}).values()):
+                    for entry in size:
+                        for solver in solvers:
+                            self.assertLessEqual({(entry.name, solver, "python"), (entry.name, solver, "pypy")}, done)
+        # Each family that our own encoders make for the main set has another size.
+        self.assertLessEqual({family for family, entries in MAIN_SET.items() if isinstance(entries[0].source, Encoded)}, set(OTHER_SIZES))
+        self.assertIn(("uf200-01", "walksat", "pypy"), done)
+        self.assertNotIn("uf200-011", {run.entry.name for run in runs})  # ten formulas of a family are enough for an estimate
+        for run in runs:
+            if run.solver in ("walksat", "probsat"):
+                self.assertEqual((run.entry.status, run.options), (STATUS_SAT, {"random_seed": 1}))
+
+    def report(self, main, small, others, times):
+        """
+        The report on sets of made-up formulas, which are UNSAT unless their name starts with "sat".
+        `times`: (formula, solver) -> (seconds on CPython, on PyPy); 600 is a timeout.
+        """
+
+        def entries(name, number):
+            status = STATUS_SAT if name.startswith("sat") else STATUS_UNSAT
+            return tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), status, "") for i in range(number))
+
+        def sets(sizes):
+            return {name: entries(name, number) for name, number in sizes.items()}
+
+        def row(run):
+            seconds = times[run.entry.name.rsplit("-", 1)[0], run.solver][run.interpreter == "pypy"]
+            status = STATUS_TIMEOUT if seconds == 600 else run.entry.status
+            return {"run": run.identity, "status": status, "elapsed": seconds, "wall": seconds + 1, "stats": {}, "error": None, "wrong": None}
+
+        with (
+            mock.patch.object(compare_solvers, "MAIN_SET", sets(main)),
+            mock.patch.object(compare_solvers, "SMALL_SET", sets(small)),
+            mock.patch.object(compare_solvers, "OTHER_SIZES", {family: sets(sizes) for family, sizes in others.items()}),
+        ):
+            return pilot_report([row(run) for run in pilot_runs()])
+
+    def cells(self, report, name):
+        """The three cells (30, 60 and 120 s) of the line of a size."""
+        line = next(line for line in report.splitlines() if line.startswith(f"| {name} |"))
+        return [cell.strip() for cell in line.split("|")[2:-1]]
+
+    def test_the_numbers_of_formulas_and_the_hours(self):
+        report = self.report(
+            {"slow": 10, "fast": 10, "middle": 10, "files": 4},
+            {"tiny": 10},
+            {},
+            {
+                ("slow", "cdcl"): (600, 99),
+                ("fast", "cdcl"): (1, 1),
+                ("middle", "cdcl"): (19, 9),
+                ("files", "cdcl"): (1, 1),
+                ("tiny", "cdcl"): (1, 1),
+                ("tiny", "dpll"): (600, 9),
+            },
+        )
+        # slow, one pass, 10 formulas x 3 versions x 2 CDCL rows: (30+1 + 30+1) s, (60+1 + 60+1) s and (120+1 + 99+1) s.
+        self.assertEqual(self.cells(report, "slow"), ["1.03 h, take 10 (no size fits)", "2.03 h, take 10 (no size fits)", "3.68 h, take 10 (no size fits)"])
+        # middle: (19+1 + 9+1) s = 30 s for a formula against 62, 122 and 221 s of the slow family.
+        self.assertEqual(self.cells(report, "middle"), ["0.50 h, take 20", "0.50 h, take 40", "0.50 h, take 50"])
+        self.assertEqual(self.cells(report, "fast"), ["0.07 h, take 50"] * 3)
+        self.assertEqual(self.cells(report, "files"), ["0.07 h, take 4 x 12 shuffles"] * 3)
+        # tiny: DPLL (30+1 + 9+1) s and CDCL (1+1) x 2 s, one row each, 10 formulas x 3 versions.
+        self.assertEqual(self.cells(report, "tiny")[0], "0.38 h, take 10 (no size fits)")
+        # The first pass at 30 s: slow 1.0333, middle 20 formulas 1.0, fast 50 formulas 0.3333, files 48 formulas 0.32, tiny 0.375.
+        # The later ones have no timeouts: slow 0, tiny (9+1 + 1+1 + 1+1) x 30 s = 0.1167.
+        self.assertIn("| 30 s | 3.1 h | 1.8 h | 6.6 h |", report)
+        self.assertIn("| slow-0 | cdcl | TIMEOUT | UNSAT 99.00 s |", report)
+
+    def test_only_cdcl_counts_twice_beside_the_local_search(self):
+        times = {("sat", "cdcl"): (1, 1), ("sat", "walksat"): (10, 2), ("sat", "probsat"): (10, 2), ("tiny", "cdcl"): (1, 1), ("tiny", "dpll"): (1, 1)}
+        report = self.report({"sat": 10}, {"tiny": 10}, {}, times)
+        # A formula: CDCL (1+1 + 1+1) x 2 s, WalkSAT and ProbSAT (10+1 + 2+1) s each, so 36 s; 10 formulas x 3 versions.
+        self.assertEqual(self.cells(report, "sat"), ["0.30 h, take 10"] * 3)
+
+    def test_the_proposed_size_is_not_trivial_and_is_mostly_finished(self):
+        report = self.report(
+            {"trivial": 10, "hopeless": 10, "good": 10},
+            {"dpll": 10},
+            {"trivial": {"bigger": 3}, "hopeless": {"easier": 3}, "good": {"harder": 3}, "dpll": {"smaller": 3}},
+            {
+                ("trivial", "cdcl"): (0.07, 0.2),
+                ("bigger", "cdcl"): (1, 1),
+                ("hopeless", "cdcl"): (600, 100),
+                ("easier", "cdcl"): (20, 5),
+                ("good", "cdcl"): (5, 5),
+                ("harder", "cdcl"): (9, 9),
+                ("dpll", "dpll"): (100, 50),
+                ("dpll", "cdcl"): (1, 1),
+                ("smaller", "dpll"): (2, 1),
+                ("smaller", "cdcl"): (1, 1),
+            },
+        )
+        taken = {name: ["take" in cell for cell in self.cells(report, name)] for name in ("trivial", "bigger", "hopeless", "easier", "good", "harder", "dpll", "smaller")}
+        self.assertEqual(
+            taken,
+            {
+                "trivial": [False] * 3,
+                "bigger": [True] * 3,
+                "hopeless": [False] * 3,  # at 120 s only half of the runs finish
+                "easier": [True] * 3,
+                "good": [True] * 3,
+                "harder": [False] * 3,
+                "dpll": [False, False, True],
+                "smaller": [True, True, False],
+            },
+        )
+
+    def test_a_solver_that_died_costs_its_real_time_up_to_the_limit(self):
+        def row(run):  # a dead child gives no time of its own: run_solver says 0.0
+            return {"run": run.identity, "status": STATUS_ERROR, "elapsed": 0.0, "wall": 500.0}
+
+        family = {"one": (Entry("formula", Encoded("n_queens", {}), STATUS_UNSAT, ""),)}
+        with mock.patch.multiple(compare_solvers, MAIN_SET=family, SMALL_SET=family, OTHER_SIZES={}):
+            report = pilot_report([row(run) for run in pilot_runs()])
+        # 30, 60 and 120 s x 4 CDCL runs x 3 versions x 10 formulas.
+        self.assertTrue(self.cells(report, "one")[0].startswith("1.00 h"), report)
+        self.assertTrue(self.cells(report, "one")[2].startswith("4.00 h"), report)
+
+    def test_a_local_search_that_gave_up_is_measured_again_and_a_timeout_is_not(self):
+        rows = [{"status": status, "elapsed": elapsed} for status, elapsed in ((STATUS_UNKNOWN, 20), (STATUS_SAT, 31), (STATUS_TIMEOUT, 30), (STATUS_ERROR, 1))]
+        self.assertEqual([compare_solvers._finished(row, 30) for row in rows], [True, False, False, False])
 
 
 if __name__ == "__main__":

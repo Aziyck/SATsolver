@@ -2,7 +2,8 @@
 Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-techniques.md).
 
     python scripts/compare_solvers.py --download    # fetch the SATLIB files of the set
-    python scripts/compare_solvers.py --limit 60    # run CDCL on the main set, 60 s for each run
+    python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
+    python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
 output/comparison/satlib, which git ignores: no licence was found for them, so
@@ -10,8 +11,8 @@ the repository does not hold them.
 
 The results go into output/comparison/full.jsonl, one JSON object per line. The
 first line holds what the numbers depend on: the code, the machine, the
-interpreters and the limit. Each other line is one run, written as soon as it
-ends. After a stop, the same command continues with the first run that is
+interpreters, the limit and the default settings of each solver. Each other
+line is one run, with the settings that it changes, written as soon as it ends. After a stop, the same command continues with the first run that is
 missing. When something in the first line changed, it stops instead.
 
 Each formula is solved on the CPython that starts this script and on PyPy, one
@@ -19,7 +20,14 @@ after the other. PyPy is found as in the app: WIZSAT_SOLVER_PYTHON, else pypy3
 or pypy on PATH. Both run in the solver child, so their times and their peak
 memory are measured in the same way. The "stats" of a row hold the memory in
 MiB, or null when it is not known: a run that had to be ended at the limit
-cannot report it.
+cannot report it. "elapsed" is the time of the solver, and "wall" is the time
+of the whole run, with the start of the child and the building of the formula.
+
+The pilot does the same for ten formulas of each family and for some of each
+other size, with a limit of 10 minutes, and writes output/comparison/pilot.jsonl.
+From these times it estimates the length of the full run and proposes sizes
+and numbers of formulas (pilot_report). The report also goes into pilot.md
+there: after an edit of the list, pilot.jsonl is refused like any other file.
 """
 
 from __future__ import annotations
@@ -31,9 +39,11 @@ import io
 import json
 import math
 import os
+import statistics
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 import zlib
 from collections.abc import Iterable
@@ -48,16 +58,24 @@ if str(ROOT) not in sys.path:
 from problems import build_problem  # noqa: E402
 from sat_core.dimacs import canonical_dimacs, parse_dimacs_text  # noqa: E402
 from sat_core.environment import INTERPRETER_TIMEOUT_SECONDS, find_pypy, run_environment  # noqa: E402
-from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_UNSAT  # noqa: E402
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNSAT  # noqa: E402
 from sat_core.seeds import rng_for  # noqa: E402
-from sat_core.solver_registry import INTERPRETERS, SOLVER_PYTHON_ENV, run_solver  # noqa: E402
+from sat_core.solver_registry import INTERPRETERS, SOLVER_PYTHON_ENV, all_solvers, run_solver  # noqa: E402
 from sat_core.verify import check_assignment  # noqa: E402
 from sat_web.data_lock import DataFolderBusy, holding  # noqa: E402
-from scripts.comparison_set import MAIN_SET, SMALL_SET, Encoded, Entry, Satlib  # noqa: E402
+from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib  # noqa: E402
 
 SATLIB_URL = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/"
 RESULTS_FOLDER = ROOT / "output" / "comparison"
 SATLIB_FOLDER = RESULTS_FOLDER / "satlib"
+
+PILOT_LIMIT_SECONDS = 600.0
+ESTIMATE_LIMITS = (30, 60, 120)
+# The full run, as docs/plans/solver-techniques.md describes it.
+FORMULA_VERSIONS = 3  # the original, simplified by CaDiCaL, simplified by WizSAT
+PASSES = 3
+LEAST_FORMULAS, MOST_FORMULAS = 10, 50
+TRIVIAL_SECONDS = 0.1  # a family solved faster than this gets another size: such a time says little
 
 
 class FormulaError(Exception):
@@ -199,7 +217,14 @@ def _pypy_version(path: str) -> str:
 
 def _header(limit: float, pypy_version: str) -> dict[str, Any]:
     # run_environment names this interpreter, which also runs the solvers of the "python" runs.
-    return {**run_environment(), "pypy_version": pypy_version, "code_sha256": code_sha256(), "reference_solvers": {}, "limit_seconds": limit}
+    return {
+        **run_environment(),
+        "pypy_version": pypy_version,
+        "code_sha256": code_sha256(),
+        "solver_defaults": {spec.key: spec.default_options() for spec in all_solvers()},
+        "reference_solvers": {},
+        "limit_seconds": limit,
+    }
 
 
 def _check_header(path: Path, old: dict[str, Any], new: dict[str, Any]) -> None:
@@ -259,9 +284,9 @@ def _check_answer(row: dict[str, Any]) -> None:
         raise ComparisonError(f"Wrong answer on {row['run']['formula']}: {row['wrong']}. The run: {_key(row['run'])}")
 
 
-def compare(runs: list[Run], limit: float, path: Path) -> None:
+def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
     """
-    Do the runs that the result file `path` does not hold yet, one at a time.
+    Do the runs that the result file `path` does not hold yet, one at a time. Returns all rows of the file.
 
     ComparisonError at the first wrong answer: it is a bug, and it matters more than any time. The row of
     that run stays in the file, so the same command ends with the same error until the code is changed.
@@ -298,6 +323,7 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
         for number, run in enumerate(runs, 1):
             if _key(run.identity) in done or run.entry.name in missing:
                 continue
+            started = time.perf_counter()
             try:
                 clauses = load_formula(run.entry, SATLIB_FOLDER)
             except (FormulaError, OSError) as error:
@@ -305,6 +331,7 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
                 print(f"[{number}/{len(runs)}] {run.entry.name} is left out: {error}", flush=True)
                 continue
             row = _run_row(run, clauses, limit, pythons[run.interpreter])
+            row["wall"] = time.perf_counter() - started
             # The solver child reads the code from the disk, so an edit during a long night would mix two versions.
             if code_sha256() != header["code_sha256"]:
                 raise ComparisonError(f"The code changed during the run of {run.solver} on {run.entry.name}, so that run is not in {path}.")
@@ -317,23 +344,171 @@ def compare(runs: list[Run], limit: float, path: Path) -> None:
         print(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. To do them again, delete their lines from {path}.")
     if missing:
         raise ComparisonError("Not all formulas could be run:\n" + "\n".join(missing.values()))
+    return rows
+
+
+def _table_runs(entry: Entry, main: bool) -> list[Run]:
+    """The runs of one formula in the main table, or in the table of DPLL."""
+
+    solvers = ["cdcl"] if main else ["dpll", "cdcl"]
+    if main and entry.status == STATUS_SAT:
+        solvers += ["walksat", "probsat"]
+    return [
+        Run(entry, 1, solver, {"random_seed": 1} if solver in ("walksat", "probsat") else {}, interpreter)
+        for solver in solvers
+        for interpreter in INTERPRETERS
+    ]
+
+
+def _pilot_sizes(main: bool) -> dict[str, dict[str, tuple[Entry, ...]]]:
+    """
+    family -> size -> the formulas that the pilot runs. The size of the list comes first.
+
+    Ten formulas of a family of the list, and not three: the first three can be much easier than the others.
+    """
+
+    families = MAIN_SET if main else SMALL_SET
+    return {family: {family: entries[:LEAST_FORMULAS], **OTHER_SIZES.get(family, {})} for family, entries in families.items()}
+
+
+def pilot_runs() -> list[Run]:
+    runs = [run for main in (True, False) for sizes in _pilot_sizes(main).values() for entries in sizes.values() for entry in entries for run in _table_runs(entry, main)]
+    return list({_key(run.identity): run for run in runs}.values())  # both sets hold Clique
+
+
+def _finished(row: dict[str, Any], limit: float) -> bool:
+    return row["status"] not in (STATUS_TIMEOUT, STATUS_ERROR) and row["elapsed"] <= limit
+
+
+def _seconds(row: dict[str, Any]) -> float:
+    """The time of the solver. A solver process that died gives none, so there it is the time of the whole run."""
+
+    return row["wall"] if row["status"] == STATUS_ERROR else row["elapsed"]
+
+
+def pilot_report(rows: list[dict[str, Any]]) -> str:
+    """The times of the pilot, the estimated length of the full run at each limit, and the proposed sizes and numbers."""
+
+    by_run = {_key(row["run"]): row for row in rows}
+
+    def rows_of(entries: tuple[Entry, ...], main: bool, solver: str = "") -> list[dict[str, Any]]:
+        return [by_run[_key(run.identity)] for entry in entries for run in _table_runs(entry, main) if solver in ("", run.solver)]
+
+    def hours(entries: tuple[Entry, ...], main: bool, limit: float, first_pass: bool) -> float:
+        """One pass over LEAST_FORMULAS formulas of this size. Only the first pass does the runs that do not finish."""
+
+        seconds = 0.0
+        for row in rows_of(entries, main):
+            if first_pass or _finished(row, limit):
+                cost = min(_seconds(row), limit) + row["wall"] - _seconds(row)
+                seconds += cost * (2 if main and row["run"]["solver"] == "cdcl" else 1)  # CDCL before and after the new options
+        return seconds / len(entries) * LEAST_FORMULAS * FORMULA_VERSIONS / 3600
+
+    def proposed_size(sizes: dict[str, tuple[Entry, ...]], main: bool, limit: float) -> str | None:
+        """The first size that is not trivial on CPython and on which most runs finish."""
+
+        for size, entries in sizes.items():
+            found = rows_of(entries, main, "cdcl" if main else "dpll")
+            seconds = statistics.median(_seconds(row) for row in found if row["run"]["interpreter"] == "python")
+            if seconds >= TRIVIAL_SECONDS and 2 * sum(_finished(row, limit) for row in found) > len(found):
+                return size
+        return None
+
+    pairs: dict[tuple[str, str], list[str]] = {}  # (formula, solver) -> CPython, PyPy
+    for run in pilot_runs():
+        row = by_run[_key(run.identity)]
+        shown = f"{row['status']} {row['elapsed']:.2f} s" if _finished(row, math.inf) else row["status"]
+        pairs.setdefault((run.entry.name, run.solver), []).append(shown)
+    times = ["| Formula | Solver | CPython | PyPy |", "|---|---|---|---|"]
+    times += [f"| {formula} | {solver} | {' | '.join(both)} |" for (formula, solver), both in pairs.items()]
+
+    totals = ["| Limit | First pass | Each later pass | All passes |", "|---|---|---|---|"]
+    lines: dict[tuple[bool, str], list[str]] = {}  # (main, size) -> its cell for each limit
+    for limit in ESTIMATE_LIMITS:
+        first = later = 0.0
+        for main in (True, False):
+            families = _pilot_sizes(main)
+            fitting = {family: proposed_size(sizes, main, limit) for family, sizes in families.items()}
+            take = {family: size or family for family, size in fitting.items()}  # without a fitting size, the one of the list
+            slowest = max(hours(sizes[take[family]], main, limit, True) for family, sizes in families.items())
+            for family, sizes in families.items():
+                for size, entries in sizes.items():
+                    ten = hours(entries, main, limit, True)
+                    cell = f"{ten:.2f} h"
+                    if size == take[family]:
+                        number, text = LEAST_FORMULAS, str(LEAST_FORMULAS)
+                        if main:  # as many as fit into the time of the slowest family
+                            number = min(MOST_FORMULAS, max(LEAST_FORMULAS, int(slowest / ten * LEAST_FORMULAS)))
+                            text = str(number)
+                            files = len(MAIN_SET[family])
+                            if files < LEAST_FORMULAS:
+                                shuffles = max(math.ceil(LEAST_FORMULAS / files), number // files)
+                                number, text = files * shuffles, f"{files} x {shuffles} shuffles"
+                        cell += f", take {text}" + ("" if fitting[family] else " (no size fits)")
+                        first += ten * number / LEAST_FORMULAS
+                        later += hours(entries, main, limit, False) * number / LEAST_FORMULAS
+                    lines.setdefault((main, size), []).append(cell)
+        totals.append(f"| {limit} s | {first:.1f} h | {later:.1f} h | {first + (PASSES - 1) * later:.1f} h |")
+
+    def table(main: bool) -> list[str]:
+        head = ["| Size | " + " | ".join(f"{limit} s" for limit in ESTIMATE_LIMITS) + " |", "|---" * (len(ESTIMATE_LIMITS) + 1) + "|"]
+        return head + [f"| {size} | {' | '.join(cells)} |" for (is_main, size), cells in lines.items() if is_main == main]
+
+    return "\n".join(
+        [
+            f"Times of the pilot (limit {PILOT_LIMIT_SECONDS:.0f} s):",
+            "",
+            *times,
+            "",
+            f"Main set: the hours of one pass over {LEAST_FORMULAS} formulas at each limit, and the proposed number where the size is proposed:",
+            "",
+            *table(True),
+            "",
+            "Small set, for DPLL:",
+            "",
+            *table(False),
+            "",
+            "The full run with the proposed sizes and numbers:",
+            "",
+            *totals,
+            "",
+            f"Counted: {FORMULA_VERSIONS} versions of each formula, all taken to be as slow as the original, and CDCL twice in the main set (before and after the new options).",
+            "CDCL on Clique is counted in both sets, although one run can serve both.",
+            "Not counted: MiniSat, CaDiCaL and the time to simplify. A timeout is not measured again in a later pass.",
+            f"A size fits when most runs of CDCL (small set: DPLL) finish, and half of those on CPython need {TRIVIAL_SECONDS} s or more. A size that is not in the list was timed on three formulas only.",
+        ]
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare WizSAT's solvers on a fixed set of formulas.")
     parser.add_argument("--download", action="store_true", help="fetch the SATLIB files of the comparison set, and run nothing")
-    parser.add_argument("--limit", type=float, default=60.0, help="time limit of each run in seconds (default 60)")
+    parser.add_argument("--pilot", action="store_true", help="time the formulas of the list and of the other sizes (limit 10 minutes), estimate the full run and propose the numbers of formulas")
+    parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
     args = parser.parse_args(argv)
+    if args.pilot and (args.download or args.limit is not None):
+        parser.error("--pilot has its own limit and runs alone")
+    if args.limit is None:
+        args.limit = LIMIT_SECONDS
     if not 0 < args.limit < math.inf:
         parser.error("--limit must be a positive number")
     try:
         if args.download:
-            download((entry for family in (*MAIN_SET.values(), *SMALL_SET.values()) for entry in family), SATLIB_FOLDER)
+            others = [entries for sizes in OTHER_SIZES.values() for entries in sizes.values()]
+            download((entry for family in (*MAIN_SET.values(), *SMALL_SET.values(), *others) for entry in family), SATLIB_FOLDER)
             print(f"All SATLIB files are in {SATLIB_FOLDER}")
+        elif args.pilot:
+            runs = pilot_runs()
+            for entry in {run.entry.name: run.entry for run in runs}.values():
+                if isinstance(entry.source, Satlib):
+                    load_formula(entry, SATLIB_FOLDER)  # a missing file must show now, not after hours without a report
+            report = pilot_report(compare(runs, PILOT_LIMIT_SECONDS, RESULTS_FOLDER / "pilot.jsonl"))
+            (RESULTS_FOLDER / "pilot.md").write_text(report + "\n", encoding="ascii")
+            print("\n" + report)
         else:
             path = RESULTS_FOLDER / "full.jsonl"
-            entries = [entry for family in MAIN_SET.values() for entry in family]
-            compare([Run(entry, 1, "cdcl", interpreter=name) for entry in entries for name in INTERPRETERS], args.limit, path)
+            copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
+            compare([Run(entry, seed, "cdcl", interpreter=name) for entry, seed in copies for name in INTERPRETERS], args.limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))

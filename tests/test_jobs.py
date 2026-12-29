@@ -699,12 +699,14 @@ class SimplifiedFormulaTests(unittest.TestCase):
                 self.assertIsNone(instance.payload["simplified"])
                 self.assertEqual(of_type(events, EVENT_CNF_FEATURES), [])
                 self.assertFalse(self.file.exists())
+                self.assertNotIn("simplif", " ".join(event.message for event in events).lower())
 
     def test_a_solve_shows_the_formula_the_solver_got_after_its_result(self):
         with mock.patch("sat_core.solver_registry.simplify", wraps=simplify) as spy:
             events = self.solve()
 
         self.assertEqual(spy.call_count, 1)  # the job has the formula already
+        self.assertIn("Preparing the simplified formula for the CNF tab", [event.message for event in of_type(events, EVENT_PROGRESS)])
         kinds = [event.type for event in events if event.type in (EVENT_INSTANCE, EVENT_RESULT)]
         self.assertEqual(kinds, [EVENT_INSTANCE, EVENT_RESULT, EVENT_INSTANCE])
         shown = of_type(events, EVENT_INSTANCE)[1].payload["simplified"]
@@ -752,6 +754,7 @@ class SimplifiedFormulaTests(unittest.TestCase):
         self.assertEqual(of_type(events, EVENT_RESULT)[0].payload["status"], "TIMEOUT")
         self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
         self.assertFalse(self.file.exists())
+        self.assertNotIn("simplified formula", " ".join(event.message for event in events))
 
     def test_a_stop_during_the_search_ends_the_job_without_more_work(self):
         def stopped_solver(clauses, options, log_options, event_callback, token, hand_over=False):
@@ -767,6 +770,11 @@ class SimplifiedFormulaTests(unittest.TestCase):
     def test_a_stop_while_encode_only_simplifies_ends_cancelled(self):
         events = stop_on("generate", {**self.PUZZLE, "simplify": self.ON}, lambda event: event.type == EVENT_PROGRESS and event.message == "Simplifying")
         self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_a_stop_while_encode_only_reads_the_features_of_what_is_left_ends_cancelled(self):
+        events = stop_on("generate", {**self.PUZZLE, "simplify": self.ON}, lambda event: event.message.startswith("Simplified the formula in"))
+        self.assertIsNone(of_type(events, EVENT_INSTANCE)[1].payload["simplified"]["cnf_sha256"])
         self.assertEqual(events[-1].type, EVENT_CANCELLED)
 
     def test_a_stop_after_the_answer_leaves_the_job_done_without_the_formula(self):

@@ -15,7 +15,6 @@ export function CnfTab({ jobId, instance, height }: { jobId: number; instance: I
   const simplified = instance.simplified;
   if (!simplified) return <CnfViewer key="original" jobId={jobId} height={height} />;
   const version = picked ?? "simplified";
-  const decided = version === "simplified" && simplified.status !== null;
   return (
     <Stack gap="md">
       <SegmentedControl
@@ -29,12 +28,8 @@ export function CnfTab({ jobId, instance, height }: { jobId: number; instance: I
         style={{ alignSelf: "flex-start" }}
       />
       {version === "simplified" ? <SimplifiedSizes instance={instance} simplified={simplified} /> : null}
-      {decided ? null : (
-        <>
-          <CnfFeaturesSection instance={version === "simplified" ? { cnf_sha256: simplified.cnf_sha256 } : instance} />
-          <CnfViewer key={version} jobId={jobId} version={version} height={height} />
-        </>
-      )}
+      <CnfFeaturesSection instance={version === "simplified" ? { cnf_sha256: simplified.cnf_sha256 } : instance} />
+      <CnfViewer key={version} jobId={jobId} version={version} height={height} />
     </Stack>
   );
 }

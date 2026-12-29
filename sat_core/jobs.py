@@ -387,6 +387,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
             _send_simplified(summary, simplified[0], result.stats["simplify_seconds"], workdir, emit_event, token)
         except CancellationError:
             emit_event(RunEvent(EVENT_LOG, "Stopped before the simplified formula was ready."))
+            return False
         except Exception as exc:  # noqa: BLE001 - the run has its answer: a full disk now must not fail the job
             emit_event(RunEvent(EVENT_LOG, f"The simplified formula cannot be shown: {error_text(exc)}"))
     emit_event(RunEvent(EVENT_PROGRESS, f"Finished: {result.status}", current=2, total=2))

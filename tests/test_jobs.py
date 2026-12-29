@@ -777,8 +777,8 @@ class SimplifiedFormulaTests(unittest.TestCase):
         self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
         self.assertEqual(events[-1].type, EVENT_CANCELLED)
 
-    def test_a_stop_after_the_answer_leaves_the_job_done_without_the_formula(self):
-        # The run is complete: only the copy for the page was cut short (A18).
+    def test_a_stop_after_the_answer_keeps_the_answer_and_ends_cancelled_without_the_formula(self):
+        # The Stop cut the work of the job short (A18), though not the run (owner, 2026-12-29).
         for interpreter in ("python", "pypy"):
             with self.subTest(interpreter), mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}):
                 request = {**self.PUZZLE, "solver": "cdcl", "options": self.ON, "interpreter": interpreter}
@@ -786,7 +786,8 @@ class SimplifiedFormulaTests(unittest.TestCase):
                 self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
                 self.assertFalse(self.file.exists())
                 self.assertIn("Stopped before the simplified formula was ready.", [event.message for event in of_type(events, EVENT_LOG)])
-                self.assertEqual(events[-1].type, EVENT_DONE)
+                self.assertEqual(of_type(events, EVENT_RESULT)[0].payload["status"], "SAT")
+                self.assertEqual(events[-1].type, EVENT_CANCELLED)
 
     def test_a_failure_after_the_answer_does_not_fail_the_job(self):
         real = jobs_module.save_dimacs

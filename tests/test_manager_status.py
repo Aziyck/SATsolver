@@ -180,22 +180,27 @@ class AnsweredJobTests(ManagerCase):
     """PRE-5: after its answer, a solve job still prepares the simplified formula for the page. The run is complete."""
 
     def end(self, status, **fields):
-        """The job after its worker ended without a final event: terminated after a Stop, killed, or at shutdown."""
+        """The job after its worker ended without a done event: terminated after a Stop, killed, or at shutdown."""
 
         job = self.job_in(status, **fields)
         self.manager._finalize(job, -15)
         return job
 
     def test_a_worker_that_ends_after_the_answer_leaves_the_job_done(self):
-        for status in ("running", "cancelling"):
-            for answer in ("SAT", "TIMEOUT"):
-                with self.subTest(status=status, answer=answer):
-                    job = self.end(status, result={"status": answer})
-                    self.assertEqual((job.status, job.error), ("done", None))
+        for answer in ("SAT", "TIMEOUT"):
+            with self.subTest(answer=answer):
+                job = self.end("running", result={"status": answer})
+                self.assertEqual((job.status, job.error), ("done", None))
+
+    def test_a_stop_after_the_answer_ends_cancelled_and_keeps_the_answer(self):
+        for terminal_seen in (True, False):  # the worker stopped by itself, or was terminated
+            with self.subTest(terminal_seen=terminal_seen):
+                job = self.end("cancelling", result={"status": "SAT"}, terminal_seen=terminal_seen)
+                self.assertEqual((job.status, job.error, job.result), ("cancelled", None, {"status": "SAT"}))
 
     def test_a_shutdown_after_the_answer_does_not_interrupt_the_job(self):
         self.manager.closing = True
-        job = self.end("cancelling", result={"status": "SAT"})
+        job = self.end("running", result={"status": "SAT"}, terminal_seen=True)  # the shutdown set the cancel flag
         self.assertEqual((job.status, job.error), ("done", None))
 
     def test_a_job_without_an_answer_ends_as_before(self):

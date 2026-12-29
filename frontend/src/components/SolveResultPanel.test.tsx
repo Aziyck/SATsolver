@@ -218,12 +218,13 @@ describe("The simplified formula", () => {
     expect(requested).toContain(`/api/cnf-features/${simplifiedInstance.cnf_sha256}`);
   });
 
-  it("says that nothing is left when simplifying decided the formula", () => {
+  it("says that nothing is left when simplifying decided the formula, and still offers it", async () => {
     renderJob(job({ instance: withInstance({ simplified: { ...simplified, status: "UNSAT", variables: 0, clauses: 1 } }) }));
     openCnf();
     expect(screen.getByText(/Nothing left to solve/).textContent).toContain("UNSAT");
     expect(screen.queryByText(/The solver gets this formula/)).toBeNull();
-    expect(screen.queryByRole("link", { name: "Download .cnf" })).toBeNull();
+    expect((await screen.findByRole("link", { name: "Download .cnf" })).getAttribute("href")).toBe("/api/jobs/7/files/instance.cnf?version=simplified");
+    expect(screen.getByRole("button", { name: "CNF features" })).toBeTruthy();
     expect(part("Original")).toBeTruthy();
     expect(screen.getByRole("row", { name: "Removed by Probing 8 60" })).toBeTruthy();
   });

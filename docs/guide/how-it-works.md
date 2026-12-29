@@ -352,9 +352,9 @@ formula on CPython and on PyPy. A run that did not get past simplifying (a
 timeout, for example) or that was stopped shows the original only.
 
 The run is complete when its result is saved (`Job.answered` in `sat_web/job.py`).
-So a Stop during this work leaves the job `done`, without the simplified
-formula. The same holds when the job process ends before its `done` event: it did
-not stop in time, it was killed, or the server shut down. An error, such as a full disk,
+A Stop during this work still ends the job `cancelled`: the answer stays, and the
+simplified formula is missing. When the job process ends early for another reason
+(it was killed, or the server shut down), the job ends `done`. An error, such as a full disk,
 is one line in the log, in the job process and in the server.
 
 An export is submitted in a different order from the other kinds. The server
@@ -919,9 +919,11 @@ To add a status or an arrow, change the table, the diagram and
   from the cancel flag.
 
   These jobs end `done`: a solve that has its result, an encode that has its
-  instance and its CNF features, and a benchmark that has every row. These
+  instance and its CNF features (both also with the simplified formula, when
+  Simplify first is on), and a benchmark that has every row. These
   jobs end `cancelled`: a solve or an encode stopped before or during its
-  CNF features, a solve whose solver returned `CANCELLED`, and a benchmark
+  CNF features, a solve whose solver returned `CANCELLED`, a solve or an encode
+  stopped before its simplified formula was ready, and a benchmark
   with rows missing.
 - `interrupted` has two routes. On a normal shutdown, the manager marks the
   jobs that it stops, except a solve job that has its result. After a crash, the next start finds the jobs saved as

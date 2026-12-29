@@ -343,13 +343,14 @@ The **Result** tab shows:
     that the solver gets. A table shows the original size, what each step
     removed and the size that is left. **Original** is the formula of the
     encoder. When simplifying alone decided the formula, the Simplified part
-    says **Nothing left to solve**, and has the table only.
+    says **Nothing left to solve**. The formula there has no clauses (SAT) or
+    only the empty clause (UNSAT).
 
     After a solve, the Simplified part comes after the answer, and the job runs
     until it is there. This time does not count in the run. It is short for most
     formulas. For one with more than a million clauses it can take a minute,
     mainly on PyPy, because the job simplifies once more for the page. **Stop** ends
-    it: the job is done, with its answer and without the Simplified part. A
+    it: the job is cancelled, with its answer and without the Simplified part. A
     run that you stopped, that timed out while it was simplifying or that ended
     as ERROR has no Simplified part either;
   - **Settings**: every option the solver ran with, one row each. A row

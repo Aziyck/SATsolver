@@ -906,8 +906,8 @@ class JobManager:
 
     def _record_end(self, job: Job, exitcode: int | None) -> None:
         # Call under self.lock.
-        if job.answered:
-            # Its run is complete. Only the simplified formula for the page was cut short, by a Stop, a kill or a shutdown.
+        if job.answered and job.status == "running":
+            # Its run is complete, and nobody pressed Stop: a kill or a shutdown cut off only the simplified formula for the page.
             self._transition(job, "done_event")
         if self.closing and self._transition(job, "server_stopping"):
             job.error = "The server stopped while this job was running."

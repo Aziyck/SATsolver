@@ -3,6 +3,7 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
 
     python scripts/compare_solvers.py --download    # fetch the SATLIB files of the set
     python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
+    python scripts/compare_solvers.py --option rephase    # a pass mark run: one CDCL option on against off
     python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
@@ -28,6 +29,12 @@ other size, with a limit of 10 minutes, and writes output/comparison/pilot.jsonl
 From these times it estimates the length of the full run and proposes sizes
 and numbers of formulas (pilot_report). The report also goes into pilot.md
 there: after an edit of the list, pilot.jsonl is refused like any other file.
+
+A pass mark run (--option) decides whether a technique of CDCL stays ("Quality
+targets" of the plan). It runs CDCL with the option off and on, one after the
+other on the same shuffled formula: the first ten formulas of each family, in
+two checks with other shuffles. It writes output/comparison/<option>.jsonl and
+prints the verdict, which also goes into <option>.md there. CPython decides.
 """
 
 from __future__ import annotations
@@ -76,6 +83,34 @@ FORMULA_VERSIONS = 3  # the original, simplified by CaDiCaL, simplified by WizSA
 PASSES = 3
 LEAST_FORMULAS, MOST_FORMULAS = 10, 50
 TRIVIAL_SECONDS = 0.1  # a family solved faster than this gets another size: such a time says little
+
+# The pass mark run: the first formulas of each family, and the shuffles of each formula in one check.
+MARK_FORMULAS = 10
+MARK_SHUFFLES = {"Logistics planning": 15, "Sudoku 25x25, 40% givens": 2}
+USUAL_MARK_SHUFFLES = 6
+CHECKS = 2  # a gain counts, and a family is clearly worse, only when each check shows it
+TIME_PER_CONFLICT_LIMIT = 0.05
+# Student's t for a 95% interval with 1 to 4 degrees of freedom; the series in _t95 is too narrow there.
+SMALL_T95 = (12.706, 4.303, 3.182, 2.776)
+
+
+@dataclass(frozen=True)
+class Rule:
+    """When a technique passes its mark ("Quality targets" of the plan)."""
+
+    measure: str  # "conflicts" or "time": what the gain is measured in
+    gain: float  # how much less of it a family must show, such as 0.2
+    family: str | None = None  # the one family that must show it; None: any family
+    whole_interval: bool = True  # the whole interval must be below zero too
+    limits_time_per_conflict: bool = True
+
+
+MARK_RULES = {
+    "target_phases": Rule("conflicts", 0.2, family="Random 3-SAT, 200 variables", whole_interval=False),
+    "rephase": Rule("conflicts", 0.2),
+    "bump_reasons": Rule("conflicts", 0.2),
+    "minimise_learned": Rule("time", 0.1, limits_time_per_conflict=False),
+}
 
 
 class FormulaError(Exception):
@@ -480,14 +515,163 @@ def pilot_report(rows: list[dict[str, Any]]) -> str:
     )
 
 
+def mark_seeds(family: str) -> list[range]:
+    """The shuffle seeds of each check of a pass mark run."""
+
+    number = MARK_SHUFFLES.get(family, USUAL_MARK_SHUFFLES)
+    return [range(check * number + 1, (check + 1) * number + 1) for check in range(CHECKS)]
+
+
+def mark_runs(option: str) -> list[Run]:
+    """The runs of a pass mark run. Off and on take turns on each copy, so a change of the machine meets both."""
+
+    return [
+        Run(entry, seed, "cdcl", {option: on}, interpreter)
+        for interpreter in INTERPRETERS  # CPython first: it decides
+        for check in range(CHECKS)
+        for family, entries in MAIN_SET.items()
+        for entry in entries[:MARK_FORMULAS]
+        for seed in mark_seeds(family)[check]
+        for on in (False, True)
+    ]
+
+
+Change = tuple[float, float, float]  # the change as a part (-0.2: 20% less), and the ends of its 95% interval
+
+
+def _t95(freedom: int) -> float:
+    if freedom <= len(SMALL_T95):
+        return SMALL_T95[freedom - 1]
+    z = 1.959964
+    return z + (z**3 + z) / (4 * freedom) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * freedom**2)
+
+
+def _change(ratios: list[float]) -> Change | None:
+    """The geometric mean of the ratios on/off of the pairs, as a change. None without a pair."""
+
+    if not ratios:
+        return None
+    logs = [math.log(ratio) for ratio in ratios]
+    mean = statistics.fmean(logs)
+    half = _t95(len(logs) - 1) * statistics.stdev(logs) / math.sqrt(len(logs)) if len(logs) > 1 else math.inf
+    return math.expm1(mean), math.expm1(mean - half), math.expm1(mean + half)
+
+
+def _shown(change: Change | None) -> str:
+    return "-" if change is None else f"{change[0]:+.1%} [{change[1]:+.1%}, {change[2]:+.1%}]"
+
+
+def _conflicts(row: dict[str, Any]) -> int:
+    return row["stats"]["conflicts"] + 1  # a formula can be solved without any conflict, and the ratio needs a number
+
+
+def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
+    """The change of each family on each interpreter, and whether the technique passes its mark on CPython."""
+
+    rule = MARK_RULES[option]
+    by_run = {_key(row["run"]): row for row in rows}
+    runs = mark_runs(option)
+    lines: list[str] = []
+    reasons: list[str] = []  # why it fails
+    gains: list[str] = []
+    wanted = {name: f"{rule.gain:.0%} {word}" for name, word in (("conflicts", "fewer conflicts"), ("time", "less time"), ("PAR-2", "less PAR-2"))}
+    for interpreter in INTERPRETERS:
+        decides = interpreter == "python"
+        lines += [
+            "",
+            "CPython (decides):" if decides else "PyPy (reported, decides nothing):",
+            "",
+            "| Family | Check | Finished, off | Finished, on | Conflicts | Time | PAR-2 | Clearly worse |",
+            "|" + "---|" * 8,
+        ]
+        per_conflict: list[tuple[float, float]] = []  # of each family: log of the change, and its weight
+        for family, entries in MAIN_SET.items():
+            names = {entry.name for entry in entries}
+            gained = worse = 0  # the number of checks that show it
+            measures: list[str] = []  # what showed the gain, in the checks that did
+            sums = [[0.0, 0], [0.0, 0]]  # off, on: seconds and conflicts of the pairs where both runs finished
+            for check, seeds in enumerate(mark_seeds(family)):
+                found = [
+                    by_run[_key(run.identity)]
+                    for run in runs
+                    if run.interpreter == interpreter and run.entry.name in names and run.shuffle_seed in seeds
+                ]
+                pairs = list(zip(found[::2], found[1::2]))  # off, on
+                finished = [sum(_finished(pair[side], limit) for pair in pairs) for side in (0, 1)]
+                both = [(off, on) for off, on in pairs if _finished(off, limit) and _finished(on, limit)]
+                changes = {
+                    "conflicts": _change([_conflicts(on) / _conflicts(off) for off, on in both]),
+                    "time": _change([on["elapsed"] / off["elapsed"] for off, on in both]),
+                }
+                par2 = None
+                if min(finished) < len(pairs):
+                    cost = [[row["elapsed"] if _finished(row, limit) else 2 * limit for row in pair] for pair in pairs]
+                    par2 = _change([on / off for off, on in cost])
+                for pair in both:
+                    for side, row in enumerate(pair):
+                        sums[side][0] += row["elapsed"]
+                        sums[side][1] += _conflicts(row)
+
+                shown = []
+                main_change = changes[rule.measure]
+                if main_change is not None and main_change[0] <= -rule.gain and (main_change[2] < 0 or not rule.whole_interval):
+                    shown.append(rule.measure)
+                if par2 is not None and par2[0] <= -rule.gain and par2[2] < 0:
+                    shown.append("PAR-2")
+                gained += bool(shown)
+                measures += shown
+                conflicts = changes["conflicts"]
+                # "More than 5% fewer runs finish": 5% of all runs of the check, so one lost run of 20 is not enough.
+                clearly = (conflicts is not None and conflicts[1] > 0) or 20 * (finished[0] - finished[1]) > len(pairs)
+                worse += clearly
+                lines.append(
+                    f"| {family} | {check + 1} | {finished[0]}/{len(pairs)} | {finished[1]}/{len(pairs)} | {_shown(conflicts)} | "
+                    f"{_shown(changes['time'])} | {_shown(par2) if par2 else ''} | {'yes' if clearly else 'no'} |"
+                )
+            if decides and gained == CHECKS and rule.family in (None, family):
+                gains.append(f"{family} shows at least {' and '.join(wanted[name] for name in wanted if name in measures)} in both checks")
+            if decides and worse == CHECKS:
+                reasons.append(f"{family} is clearly worse in both checks")
+            if sums[0][1]:
+                (off_seconds, off_conflicts), (on_seconds, on_conflicts) = sums
+                per_conflict.append((math.log(on_seconds / on_conflicts / (off_seconds / off_conflicts)), off_seconds))
+        cost = math.expm1(sum(log * weight for log, weight in per_conflict) / sum(weight for _, weight in per_conflict)) if per_conflict else None
+        lines += ["", f"Time per conflict: {'-' if cost is None else f'{cost:+.1%}'} (each family's seconds by its conflicts, a longer family counts more)."]
+        if decides and rule.limits_time_per_conflict and cost is not None and cost > TIME_PER_CONFLICT_LIMIT:
+            reasons.append(f"the time per conflict is {cost:+.1%}, more than {TIME_PER_CONFLICT_LIMIT:.0%}")
+
+    if not gains:
+        reasons.insert(0, f"{rule.family or 'no family'} {'does not show' if rule.family else 'shows'} at least {wanted[rule.measure]} in both checks")
+    verdict = f"FAIL: {'; '.join(reasons)}." if reasons else f"PASS: {'; '.join(gains)}."
+    head = [f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", "", f"Verdict: {verdict}"]
+    errors = sum(row["status"] == STATUS_ERROR for row in rows)
+    if errors:
+        head.append(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. Such a run counts as unfinished.")
+    return "\n".join(head + lines)
+
+
+def _option_fields() -> set[str]:
+    return next(set(spec.default_options()) for spec in all_solvers() if spec.key == "cdcl")
+
+
+def _check_files(runs: list[Run]) -> None:
+    """A missing or changed formula must show now, not after hours without a report."""
+
+    for entry in {run.entry.name: run.entry for run in runs}.values():
+        load_formula(entry, SATLIB_FOLDER)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare WizSAT's solvers on a fixed set of formulas.")
     parser.add_argument("--download", action="store_true", help="fetch the SATLIB files of the comparison set, and run nothing")
     parser.add_argument("--pilot", action="store_true", help="time the formulas of the list and of the other sizes (limit 10 minutes), estimate the full run and propose the numbers of formulas")
+    parser.add_argument("--option", choices=sorted(MARK_RULES), help="pass mark run: CDCL with this option on against off, and pass or fail (hours)")
     parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
     args = parser.parse_args(argv)
     if args.pilot and (args.download or args.limit is not None):
         parser.error("--pilot has its own limit and runs alone")
+    if args.option and (args.pilot or args.download):
+        parser.error("--option runs alone")
     if args.limit is None:
         args.limit = LIMIT_SECONDS
     if not 0 < args.limit < math.inf:
@@ -499,11 +683,17 @@ def main(argv: list[str] | None = None) -> None:
             print(f"All SATLIB files are in {SATLIB_FOLDER}")
         elif args.pilot:
             runs = pilot_runs()
-            for entry in {run.entry.name: run.entry for run in runs}.values():
-                if isinstance(entry.source, Satlib):
-                    load_formula(entry, SATLIB_FOLDER)  # a missing file must show now, not after hours without a report
+            _check_files(runs)
             report = pilot_report(compare(runs, PILOT_LIMIT_SECONDS, RESULTS_FOLDER / "pilot.jsonl"))
             (RESULTS_FOLDER / "pilot.md").write_text(report + "\n", encoding="ascii")
+            print("\n" + report)
+        elif args.option:
+            if args.option not in _option_fields():
+                sys.exit(f"CDCL has no option {args.option} yet, so there is nothing to compare.")
+            runs = mark_runs(args.option)
+            _check_files(runs)
+            report = mark_report(args.option, compare(runs, args.limit, RESULTS_FOLDER / f"{args.option}.jsonl"), args.limit)
+            (RESULTS_FOLDER / f"{args.option}.md").write_text(report + "\n", encoding="ascii")
             print("\n" + report)
         else:
             path = RESULTS_FOLDER / "full.jsonl"

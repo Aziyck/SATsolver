@@ -28,6 +28,7 @@ python scripts/solver_timings.py         # time the solvers on a fixed set (docs
 python scripts/compare_solvers.py --download   # fetch the SATLIB files of the comparison set (scripts/comparison_set.py)
 python scripts/compare_solvers.py --pilot      # time ten formulas of each family of the comparison set, and other sizes (limit 10 minutes a run, hours in all), estimate the full run and propose sizes and numbers of formulas, into output/comparison/pilot.jsonl and pilot.md; run alone
 python scripts/compare_solvers.py              # run CDCL on the comparison set (limit 120 seconds a run, hours in all), on this CPython and on PyPy, into output/comparison/full.jsonl; after a stop, the same command continues
+python scripts/compare_solvers.py --option <name>  # pass mark run of one CDCL option (target_phases, rephase, minimise_learned, bump_reasons): on against off, pass or fail (hours), into output/comparison/<name>.jsonl and <name>.md; after a stop, the same command continues; run alone
 python scripts/child_cost.py [PYTHON]    # what the solver child process costs per run
 python scripts/screenshots.py --help     # before and after screenshots for a pull request
 python scripts/compact_db.py             # shrink output/wizsat.db after deleting jobs (server stopped)

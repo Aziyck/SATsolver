@@ -816,21 +816,17 @@ class MarkTests(unittest.TestCase):
         report = self.report("rephase", on=lambda family, *_: seconds(15, 0.02) if "200" in family else seconds(5000, 0.02), off=lambda family, _: seconds(30, 0.02) if "200" in family else seconds(5000, 0.02))
         self.assertIn("PASS", self.verdict(report))
 
-    def test_an_error_on_cpython_gives_no_verdict(self):
-        def gain(family, *_):
+    def test_a_run_that_died_counts_as_unfinished(self):
+        # A formula has 6 copies in a check: with all of them dead, 6 of 60 runs do not finish.
+        def on(family, check, number, interpreter):
+            if "150" in family and number == 0 and interpreter == "python":
+                return 100, None
             return (70, 0.7) if "200" in family else (100, 1.0)
 
-        def dies(interpreter):
-            """The option on gives the gain, but each run of formula 0 on this interpreter dies."""
-            return lambda family, check, number, found: (100, None) if found == interpreter and number == 0 else gain(family)
-
-        def dies_off(family, number):
-            return 100, None if number == 0 and "150" in family else 1.0
-
-        for side, values in (("on", {"on": dies("python")}), ("off", {"on": gain, "off": dies_off})):
-            with self.subTest(side):
-                self.assertIn("NONE", self.verdict(self.report("rephase", **values)))
-        self.assertIn("PASS", self.verdict(self.report("rephase", on=dies("pypy"))))  # PyPy decides nothing
+        report = self.report("rephase", on=on)
+        self.assertIn("Random 3-SAT, 150 variables is clearly worse", self.verdict(report))
+        self.assertIn("54/60", report)
+        self.assertIn("12 runs ended as ERROR", report)
 
     def test_a_single_lost_run_is_not_clearly_worse_when_few_runs_finish(self):
         # Sudoku has 20 runs in a check. Off finishes 10 of them and on 9: 5% of the runs, and not more.

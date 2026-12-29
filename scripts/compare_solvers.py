@@ -643,11 +643,11 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
     if not gains:
         reasons.insert(0, f"{rule.family or 'no family'} {'does not show' if rule.family else 'shows'} at least {wanted[rule.measure]} in both checks")
     verdict = f"FAIL: {'; '.join(reasons)}." if reasons else f"PASS: {'; '.join(gains)}."
-    # A run that died says nothing about the technique: with the option off it would even look like a gain.
-    errors = sum(row["status"] == STATUS_ERROR and row["run"]["interpreter"] == "python" for row in rows)
+    head = [f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", "", f"Verdict: {verdict}"]
+    errors = sum(row["status"] == STATUS_ERROR for row in rows)
     if errors:
-        verdict = f"NONE: {errors} CPython run{'s' if errors > 1 else ''} ended as ERROR. Delete those lines of the result file and run again."
-    return "\n".join([f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", "", f"Verdict: {verdict}", *lines])
+        head.append(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. Such a run counts as unfinished.")
+    return "\n".join(head + lines)
 
 
 def _option_fields() -> set[str]:

@@ -97,6 +97,7 @@ documents; this file only pins the meaning.
 | tag | One optional name on a benchmark, given by the user. At most one tagged benchmark runs at a time. |
 | tag group | The benchmarks that have the same tag. They all use the same interpreter, and they are exported together. Not a graph suite, which is one benchmark. |
 | comparison set | The fixed list of formulas on which solver techniques and reference solvers are measured. Each run uses a shuffled copy: variables renamed, clauses reordered. Not a benchmark: a script runs it. |
+| pass mark run | The runs that decide whether a CDCL technique stays: its option off and on, on the same shuffled formulas of the comparison set. It has two *checks*, each with other shuffles. |
 | workers | How many cases a benchmark solves at the same time (default 1). Changes the measured times and the order in which rows arrive, never which rows exist, their indices or their answers. |
 | graph suite | Several graph problems in one benchmark, run on the same graphs. |
 | extended export | One zip of one or more benchmarks for analysis: the runs, one row per distinct formula, a data dictionary, a manifest of how it was made, and optionally the formulas. The plain export is the runs CSV alone. |

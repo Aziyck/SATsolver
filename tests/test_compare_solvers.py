@@ -1,5 +1,6 @@
 """scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
-the two interpreters with the peak memory (SOLT-3, #881), and the pilot (SOLT-4, #882)."""
+the two interpreters with the peak memory (SOLT-3, #881), the pilot (SOLT-4, #882), and the pass mark run
+(SOLT-5, #883)."""
 
 import contextlib
 import io
@@ -20,7 +21,7 @@ from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNK
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
 from sat_web.data_lock import holding
 from scripts import compare_solvers
-from scripts.compare_solvers import ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, pilot_report, pilot_runs, shuffled
+from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, shuffled
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
@@ -690,6 +691,218 @@ class PilotTests(unittest.TestCase):
     def test_a_local_search_that_gave_up_is_measured_again_and_a_timeout_is_not(self):
         rows = [{"status": status, "elapsed": elapsed} for status, elapsed in ((STATUS_UNKNOWN, 20), (STATUS_SAT, 31), (STATUS_TIMEOUT, 30), (STATUS_ERROR, 1))]
         self.assertEqual([compare_solvers._finished(row, 30) for row in rows], [True, False, False, False])
+
+
+class MarkTests(unittest.TestCase):
+    """The pass mark run of one CDCL option (SOLT-5, #883)."""
+
+    def test_a_mark_run_covers_the_families_with_both_settings_taking_turns_and_two_checks(self):
+        runs = mark_runs("target_phases")
+        cpython = [run for run in runs if run.interpreter == "python"]
+        self.assertEqual(runs, cpython + [run for run in runs if run.interpreter == "pypy"])  # CPython decides, so it runs first
+        self.assertEqual(len(runs), 2 * len(cpython))
+        # Off and on follow each other on the same copy.
+        for off, on in zip(cpython[::2], cpython[1::2]):
+            self.assertEqual((off.entry, off.shuffle_seed, off.solver), (on.entry, on.shuffle_seed, on.solver))
+            self.assertEqual((off.options, on.options), ({"target_phases": False}, {"target_phases": True}))
+        copies = {}  # (family, check) -> (formula, seed)
+        for family, entries in MAIN_SET.items():
+            names = {entry.name for entry in entries}
+            for check, seeds in enumerate(mark_seeds(family)):
+                copies[family, check] = [(run.entry.name, run.shuffle_seed) for run in cpython[::2] if run.entry.name in names and run.shuffle_seed in seeds]
+        for (family, _), found in copies.items():
+            with self.subTest(family):
+                self.assertEqual(len(found), 20 if family.startswith("Sudoku") else 60)
+                self.assertEqual(len(set(found)), len(found))
+                self.assertEqual(len({name for name, _ in found}), 4 if family == "Logistics planning" else 10)
+        for family in MAIN_SET:
+            self.assertFalse(set(copies[family, 0]) & set(copies[family, 1]), family)
+        self.assertEqual(len(cpython), 2 * sum(len(found) for found in copies.values()))
+
+    def report(self, option, family="Random 3-SAT, 200 variables", on=None, other="Random 3-SAT, 150 variables", off=None):
+        """
+        The report on made-up rows of two families. `on(family, check, formula number, interpreter)` gives
+        (conflicts, seconds) of the run with the option on; off is 100 conflicts in 1 s, or `off(family, formula number)`. 240 s is a timeout.
+        """
+
+        sets = {name: tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), STATUS_SAT, "") for i in range(10)) for name in (family, other)}
+
+        def row(run):
+            name, number = run.entry.name.rsplit("-", 1)
+            check = next(check for check, seeds in enumerate(mark_seeds(name)) if run.shuffle_seed in seeds)
+            conflicts, seconds = off(name, int(number)) if off else (100, 1.0)
+            if run.options[option]:
+                conflicts, seconds = on(name, check, int(number), run.interpreter) if on else (100, 1.0)
+            status, stats = (STATUS_TIMEOUT, {}) if seconds == 240 else (STATUS_SAT, {"conflicts": conflicts})
+            if seconds is None:  # the solver process died
+                status, stats, seconds = STATUS_ERROR, {}, 0.0
+            return {"run": run.identity, "status": status, "elapsed": seconds, "wall": seconds, "stats": stats, "error": None, "wrong": None}
+
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            return mark_report(option, [row(run) for run in mark_runs(option)], 120)
+
+    def verdict(self, report):
+        return next(line for line in report.splitlines() if line.startswith("Verdict"))
+
+    def test_a_clear_gain_in_both_checks_passes(self):
+        report = self.report("target_phases", on=lambda family, *_: (70, 0.7) if "200" in family else (100, 1.0))
+        self.assertIn("PASS", self.verdict(report))
+        # (70+1)/(100+1) is 29.7% fewer conflicts, and each pair says the same, so the interval has no width.
+        self.assertIn("-29.7% [-29.7%, -29.7%]", report)
+
+    def test_no_change_fails(self):
+        for option in MARK_RULES:
+            with self.subTest(option):
+                self.assertIn("FAIL", self.verdict(self.report(option)))
+
+    def test_the_interval_is_the_one_of_the_t_distribution(self):
+        # 60 pairs, half with 2 times and half with 0.5 times the conflicts: the mean log is 0, its standard
+        # deviation ln 2 x sqrt(60/59), and t(59) = 2.001, so the interval is exp(+-0.1807) - 1.
+        report = self.report("rephase", on=lambda family, check, number, _: (201 if number % 2 else 49.5, 1.0))
+        self.assertIn("+0.0% [-16.5%, +19.8%]", report)
+
+    def test_a_gain_that_only_one_check_shows_does_not_count(self):
+        report = self.report("target_phases", on=lambda family, check, *_: (70, 0.7) if "200" in family and check == 0 else (100, 1.0))
+        self.assertIn("FAIL", self.verdict(report))
+
+    def test_target_phases_counts_only_satisfiable_random_3sat_and_rephase_any_family(self):
+        gain = lambda family, *_: (70, 0.7) if "150" in family else (100, 1.0)  # noqa: E731
+        self.assertIn("FAIL", self.verdict(self.report("target_phases", on=gain)))
+        self.assertIn("PASS", self.verdict(self.report("rephase", on=gain)))
+
+    def test_rephase_needs_the_whole_interval_below_zero_and_target_phases_does_not(self):
+        # Half of the formulas need 2 conflicts and half 2001 against 101 before: a big gain that could be luck.
+        def noisy(family, check, number, interpreter):
+            conflicts = (1 if number < 5 else 2000) if "200" in family else 100
+            return conflicts, (conflicts + 1) / 101  # the same time per conflict
+
+        self.assertIn("PASS", self.verdict(self.report("target_phases", on=noisy)))
+        report = self.report("rephase", on=noisy)
+        self.assertRegex(report, r"-3\d\.\d% \[-\d\d\.\d%, \+\d+\.\d%\]")
+        self.assertIn("FAIL", self.verdict(report))
+
+    def test_a_family_that_both_checks_find_clearly_worse_fails(self):
+        def on(worse_checks):
+            def values(family, check, *_):
+                if "200" in family:
+                    return 70, 0.7
+                return (110, 1.1) if check in worse_checks else (100, 1.0)
+
+            return values
+
+        report = self.report("target_phases", on=on((0, 1)))
+        self.assertIn("FAIL", self.verdict(report))
+        self.assertIn("Random 3-SAT, 150 variables is clearly worse", report)
+        self.assertIn("PASS", self.verdict(self.report("target_phases", on=on((1,)))))
+
+    def test_more_than_5_percent_fewer_finished_runs_is_clearly_worse(self):
+        # A formula has 6 copies in a check: 1 formula that no longer finishes is 6 of 60 runs.
+        report = self.report("target_phases", on=lambda family, check, number, _: (70, 0.7) if "200" in family else (100, 240 if number == 0 else 1.0))
+        self.assertIn("FAIL", self.verdict(report))
+        self.assertIn("54/60", report)
+
+    def test_a_gain_in_par_2_counts_on_a_family_with_unfinished_runs(self):
+        # Off never finishes formula 0, so conflicts and time say nothing about it; PAR-2 counts it as 240 s against 1 s.
+        report = self.report("rephase", on=lambda *_: (100, 1.0), off=lambda family, number: (100, 240 if number < 5 and "200" in family else 1.0))
+        # The conflicts did not change, so the verdict must not say that they did.
+        self.assertIn("less PAR-2", self.verdict(report))
+        self.assertNotIn("fewer conflicts", self.verdict(report))
+
+    def test_a_fixed_start_up_time_is_not_a_cost_per_conflict(self):
+        # 20 ms to start and 0.4 ms for each conflict, with and without the option. A tiny family needs half the conflicts.
+        def seconds(conflicts, start):
+            return conflicts, start + conflicts * 0.0004
+
+        report = self.report("rephase", on=lambda family, *_: seconds(15, 0.02) if "200" in family else seconds(5000, 0.02), off=lambda family, _: seconds(30, 0.02) if "200" in family else seconds(5000, 0.02))
+        self.assertIn("PASS", self.verdict(report))
+
+    def test_an_error_on_cpython_gives_no_verdict(self):
+        def gain(family, *_):
+            return (70, 0.7) if "200" in family else (100, 1.0)
+
+        def dies(interpreter):
+            """The option on gives the gain, but each run of formula 0 on this interpreter dies."""
+            return lambda family, check, number, found: (100, None) if found == interpreter and number == 0 else gain(family)
+
+        def dies_off(family, number):
+            return 100, None if number == 0 and "150" in family else 1.0
+
+        for side, values in (("on", {"on": dies("python")}), ("off", {"on": gain, "off": dies_off})):
+            with self.subTest(side):
+                self.assertIn("NONE", self.verdict(self.report("rephase", **values)))
+        self.assertIn("PASS", self.verdict(self.report("rephase", on=dies("pypy"))))  # PyPy decides nothing
+
+    def test_a_single_lost_run_is_not_clearly_worse_when_few_runs_finish(self):
+        # Sudoku has 20 runs in a check. Off finishes 10 of them and on 9: 5% of the runs, and not more.
+        def off(family, number):
+            return 100, 240 if "Sudoku" in family and number >= 5 else 1.0
+
+        lost: set[tuple[int, str]] = set()  # the checks and interpreters that have lost their one run
+
+        def on(family, check, number, interpreter):
+            if "Sudoku" not in family:
+                return 70, 0.7
+            if number == 0 and (check, interpreter) not in lost:
+                lost.add((check, interpreter))
+                return 100, 240
+            return off(family, number)
+
+        report = self.report("target_phases", other="Sudoku 25x25, 40% givens", on=on, off=off)
+        self.assertIn("| 10/20 | 9/20 |", report)
+        self.assertIn("PASS", self.verdict(report))
+
+    def test_a_technique_that_costs_more_than_5_percent_time_per_conflict_fails(self):
+        slower = lambda family, *_: (70, 0.8) if "200" in family else (100, 1.1)  # noqa: E731
+        for option in ("target_phases", "rephase", "bump_reasons"):
+            with self.subTest(option):
+                self.assertIn("FAIL", self.verdict(self.report(option, on=slower)))
+
+    def test_minimise_learned_needs_10_percent_less_time_and_no_limit_per_conflict(self):
+        report = self.report("minimise_learned", on=lambda family, *_: (50, 0.8) if "200" in family else (100, 1.0))
+        self.assertIn("PASS", self.verdict(report))
+        report = self.report("minimise_learned", on=lambda family, *_: (50, 0.95) if "200" in family else (100, 1.0))
+        self.assertIn("FAIL", self.verdict(report))
+
+    def test_pypy_decides_nothing(self):
+        report = self.report("target_phases", on=lambda family, check, number, interpreter: (70, 0.7) if interpreter == "pypy" else (100, 1.0))
+        self.assertIn("FAIL", self.verdict(report))
+        self.assertIn("PyPy", report)
+        self.assertIn("-29.7%", report)
+
+    def test_the_command_runs_the_mark_run_into_a_file_of_its_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with (
+                mock.patch.object(compare_solvers, "compare", return_value=[]) as runner,
+                mock.patch.object(compare_solvers, "mark_report", return_value="the verdict") as report,
+                mock.patch.object(compare_solvers, "load_formula"),
+                mock.patch.object(compare_solvers, "_option_fields", return_value={"target_phases"}),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", Path(folder)),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases"])
+            runs, limit, path = runner.call_args.args
+            self.assertEqual((runs, limit, path.name), (mark_runs("target_phases"), LIMIT_SECONDS, "target_phases.jsonl"))
+            report.assert_called_once_with("target_phases", [], LIMIT_SECONDS)
+            self.assertIn("the verdict", output.getvalue())
+            self.assertEqual((Path(folder) / "target_phases.md").read_text(), "the verdict\n")
+
+    def test_a_mark_run_does_not_start_when_one_of_our_formulas_has_changed(self):
+        sets = {"Sudoku": (Entry("sudoku-1", Encoded("n_queens", {"size": 4}), STATUS_SAT, "0" * 64),)}
+        with (
+            mock.patch.object(compare_solvers, "MAIN_SET", sets),
+            mock.patch.object(compare_solvers, "_option_fields", return_value={"rephase"}),
+            mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("ran")),
+            self.assertRaisesRegex(SystemExit, "sudoku-1"),
+        ):
+            compare_solvers.main(["--option", "rephase"])
+
+    def test_an_option_that_cdcl_does_not_have_is_refused_before_any_run(self):
+        with mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("ran")):
+            with mock.patch.object(compare_solvers, "_option_fields", return_value=set()), self.assertRaisesRegex(SystemExit, "CDCL has no option target_phases"):
+                compare_solvers.main(["--option", "target_phases"])
+            for argv in (["--option", "restarts"], ["--option", "target_phases", "--pilot"]):
+                with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    compare_solvers.main(argv)
 
 
 if __name__ == "__main__":

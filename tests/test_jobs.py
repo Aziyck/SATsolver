@@ -604,7 +604,7 @@ class CnfFeatureJobTests(unittest.TestCase):
         self.assertGreater(of_type(events, EVENT_INSTANCE)[0].payload["cnf_features"]["cnf_seconds"], 1.0)
 
 
-def stop_on(kind, request, should_stop):
+def stop_on(kind, request, should_stop, workdir=None):
     """Run a job and press Stop as soon as the job emits an event for which should_stop is true."""
 
     token = RunToken()
@@ -615,7 +615,7 @@ def stop_on(kind, request, should_stop):
         if should_stop(event):
             token.cancel()
 
-    execute_job(kind, request, None, emit, token)
+    execute_job(kind, request, workdir, emit, token)
     return events
 
 
@@ -774,26 +774,27 @@ class SimplifiedFormulaTests(unittest.TestCase):
 
     def test_a_stop_while_encode_only_reads_the_features_of_what_is_left_ends_cancelled(self):
         events = stop_on("generate", {**self.PUZZLE, "simplify": self.ON}, lambda event: event.message.startswith("Simplified the formula in"))
-        self.assertIsNone(of_type(events, EVENT_INSTANCE)[1].payload["simplified"]["cnf_sha256"])
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
         self.assertEqual(events[-1].type, EVENT_CANCELLED)
 
     def test_a_stop_after_the_answer_leaves_the_job_done_without_the_formula(self):
         # The run is complete: only the copy for the page was cut short (A18).
-        with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}):
-            events = stop_on(
-                "solve", {**self.PUZZLE, "solver": "cdcl", "options": self.ON, "interpreter": "pypy"}, lambda event: event.type == EVENT_RESULT
-            )
-        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
-        self.assertIn("Stopped before the simplified formula was ready.", [event.message for event in of_type(events, EVENT_LOG)])
-        self.assertEqual(events[-1].type, EVENT_DONE)
+        for interpreter in ("python", "pypy"):
+            with self.subTest(interpreter), mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}):
+                request = {**self.PUZZLE, "solver": "cdcl", "options": self.ON, "interpreter": interpreter}
+                events = stop_on("solve", request, lambda event: event.type == EVENT_RESULT, str(self.workdir))
+                self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+                self.assertFalse(self.file.exists())
+                self.assertIn("Stopped before the simplified formula was ready.", [event.message for event in of_type(events, EVENT_LOG)])
+                self.assertEqual(events[-1].type, EVENT_DONE)
 
     def test_a_failure_after_the_answer_does_not_fail_the_job(self):
         real = jobs_module.save_dimacs
 
         def full_disk(path, *args, **kwargs):
-            if Path(path) == self.file:
+            real(path, *args, **kwargs)
+            if "simplified" in Path(path).name:
                 raise OSError(28, "No space left on device", str(path))
-            return real(path, *args, **kwargs)
 
         with mock.patch("sat_core.jobs.save_dimacs", side_effect=full_disk):
             events = self.solve()
@@ -802,6 +803,8 @@ class SimplifiedFormulaTests(unittest.TestCase):
         [line] = [event.message for event in of_type(events, EVENT_LOG) if "cannot be shown" in event.message]
         self.assertIn("No space left on device", line)
         self.assertNotIn(str(self.workdir), line)  # the folder names the user (#501)
+        # Nothing of the cut-off formula stays, neither to be served nor to fill the disk.
+        self.assertEqual(sorted(path.name for path in self.workdir.iterdir()), ["instance.cnf", "model.txt"])
 
     def test_the_switches_of_an_encode_request_are_checked_and_stored(self):
         for given, stored in (

@@ -827,7 +827,14 @@ class JobManager:
                     self._store_cnf_features(job, features)
                     # The hash is the job's only way back to its features.
                     instance.setdefault("cnf_sha256", features.get("cnf_sha256"))
-                self.store.update_job(job.id, instance=instance)
+                try:
+                    self.store.update_job(job.id, instance=instance)
+                except Exception as exc:  # noqa: BLE001
+                    if not job.answered:
+                        raise
+                    # The second one of a solve job, with the simplified formula: the answer is saved, so the job goes on.
+                    self._log(job, f"The simplified formula cannot be shown: {error_text(exc)}")
+                    return
                 job.instance = instance
                 self.publish({"type": "instance", "job_id": job.id, "instance": event.payload})
                 return
@@ -899,6 +906,9 @@ class JobManager:
 
     def _record_end(self, job: Job, exitcode: int | None) -> None:
         # Call under self.lock.
+        if job.answered:
+            # Its run is complete. Only the simplified formula for the page was cut short, by a Stop, a kill or a shutdown.
+            self._transition(job, "done_event")
         if self.closing and self._transition(job, "server_stopping"):
             job.error = "The server stopped while this job was running."
         # A stopped job ends cancelled, a worker that died without a final

@@ -335,8 +335,8 @@ preview, a benchmark plan, validation.
 | `export` | read `snapshot.jsonl`, which the server wrote into the job's folder when the export was submitted (the source rows and their CNF feature entries); write the zip, rebuilding each case when CNF files are chosen; delete the snapshot | progress by case, a result event with the fingerprint and the count of mismatched cases, `export.zip` |
 
 With **Simplify first** on, an encode or solve job also shows the simplified
-formula (`_send_simplified` in `sat_core/jobs.py`). It writes
-`instance.simplified.cnf`, sends the CNF features of that formula, and then
+formula (`_send_simplified` in `sat_core/jobs.py`). It computes the CNF features
+of that formula, writes `instance.simplified.cnf` and sends the features. Then it
 sends the instance event again, now with `simplified` (a `SimplifiedSummary`).
 The features go first, so the server has them when the page gets their hash.
 The file has no `c wizsat` header: opened again, it must not pass for the
@@ -344,12 +344,18 @@ formula of the problem.
 
 A solve job does this after its result event, so none of it counts in the run.
 When the solver ran in the job process, `run_solver` has given the job the
-simplified formula (`on_simplified`). When it ran in the PyPy child, the job
+simplified formula (`on_simplified`). The solver then works on its own copy, as it
+does for the original formula, so **Peak memory** counts both. When it ran in the
+PyPy child, the job
 simplifies once more. The result is the same, because `simplify` gives the same
 formula on CPython and on PyPy. A run that did not get past simplifying (a
-timeout, for example) or that was stopped shows the original only. The run is
-complete at that point. So a Stop during this work leaves the job `done`, and an
-error, such as a full disk, is one line in the log.
+timeout, for example) or that was stopped shows the original only.
+
+The run is complete when its result is saved (`Job.answered` in `sat_web/job.py`).
+So a Stop during this work leaves the job `done`, without the simplified
+formula. The same holds when the job process ends before its `done` event: it did
+not stop in time, it was killed, or the server shut down. An error, such as a full disk,
+is one line in the log, in the job process and in the server.
 
 An export is submitted in a different order from the other kinds. The server
 first writes the snapshot to a temporary file in the jobs folder and takes its
@@ -879,7 +885,7 @@ To add a status or an arrow, change the table, the diagram and
 
 - `running -> failed` has four causes:
   - The job sent an error event.
-  - The process ended without a final event.
+  - The process ended without a final event, before a solve job had its result.
   - The server could not record an event of the job (see below).
   - The manager could not start the process or its reader thread.
 - When only the reader thread fails to start, the manager ends the process
@@ -918,7 +924,7 @@ To add a status or an arrow, change the table, the diagram and
   CNF features, a solve whose solver returned `CANCELLED`, and a benchmark
   with rows missing.
 - `interrupted` has two routes. On a normal shutdown, the manager marks the
-  jobs that it stops. After a crash, the next start finds the jobs saved as
+  jobs that it stops, except a solve job that has its result. After a crash, the next start finds the jobs saved as
   `queued` or `running`, and marks them. (The server does not save a Stop,
   so it finds a `cancelling` job as `running`.) A job that was still
   waiting in the queue does not start again: you must rerun it.
@@ -1517,7 +1523,7 @@ when its port is busy, and does not move to the next port.
   encoding starts. The app checks the limit twice. The preview reports
   `too_large`, and the page disables Solve. The server also refuses the
   job, because a request does not have to come from the page.
-- The download endpoint accepts exactly four names, `instance.cnf`,
-  `instance.simplified.cnf`, `model.txt` and `export.zip`, and only inside the
-  folder of that job. The app serves
-  static files only from their directories.
+- The download endpoint accepts exactly three names, `instance.cnf`,
+  `model.txt` and `export.zip`, and only inside the folder of that job. With
+  `version=simplified`, the first one gives `instance.simplified.cnf`. The app
+  serves static files only from their directories.

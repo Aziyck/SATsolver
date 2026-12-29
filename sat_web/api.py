@@ -68,7 +68,12 @@ CNF_INDEX_FILES = 4
 
 # The files of a job's folder that can be downloaded, and their media types. export.zip exists only
 # once complete: the export job writes it under another name and renames it at the end.
-DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "instance.simplified.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
+DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
+
+
+# The formulas of a job that can be read, by the `version` of a request.
+CNF_FILES = {"original": "instance.cnf", "simplified": "instance.simplified.cnf"}
+FormulaVersion = Literal["original", "simplified"]
 
 
 # The longest tag of a benchmark (plan tagged-benchmarks, requirement 1).
@@ -1104,12 +1109,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Response(status_code=204)
 
     @app.get("/api/jobs/{job_id}/files/{name}")
-    async def download_file(request: Request, job_id: int, name: str) -> FileResponse:
+    async def download_file(request: Request, job_id: int, name: str, version: FormulaVersion = "original") -> FileResponse:
         job = job_or_404(request, job_id)
-        path = job.workdir / name
+        path = job.workdir / (CNF_FILES[version] if name == "instance.cnf" else name)
         if name not in DOWNLOADABLE_FILES or not path.is_file():
             raise HTTPException(404, "File not found")
-        return FileResponse(path, filename=f"{job.label}_{name}", media_type=DOWNLOADABLE_FILES[name])
+        return FileResponse(path, filename=f"{job.label}_{path.name}", media_type=DOWNLOADABLE_FILES[name])
 
     @app.get("/api/jobs/{job_id}/cnf")
     async def cnf_lines(
@@ -1117,10 +1122,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_id: int,
         offset: int = Query(0, ge=0),
         limit: int = Query(500, ge=1, le=5000),
-        version: Literal["original", "simplified"] = "original",
+        version: FormulaVersion = "original",
     ) -> dict[str, Any]:
         job = job_or_404(request, job_id)
-        path = job.workdir / ("instance.simplified.cnf" if version == "simplified" else "instance.cnf")
+        path = job.workdir / CNF_FILES[version]
         if not path.is_file():
             raise HTTPException(404, "This job has no CNF file")
         lines, total = await run_in_threadpool(cnf_index.lines, path, offset, limit)

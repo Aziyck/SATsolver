@@ -170,7 +170,7 @@ DISKS.push(
     zone: "server",
     label: "Job folders",
     explain: "One folder per job for its large files, kept outside the database: the formula and the model, or an export's snapshot and zip. The folder is deleted with the job.",
-    sub: "output/jobs/N: instance.cnf, model.txt",
+    sub: "output/jobs/N: formulas, model.txt",
     lifetime: "kept until the job is deleted",
     icon: "folder",
     x: 420,

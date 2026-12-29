@@ -48,31 +48,28 @@ function SimplifiedSizes({ instance, simplified }: { instance: InstanceInfo; sim
           : "The solver gets this formula."}{" "}
         Simplifying took {formatSeconds(simplified.seconds)}.
       </Text>
-      {/* The steps before a contradiction do not add up to what is left. */}
-      {simplified.status === "UNSAT" ? null : (
-        <Table withTableBorder fz="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Formula</Table.Th>
-              <Table.Th ta="right">Variables</Table.Th>
-              <Table.Th ta="right">Clauses</Table.Th>
+      <Table withTableBorder fz="sm">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Formula</Table.Th>
+            <Table.Th ta="right">Variables</Table.Th>
+            <Table.Th ta="right">Clauses</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {sizeRows(instance, simplified).map((row) => (
+            <Table.Tr key={row.label}>
+              <Table.Td>{row.label}</Table.Td>
+              <Table.Td ta="right" className="wz-num">
+                {formatCount(row.variables)}
+              </Table.Td>
+              <Table.Td ta="right" className="wz-num">
+                {formatCount(row.clauses)}
+              </Table.Td>
             </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {sizeRows(instance, simplified).map((row) => (
-              <Table.Tr key={row.label}>
-                <Table.Td>{row.label}</Table.Td>
-                <Table.Td ta="right" className="wz-num">
-                  {formatCount(row.variables)}
-                </Table.Td>
-                <Table.Td ta="right" className="wz-num">
-                  {formatCount(row.clauses)}
-                </Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      )}
+          ))}
+        </Table.Tbody>
+      </Table>
     </>
   );
 }

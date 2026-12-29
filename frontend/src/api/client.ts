@@ -116,6 +116,8 @@ export const api = {
 
 export const urls = {
   file: (id: number, name: string) => `/api/jobs/${id}/files/${name}`,
+  /** A job's formula. The simplified one exists only when the instance has `simplified`. */
+  cnf: (id: number, version: FormulaVersion) => `/api/jobs/${id}/files/instance.cnf${version === "simplified" ? "?version=simplified" : ""}`,
   exportCsv: (id: number) => `/api/jobs/${id}/export.csv`,
   exportMany: (ids: number[]) => `/api/export.csv?jobs=${ids.join(",")}`,
   exportZip: (id: number) => `/api/jobs/${id}/files/export.zip`,

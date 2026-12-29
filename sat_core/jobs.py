@@ -248,17 +248,28 @@ def _simplify_instance(instance: ProblemInstance, switches: dict[str, Any], toke
 
 
 def _send_simplified(summary: InstanceSummary, simplified: Simplified, seconds: float, workdir: str | None, emit_event: Emit, token: RunToken) -> None:
-    """Write the simplified formula, compute its features, and send the instance event again, now with both."""
+    """
+    Compute the features of the simplified formula, write it, and send the instance event again, now with both.
+
+    On a stop it raises CancellationError, and neither writes nor sends anything.
+    """
 
     # Not the problem's own key: the features that hold for one problem only do not hold for what is left.
     left = ProblemInstance(name=f"{summary.name}, simplified", problem_type="dimacs", clauses=simplified.clauses)
+    features = cnf_features(left, token, emit_event)
+    token.raise_if_cancelled()
     cnf_file = None
     if workdir:
-        # No app header: opened again, this file must not pass for the formula of the problem.
         path = Path(workdir) / "instance.simplified.cnf"
-        save_dimacs(path, left.clauses, [left.name, simplified_text(simplified)])
+        # Renamed at the end: the server serves whatever has the final name, and a write can be cut off.
+        part = path.with_suffix(".part")
+        try:
+            # No app header: opened again, this file must not pass for the formula of the problem.
+            save_dimacs(part, left.clauses, [left.name, simplified_text(simplified)])
+            part.replace(path)
+        finally:
+            part.unlink(missing_ok=True)
         cnf_file = path.name
-    features = cnf_features(left, token, emit_event)
     # Stored before the page gets the hash that it reads them by.
     emit_event(RunEvent(EVENT_CNF_FEATURES, payload=features))
     shown = SimplifiedSummary(
@@ -287,11 +298,9 @@ def generate_job(request: dict[str, Any], workdir: str | None, emit_event: Emit,
         emit_event(RunEvent(EVENT_PROGRESS, "Simplifying", current=0, total=1))
         try:
             simplified, seconds = _simplify_instance(instance, switches, token)
+            emit_event(RunEvent(EVENT_LOG, f"Simplified the formula in {seconds:.4f}s: {simplified_text(simplified)}."))
+            _send_simplified(summary, simplified, seconds, workdir, emit_event, token)
         except CancellationError:
-            return False
-        emit_event(RunEvent(EVENT_LOG, f"Simplified the formula in {seconds:.4f}s: {simplified_text(simplified)}."))
-        _send_simplified(summary, simplified, seconds, workdir, emit_event, token)
-        if token.is_cancelled():
             return False
     emit_event(RunEvent(EVENT_PROGRESS, "Encoded", current=1, total=1))
     return True

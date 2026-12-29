@@ -29,12 +29,17 @@ export function chosenIn(fields: Field[], stored: Values): Values {
   return Object.fromEntries(changedFields(splitFields(fields).simplify, values).map((field) => [field.name, values[field.name]]));
 }
 
-/** The size of the formula before simplifying, what each step removed, and the size that is left. */
+/** The switches of a stored encode job that has none: it did not simplify, whatever a solver's default is. */
+export function allOff(fields: Field[]): Values {
+  return Object.fromEntries(splitFields(fields).simplify.map((field) => [field.name, false]));
+}
+
+/** The size of the formula before simplifying, what each step removed, and the size that is left (not after a contradiction: the steps do not add up to it). */
 export function sizeRows(instance: InstanceInfo, simplified: SimplifiedInfo): { label: string; variables: number; clauses: number }[] {
   return [
     { label: "Original", variables: instance.variables, clauses: instance.clauses },
     ...simplified.steps.map((step) => ({ ...step, label: `Removed by ${step.label}` })),
-    { label: "Simplified", variables: simplified.variables, clauses: simplified.clauses },
+    ...(simplified.status === "UNSAT" ? [] : [{ label: "Simplified", variables: simplified.variables, clauses: simplified.clauses }]),
   ];
 }
 

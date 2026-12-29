@@ -13,6 +13,7 @@ from typing import Any
 
 from sat_core.export import EXPORT_FORMAT_VERSION
 from sat_core.jobs import recorded_interpreter
+from sat_core.models import STATUS_CANCELLED
 from sat_web.lifecycle import Status
 
 
@@ -66,6 +67,12 @@ class Job:
     @property
     def label(self) -> str:
         return f"J{self.id}"
+
+    @property
+    def answered(self) -> bool:
+        """A solve job whose run is complete and saved. What it still does then is for the page only (PRE-5)."""
+
+        return self.kind == "solve" and self.result is not None and self.result.get("status") != STATUS_CANCELLED
 
     @property
     def outdated(self) -> bool:

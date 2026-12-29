@@ -57,7 +57,7 @@ flowchart LR
     user -->|"Uses"| browser
     browser -->|"HTTP requests; WebSocket for live events"| server
     server -->|"Saves and loads jobs and rows"| db
-    server -->|"Writes pasted formulas and an export's snapshot; serves instance.cnf, instance.simplified.cnf, model.txt and export.zip; deletes with the job"| folders
+    server -->|"Writes pasted formulas and an export's snapshot; serves the two formulas, model.txt and export.zip; deletes with the job"| folders
     server -->|"Starts; raises the Stop flag, writes the time of a Skip"| job
     job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
     job -->|"Writes instance.cnf, instance.simplified.cnf and model.txt; an export reads snapshot.jsonl and writes export.zip"| folders
@@ -541,7 +541,7 @@ other jobs may share them.
 
 Large files are not in the database. Each job's folder holds `instance.cnf`,
 `instance.simplified.cnf` (only when the job simplified) and `model.txt`, which
-can be downloaded, and `inputs/`,
+can be downloaded or read in pieces, and `inputs/`,
 the formulas the user pasted or dropped, which Edit and rerun read back
 through `JobManager.full_request`; the benchmark row view reads only its own
 row's file.

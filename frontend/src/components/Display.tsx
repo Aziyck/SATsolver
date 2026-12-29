@@ -217,7 +217,7 @@ export function CnfViewer({ jobId, version = "original", height = 360 }: { jobId
         <Text size="xs" c="dimmed">
           {formatCount(total)} lines. Variable numbers are readable: see the problem description.
         </Text>
-        <Button component="a" href={urls.file(jobId, version === "simplified" ? "instance.simplified.cnf" : "instance.cnf")} size="compact-sm" variant="light" leftSection={<IconDownload size={14} />}>
+        <Button component="a" href={urls.cnf(jobId, version)} size="compact-sm" variant="light" leftSection={<IconDownload size={14} />}>
           Download .cnf
         </Button>
       </Group>

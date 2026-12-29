@@ -973,6 +973,7 @@ class JobTests(ApiTestCase):
 
         shown = job["instance"]["simplified"]
         self.assertLess(shown["clauses"], job["instance"]["clauses"])
+        # The download keeps its name in the address, as every call that reads a CNF does.
         for version, clauses, sha256, name in (
             ({}, job["instance"]["clauses"], job["instance"]["cnf_sha256"], "instance.cnf"),
             ({"version": "original"}, job["instance"]["clauses"], job["instance"]["cnf_sha256"], "instance.cnf"),
@@ -982,7 +983,7 @@ class JobTests(ApiTestCase):
                 page = self.client.get(f"{url}/cnf", params={"limit": 5, **version}).json()
                 [header] = [line for line in page["lines"] if line.startswith("p cnf")]
                 self.assertEqual(header.split()[3], str(clauses))
-                file = self.client.get(f"{url}/files/{name}")
+                file = self.client.get(f"{url}/files/instance.cnf", params=version)
                 self.assertEqual(file.text.splitlines()[:5], page["lines"])
                 self.assertIn(f'{job["label"]}_{name}', file.headers["content-disposition"])
                 self.assertEqual(self.client.get(f"/api/cnf-features/{sha256}").json()["cnf_clauses"], clauses)
@@ -993,7 +994,7 @@ class JobTests(ApiTestCase):
         url = f"/api/jobs/{job['id']}"
         self.assertIsNone(job["instance"]["simplified"])
         self.assertEqual(self.client.get(f"{url}/cnf", params={"version": "simplified"}).status_code, 404)
-        self.assertEqual(self.client.get(f"{url}/files/instance.simplified.cnf").status_code, 404)
+        self.assertEqual(self.client.get(f"{url}/files/instance.cnf", params={"version": "simplified"}).status_code, 404)
 
     def test_a_solve_with_simplify_first_serves_the_formula_the_solver_got_and_rerun_keeps_it(self):
         first = self.wait(self.submit("solve", {**self.PUZZLE, "solver": "cdcl", "options": {"simplify": True}})["id"])

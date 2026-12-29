@@ -46,6 +46,14 @@ describe("what simplifying made of a formula", () => {
     ]);
   });
 
+  it("has no size left after a contradiction, which the steps do not add up to", () => {
+    expect(sizeRows(simplifiedInstance, { ...simplified, status: "UNSAT", variables: 0, clauses: 1 }).map((row) => row.label)).toEqual([
+      "Original",
+      "Removed by Basic",
+      "Removed by Probing",
+    ]);
+  });
+
   it("is a few facts about the instance, and none without simplifying", () => {
     expect(simplifiedFacts(simplifiedInstance)).toEqual([
       { label: "Variables after simplifying", value: 8 },

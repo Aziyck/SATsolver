@@ -168,10 +168,12 @@ describe("Simplify the formula", () => {
   });
 
   it.each([
-    ["with the switch on", { simplify: { simplify: true } }, true],
-    ["made before the switches", {}, false],
-  ])("Edit of an encode job %s brings back its switch", async (_name, stored, on) => {
-    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver: "cdcl", options: {}, simplify: { simplify: !on }, timeout: 60, logLevel: "normal" }));
+    ["with the switch on", "cdcl", { simplify: { simplify: true } }, true],
+    ["made before the switches", "cdcl", {}, false],
+    // It did not simplify, also when the selected solver does so by default.
+    ["made before the switches, for DPLL", "dpll", {}, false],
+  ])("Edit of an encode job %s brings back its switch", async (_name, solver, stored, on) => {
+    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver, options: {}, simplify: { simplify: !on }, timeout: 60, logLevel: "normal" }));
     open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, ...stored });
     await waitFor(() => expect(screen.getByLabelText("CNF")).toHaveProperty("value", "x"));
     expect(theSwitch().checked).toBe(on);

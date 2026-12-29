@@ -568,7 +568,7 @@ Simplify first on:
 | `status` | `SAT` or `UNSAT` when simplifying decided the formula, so nothing is left to solve; else `null`. A formula decided as UNSAT keeps one clause, the empty one |
 | `seconds` | the time to simplify. For a solve job, it is `simplify_seconds` of the run |
 | `steps` | per step that is on: `{"label", "variables", "clauses"}`, how many of each it removed |
-| `cnf_file` | `instance.simplified.cnf`, in the [files](#files-and-exports) of the job |
+| `cnf_file` | `instance.simplified.cnf` in the job's folder; read it with [`version=simplified`](#files-and-exports) |
 | `cnf_sha256` | the CNF hash of the simplified formula, the key of its features; `null` when they failed or were stopped |
 
 It arrives in a second `instance` live event. In a solve job, this event comes
@@ -689,11 +689,10 @@ Cancel, skip and rerun return a job summary.
 
 | Request | Returns |
 |---|---|
-| `GET /api/jobs/{id}/files/instance.cnf` | the job's DIMACS file |
-| `GET /api/jobs/{id}/files/instance.simplified.cnf` | the simplified formula, for a job that simplified |
+| `GET /api/jobs/{id}/files/instance.cnf` | the job's DIMACS file. `version=simplified` gives the simplified formula, and is a 404 for a job without one; the default is `version=original` |
 | `GET /api/jobs/{id}/files/model.txt` | the SAT model as `s SATISFIABLE` and `v` lines |
 | `GET /api/jobs/{id}/files/export.zip` | an export job's zip, once the job is done |
-| `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000). `version=simplified` reads the simplified formula, and is a 404 for a job without one; the default is `version=original` |
+| `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000). It takes `version` too |
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `benchmark` column tells them apart) |
 | `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256`, `instance.cnf_features` and `instance.simplified` are `null`) |
@@ -707,7 +706,7 @@ above 1 and it has no `solver_seed` key
 problem they build the case from the parameters of the row, not from the
 request. A later version can make other cases from the same request.
 
-Only `instance.cnf`, `instance.simplified.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
+Only the two formulas, `model.txt` and `export.zip` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both
 CSV endpoints end every row with the machine columns of the job that row
 belongs to, so a combined export keeps each row's own machine. The

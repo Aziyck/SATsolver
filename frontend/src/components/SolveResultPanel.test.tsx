@@ -201,7 +201,7 @@ describe("The simplified formula", () => {
     expect(part("Simplified").checked).toBe(true);
     expect(screen.getByText(/The solver gets this formula/)).toBeTruthy();
     expect(screen.getByRole("row", { name: "Removed by Probing 8 60" })).toBeTruthy();
-    expect((await screen.findByRole("link", { name: "Download .cnf" })).getAttribute("href")).toBe("/api/jobs/7/files/instance.simplified.cnf");
+    expect((await screen.findByRole("link", { name: "Download .cnf" })).getAttribute("href")).toBe("/api/jobs/7/files/instance.cnf?version=simplified");
     fireEvent.click(screen.getByRole("button", { name: "CNF features" }));
     await screen.findByText(/could not be computed/);
     expect(requested).toEqual(["/api/jobs/7/cnf?version=simplified&offset=0&limit=500", `/api/cnf-features/${simplified.cnf_sha256}`]);
@@ -225,8 +225,7 @@ describe("The simplified formula", () => {
     expect(screen.queryByText(/The solver gets this formula/)).toBeNull();
     expect(screen.queryByRole("link", { name: "Download .cnf" })).toBeNull();
     expect(part("Original")).toBeTruthy();
-    // The steps before the contradiction do not add up to an empty formula.
-    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByRole("row", { name: "Removed by Probing 8 60" })).toBeTruthy();
   });
 
   it("shows the sizes with the answer, and its time in the run time", () => {

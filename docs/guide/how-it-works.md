@@ -682,7 +682,10 @@ the wrong tool:
   pipes, so the parent is the only holder. The lifeline depends on that.
 - **A solver that never asks the token.** The watchdogs still work, but Stop
   and the deadline do not. There are two fallbacks. The parent kills a
-  solver child on Stop, or `KILL_MARGIN_SECONDS` (4 s) after its deadline. A
+  solver child on Stop, or `KILL_MARGIN_SECONDS` (4 s) after its deadline. On
+  Windows it then also ends every process under the child, because the
+  `python.exe` of a venv is only a launcher
+  ([ADR 0033](../adr/0033-a-killed-launcher-takes-its-interpreter-along.md)). A
   solver in the job process ends with its process, `CANCEL_GRACE_SECONDS`
   (3 s) after a Stop.
 

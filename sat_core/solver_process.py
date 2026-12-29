@@ -44,6 +44,8 @@ WIZSAT_SOLVER_PYTHON is set. The child cannot see the parent's cancel token,
 so the parent watches it while it waits: a cancel or a skip kills the child,
 and so does a child still running KILL_MARGIN_SECONDS past its timeout
 (measured from its first log line, when the child's own clock has started).
+On Windows the kill also ends what the child had started, because a venv's
+python.exe is only a launcher of the real interpreter (ADR 0033).
 An interpreter that cannot start, a child that ends without a result and a
 line that is not part of the protocol raise SolverProcessError, with a
 readable message; run_solver turns it into an ERROR run.
@@ -109,6 +111,9 @@ KILL_MARGIN_SECONDS = 4.0
 # child that hangs before its first line (and that nobody cancels) up to this
 # much longer.
 START_UP_SECONDS = 60.0
+# How long the parent waits for each pipe thread after the child has ended.
+# Only a process that still holds the pipe keeps the thread longer.
+PIPE_SECONDS = 5.0
 # Why the parent killed the child ("killed" in the result line it makes).
 KILLED_BY_TOKEN = "token"  # the caller's cancel token: cancel, skip or its own timeout
 KILLED_BY_TIME_LIMIT = "time limit"  # still running KILL_MARGIN_SECONDS past the request's timeout
@@ -165,6 +170,7 @@ def run_in_child(
     stopped: tuple[str, str] | None = None  # _stop_reason, when the child was killed for it
     broken = None
     first_line_at = None
+    stopped_at = 0.0
     started = time.perf_counter()
 
     def take(line: str) -> dict[str, Any] | None:
@@ -216,12 +222,9 @@ def run_in_child(
         # written on a thread too: a big one takes seconds to go through the
         # pipe, and a stop must not wait for that.
         writer = threading.Thread(target=_write_request, args=(child.stdin, text), daemon=True)
-        threads = [
-            threading.Thread(target=_read_lines, args=(child.stdout, lines.put, lines.put), daemon=True),
-            threading.Thread(target=_read_lines, args=(child.stderr, stderr_tail.append, None), daemon=True),
-            writer,
-        ]
-        for thread in threads:
+        out_reader = threading.Thread(target=_read_lines, args=(child.stdout, lines.put, lines.put), daemon=True)
+        err_reader = threading.Thread(target=_read_lines, args=(child.stderr, stderr_tail.append, None), daemon=True)
+        for thread in (out_reader, err_reader, writer):
             thread.start()
         try:
             while True:
@@ -247,6 +250,7 @@ def run_in_child(
                         result = None
                     if result is None:
                         stopped = stop
+                        stopped_at = time.perf_counter()
                     break
         except BrokenLine as exc:
             broken = exc.line
@@ -255,17 +259,35 @@ def run_in_child(
             # and a kill only saves the wait.
             if child.poll() is None:
                 child.kill()
+            if result is None:
+                # Before the lifeline: an interpreter that never ran also
+                # never reads its request, and the writer would wait for it.
+                try:
+                    _end_children_of(child)
+                except OSError as exc:
+                    log.warning("The processes that %s left could not be ended: %s", python, exc)
             # The lifeline next, before waiting for the readers: when the
             # interpreter path is a wrapper that started the real interpreter
-            # as its own child, the kill ended the wrapper alone, and that
-            # child, which still holds stdout, ends only when its stdin does.
+            # as its own child, that one still runs on POSIX and holds stdout.
+            # It ends only when its stdin does.
             # The writer goes first: a close waits for a write in progress.
-            writer.join(timeout=5)
-            with contextlib.suppress(OSError):
-                child.stdin.close()
+            writer.join(timeout=PIPE_SECONDS)
+            # Closing a pipe waits, without a limit, for the thread that is
+            # still busy with it. That happens only while a process that could
+            # not be ended holds the pipe: leave the pipe to its thread then,
+            # so that `with child:` does not close it either.
+            if writer.is_alive():
+                child.stdin = None
+            else:
+                with contextlib.suppress(OSError):
+                    child.stdin.close()
             child.wait()
-            for thread in threads:
-                thread.join(timeout=5)
+            out_reader.join(timeout=PIPE_SECONDS)
+            if out_reader.is_alive():
+                child.stdout = None
+            err_reader.join(timeout=PIPE_SECONDS)
+            if err_reader.is_alive():
+                child.stderr = None
     stderr = "".join(stderr_tail).strip()
     if len(stderr) > STDERR_TAIL_CHARACTERS:
         # One huge line must not flood the console.
@@ -277,10 +299,118 @@ def run_in_child(
         raise SolverProcessError(_failure(python, "sent a line that is not part of the protocol: {quoted!r}.", quoted, stderr))
     if stopped is not None:
         stop_status, killed_by = stopped
-        return stopped_result(stop_status, time.perf_counter() - (first_line_at or started), killed_by)
+        return stopped_result(stop_status, stopped_at - (first_line_at or started), killed_by)
     if result is None:
         raise SolverProcessError(_failure(python, "ended without a result.", None, stderr))
     return result
+
+
+def _end_children_of(launcher: subprocess.Popen[str]) -> None:
+    """
+    On Windows, wait until `launcher`, which was killed, has ended; then end every process under it (ADR 0033).
+
+    The python.exe of a venv is a launcher: it starts the real interpreter
+    suspended, then lets it run. A kill between the two leaves the interpreter
+    suspended for good. It holds our pipes, and it never sees its stdin close
+    (#918). Elsewhere nothing is needed: a venv's python is the interpreter.
+    """
+
+    if sys.platform != "win32":  # mypy skips the rest there
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    # Without argtypes a handle is cut to 32 bits on 64-bit Windows.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_uint64)] * 4]
+    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    synchronize, query_limited_information, terminate = 0x00100000, 0x1000, 0x0001
+    error_invalid_parameter = 87  # OpenProcess: no process has this pid
+
+    def lifetime(handle: int) -> tuple[int, int]:
+        """When the process was created and when it ended (0 while it runs)."""
+
+        created, ended, kernel, user = (ctypes.c_uint64() for _ in range(4))
+        if not kernel32.GetProcessTimes(handle, *map(ctypes.byref, (created, ended, kernel, user))):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return created.value, ended.value
+
+    def end_children(parent: int, parent_handle: int) -> None:
+        """End what a process that has ended had started. Its open handle keeps its pid from being reused."""
+
+        launched, ended = lifetime(parent_handle)
+        for pid in _windows_children(parent):
+            handle = kernel32.OpenProcess(synchronize | query_limited_information | terminate, False, pid)
+            if not handle:
+                if ctypes.get_last_error() != error_invalid_parameter:
+                    log.warning("The process %d under the solver process could not be opened to end it.", pid)
+                continue
+            try:
+                # Windows reuses pids. An older process can name this pid as its
+                # parent, and `pid` itself can be a newer process by now.
+                if not launched <= lifetime(handle)[0] <= ended:
+                    continue
+                kernel32.TerminateProcess(handle, 1)
+                if kernel32.WaitForSingleObject(handle, 5000):  # TerminateProcess does not wait
+                    log.warning("The process %d under the solver process could not be ended.", pid)
+                    continue
+                # It can be a launcher too, killed in the same moment.
+                end_children(pid, handle)
+            finally:
+                kernel32.CloseHandle(handle)
+
+    launcher.wait()  # after this it starts nothing more
+    end_children(launcher.pid, int(launcher._handle))  # type: ignore[attr-defined]  # Popen has no public handle
+
+
+def _windows_children(parent: int) -> list[int]:
+    """The pids of the processes that name `parent` as their parent, which can have ended."""
+
+    if sys.platform != "win32":  # mypy skips the rest there
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * wintypes.MAX_PATH),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot_processes, invalid_handle = 0x00000002, ctypes.c_void_p(-1).value
+
+    snapshot = kernel32.CreateToolhelp32Snapshot(snapshot_processes, 0)
+    if snapshot == invalid_handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        children = []
+        entry = ProcessEntry(dwSize=ctypes.sizeof(ProcessEntry))
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.th32ParentProcessID == parent:
+                children.append(entry.th32ProcessID)
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return children
+    finally:
+        kernel32.CloseHandle(snapshot)
 
 
 # The messages below reach the page, the job log and the database. They name the
@@ -352,11 +482,12 @@ def exit_when_stdin_closes(stdin: TextIO) -> None:
     leaves with os._exit) never gets to: without this, its child would run
     on, with no one to report to and, without a timeout, for ever. The write
     end of stdin is held by the parent alone (Popen passes a child only its
-    own pipes), so its end means the parent closed it or is gone. Nothing
-    in between counts: a launcher or wrapper that starts the real
-    interpreter as its own child (a venv's python.exe on Windows) passes the
-    pipe on, and the signal still comes when the parent ends, or when it
-    closes stdin right after killing the wrapper (run_in_child).
+    own pipes), so its end means the parent closed it or is gone. A launcher
+    or wrapper that starts the real interpreter as its own child (a venv's
+    python.exe on Windows) passes the pipe on, and the signal still comes
+    when the parent ends, or when it closes stdin right after killing the
+    wrapper (run_in_child). It does not reach an interpreter that a killed
+    launcher left suspended: _end_children_of ends that one.
     """
 
     # The file descriptor, not the stream: a daemon thread blocked inside the

@@ -270,6 +270,23 @@ export interface Estimate {
   clauses: number;
 }
 
+/** What simplifying made of an instance's formula. The formula itself: `GET /api/jobs/{id}/cnf?version=simplified`. */
+export interface SimplifiedInfo {
+  variables: number;
+  clauses: number;
+  /** Set when simplifying decided the formula: nothing is left to solve. */
+  status: "SAT" | "UNSAT" | null;
+  seconds: number;
+  /** Per step that is on: how many variables and clauses it removed. */
+  steps: { label: string; variables: number; clauses: number }[];
+  cnf_file: string | null;
+  /** The key of its CNF features; null when they failed or were stopped. */
+  cnf_sha256: string | null;
+}
+
+/** The two formulas of a job that simplified: the encoder's, and what the solver gets. */
+export type FormulaVersion = "original" | "simplified";
+
 export interface InstanceInfo {
   name: string;
   problem: string;
@@ -288,6 +305,8 @@ export interface InstanceInfo {
   cnf_sha256?: string | null;
   /** Only in the live instance event; the job's stored instance keeps the hash alone. Null for a rebuilt benchmark case. */
   cnf_features?: CnfFeatures | null;
+  /** Null until the formula is simplified, and for good without Simplify first; absent on older jobs. */
+  simplified?: SimplifiedInfo | null;
 }
 
 export type Stats = Record<string, number | string | boolean | null>;
@@ -333,6 +352,8 @@ export interface SolveRequest {
   timeout?: number | null;
   log_level?: string;
   interpreter?: Interpreter;
+  /** The switches of an encode job, which has no solver options. */
+  simplify?: Record<string, unknown>;
 }
 
 /** The machine and software a job ran on (sat_core/environment.py). The nullable facts are null when they could not be read. */

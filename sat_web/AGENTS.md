@@ -21,7 +21,7 @@ table that names the section. The rules code must keep:
   The frontend drops copies older than the one it has, and merges events that
   arrive while a fetch is in flight (`frontend/src/api/live.ts`).
 - Logs are throttled per job; row and summary events are batched.
-- Only `instance.cnf`, `model.txt` and an export job's finished `export.zip`
+- Only `instance.cnf`, `instance.simplified.cnf`, `model.txt` and an export job's finished `export.zip`
   can be downloaded from a job folder.
 - The server binds to `127.0.0.1` by default. Keep it that way.
 - The server has no login. The middleware `LocalOnlyGuard`

@@ -340,7 +340,7 @@ Job statuses: `queued`, `running`, `cancelling`, `done`, `failed`,
 
 ```json
 {"kind": "solve", "title": "optional", "request": SolveRequest}
-{"kind": "generate", "request": {"problem": "sudoku", "params": {...}}}
+{"kind": "generate", "request": {"problem": "sudoku", "params": {...}, "simplify": {"simplify": true}}}
 {"kind": "benchmark", "tag": "optional", "request": BenchmarkRequest}
 {"kind": "export", "request": {"jobs": [12, 15], "files": ["instances", "dictionary", "cnf"]}}
 ```
@@ -359,6 +359,12 @@ numbers ([The queue](how-it-works.md#the-queue)).
 A job that the database cannot store gives a 507 when the disk is full. Another
 database error gives a 500. The message names the
 cause. Rerun answers the same way.
+
+A **generate** job encodes the problem and runs no solver. Its optional
+`simplify` holds the switches that a solver has among its options: `simplify`
+(default `false`), `simplify_probing` and `simplify_elimination` (default
+`true`). With `simplify` on, the job also writes the simplified formula. A bad
+value is refused with a 422 that names it, for example `simplify.simplify`.
 
 An **export** job writes the extended export of finished benchmark jobs
 (`jobs`, in the order of `runs.csv`) into `export.zip`. `files` holds any of
@@ -543,13 +549,31 @@ The summary plus:
 | Key | Content |
 |---|---|
 | `request` | the normalized request, except that each CNF value (a parameter, or a file in a benchmark's `segments`) is `{"name", "text_length"}` without its text; [`GET /api/jobs/{id}/request`](#get-apijobsidrequest) returns it in full |
-| `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file`, `cnf_sha256` (the CNF hash, the key of [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256); `null` when the features failed or were stopped; absent on jobs stored before it) |
+| `instance` | the encoded instance (solve and generate jobs): `name`, `problem`, `params`, `variables`, `clauses`, `size_variables`, `facts`, `visual`, `expected`, `encode_seconds`, `cnf_file`, `cnf_sha256` (the CNF hash, the key of [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256); `null` when the features failed or were stopped; absent on jobs stored before it), `simplified` (what simplifying made of the formula: `null` when the job did not simplify, absent on older jobs; [below](#the-simplified-formula)) |
 | `result` | for a benchmark job, `{"cnf_features_version": 1}`: the CNF features version its rows' hashes point to (`null` on a benchmark run before the features); for a solve job, the solver result: `solver`, `solver_label`, `options`, `status`, `elapsed`, `stats` (besides the solver's own statistics, `baseline_memory_mb` and `peak_memory_mb` in MiB: the peak of the process that ran the solver before and after it ran, that is the job's process, or the solver child for a job whose `interpreter` is `pypy`; absent when the platform cannot report memory), `decoded`, `verified`, `check_errors`, `expected`, `timeout`, `error`, `model_file` |
 | `errors` | field errors if the job failed validation inside the worker |
 | `environment` | the machine and software the worker ran on, from `sat_core/environment.py`: `python_implementation`, `python_version`, `os`, `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `ram_total_gb`, `wizsat_version`, `git_commit`, `git_dirty`. The first two and `wizsat_version` are always set (the first two are `"unknown"` and `""` when the `WIZSAT_SOLVER_PYTHON` interpreter does not answer); any other fact that could not be read is `null`. The whole value is `null` before the worker starts and for jobs stored before it was recorded. Not in the summary; it arrives as its own `environment` live event when the worker reports it. See [The `environment` value](#the-environment-value) |
 | `logs` | the last 400 log lines as `[time, text]` pairs |
 | `log_first` | the number of the first line of `logs` ([Log line numbers](#log-line-numbers)) |
 | `log_count` | total log lines kept |
+
+### The simplified formula
+
+`instance.simplified` says what simplifying made of the formula, in a job with
+Simplify first on:
+
+| Key | Content |
+|---|---|
+| `variables`, `clauses` | the size that is left; the size before is `instance.variables` and `instance.clauses` |
+| `status` | `SAT` or `UNSAT` when simplifying decided the formula, so nothing is left to solve; else `null`. A formula decided as UNSAT keeps one clause, the empty one |
+| `seconds` | the time to simplify. For a solve job, it is `simplify_seconds` of the run |
+| `steps` | per step that is on: `{"label", "variables", "clauses"}`, how many of each it removed |
+| `cnf_file` | `instance.simplified.cnf`, in the [files](#files-and-exports) of the job |
+| `cnf_sha256` | the CNF hash of the simplified formula, the key of its features; `null` when they failed or were stopped |
+
+It arrives in a second `instance` live event. In a solve job, this event comes
+after the `result`. `instance.simplified` stays `null` for a run that ended before or
+while it was simplifying, for a stopped run and for a run that ended as `ERROR`.
 
 ### The `environment` value
 
@@ -666,12 +690,13 @@ Cancel, skip and rerun return a job summary.
 | Request | Returns |
 |---|---|
 | `GET /api/jobs/{id}/files/instance.cnf` | the job's DIMACS file |
+| `GET /api/jobs/{id}/files/instance.simplified.cnf` | the simplified formula, for a job that simplified |
 | `GET /api/jobs/{id}/files/model.txt` | the SAT model as `s SATISFIABLE` and `v` lines |
 | `GET /api/jobs/{id}/files/export.zip` | an export job's zip, once the job is done |
-| `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000) |
+| `GET /api/jobs/{id}/cnf?offset=0&limit=500` | a page of CNF lines: `{"offset", "lines", "total"}` (limit up to 5000). `version=simplified` reads the simplified formula, and is a 404 for a job without one; the default is `version=original` |
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `benchmark` column tells them apart) |
-| `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256` and `instance.cnf_features` are `null`) |
+| `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256`, `instance.cnf_features` and `instance.simplified` are `null`) |
 | `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
 
 The two row endpoints rebuild the case from the saved request, reading and
@@ -682,7 +707,7 @@ above 1 and it has no `solver_seed` key
 problem they build the case from the parameters of the row, not from the
 request. A later version can make other cases from the same request.
 
-Only `instance.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
+Only `instance.cnf`, `instance.simplified.cnf`, `model.txt` and `export.zip` can be downloaded from a job folder. The
 CSV format is described in [Benchmarking](benchmarking.md#csv-columns). Both
 CSV endpoints end every row with the machine columns of the job that row
 belongs to, so a combined export keeps each row's own machine. The
@@ -708,7 +733,7 @@ and then batches of events:
 | `{"type": "job", "job": JobSummary}` | a job is created, starts, finishes, or its progress changes (throttled to about 5 per second) |
 | `{"type": "log", "job_id", "n", "line": [time, text]}` | a log line with its number `n` ([Log line numbers](#log-line-numbers)); at most 60 per second per job are streamed, the rest are summarised in a line with `"synthetic": true` and kept in the job log. The synthetic line has the number of the last line it stands for |
 | `{"type": "environment", "job_id", "environment": {...}}` | the worker of a job started and reported the machine and software it runs on; sent once per job, as the first event the worker itself emits |
-| `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash) |
+| `{"type": "instance", "job_id", "instance": {...}}` | a solve or generate job finished encoding; when the job computed them, `instance.cnf_features` holds the features, which only this event carries (the job's stored `instance` keeps the hash). A job with Simplify first on sends the event a second time, with `instance.simplified`: a generate job once it has simplified, a solve job after its `result` |
 | `{"type": "result", "job_id", "result": {...}}` | a solve job has its answer; a benchmark job sends its `{"cnf_features_version"}` when it starts; an export job has finished, or was marked outdated |
 | `{"type": "row", "job_id", "row": BenchmarkRow}` | a benchmark run finished |
 | `{"type": "deleted", "job_id"}` | a job was deleted |

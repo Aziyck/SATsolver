@@ -57,10 +57,10 @@ flowchart LR
     user -->|"Uses"| browser
     browser -->|"HTTP requests; WebSocket for live events"| server
     server -->|"Saves and loads jobs and rows"| db
-    server -->|"Writes pasted formulas and an export's snapshot; serves instance.cnf, model.txt and export.zip; deletes with the job"| folders
+    server -->|"Writes pasted formulas and an export's snapshot; serves instance.cnf, instance.simplified.cnf, model.txt and export.zip; deletes with the job"| folders
     server -->|"Starts; raises the Stop flag, writes the time of a Skip"| job
     job -->|"Events: environment, log, progress, plan, instance, result, row, then done, error or cancelled"| server
-    job -->|"Writes instance.cnf and model.txt; an export reads snapshot.jsonl and writes export.zip"| folders
+    job -->|"Writes instance.cnf, instance.simplified.cnf and model.txt; an export reads snapshot.jsonl and writes export.zip"| folders
     job -->|"Case numbers and the shared skip time out, rows back; Stop"| workers
     job -->|"Request on stdin; lines back"| child
     workers -->|"Request on stdin; lines back"| child
@@ -71,7 +71,7 @@ flowchart LR
 | Browser (`frontend/`) | The pages the user works in. Server data is kept in the React Query cache; pages read only the cache, and live events patch it (`frontend/src/api/live.ts`) | the open tab |
 | Server process (`sat_web/`) | Answers HTTP and the WebSocket, validates requests, keeps every job in `JobManager`, starts job processes (at most `WIZSAT_MAX_JOBS` at once, and at most one tagged benchmark), and is the only writer of the database | while the app runs |
 | Database (`sat_web/store.py`) | Jobs and benchmark rows, so they survive a restart ([The database](#the-database)) | kept |
-| Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`) and the model (`model.txt`); for an export job, the snapshot of its sources (`snapshot.jsonl`, deleted when the job ends) and its zip (`export.zip`) | until the job is deleted |
+| Job folders (`output/jobs/N/`) | The large files of a job: the formulas the user pasted or dropped (`inputs/`), the encoded formula (`instance.cnf`), the simplified one when the job simplified (`instance.simplified.cnf`) and the model (`model.txt`); for an export job, the snapshot of its sources (`snapshot.jsonl`, deleted when the job ends) and its zip (`export.zip`) | until the job is deleted |
 | Job process (`sat_core/jobs.py`) | Runs one solve, encode, benchmark or export: builds the instance, runs the solver, judges the answer, sends events up its queue. An export reads the snapshot the server wrote into its folder and writes the zip there. It never touches the database or a socket | one job |
 | Pool workers (`sat_core/parallel.py`) | Run the cases of a benchmark with `workers` above 1, one case at a time each, and send rows back to the job process | one benchmark |
 | Solver child (`sat_core/solver_process.py`) | Runs one solver run under PyPy and answers with log lines and a result, as JSON lines | one run |
@@ -91,7 +91,7 @@ Several parts hold a copy of the same fact. This table says which one decides.
 | The interpreter of a tag | `JobManager._refuse_mixed_tag`: the interpreter of the listed benchmarks with that tag, checked under `JobManager.lock` | a check made before the lock was taken |
 | When a queued job starts | `JobManager._schedule`, under `JobManager.lock`: by job number, when a slot is free; a tagged benchmark only when no other tagged one runs ([The queue](how-it-works.md#the-queue)) | the time of the submit; the browser |
 | A benchmark's rows | The `rows` table, each row at index `case x solvers + position`, so a parallel run gives the same rows as a sequential one | the order in which rows arrive |
-| The formula and the model of a job | `instance.cnf` and `model.txt` in the job's folder | the summary in an event |
+| The formula, the simplified formula and the model of a job | `instance.cnf`, `instance.simplified.cnf` and `model.txt` in the job's folder | the summary in an event |
 | A pasted or dropped formula's text | `inputs/<n>.cnf` in the job's folder ([ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md)); the request in the database for a job saved before | `instance.cnf`, rewritten from the parsed clauses |
 | What the page shows | Nothing: the React Query cache only holds copies of the server's replies and events | the cache, which never decides |
 | Which server owns a data folder | The operating system lock on `wizsat.lock` in the folder, held by the server for its whole life ([ADR 0017](../adr/0017-one-server-per-data-folder.md)) | a port that answers; the address written in the file |
@@ -356,7 +356,8 @@ flowchart LR
 With the option **Simplify first** on, `run_solver` calls `simplify`
 (`solvers/preprocess.py`) before the solver and turns the model back after it.
 When simplifying decides the formula, the solver does not start. The caller sees
-only the original formula and a model of it.
+only the original formula and a model of it, unless it asks for the simplified one
+(`on_simplified`), as a solve job does to show it on the page.
 
 `run_solver` reads `WIZSAT_SOLVER_PYTHON`: unset, the solver runs in the
 calling process; set, `run_in_child` (`sat_core/solver_process.py`) runs it in
@@ -538,8 +539,9 @@ An entry that exists stays, unless it holds an `error` and the new one does
 not; then the new one replaces it. Deleting a job leaves the entries, since
 other jobs may share them.
 
-Large files are not in the database. Each job's folder holds `instance.cnf`
-and `model.txt`, which can be downloaded or read in pieces, and `inputs/`,
+Large files are not in the database. Each job's folder holds `instance.cnf`,
+`instance.simplified.cnf` (only when the job simplified) and `model.txt`, which
+can be downloaded, and `inputs/`,
 the formulas the user pasted or dropped, which Edit and rerun read back
 through `JobManager.full_request`; the benchmark row view reads only its own
 row's file.

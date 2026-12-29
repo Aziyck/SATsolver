@@ -167,7 +167,7 @@ export const SCENARIOS: Scenario[] = [
         fill: { "event-queue": 0 },
       },
       {
-        what: "The answer is checked. For SAT, the model must satisfy every clause, and the decoded answer must be a solution of the problem. The model file is written into the folder, and the result event goes up the queue.",
+        what: "The answer is checked. For SAT, the model must satisfy every clause, and the decoded answer must be a solution of the problem. The model file is written into the folder, and the result event goes up the queue. With Simplify first on, the simplified formula follows the same way.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "write-files"],
         fill: { "event-queue": 0.4 },
@@ -650,7 +650,7 @@ export const SCENARIOS: Scenario[] = [
         light: ["job-main"],
       },
       {
-        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, WebSocket, cache.",
+        what: "The job goes on as with CPython: the main thread checks the answer, writes the model file, and adds the result and done events to the queue. With Simplify first on, it simplifies once more between them, for the CNF tab. From here the way up is the one in \"A solve on CPython\": feeder, pipe, event reader, WebSocket, cache.",
         where: ["sat_core/answers.py:judge_answer", "sat_core/jobs.py:solve_job"],
         light: ["job-main", "put", "job-feeder", "event-queue", "reader", "event-loop"],
         fill: { "event-queue": 0.4 },

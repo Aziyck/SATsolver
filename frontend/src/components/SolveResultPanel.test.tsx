@@ -1,6 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import type { Catalog, JobDetail, SolveResult } from "../api/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Catalog, InstanceInfo, JobDetail, SolveResult } from "../api/types";
+import { simplifiedInstance } from "../api/wireSamples";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { SolveResultPanel } from "./SolveResultPanel";
@@ -87,11 +88,11 @@ function result(partial: Partial<SolveResult>): SolveResult {
   };
 }
 
-function renderJob(detail: JobDetail) {
+function renderJob(detail: JobDetail, catalog: Catalog = CATALOG) {
   return renderWithApp(<SolveResultPanel jobId={detail.id} onEdit={() => {}} onOpenAs={() => {}} onDeleted={() => {}} />, {
     queryData: [
       [["job", detail.id], detail],
-      [["catalog"], CATALOG],
+      [["catalog"], catalog],
     ],
   });
 }
@@ -170,5 +171,81 @@ describe("SolveResultPanel", () => {
     renderJob(job({ solver: null, request: { problem: "sudoku", params: {} } }));
     expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Log" })).toBeTruthy();
+  });
+});
+
+describe("The simplified formula", () => {
+  const { simplified } = simplifiedInstance;
+  const withInstance = (partial: Partial<InstanceInfo> = {}): InstanceInfo => ({ ...simplifiedInstance, cnf_file: "instance.cnf", ...partial });
+  const catalog: Catalog = {
+    ...CATALOG,
+    problems: [{ key: "n_queens", title: "N-Queens", summary: "", description: "", category: "", image: null, result_view: "queens", graph_based: false, fields: [] }],
+  };
+  const ofQueens = (partial: Partial<SolveJob>) => job({ problems: ["n_queens"], ...partial });
+  const requested: string[] = [];
+  const openCnf = () => fireEvent.click(screen.getByRole("tab", { name: "CNF" }));
+  const part = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
+
+  beforeEach(() => {
+    requested.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      requested.push(url);
+      return new Response(JSON.stringify(url.includes("/cnf-features/") ? { error: "none" } : { offset: 0, lines: ["p cnf 1 1"], total: 1 }));
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens first in the CNF tab, with its sizes and its own download and features", async () => {
+    renderJob(job({ kind: "generate", solver: null, instance: withInstance() }));
+    openCnf();
+    expect(part("Simplified").checked).toBe(true);
+    expect(screen.getByText(/The solver gets this formula/)).toBeTruthy();
+    expect(screen.getByRole("row", { name: "Removed by Probing 8 60" })).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "Download .cnf" })).getAttribute("href")).toBe("/api/jobs/7/files/instance.simplified.cnf");
+    fireEvent.click(screen.getByRole("button", { name: "CNF features" }));
+    await screen.findByText(/could not be computed/);
+    expect(requested).toEqual(["/api/jobs/7/cnf?version=simplified&offset=0&limit=500", `/api/cnf-features/${simplified.cnf_sha256}`]);
+  });
+
+  it("has the original next to it, with its own download and features", async () => {
+    renderJob(job({ kind: "generate", solver: null, instance: withInstance() }));
+    openCnf();
+    fireEvent.click(screen.getByRole("button", { name: "CNF features" }));
+    fireEvent.click(part("Original"));
+    expect((await screen.findByRole("link", { name: "Download .cnf" })).getAttribute("href")).toBe("/api/jobs/7/files/instance.cnf");
+    expect(screen.queryByText(/The solver gets this formula/)).toBeNull();
+    expect(requested).toContain("/api/jobs/7/cnf?version=original&offset=0&limit=500");
+    expect(requested).toContain(`/api/cnf-features/${simplifiedInstance.cnf_sha256}`);
+  });
+
+  it("says that nothing is left when simplifying decided the formula", () => {
+    renderJob(job({ instance: withInstance({ simplified: { ...simplified, status: "UNSAT", variables: 0, clauses: 1 } }) }));
+    openCnf();
+    expect(screen.getByText(/Nothing left to solve/).textContent).toContain("UNSAT");
+    expect(screen.queryByText(/The solver gets this formula/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Download .cnf" })).toBeNull();
+    expect(part("Original")).toBeTruthy();
+    // The steps before the contradiction do not add up to an empty formula.
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("shows the sizes with the answer, and its time in the run time", () => {
+    renderJob(ofQueens({ instance: withInstance(), result: result({ elapsed: 2.1, stats: { simplify_seconds: 1.4 } }) }), catalog);
+    expect(screen.getByText("Variables after simplifying").parentElement?.textContent).toBe("Variables after simplifying8");
+    // Each formula has its features in the CNF tab.
+    expect(screen.queryByRole("button", { name: "CNF features" })).toBeNull();
+    expect(screen.getByText("Run time").parentElement?.textContent).toBe("Run time2.10 s, of which 1.40 s simplifying");
+  });
+
+  it.each([null, undefined])("is not mentioned for a job that did not simplify (%s)", async (none) => {
+    renderJob(ofQueens({ instance: withInstance({ simplified: none }), result: result({ elapsed: 2.1 }) }), catalog);
+    expect(screen.getByText("CNF clauses")).toBeTruthy();
+    expect(screen.getByText("Run time").parentElement?.textContent).toBe("Run time2.10 s");
+    expect(screen.getByRole("button", { name: "CNF features" })).toBeTruthy();
+    openCnf();
+    expect(await screen.findByRole("link", { name: "Download .cnf" })).toBeTruthy();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/simplif/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "CNF features" })).toBeNull();
   });
 });

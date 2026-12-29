@@ -37,7 +37,7 @@ from sat_core.runtime import (
 )
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
-from solvers.preprocess import simplify
+from solvers.preprocess import Simplified, simplify
 from solvers.walksat import walksat
 
 
@@ -93,6 +93,7 @@ SIMPLIFY_FIELD = ParamField(
     "simplify",
     "Simplify first",
     "bool",
+    default=False,
     group="simplify",
     help=(
         "Makes the formula smaller before the solver starts: applies forced values and drops clauses that are "
@@ -125,6 +126,8 @@ ELIMINATION_FIELD = ParamField(
         "number of variables, but the clauses that stay get longer, which can slow down DPLL, WalkSAT and ProbSAT."
     ),
 )
+
+SIMPLIFY_FIELDS = (SIMPLIFY_FIELD, PROBING_FIELD, ELIMINATION_FIELD)
 
 CDCL_BRANCHING = {
     "vsids": "VSIDS",
@@ -376,7 +379,7 @@ _SOLVERS: dict[str, SolverSpec] = {}
 def register_solver(spec: SolverSpec) -> SolverSpec:
     if spec.key in _SOLVERS:
         raise ValueError(f"Solver {spec.key} is already registered")
-    switches = (replace(SIMPLIFY_FIELD, default=spec.simplify), PROBING_FIELD, ELIMINATION_FIELD)
+    switches = (replace(SIMPLIFY_FIELD, default=spec.simplify), *SIMPLIFY_FIELDS[1:])
     spec = replace(spec, fields=(*switches, *spec.fields))
     check_field_order(spec.fields)
     _SOLVERS[spec.key] = spec
@@ -777,6 +780,7 @@ def run_solver(
     cancel_token: RunToken | None = None,
     label: str | None = None,
     hand_over: bool = False,
+    on_simplified: Callable[[Simplified], None] | None = None,
 ) -> SolveResult:
     """
     Run one solver on a CNF formula.
@@ -791,6 +795,9 @@ def run_solver(
     solver, once the smaller formula is made.
     With the option `simplify` on, the solver gets the simplified formula, and
     the result has a model of the original one.
+    on_simplified gets the simplified formula before the solver starts, for a
+    caller that keeps it: the solver then leaves it as it is, so it is held
+    twice during the search. It is not called for a run in a child process.
     The returned SolveResult never raises for solver-side failures; they come
     back as status ERROR with a readable message.
     """
@@ -863,19 +870,9 @@ def run_solver(
             if parsed["simplify"]:
 
                 def solve(left):
-                    # Nobody else reads the simplified formula.
-                    return spec.runner(left, own_options, log_options, event_callback, token, hand_over=True)
+                    return spec.runner(left, own_options, log_options, event_callback, token, hand_over=on_simplified is None)
 
-                solution, raw_stats = _simplify_and_solve(
-                    clauses,
-                    solve,
-                    name,
-                    event_callback,
-                    token,
-                    hand_over,
-                    probing=parsed["simplify_probing"],
-                    elimination=parsed["simplify_elimination"],
-                )
+                solution, raw_stats = _simplify_and_solve(clauses, parsed, solve, name, event_callback, token, hand_over, on_simplified)
             else:
                 solution, raw_stats = spec.runner(clauses, own_options, log_options, event_callback, token, hand_over=hand_over)
     except Exception as exc:  # noqa: BLE001 - reported as an ERROR status
@@ -905,9 +902,24 @@ def run_solver(
     return result(status, elapsed, solution, stats)
 
 
-def _simplify_and_solve(
-    clauses, solve, name, event_callback, token, hand_over, *, probing, elimination
-) -> tuple[Any, dict[str, Any]]:
+def simplify_formula(clauses: list[list[int]], options: dict[str, Any], cancel_token: RunToken | None = None) -> Simplified:
+    """simplify() with the steps that the switches of SIMPLIFY_FIELDS name in `options`."""
+
+    return simplify(clauses, probing=options["simplify_probing"], elimination=options["simplify_elimination"], cancel_token=cancel_token)
+
+
+def simplified_text(simplified: Simplified) -> str:
+    """What is left of the formula and what each step removed, for the log and the file."""
+
+    if simplified.status is not None:
+        return f"nothing is left to solve: {simplified.status}"
+    steps = "; ".join(
+        f"{step} removed {counts['variables']} variables and {counts['clauses']} clauses" for step, counts in simplified.steps.items()
+    )
+    return f"{simplified.variables_left} variables and {len(simplified.clauses)} clauses are left ({steps})"
+
+
+def _simplify_and_solve(clauses, options, solve, name, event_callback, token, hand_over, on_simplified) -> tuple[Any, dict[str, Any]]:
     """
     Simplify the formula, call `solve` on what is left, and turn its model back: (solution, stats).
 
@@ -917,18 +929,19 @@ def _simplify_and_solve(
 
     started = time.perf_counter()
     try:
-        simplified = simplify(clauses, probing=probing, elimination=elimination, cancel_token=token)
+        simplified = simplify_formula(clauses, options, token)
     except CancellationError:
         emit(event_callback, EVENT_LOG, f"{name} was stopped while simplifying the formula; the solver did not start.")
         return None, {"status": cancellation_status(token), "simplify_seconds": time.perf_counter() - started}
     if hand_over:
         clauses.clear()
+    if on_simplified is not None:
+        on_simplified(simplified)
     seconds = time.perf_counter() - started
 
     solution: dict[int, bool] | None
-    removed = sum(step["variables"] for step in simplified.steps.values())
     stats: dict[str, Any] = {
-        "simplified_variables": 0 if simplified.status else len(simplified.variables) - removed,
+        "simplified_variables": simplified.variables_left,
         "simplified_clauses": len(simplified.clauses),
     }
     if simplified.status is not None:
@@ -936,14 +949,7 @@ def _simplify_and_solve(
         solution = {} if simplified.status == STATUS_SAT else None
         stats["status"] = simplified.status
     else:
-        steps = "; ".join(
-            f"{step} removed {counts['variables']} variables and {counts['clauses']} clauses"
-            for step, counts in simplified.steps.items()
-        )
-        message = (
-            f"{name} simplified the formula in {seconds:.4f}s: {stats['simplified_variables']} variables and "
-            f"{stats['simplified_clauses']} clauses are left ({steps})."
-        )
+        message = f"{name} simplified the formula in {seconds:.4f}s: {simplified_text(simplified)}."
     emit(event_callback, EVENT_LOG, message)
 
     # Read again: the time limit runs until the solver starts, so nothing before that may be left out.

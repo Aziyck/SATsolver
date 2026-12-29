@@ -1,5 +1,6 @@
-import type { Field } from "../api/types";
-import { changedFields, defaultValues, type Values } from "./params";
+import type { Fact, Field, InstanceInfo, SimplifiedInfo, Stats } from "../api/types";
+import { formatSeconds } from "./format";
+import { changedFields, defaultValues, visibleValues, type Values } from "./params";
 
 /** The title of the section with these switches, on the Solve page and in the settings tables. */
 export const SIMPLIFY_TITLE = "Simplify the formula";
@@ -17,8 +18,37 @@ export function simplifyValues(fields: Field[], chosen: Values | undefined): Val
   return { ...defaultValues(splitFields(fields).simplify), ...chosen };
 }
 
+/** The switches as an encode request sends them: what the card shows, without a hidden one. */
+export function sentSwitches(fields: Field[], chosen: Values | undefined): Values {
+  return visibleValues(splitFields(fields).simplify, simplifyValues(fields, chosen));
+}
+
 /** The user's choice in a stored job: a switch at the default of the job's solver is no choice. */
 export function chosenIn(fields: Field[], stored: Values): Values {
   const values = simplifyValues(fields, stored);
   return Object.fromEntries(changedFields(splitFields(fields).simplify, values).map((field) => [field.name, values[field.name]]));
+}
+
+/** The size of the formula before simplifying, what each step removed, and the size that is left. */
+export function sizeRows(instance: InstanceInfo, simplified: SimplifiedInfo): { label: string; variables: number; clauses: number }[] {
+  return [
+    { label: "Original", variables: instance.variables, clauses: instance.clauses },
+    ...simplified.steps.map((step) => ({ ...step, label: `Removed by ${step.label}` })),
+    { label: "Simplified", variables: simplified.variables, clauses: simplified.clauses },
+  ];
+}
+
+/** What simplifying left, for the facts of an instance; none for a job that did not simplify. */
+export function simplifiedFacts({ simplified }: InstanceInfo): Fact[] {
+  if (!simplified) return [];
+  if (simplified.status) return [{ label: "After simplifying", value: `nothing left to solve (${simplified.status})` }];
+  return [
+    { label: "Variables after simplifying", value: simplified.variables },
+    { label: "Clauses after simplifying", value: simplified.clauses },
+  ];
+}
+
+/** ", of which 1.40 s simplifying", to follow the time of a run; empty when the run did not simplify. */
+export function simplifyingShare(stats: Stats): string {
+  return typeof stats.simplify_seconds === "number" ? `, of which ${formatSeconds(stats.simplify_seconds)} simplifying` : "";
 }

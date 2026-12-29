@@ -46,7 +46,7 @@ from sat_core.cnf_features import CNF_FEATURE_SPECS
 from sat_core.dimacs import clauses_to_dimacs, app_header_comment
 from sat_core.environment import VERSION, find_pypy
 from sat_core.export import EXPORT_FORMAT_VERSION, ZIP_FILE, parse_export_request
-from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_problem_request, parse_solve_request, visible_params
+from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, recorded_interpreter, lookup_problem, parse_encode_request, parse_solve_request, visible_params
 from sat_core.models import OLD_REPEAT_RULE, made_under_old_repeat_rule
 from sat_core.params import ParamError, ParamField, refuse_broken_character
 from sat_core.presets import all_presets
@@ -68,7 +68,7 @@ CNF_INDEX_FILES = 4
 
 # The files of a job's folder that can be downloaded, and their media types. export.zip exists only
 # once complete: the export job writes it under another name and renames it at the end.
-DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
+DOWNLOADABLE_FILES = {"instance.cnf": "text/plain", "instance.simplified.cnf": "text/plain", "model.txt": "text/plain", ZIP_FILE: "application/zip"}
 
 
 # The longest tag of a benchmark (plan tagged-benchmarks, requirement 1).
@@ -480,7 +480,7 @@ def validate_job(
 
 def _validate_job(kind: str, request: dict[str, Any], title: str | None) -> tuple[dict[str, Any], str]:
     if kind == "generate":
-        spec, params, normalized = parse_problem_request(request)
+        spec, params, normalized = parse_encode_request(request)
         return normalized, title or f"Encode {spec.title}: {spec.case_label(params)}".strip()
     if kind == "solve":
         normalized = parse_solve_request(request)
@@ -1117,9 +1117,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job_id: int,
         offset: int = Query(0, ge=0),
         limit: int = Query(500, ge=1, le=5000),
+        version: Literal["original", "simplified"] = "original",
     ) -> dict[str, Any]:
         job = job_or_404(request, job_id)
-        path = job.workdir / "instance.cnf"
+        path = job.workdir / ("instance.simplified.cnf" if version == "simplified" else "instance.cnf")
         if not path.is_file():
             raise HTTPException(404, "This job has no CNF file")
         lines, total = await run_in_threadpool(cnf_index.lines, path, offset, limit)

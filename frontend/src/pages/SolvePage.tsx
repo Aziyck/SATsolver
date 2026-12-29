@@ -35,7 +35,7 @@ import { GraphView } from "../components/views/GraphView";
 import { edgesAsText, formatEdges, parseEdges, toggleEdge } from "../lib/edges";
 import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
 import { defaultValues, visibleValues, withStoredValues, type Values } from "../lib/params";
-import { chosenIn, simplifyValues, splitFields } from "../lib/simplify";
+import { chosenIn, sentSwitches, simplifyValues, splitFields } from "../lib/simplify";
 import { usePersistentState } from "../lib/storage";
 
 const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Enter" : "Ctrl+Enter";
@@ -116,7 +116,7 @@ export default function SolvePage() {
             log_level: settings.logLevel,
             interpreter: effectiveInterpreter(interpreter, catalog.interpreters.pypy.available),
           }
-        : { problem: problem.key, params: payload };
+        : { problem: problem.key, params: payload, simplify: sentSwitches(solverSpec.fields, settings.simplify) };
     createJob.mutate(
       { kind, body },
       {
@@ -162,6 +162,12 @@ export default function SolvePage() {
         simplify: chosenIn(fields, request.options ?? {}),
         timeout: request.timeout ?? "",
         logLevel: request.log_level ?? current.logLevel,
+      }));
+    } else {
+      // An encode job names no solver: its switches go to the selected one.
+      setSettings((current) => ({
+        ...current,
+        simplify: chosenIn(catalog.solvers.find((item) => item.key === current.solver)?.fields ?? [], request.simplify ?? {}),
       }));
     }
     setView("preview");

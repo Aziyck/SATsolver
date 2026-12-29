@@ -80,6 +80,13 @@ class Simplified:
     # Per step that is on: how many variables and clauses it removed (0 when it ended in a conflict), and its seconds.
     steps: dict[str, dict[str, float]] = field(default_factory=dict)
 
+    @property
+    def variables_left(self) -> int:
+        """How many variables `clauses` has."""
+
+        # Counted from the steps, not from the clauses: a run asks for it, and its time counts.
+        return 0 if self.status else len(self.variables) - sum(int(step["variables"]) for step in self.steps.values())
+
     def restore(self, model: dict[int, bool]) -> dict[int, bool]:
         """A model of the original, from a model of `clauses` ({} when simplifying decided SAT)."""
 

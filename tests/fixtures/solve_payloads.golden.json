@@ -271,7 +271,8 @@
    "cnf_compression_ratio": 0.0,
    "cnf_seconds": 0.0,
    "error": null
-  }
+  },
+  "simplified": null
  },
  "result": {
   "solver": "cdcl",

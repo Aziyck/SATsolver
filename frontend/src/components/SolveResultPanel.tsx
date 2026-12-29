@@ -20,9 +20,11 @@ import { urls } from "../api/client";
 import { useCatalog, useJob, useJobActions, useProblem } from "../api/queries";
 import type { JobDetail } from "../api/types";
 import { duration, formatSeconds } from "../lib/format";
+import { simplifiedFacts, simplifyingShare } from "../lib/simplify";
 import { isActive, JobStatusBadge, RUN_STATUS, RunStatusBadge } from "../lib/status";
 import { CnfFeaturesSection } from "./CnfFeaturesSection";
-import { CnfViewer, FactsList, LogViewer } from "./Display";
+import { CnfTab } from "./CnfTab";
+import { FactsList, LogViewer } from "./Display";
 import { AnswerView } from "./views/ProblemViews";
 import { MachineBlock, SolverSettingsTable, StatsTable } from "./SolverSettingsTable";
 
@@ -192,6 +194,9 @@ export function SolveResultPanel({
               </Text>
               <Text fw={650} size="lg">
                 {formatSeconds(result.elapsed)}
+                <Text span size="xs" c="dimmed" fw={400}>
+                  {simplifyingShare(result.stats)}
+                </Text>
               </Text>
             </div>
             <div>
@@ -293,10 +298,12 @@ export function SolveResultPanel({
                     ...instance.facts,
                     { label: "CNF variables", value: instance.variables },
                     { label: "CNF clauses", value: instance.clauses },
+                    ...simplifiedFacts(instance),
                     { label: "Encoding time", value: formatSeconds(instance.encode_seconds) },
                   ]}
                 />
-                <CnfFeaturesSection instance={instance} />
+                {/* With two formulas, each has its features in its own part of the CNF tab. */}
+                {instance.simplified ? null : <CnfFeaturesSection instance={instance} />}
                 {result?.model_file ? (
                   <Button component="a" href={urls.file(job.id, result.model_file)} variant="subtle" size="xs" leftSection={<IconDownload size={14} />} style={{ alignSelf: "flex-start" }}>
                     Download the model (DIMACS "v" lines)
@@ -310,7 +317,7 @@ export function SolveResultPanel({
             )}
           </Tabs.Panel>
           <Tabs.Panel value="instance" pt="md">
-            {instance?.cnf_file ? <CnfViewer jobId={job.id} height={isPage ? 560 : 360} /> : null}
+            {instance?.cnf_file ? <CnfTab key={job.id} jobId={job.id} instance={instance} height={isPage ? 560 : 360} /> : null}
           </Tabs.Panel>
           {solverSpec ? (
             <Tabs.Panel value="settings" pt="md">

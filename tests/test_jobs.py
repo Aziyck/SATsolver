@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 import json
 import os
@@ -14,11 +15,12 @@ from sat_core.benchmark import parse_request
 from sat_core.dimacs import canonical_dimacs, parse_dimacs
 from sat_core.environment import run_environment
 from sat_core import jobs as jobs_module
-from sat_core.jobs import execute_job, parse_solve_request, recorded_interpreter, solve_job
+from sat_core.jobs import execute_job, parse_encode_request, parse_problem_request, parse_solve_request, recorded_interpreter, solve_job
 from sat_core.params import ParamError
-from sat_core.solver_registry import run_solver
+from sat_core.solver_registry import get_solver, run_solver
 from sat_core.runtime import (
     EVENT_CANCELLED,
+    EVENT_CNF_FEATURES,
     EVENT_DONE,
     EVENT_ENVIRONMENT,
     EVENT_ERROR,
@@ -29,6 +31,7 @@ from sat_core.runtime import (
     EVENT_ROW,
     RunToken,
 )
+from solvers.preprocess import simplify
 
 
 def run(kind, request, workdir=None, token=None):
@@ -459,7 +462,7 @@ class PayloadTypeTests(unittest.TestCase):
             list(summary.to_dict()),
             [
                 "name", "problem", "params", "variables", "clauses", "size_variables", "max_variable", "facts", "visual",
-                "expected", "encode_seconds", "cnf_file", "cnf_sha256", "cnf_features",
+                "expected", "encode_seconds", "cnf_file", "cnf_sha256", "cnf_features", "simplified",
             ],
         )
         self.assertEqual(summary.to_dict()["params"], {"a": 1})
@@ -614,6 +617,199 @@ def stop_on(kind, request, should_stop):
 
     execute_job(kind, request, None, emit, token)
     return events
+
+
+class SimplifiedFormulaTests(unittest.TestCase):
+    """With Simplify first on, an encode or solve job also shows the simplified formula (PRE-5, plan preprocessor MUST 16 to 18)."""
+
+    # Basic, Probing and Elimination each remove something, and 131 clauses are left.
+    PUZZLE = {"problem": "sudoku", "params": {"size": 9, "source": "generated", "seed": 1}}
+    DECIDED = {
+        "SAT": {"problem": "sudoku", "params": {"size": 9}},
+        "UNSAT": {"problem": "dimacs", "params": {"cnf": {"name": "u.cnf", "text": "p cnf 2 3\n1 0\n-1 2 0\n-2 0\n"}}},
+    }
+    ON = {"simplify": True, "simplify_probing": True, "simplify_elimination": True}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.workdir = Path(folder.name)
+        self.file = self.workdir / "instance.simplified.cnf"
+        environment = mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": ""})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def encode(self, switches, request=PUZZLE):
+        return run("generate", {**request, "simplify": switches}, str(self.workdir))
+
+    def solve(self, options=ON, request=PUZZLE, **extra):
+        return run("solve", {**request, "solver": "cdcl", "options": options, **extra}, str(self.workdir))
+
+    def expected(self, probing=True, elimination=True, request=PUZZLE):
+        spec, params, _ = parse_problem_request(request)
+        clauses = spec.build(params).clauses
+        return clauses, simplify(clauses, probing=probing, elimination=elimination)
+
+    def test_encode_only_writes_the_formula_of_the_chosen_switches(self):
+        for probing, elimination in ((True, True), (False, False)):
+            with self.subTest(probing=probing, elimination=elimination):
+                events = self.encode({"simplify": True, "simplify_probing": probing, "simplify_elimination": elimination})
+                original, expected = self.expected(probing, elimination)
+
+                before, after = (event.payload for event in of_type(events, EVENT_INSTANCE))
+                self.assertIsNone(before["simplified"])
+                shown = after["simplified"]
+                self.assertEqual({**after, "simplified": None}, before)
+                left = len({abs(lit) for clause in expected.clauses for lit in clause})
+                self.assertEqual((shown["variables"], shown["clauses"], shown["status"]), (left, len(expected.clauses), None))
+                self.assertEqual(
+                    shown["steps"],
+                    [{"label": name.capitalize(), "variables": step["variables"], "clauses": step["clauses"]} for name, step in expected.steps.items()],
+                )
+                self.assertGreater(shown["seconds"], 0)
+                self.assertEqual(shown["cnf_file"], self.file.name)
+                self.assertEqual(parse_dimacs(self.file.read_text()).clauses, expected.clauses)
+                self.assertEqual(parse_dimacs((self.workdir / "instance.cnf").read_text()).clauses, original)
+                self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_its_features_go_to_the_store_before_the_page_hears_of_the_formula(self):
+        # The page reads them by hash: the server must have them when the hash arrives.
+        events = self.encode(self.ON)
+        kinds = [event.type for event in events if event.type in (EVENT_INSTANCE, EVENT_CNF_FEATURES)]
+        self.assertEqual(kinds, [EVENT_INSTANCE, EVENT_CNF_FEATURES, EVENT_INSTANCE])
+        features = of_type(events, EVENT_CNF_FEATURES)[0].payload
+        shown = of_type(events, EVENT_INSTANCE)[1].payload["simplified"]
+        expected = hashlib.sha256(canonical_dimacs(self.expected()[1].clauses).encode("ascii")).hexdigest()
+        self.assertEqual((shown["cnf_sha256"], features["cnf_sha256"], features["cnf_clauses"]), (expected, expected, shown["clauses"]))
+
+    def test_the_file_is_not_presented_as_the_formula_of_a_problem(self):
+        self.encode(self.ON)
+        self.assertIsNotNone(parse_dimacs((self.workdir / "instance.cnf").read_text()).app_header)
+        self.assertIsNone(parse_dimacs(self.file.read_text()).app_header)
+        self.assertIn("simplified", self.file.read_text().splitlines()[0])
+
+    def test_with_the_switch_off_nothing_changes(self):
+        for name, events in (
+            ("encode, off", self.encode({"simplify": False})),
+            ("encode, no switches", run("generate", self.PUZZLE, str(self.workdir))),
+            ("solve, off", self.solve({"simplify": False})),
+        ):
+            with self.subTest(name):
+                [instance] = of_type(events, EVENT_INSTANCE)
+                self.assertIsNone(instance.payload["simplified"])
+                self.assertEqual(of_type(events, EVENT_CNF_FEATURES), [])
+                self.assertFalse(self.file.exists())
+
+    def test_a_solve_shows_the_formula_the_solver_got_after_its_result(self):
+        with mock.patch("sat_core.solver_registry.simplify", wraps=simplify) as spy:
+            events = self.solve()
+
+        self.assertEqual(spy.call_count, 1)  # the job has the formula already
+        kinds = [event.type for event in events if event.type in (EVENT_INSTANCE, EVENT_RESULT)]
+        self.assertEqual(kinds, [EVENT_INSTANCE, EVENT_RESULT, EVENT_INSTANCE])
+        shown = of_type(events, EVENT_INSTANCE)[1].payload["simplified"]
+        stats = of_type(events, EVENT_RESULT)[0].payload["stats"]
+        self.assertEqual(
+            (shown["variables"], shown["clauses"], shown["seconds"]),
+            (stats["simplified_variables"], stats["simplified_clauses"], stats["simplify_seconds"]),
+        )
+        # The solver must not have changed it (CDCL empties a formula that is handed over).
+        self.assertEqual(parse_dimacs(self.file.read_text()).clauses, self.expected()[1].clauses)
+
+    def test_after_a_solver_child_the_job_simplifies_once_more_after_the_result(self):
+        simplified_at = []
+
+        def spy(*args, **kwargs):
+            simplified_at.append([event.type for event in events])
+            return simplify(*args, **kwargs)
+
+        events = []
+        options = {**self.ON, "simplify_probing": False}
+        request = {**self.PUZZLE, "solver": "cdcl", "options": options, "interpreter": "pypy"}
+        with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}), mock.patch("sat_core.solver_registry.simplify", side_effect=spy):
+            execute_job("solve", request, str(self.workdir), events.append, RunToken())
+
+        self.assertEqual(len(simplified_at), 1)
+        self.assertIn(EVENT_RESULT, simplified_at[0])
+        shown = of_type(events, EVENT_INSTANCE)[1].payload["simplified"]
+        stats = of_type(events, EVENT_RESULT)[0].payload["stats"]
+        # The time is that of the run, not of the second time.
+        self.assertEqual((shown["clauses"], shown["seconds"]), (stats["simplified_clauses"], stats["simplify_seconds"]))
+        self.assertEqual(parse_dimacs(self.file.read_text()).clauses, self.expected(probing=False)[1].clauses)
+
+    def test_a_formula_that_simplifying_decides_has_nothing_left(self):
+        for status, request in self.DECIDED.items():
+            for kind, events in (("encode", self.encode(self.ON, request)), ("solve", self.solve(self.ON, request))):
+                with self.subTest(status=status, kind=kind):
+                    shown = of_type(events, EVENT_INSTANCE)[1].payload["simplified"]
+                    self.assertEqual((shown["status"], shown["variables"], shown["clauses"]), (status, 0, 0 if status == "SAT" else 1))
+                    # Not "0 variables and 1 clauses are left", also in the file.
+                    self.assertEqual(self.file.read_text().splitlines()[1], f"c nothing is left to solve: {status}")
+                    self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_a_run_that_ended_before_simplifying_did_shows_the_original_only(self):
+        events = self.solve(timeout=0)
+        self.assertEqual(of_type(events, EVENT_RESULT)[0].payload["status"], "TIMEOUT")
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        self.assertFalse(self.file.exists())
+
+    def test_a_stop_during_the_search_ends_the_job_without_more_work(self):
+        def stopped_solver(clauses, options, log_options, event_callback, token, hand_over=False):
+            token.cancel()
+            return None, {"status": "CANCELLED", "elapsed": 0.0}
+
+        spec = dataclasses.replace(get_solver("cdcl"), runner=stopped_solver)
+        with mock.patch.dict("sat_core.solver_registry._SOLVERS", {"cdcl": spec}):
+            events = self.solve(timeout=None)
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_a_stop_while_encode_only_simplifies_ends_cancelled(self):
+        events = stop_on("generate", {**self.PUZZLE, "simplify": self.ON}, lambda event: event.type == EVENT_PROGRESS and event.message == "Simplifying")
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        self.assertEqual(events[-1].type, EVENT_CANCELLED)
+
+    def test_a_stop_after_the_answer_leaves_the_job_done_without_the_formula(self):
+        # The run is complete: only the copy for the page was cut short (A18).
+        with mock.patch.dict(os.environ, {"WIZSAT_SOLVER_PYTHON": sys.executable}):
+            events = stop_on(
+                "solve", {**self.PUZZLE, "solver": "cdcl", "options": self.ON, "interpreter": "pypy"}, lambda event: event.type == EVENT_RESULT
+            )
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        self.assertIn("Stopped before the simplified formula was ready.", [event.message for event in of_type(events, EVENT_LOG)])
+        self.assertEqual(events[-1].type, EVENT_DONE)
+
+    def test_a_failure_after_the_answer_does_not_fail_the_job(self):
+        real = jobs_module.save_dimacs
+
+        def full_disk(path, *args, **kwargs):
+            if Path(path) == self.file:
+                raise OSError(28, "No space left on device", str(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch("sat_core.jobs.save_dimacs", side_effect=full_disk):
+            events = self.solve()
+        self.assertEqual(events[-1].type, EVENT_DONE)
+        self.assertEqual(len(of_type(events, EVENT_INSTANCE)), 1)
+        [line] = [event.message for event in of_type(events, EVENT_LOG) if "cannot be shown" in event.message]
+        self.assertIn("No space left on device", line)
+        self.assertNotIn(str(self.workdir), line)  # the folder names the user (#501)
+
+    def test_the_switches_of_an_encode_request_are_checked_and_stored(self):
+        for given, stored in (
+            ({"simplify": True}, self.ON),
+            ({**self.ON, "simplify_probing": False}, {**self.ON, "simplify_probing": False}),
+            ({}, {**self.ON, "simplify": False}),
+        ):
+            with self.subTest(given=given):
+                normalized = parse_encode_request({**self.PUZZLE, "simplify": given})[2]
+                self.assertEqual(normalized["simplify"], stored)
+                self.assertEqual(parse_encode_request(normalized)[2], normalized)
+        self.assertNotIn("simplify", parse_encode_request(self.PUZZLE)[2])
+        for bad, name in (({"simplify": "maybe"}, "simplify.simplify"), ({"noise": 1}, "simplify.noise"), ("on", "simplify"), (True, "simplify")):
+            with self.subTest(bad=bad), self.assertRaises(ParamError) as caught:
+                parse_encode_request({**self.PUZZLE, "simplify": bad})
+            self.assertEqual(list(caught.exception.errors), [name])
 
 
 class StopTimingTests(unittest.TestCase):

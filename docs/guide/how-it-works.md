@@ -329,10 +329,27 @@ preview, a benchmark plan, validation.
 
 | Kind | Body (`sat_core/jobs.py`) | Produces |
 |---|---|---|
-| `generate` | build the instance, compute its CNF features | instance event (with the features), `instance.cnf` |
-| `solve` | build, compute the CNF features, run the solver, judge the answer (`sat_core/answers.py`) | instance (with the features) and result events, `instance.cnf`, `model.txt` |
+| `generate` | build the instance, compute its CNF features | instance event (with the features), `instance.cnf`; with Simplify first on, a second instance event and `instance.simplified.cnf` |
+| `solve` | build, compute the CNF features, run the solver, judge the answer (`sat_core/answers.py`) | instance (with the features) and result events, `instance.cnf`, `model.txt`; with Simplify first on, a second instance event after the result, and `instance.simplified.cnf` |
 | `benchmark` | expand the plan; per case, encode, compute the CNF features once, run every solver | a result event with `cnf_features_version`, one `cnf_features` event per case, one row event per run |
 | `export` | read `snapshot.jsonl`, which the server wrote into the job's folder when the export was submitted (the source rows and their CNF feature entries); write the zip, rebuilding each case when CNF files are chosen; delete the snapshot | progress by case, a result event with the fingerprint and the count of mismatched cases, `export.zip` |
+
+With **Simplify first** on, an encode or solve job also shows the simplified
+formula (`_send_simplified` in `sat_core/jobs.py`). It writes
+`instance.simplified.cnf`, sends the CNF features of that formula, and then
+sends the instance event again, now with `simplified` (a `SimplifiedSummary`).
+The features go first, so the server has them when the page gets their hash.
+The file has no `c wizsat` header: opened again, it must not pass for the
+formula of the problem.
+
+A solve job does this after its result event, so none of it counts in the run.
+When the solver ran in the job process, `run_solver` has given the job the
+simplified formula (`on_simplified`). When it ran in the PyPy child, the job
+simplifies once more. The result is the same, because `simplify` gives the same
+formula on CPython and on PyPy. A run that did not get past simplifying (a
+timeout, for example) or that was stopped shows the original only. The run is
+complete at that point. So a Stop during this work leaves the job `done`, and an
+error, such as a full disk, is one line in the log.
 
 An export is submitted in a different order from the other kinds. The server
 first writes the snapshot to a temporary file in the jobs folder and takes its
@@ -1078,7 +1095,7 @@ the read. A CSV of a running benchmark ends at the last row that its first
 read met. A row that a parallel run stores before that point between the two
 reads is left out when it has a parameter without a column.
 
-The CNF viewer pages a big `instance.cnf` through an index of line starts
+The CNF viewer pages a big `instance.cnf` (or `instance.simplified.cnf`) through an index of line starts
 (`CnfLineIndex` in `sat_web/api.py`). The index keeps the files that were
 paged most recently, at most `CNF_INDEX_FILES` (4). Another file is indexed
 again on its next page.
@@ -1296,6 +1313,12 @@ would turn off, for a server on another computer (`--host`).
   measures (`chartMetrics` in `lib/stats.ts`) and the sortable statistic
   columns of the Runs table are the catalog entries with `chart: true`. Only
   time (`TIME_METRIC`) is built in.
+- **Formulas**: `components/CnfTab.tsx` is the CNF tab of a solve or encode
+  job. When the instance has `simplified`, it shows two parts: the simplified
+  formula first, and the original. `CnfViewer` reads the lines of one version,
+  and `CnfFeaturesSection` reads the features by the hash of that version.
+  `lib/simplify.ts` holds the logic: the switches of a request
+  (`sentSwitches`), the size table (`sizeRows`) and the texts.
 - **Answers**: `components/views/ProblemViews.tsx` picks a renderer by the
   `result_view` of the problem:
 
@@ -1494,6 +1517,7 @@ when its port is busy, and does not move to the next port.
   encoding starts. The app checks the limit twice. The preview reports
   `too_large`, and the page disables Solve. The server also refuses the
   job, because a request does not have to come from the page.
-- The download endpoint accepts exactly two names, `instance.cnf` and
-  `model.txt`, and only inside the folder of that job. The app serves
+- The download endpoint accepts exactly four names, `instance.cnf`,
+  `instance.simplified.cnf`, `model.txt` and `export.zip`, and only inside the
+  folder of that job. The app serves
   static files only from their directories.

@@ -961,6 +961,55 @@ class JobTests(ApiTestCase):
         self.assertEqual(detail["result"]["status"], "SAT")
         self.assertNotEqual((leftover / "instance.cnf").read_text(), "stale")
 
+    # Simplifying leaves 131 clauses of it.
+    PUZZLE = {"problem": "sudoku", "params": {"size": 9, "source": "generated", "seed": 1}}
+
+    def test_encode_only_with_simplify_first_serves_both_formulas_and_their_features(self):
+        switches = {"simplify": True, "simplify_probing": True, "simplify_elimination": True}
+        job = self.wait(self.submit("generate", {**self.PUZZLE, "simplify": switches})["id"])
+        url = f"/api/jobs/{job['id']}"
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(job["request"]["simplify"], switches)
+
+        shown = job["instance"]["simplified"]
+        self.assertLess(shown["clauses"], job["instance"]["clauses"])
+        for version, clauses, sha256, name in (
+            ({}, job["instance"]["clauses"], job["instance"]["cnf_sha256"], "instance.cnf"),
+            ({"version": "original"}, job["instance"]["clauses"], job["instance"]["cnf_sha256"], "instance.cnf"),
+            ({"version": "simplified"}, shown["clauses"], shown["cnf_sha256"], "instance.simplified.cnf"),
+        ):
+            with self.subTest(version=version):
+                page = self.client.get(f"{url}/cnf", params={"limit": 5, **version}).json()
+                [header] = [line for line in page["lines"] if line.startswith("p cnf")]
+                self.assertEqual(header.split()[3], str(clauses))
+                file = self.client.get(f"{url}/files/{name}")
+                self.assertEqual(file.text.splitlines()[:5], page["lines"])
+                self.assertIn(f'{job["label"]}_{name}', file.headers["content-disposition"])
+                self.assertEqual(self.client.get(f"/api/cnf-features/{sha256}").json()["cnf_clauses"], clauses)
+        self.assertEqual(self.client.get(f"{url}/cnf", params={"version": "smaller"}).status_code, 422)
+
+    def test_a_job_that_did_not_simplify_has_no_simplified_formula(self):
+        job = self.wait(self.submit("generate", {**self.PUZZLE, "simplify": {"simplify": False}})["id"])
+        url = f"/api/jobs/{job['id']}"
+        self.assertIsNone(job["instance"]["simplified"])
+        self.assertEqual(self.client.get(f"{url}/cnf", params={"version": "simplified"}).status_code, 404)
+        self.assertEqual(self.client.get(f"{url}/files/instance.simplified.cnf").status_code, 404)
+
+    def test_a_solve_with_simplify_first_serves_the_formula_the_solver_got_and_rerun_keeps_it(self):
+        first = self.wait(self.submit("solve", {**self.PUZZLE, "solver": "cdcl", "options": {"simplify": True}})["id"])
+        again = self.wait(self.client.post(f"/api/jobs/{first['id']}/rerun").json()["id"])
+        for job in (first, again):
+            with self.subTest(job["label"]):
+                self.assertTrue(job["result"]["verified"])
+                self.assertEqual(job["instance"]["simplified"]["clauses"], job["result"]["stats"]["simplified_clauses"])
+                page = self.client.get(f"/api/jobs/{job['id']}/cnf", params={"version": "simplified"}).json()
+                [header] = [line for line in page["lines"] if line.startswith("p cnf")]
+                self.assertEqual(header.split()[3], str(job["result"]["stats"]["simplified_clauses"]))
+
+    def test_a_bad_switch_of_an_encode_request_is_refused_by_name(self):
+        reply = self.submit("generate", {**self.PUZZLE, "simplify": {"simplify": "maybe"}}, status=422)
+        self.assertEqual(list(reply["errors"]), ["simplify.simplify"])
+
     def test_websocket_streams_job_events(self):
         with self.client.websocket_connect(f"ws://{LOCAL}/api/ws") as socket:
             hello = socket.receive_json()

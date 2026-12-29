@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { field } from "../test/fields";
-import { chosenIn, simplifyValues, splitFields } from "./simplify";
+import { simplifiedInstance } from "../api/wireSamples";
+import { chosenIn, sentSwitches, simplifiedFacts, simplifyingShare, simplifyValues, sizeRows, splitFields } from "./simplify";
 
 const fieldsWithDefault = (on: boolean) => [
   field({ name: "simplify", kind: "bool", default: on, group: "simplify" }),
@@ -25,5 +26,41 @@ describe("the switches that simplify the formula", () => {
     // A job made before the switches existed, and a switch that the job did not use.
     expect(chosenIn(fieldsWithDefault(false), { noise: 9 })).toEqual({});
     expect(chosenIn(fieldsWithDefault(false), { simplify: false, probing: false })).toEqual({});
+  });
+
+  it("go into a request without a hidden one", () => {
+    expect(sentSwitches(fieldsWithDefault(true), { probing: false })).toEqual({ simplify: true, probing: false });
+    expect(sentSwitches(fieldsWithDefault(true), { simplify: false })).toEqual({ simplify: false });
+  });
+});
+
+describe("what simplifying made of a formula", () => {
+  const { simplified } = simplifiedInstance;
+
+  it("is a table from the original size over each step to the size that is left", () => {
+    expect(sizeRows(simplifiedInstance, simplified)).toEqual([
+      { label: "Original", variables: 16, clauses: 80 },
+      { label: "Removed by Basic", variables: 0, clauses: 0 },
+      { label: "Removed by Probing", variables: 8, clauses: 60 },
+      { label: "Simplified", variables: 8, clauses: 20 },
+    ]);
+  });
+
+  it("is a few facts about the instance, and none without simplifying", () => {
+    expect(simplifiedFacts(simplifiedInstance)).toEqual([
+      { label: "Variables after simplifying", value: 8 },
+      { label: "Clauses after simplifying", value: 20 },
+    ]);
+    expect(simplifiedFacts({ ...simplifiedInstance, simplified: { ...simplified, status: "UNSAT" } })).toEqual([
+      { label: "After simplifying", value: "nothing left to solve (UNSAT)" },
+    ]);
+    expect(simplifiedFacts({ ...simplifiedInstance, simplified: null })).toEqual([]);
+  });
+
+  it("names its share of the run time only when the run simplified", () => {
+    expect(simplifyingShare({ simplify_seconds: 1.4 })).toBe(", of which 1.40 s simplifying");
+    // Too fast to measure is still a time.
+    expect(simplifyingShare({ simplify_seconds: 0 })).toMatch(/simplifying$/);
+    expect(simplifyingShare({ decisions: 3 })).toBe("");
   });
 });

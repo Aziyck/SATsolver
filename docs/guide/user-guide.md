@@ -225,8 +225,8 @@ options** for all of them. Both bring the default back, and the switch follows
 the solver again. **Edit** on a past job counts a switch as your choice only
 when it differs from the default of the job's solver.
 
-**Encode only** does not use the switches yet: it always builds the original
-formula.
+**Encode only** uses the switches as the card shows them. It has no solver of
+its own, so **Edit** on such a job sets the switches for the selected solver.
 
 In the benchmark builder, the switches are options of each solver in the list.
 
@@ -283,7 +283,7 @@ the interpreter that job used.
 
 - **Solve** builds the CNF and runs the solver.
 - **Encode only** builds the CNF without solving, so you can inspect or
-  download it.
+  download it. With **Simplify first** on, it simplifies the CNF too.
 
 Both buttons sit in the bar with the problem's title, which stays at the
 top while you scroll. **Ctrl+Enter** (Cmd+Enter on a Mac) solves from any
@@ -314,7 +314,9 @@ drawer open solves on this page too.
 The **Result** tab shows:
 
 - the **answer** (SAT, UNSAT, UNKNOWN, TIMEOUT, ...), the time of the run
-  (the solver, and simplifying when it was on) and the solver;
+  (the solver, and simplifying when it was on) and the solver. When the run
+  simplified the formula, the time names its share: "2.10 s, of which 400.0 ms
+  simplifying";
 - **Verified** when the model satisfies every clause *and* the decoded answer
   passes the problem's own checks (for example, no two queens attack). A red
   alert appears if a check fails or if the answer contradicts a known expected
@@ -331,8 +333,20 @@ The **Result** tab shows:
     job is still on screen (a finished job reopened later keeps only the
     fact that they were not computed); if the server could not store them,
     one line says so once the job has finished. A job saved by an older version
-    has no such section;
-  - **CNF**: the DIMACS text, paged, with a download button;
+    has no such section. When the formula was simplified, the facts also show
+    how many variables and clauses were left, and **CNF features** is in the
+    **CNF** tab;
+  - **CNF**: the DIMACS text, paged, with a download button. When the formula
+    was simplified, the tab has two parts, each with its text, its download
+    and its **CNF features**. **Simplified** opens first: it is the formula
+    that the solver gets. A table shows the original size, what each step
+    removed and the size that is left. **Original** is the formula of the
+    encoder. When simplifying alone decided the formula, the Simplified part
+    says **Nothing left to solve**. After a solve, the Simplified part comes
+    shortly after the answer. A run on PyPy needs longer, because the job
+    simplifies once more for the page; this time does not count in the run. A
+    run that stopped or timed out while it was simplifying has no Simplified
+    part;
   - **Settings**: every option the solver ran with, one row each. A row
     shows what the option means, the value used and the default. Changed
     options are marked. The time limit and log detail are listed too.

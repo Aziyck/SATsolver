@@ -6,6 +6,7 @@ import type {
   CnfFeatures,
   ExportEstimate,
   ExportRequest,
+  FormulaVersion,
   GroupStart,
   JobDetail,
   JobKind,
@@ -103,8 +104,8 @@ export const api = {
   /** Delete those of `ids` that are finished jobs; the reply names the ones deleted. */
   clear: (ids: number[]) => post<{ deleted: number[] }>("/api/jobs/clear", { ids }),
   resetNumbering: () => post<void>("/api/jobs/reset-numbering"),
-  cnf: (id: number, offset: number, limit: number) =>
-    request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?offset=${offset}&limit=${limit}`),
+  cnf: (id: number, version: FormulaVersion, offset: number, limit: number) =>
+    request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?version=${version}&offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
   rowCnf: (id: number, index: number) => send(urls.rowCnf(id, index)).then((response) => reach(response.blob())),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),

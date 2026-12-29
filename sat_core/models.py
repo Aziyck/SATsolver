@@ -110,6 +110,25 @@ def _to_dict(value: Any) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
+class SimplifiedSummary:
+    """What simplifying made of an instance's formula, for the UI. The formula itself is in `cnf_file`."""
+
+    variables: int
+    clauses: int
+    # "SAT" or "UNSAT" when simplifying decided the formula, so that nothing is left to solve.
+    status: str | None
+    seconds: float
+    # Per step that is on: {"label", "variables", "clauses"}, the last two counting what it removed.
+    steps: list[dict[str, Any]]
+    cnf_file: str | None
+    # The key of its features; None when they failed or were stopped.
+    cnf_sha256: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return _to_dict(self)
+
+
+@dataclass(frozen=True)
 class InstanceSummary:
     """What an encoded instance looks like to the UI: the payload of an instance event."""
 
@@ -130,6 +149,8 @@ class InstanceSummary:
     # keeps the hash (ADR 0011).
     cnf_sha256: str | None = None
     cnf_features: dict[str, Any] | None = None
+    # A SimplifiedSummary as a dict, in the second instance event of a job with Simplify first on.
+    simplified: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return _to_dict(self)

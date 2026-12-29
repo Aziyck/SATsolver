@@ -10,7 +10,8 @@ the instance and result payloads are built as InstanceSummary and SolveOutcome
 
 Large artifacts are written to the job's work directory instead of being
 sent through the queue: instance.cnf (DIMACS, with a "c wizsat" header so it
-can be reopened) and model.txt (the satisfying assignment, if any).
+can be reopened), instance.simplified.cnf (what Simplify first left of it) and
+model.txt (the satisfying assignment, if any).
 """
 
 from __future__ import annotations
@@ -39,10 +40,11 @@ from sat_core.export import (
     read_snapshot,
     write_export_zip,
 )
-from sat_core.models import STATUS_CANCELLED, InstanceSummary, ProblemInstance, SolveOutcome
-from sat_core.params import ParamError
+from sat_core.models import STATUS_CANCELLED, InstanceSummary, ProblemInstance, SimplifiedSummary, SolveOutcome
+from sat_core.params import ParamError, parse_params
 from sat_core.runtime import (
     EVENT_CANCELLED,
+    EVENT_CNF_FEATURES,
     EVENT_DONE,
     EVENT_ENVIRONMENT,
     EVENT_ERROR,
@@ -50,19 +52,25 @@ from sat_core.runtime import (
     EVENT_LOG,
     EVENT_PROGRESS,
     EVENT_RESULT,
+    CancellationError,
     RunEvent,
     RunToken,
+    collector_skips_formula,
 )
 from sat_core.memory import peak_memory_mb
 from sat_core.solver_registry import (
     LOG_LEVELS,
+    SIMPLIFY_FIELDS,
     SOLVER_PYTHON_ENV,
     SolverSpec,
     get_solver,
     options_summary,
     parse_interpreter,
     run_solver,
+    simplified_text,
+    simplify_formula,
 )
+from solvers.preprocess import Simplified
 
 
 DEFAULT_SOLVE_TIMEOUT = 60.0
@@ -101,6 +109,22 @@ def parse_problem_request(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, A
     params = spec.resolve_seed(spec.parse(given))
     spec.check_size(params)
     return spec, params, {"problem": spec.key, "params": visible_params(spec, params)}
+
+
+def parse_encode_request(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, Any], dict[str, Any]]:
+    """
+    Check an encode request: parse_problem_request, and `simplify`, the switches that simplify the formula.
+
+    A request without `simplify` stays without it, and builds the original formula only.
+    """
+
+    spec, params, normalized = parse_problem_request(raw)
+    if raw.get("simplify") is not None:
+        try:
+            normalized["simplify"] = parse_params(SIMPLIFY_FIELDS, raw["simplify"])
+        except ParamError as exc:
+            raise exc.under("simplify") from None
+    return spec, params, normalized
 
 
 def _parse_solve(raw: dict[str, Any]) -> tuple[ProblemSpec, dict[str, Any], SolverSpec, dict[str, Any]]:
@@ -187,8 +211,8 @@ def write_model(workdir: str | None, solution: dict[int, bool]) -> str | None:
 
 def _build_instance(
     spec: ProblemSpec, params: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken
-) -> tuple[ProblemInstance, float | None]:
-    """Encode, write the CNF, compute the features and send the instance event.
+) -> tuple[ProblemInstance, InstanceSummary, float | None]:
+    """Encode, write the CNF, compute the features and send the instance event with the summary.
 
     Also returns the peak memory of the process once encoded and summarised, before the features: their
     temporary copy must not show in a solve's baseline_memory_mb (plan cnf-features, MUST 8).
@@ -211,15 +235,64 @@ def _build_instance(
     features = cnf_features(instance, token, emit_event)
     summary = replace(summary, cnf_sha256=features["cnf_sha256"], cnf_features=features)
     emit_event(RunEvent(EVENT_INSTANCE, payload=summary.to_dict()))
-    return instance, encoded_peak_mb
+    return instance, summary, encoded_peak_mb
+
+
+def _simplify_instance(instance: ProblemInstance, switches: dict[str, Any], token: RunToken) -> tuple[Simplified, float]:
+    """The simplified formula and the seconds it took. Raises CancellationError on a stop."""
+
+    started = time.perf_counter()
+    with collector_skips_formula():
+        simplified = simplify_formula(instance.clauses, switches, token)
+    return simplified, time.perf_counter() - started
+
+
+def _send_simplified(summary: InstanceSummary, simplified: Simplified, seconds: float, workdir: str | None, emit_event: Emit, token: RunToken) -> None:
+    """Write the simplified formula, compute its features, and send the instance event again, now with both."""
+
+    # Not the problem's own key: the features that hold for one problem only do not hold for what is left.
+    left = ProblemInstance(name=f"{summary.name}, simplified", problem_type="dimacs", clauses=simplified.clauses)
+    cnf_file = None
+    if workdir:
+        # No app header: opened again, this file must not pass for the formula of the problem.
+        path = Path(workdir) / "instance.simplified.cnf"
+        save_dimacs(path, left.clauses, [left.name, simplified_text(simplified)])
+        cnf_file = path.name
+    features = cnf_features(left, token, emit_event)
+    # Stored before the page gets the hash that it reads them by.
+    emit_event(RunEvent(EVENT_CNF_FEATURES, payload=features))
+    shown = SimplifiedSummary(
+        variables=simplified.variables_left,
+        clauses=len(simplified.clauses),
+        status=simplified.status,
+        seconds=round(seconds, 6),
+        steps=[
+            {"label": step.capitalize(), "variables": counts["variables"], "clauses": counts["clauses"]}
+            for step, counts in simplified.steps.items()
+        ],
+        cnf_file=cnf_file,
+        cnf_sha256=features["cnf_sha256"],
+    )
+    emit_event(RunEvent(EVENT_INSTANCE, payload=replace(summary, simplified=shown.to_dict()).to_dict()))
 
 
 def generate_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, token: RunToken) -> bool:
-    spec, params, _ = parse_problem_request(request)
+    spec, params, parsed = parse_encode_request(request)
+    switches = parsed.get("simplify")
     emit_event(RunEvent(EVENT_PROGRESS, "Encoding", current=0, total=1))
-    _build_instance(spec, params, workdir, emit_event, token)
+    instance, summary, _ = _build_instance(spec, params, workdir, emit_event, token)
     if token.is_cancelled():
         return False  # stopped before the features were complete: the job's work was cut short
+    if switches and switches["simplify"]:
+        emit_event(RunEvent(EVENT_PROGRESS, "Simplifying", current=0, total=1))
+        try:
+            simplified, seconds = _simplify_instance(instance, switches, token)
+        except CancellationError:
+            return False
+        emit_event(RunEvent(EVENT_LOG, f"Simplified the formula in {seconds:.4f}s: {simplified_text(simplified)}."))
+        _send_simplified(summary, simplified, seconds, workdir, emit_event, token)
+        if token.is_cancelled():
+            return False
     emit_event(RunEvent(EVENT_PROGRESS, "Encoded", current=1, total=1))
     return True
 
@@ -229,7 +302,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     options, timeout, log_level = parsed["options"], parsed["timeout"], parsed["log_level"]
 
     emit_event(RunEvent(EVENT_PROGRESS, "Encoding", current=0, total=2))
-    instance, encoded_peak_mb = _build_instance(spec, params, workdir, emit_event, token)
+    instance, summary, encoded_peak_mb = _build_instance(spec, params, workdir, emit_event, token)
     if token.is_cancelled():
         return False
     emit_event(RunEvent(EVENT_PROGRESS, f"Solving with {solver.title}", current=1, total=2))
@@ -240,6 +313,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
     in_process = not os.environ.get(SOLVER_PYTHON_ENV, "").strip()
     baseline_mb = encoded_peak_mb if in_process else None
 
+    simplified: list[Simplified] = []
     result = run_solver(
         instance.clauses,
         solver.key,
@@ -248,6 +322,7 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
         log_level=log_level,
         event_callback=emit_event,
         cancel_token=token,
+        on_simplified=simplified.append,
     )
 
     peak_mb = peak_memory_mb() if in_process else None
@@ -294,6 +369,17 @@ def solve_job(request: dict[str, Any], workdir: str | None, emit_event: Emit, to
             ).to_dict(),
         )
     )
+    # In the statistics only when the run got past simplifying; a stopped job does no more work.
+    if "simplified_clauses" in result.stats and result.status != STATUS_CANCELLED:
+        emit_event(RunEvent(EVENT_PROGRESS, "Preparing the simplified formula for the CNF tab", current=1, total=2))
+        try:
+            if not simplified:  # it stayed in the solver child, and the same formula always gives the same one
+                simplified.append(_simplify_instance(instance, options, token)[0])
+            _send_simplified(summary, simplified[0], result.stats["simplify_seconds"], workdir, emit_event, token)
+        except CancellationError:
+            emit_event(RunEvent(EVENT_LOG, "Stopped before the simplified formula was ready."))
+        except Exception as exc:  # noqa: BLE001 - the run has its answer: a full disk now must not fail the job
+            emit_event(RunEvent(EVENT_LOG, f"The simplified formula cannot be shown: {error_text(exc)}"))
     emit_event(RunEvent(EVENT_PROGRESS, f"Finished: {result.status}", current=2, total=2))
     # The solver reports a Stop during the search as a CANCELLED result.
     return result.status != STATUS_CANCELLED

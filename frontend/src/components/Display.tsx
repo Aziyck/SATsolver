@@ -5,7 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, urls } from "../api/client";
 import { useLive } from "../api/live";
-import type { Estimate, Fact, LogLine } from "../api/types";
+import type { Estimate, Fact, FormulaVersion, LogLine } from "../api/types";
 import { formatCount } from "../lib/format";
 import { type NumberedLog, withFullLog } from "../lib/logLines";
 
@@ -178,10 +178,10 @@ export function LogViewer({ jobId, height = 280, initial }: { jobId: number; hei
 
 const PAGE = 500;
 
-/** Paged, virtualized DIMACS viewer for a job's instance.cnf. */
-export function CnfViewer({ jobId, height = 360 }: { jobId: number; height?: number }) {
+/** Paged, virtualized DIMACS viewer for a job's formula. Give each version its own `key`: the pages read so far belong to one. */
+export function CnfViewer({ jobId, version = "original", height = 360 }: { jobId: number; version?: FormulaVersion; height?: number }) {
   const [pages, setPages] = useState<Record<number, string[]>>({});
-  const first = useQuery({ queryKey: ["cnf", jobId, 0], queryFn: () => api.cnf(jobId, 0, PAGE) });
+  const first = useQuery({ queryKey: ["cnf", jobId, version, 0], queryFn: () => api.cnf(jobId, version, 0, PAGE) });
   const total = first.data?.total ?? 0;
   const loading = useRef(new Set<number>());
 
@@ -196,7 +196,7 @@ export function CnfViewer({ jobId, height = 360 }: { jobId: number; height?: num
     if (!lines) {
       if (!loading.current.has(page)) {
         loading.current.add(page);
-        void api.cnf(jobId, page * PAGE, PAGE).then((data) => setPages((current) => ({ ...current, [page]: data.lines })));
+        void api.cnf(jobId, version, page * PAGE, PAGE).then((data) => setPages((current) => ({ ...current, [page]: data.lines })));
       }
       return null;
     }
@@ -217,7 +217,7 @@ export function CnfViewer({ jobId, height = 360 }: { jobId: number; height?: num
         <Text size="xs" c="dimmed">
           {formatCount(total)} lines. Variable numbers are readable: see the problem description.
         </Text>
-        <Button component="a" href={urls.file(jobId, "instance.cnf")} size="compact-sm" variant="light" leftSection={<IconDownload size={14} />}>
+        <Button component="a" href={urls.file(jobId, version === "simplified" ? "instance.simplified.cnf" : "instance.cnf")} size="compact-sm" variant="light" leftSection={<IconDownload size={14} />}>
           Download .cnf
         </Button>
       </Group>

@@ -332,11 +332,12 @@ channel("db-pool", "db", ["endpoint-pool", "l"], ["db", "l"], { label: "save, lo
 channel("put", "buffer", ["job-main", "r"], ["job-feeder", "r"], { label: "add event", offset: 42 });
 // The mirror reads the same run token the main thread asks (stop_requested).
 channel("token", "flag", ["job-main", "r"], ["job-mirror", "r"], { label: "token", offset: 4 });
-// A job writes instance.cnf (solve and generate) and model.txt (solve) into its folder; an
+// A job writes instance.cnf and, when it simplified, instance.simplified.cnf (solve and generate) and
+// model.txt (solve) into its folder; an
 // export job reads snapshot.jsonl, writes export.zip and deletes the snapshot (sat_core/jobs.py).
 // The server writes a pasted formula to inputs/, or an export's snapshot, when the job is
-// submitted (JobManager.submit and submit_group, on the endpoint pool). It serves the three downloads on the
-// event loop, and on the endpoint pool reads instance.cnf for the CNF viewer, reads inputs/
+// submitted (JobManager.submit and submit_group, on the endpoint pool). It serves the downloads on the
+// event loop, and on the endpoint pool reads the formula for the CNF viewer, reads inputs/
 // back (full_request) and deletes the folder with the job (sat_web/api.py, manager.py).
 channel("write-files", "file", ["job-main", "l"], ["job-folder", "r"], { label: "read, write", lane: 0.75 });
 channel("download", "file", ["job-folder", "l"], ["event-loop", "l"], { label: "download", offset: 52, labelAt: 0.75 });

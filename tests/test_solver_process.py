@@ -508,6 +508,10 @@ class StopReachesTheChildTests(unittest.TestCase):
         worker, outcome, _, first_log = self.run_in_background(token=token, command=[sys.executable, "-c", wrapper])
         self.assertTrue(first_log.wait(30), "the child sent no log line")
         behind = process_table.hold(self, process_table.solver_children_of(os.getpid()))
+        # On Windows this would end the real child too (ADR 0033), and hide a stdin that stays open.
+        patcher = mock.patch.object(solver_process, "_end_children_of")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         token.cancel()
 
@@ -515,6 +519,32 @@ class StopReachesTheChildTests(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "run_solver did not return after the cancel")
         self.assertEqual(outcome["result"].status, "CANCELLED")
         self.assertEqual(process_table.wait_until_ended(behind), set())
+
+    def test_the_time_of_a_killed_run_ends_at_the_kill(self):
+        # The clean-up after the kill is not solver time.
+        python = getattr(sys, "_base_executable", sys.executable)  # no launcher, whose interpreter could stay (#918)
+        replace_child_program(self, command=[python, "-c", "import sys; sys.stdin.read()"])
+        token = RunToken()
+        token.cancel()
+        with mock.patch.object(solver_process, "_end_children_of", side_effect=lambda child: time.sleep(1)):
+            result = run_in_child(sys.executable, request_for("cdcl", SAT_CLAUSES), None, token)
+        self.assertEqual(result["status"], "CANCELLED")
+        self.assertLess(result["elapsed"], 0.9)
+
+    def test_the_time_of_a_killed_run_starts_at_its_first_log_line(self):
+        # The start of the interpreter is not solver time.
+        script = (
+            "import json, sys, time\n"
+            "sys.stdin.readline()\n"
+            "time.sleep(1)\n"
+            "print(json.dumps({'type': 'log', 'message': 'started'}), flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        replace_child_program(self, script=script)
+        token = RunToken()
+        result = run_in_child(sys.executable, request_for("cdcl", SAT_CLAUSES), lambda event: token.cancel(), token)
+        self.assertEqual(result["status"], "CANCELLED")
+        self.assertLess(result["elapsed"], 0.9)
 
     def test_a_result_already_sent_wins_over_a_stop(self):
         # The parent lags behind the child's lines (a slow event callback). The
@@ -539,6 +569,136 @@ class StopReachesTheChildTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "SAT")
         self.assertNotIn("killed", result)
+
+
+# As the python.exe of a venv on Windows in the moment before it lets the real
+# interpreter run: that one is suspended, and holds the three pipes.
+SUSPENDED = 0x00000004  # CREATE_SUSPENDED
+LAUNCHER = (
+    "import os, subprocess, sys, time\n"
+    f"real = subprocess.Popen([sys.executable, '-c', 'pass'], creationflags={SUSPENDED},\n"
+    "                        stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)\n"
+    "with open(sys.argv[1] + '.part', 'w') as file: file.write(str(real.pid))\n"
+    "os.rename(sys.argv[1] + '.part', sys.argv[1])\n"
+    "time.sleep(float(sys.argv[2]))\n"
+    "os._exit(0)\n"
+)
+
+
+@unittest.skipUnless(sys.platform == "win32", "only Windows has launchers that start the interpreter suspended")
+class KilledLauncherTests(unittest.TestCase):
+    """A launcher killed before its interpreter runs leaves no process, and no waiting parent (#918)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def launcher(self, name, seconds):
+        # Not sys.executable: in a venv that is itself a launcher, one level more.
+        return [sys._base_executable, "-c", LAUNCHER, str(self.folder / name), str(seconds)]
+
+    def interpreter_of(self, name):
+        """Hold the suspended interpreter once the launcher has started it."""
+
+        deadline = time.monotonic() + 30
+        while not (self.folder / name).exists():
+            self.assertLess(time.monotonic(), deadline, "the launcher started nothing")
+            time.sleep(0.01)
+        return process_table.hold(self, [int((self.folder / name).read_text())])[0]
+
+    def check_a_stop(self, name, clauses, before=(), ended=True):
+        """Stop a run behind a launcher (`before` starts it); the call returns, and the interpreter has ended."""
+
+        replace_child_program(self, command=[*before, *self.launcher(name, 60)])
+        token = RunToken()
+        results = []
+        worker = threading.Thread(
+            target=lambda: results.append(run_in_child(sys.executable, request_for("cdcl", clauses), None, token)),
+            daemon=True,  # a hang fails the test instead of the test run
+        )
+        worker.start()
+        interpreter = self.interpreter_of(name)
+        self.assertTrue(interpreter.is_running())
+
+        token.cancel()
+
+        worker.join(timeout=4)
+        self.assertFalse(worker.is_alive(), "run_in_child did not return after the stop")
+        self.assertEqual(results[0]["status"], "CANCELLED")
+        self.assertEqual(interpreter.is_running(), not ended, "whether the interpreter outlived the call")
+
+    def test_a_stop_ends_the_interpreter_that_never_ran(self):
+        self.check_a_stop("small", UNSAT_CLAUSES)
+
+    def test_a_stop_ends_it_while_a_large_request_is_being_written(self):
+        # The request does not fit in the pipe: its writer waits for a reader that never comes.
+        self.check_a_stop("large", UNSAT_CLAUSES * 50_000)
+
+    def test_a_stop_ends_it_behind_a_wrapper_around_the_launcher(self):
+        # Ending the launcher here is one more kill in its first moments.
+        wrapper = "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"
+        self.check_a_stop("wrapped", UNSAT_CLAUSES, before=[sys._base_executable, "-c", wrapper])
+
+    def test_a_stop_returns_when_the_interpreter_cannot_be_found(self):
+        # Nothing ends the interpreter, so the pipes stay open: the parent gives up on them.
+        for name, clauses in (("not found", UNSAT_CLAUSES), ("not found, large", UNSAT_CLAUSES * 50_000)):
+            with (
+                self.subTest(request=name),
+                mock.patch.object(solver_process, "PIPE_SECONDS", 0.2),
+                mock.patch.object(solver_process, "_windows_children", side_effect=OSError("no snapshot")),
+                self.assertLogs(solver_process.log, "WARNING"),
+            ):
+                self.check_a_stop(name, clauses, ended=False)
+
+    def test_a_process_that_cannot_be_ended_is_logged(self):
+        launcher = subprocess.Popen(self.launcher("pid", 0))
+        self.interpreter_of("pid")
+        launcher.wait()
+        # Pid 4 is Windows itself: no one may open it to end it.
+        with (
+            mock.patch.object(solver_process, "_windows_children", return_value=[4]),
+            self.assertLogs(solver_process.log, "WARNING") as logs,
+        ):
+            solver_process._end_children_of(launcher)
+        self.assertIn("process 4", logs.output[0])
+
+    def test_a_process_that_has_ended_already_is_no_warning(self):
+        launcher = subprocess.Popen(self.launcher("pid", 0))
+        self.interpreter_of("pid")
+        launcher.wait()
+        no_process = 0xFFFFFFFC  # far above every pid
+        with (
+            mock.patch.object(solver_process, "_windows_children", return_value=[no_process]),
+            self.assertNoLogs(solver_process.log, "WARNING"),
+        ):
+            solver_process._end_children_of(launcher)
+
+    def test_only_processes_from_the_launchers_lifetime_are_ended(self):
+        # Windows reuses pids, and a process keeps the pid of a dead parent. So
+        # an older process can name the launcher's pid as its parent, and the
+        # pid of a child that ended can go to a newer process.
+        def stranger():
+            process = subprocess.Popen([sys._base_executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+            return process
+
+        older = stranger()
+        time.sleep(0.1)  # the clock of the creation times has steps of up to 16 ms
+        launcher = subprocess.Popen(self.launcher("pid", 0))
+        interpreter = self.interpreter_of("pid")
+        launcher.wait()
+        time.sleep(0.1)
+        newer = stranger()
+
+        pids = [older.pid, interpreter.pid, newer.pid]
+        with mock.patch.object(solver_process, "_windows_children", side_effect=lambda pid: pids if pid == launcher.pid else []):
+            solver_process._end_children_of(launcher)
+
+        self.assertFalse(interpreter.is_running())
+        self.assertIsNone(older.poll(), "a process older than the launcher was ended")
+        self.assertIsNone(newer.poll(), "a process newer than the launcher was ended")
 
 
 # The real child, but the first pass over its clauses takes COUNT_SECONDS.

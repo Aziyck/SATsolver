@@ -374,7 +374,9 @@ the child writes and parses the lines the parent reads, with no process,
 thread or pipe in it, so it is tested alone. `solver_process.py` holds the
 processes and calls it from both sides (the module docstring tells how the
 two fit). The child's lifetime is in
-[ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md), and the
+[ADR 0006](../adr/0006-the-solver-child-ends-with-its-stdin.md) (its parent
+ends) and [ADR 0033](../adr/0033-a-killed-launcher-takes-its-interpreter-along.md)
+(its parent kills it), and the
 interpreter a result records comes from one probe per job
 (`interpreter_facts()` in `sat_core/environment.py`).
 

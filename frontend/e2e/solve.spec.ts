@@ -207,6 +207,47 @@ test("Simplify first stays on for another solver, simplifies the formula and sho
   await expect(simplify).not.toBeChecked();
 });
 
+test("Encode only and Solve with Simplify first show the simplified formula next to the original", async ({ page }) => {
+  await page.goto("/solve/sudoku");
+  // The puzzle of the form is decided by simplifying; the generated one leaves something for CDCL.
+  await page.locator('label[for$="-generated"]').click();
+  await page.getByRole("switch", { name: /Simplify first/ }).check({ force: true });
+  await page.getByRole("button", { name: "Encode only" }).click();
+  await expect(page.getByText("Clauses after simplifying")).toBeVisible();
+
+  const cnf = page.getByRole("tab", { name: "CNF" });
+  const simplified = page.getByRole("radio", { name: "Simplified" });
+  const header = page.getByText(/^p cnf \d+ \d+$/);
+  await cnf.click();
+  await expect(simplified).toBeChecked();
+  await expect(page.getByText(/The solver gets this formula/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /^Removed by Elimination / })).toBeVisible();
+  const clauses = await page.getByRole("row", { name: /^Simplified / }).getByRole("cell").last().innerText();
+  await expect(header).toHaveText(new RegExp(` ${clauses}$`));
+  await page.getByRole("button", { name: "CNF features" }).click();
+  await expect(page.getByRole("row", { name: new RegExp(`^Clauses ${clauses} `) })).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download .cnf" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^J\d+_instance\.simplified\.cnf$/);
+
+  await page.locator('label[for$="-original"]').click();
+  await expect(header).toHaveText(/^p cnf 90909 11777$/);
+  await expect(page.getByRole("link", { name: "Download .cnf" })).toHaveAttribute("href", /\/files\/instance\.cnf$/);
+
+  await page.getByRole("button", { name: "Solve", exact: true }).click();
+  await expect(page.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(page.getByText(/, of which .+ simplifying$/).first()).toBeVisible();
+  await cnf.click();
+  await expect(simplified).toBeChecked();
+  await expect(page.getByRole("row", { name: /^Simplified / })).toContainText(clauses);
+
+  await page.getByRole("switch", { name: /Simplify first/ }).uncheck({ force: true });
+  await page.getByRole("button", { name: "Encode only" }).click();
+  await expect(page.getByText("Run time")).toHaveCount(0);
+  await cnf.click();
+  await expect(header).toHaveText(/^p cnf 90909 11777$/);
+  await expect(simplified).toHaveCount(0);
+});
+
 test("Ctrl+Enter solves from inside a field, and the Solve button stays in view", async ({ page }) => {
   await page.goto("/solve/random_3sat");
   await page.getByRole("textbox", { name: "Variables n" }).click();

@@ -176,6 +176,41 @@ class FinalizeTests(ManagerCase):
         self.assertEqual(job.progress["current"], 4)
 
 
+class AnsweredJobTests(ManagerCase):
+    """PRE-5: after its answer, a solve job still prepares the simplified formula for the page. The run is complete."""
+
+    def end(self, status, **fields):
+        """The job after its worker ended without a done event: terminated after a Stop, killed, or at shutdown."""
+
+        job = self.job_in(status, **fields)
+        self.manager._finalize(job, -15)
+        return job
+
+    def test_a_worker_that_ends_after_the_answer_leaves_the_job_done(self):
+        for answer in ("SAT", "TIMEOUT"):
+            with self.subTest(answer=answer):
+                job = self.end("running", result={"status": answer})
+                self.assertEqual((job.status, job.error), ("done", None))
+
+    def test_a_stop_after_the_answer_ends_cancelled_and_keeps_the_answer(self):
+        for terminal_seen in (True, False):  # the worker stopped by itself, or was terminated
+            with self.subTest(terminal_seen=terminal_seen):
+                job = self.end("cancelling", result={"status": "SAT"}, terminal_seen=terminal_seen)
+                self.assertEqual((job.status, job.error, job.result), ("cancelled", None, {"status": "SAT"}))
+
+    def test_a_shutdown_after_the_answer_does_not_interrupt_the_job(self):
+        self.manager.closing = True
+        job = self.end("running", result={"status": "SAT"}, terminal_seen=True)  # the shutdown set the cancel flag
+        self.assertEqual((job.status, job.error), ("done", None))
+
+    def test_a_job_without_an_answer_ends_as_before(self):
+        self.assertEqual(self.end("cancelling", result={"status": "CANCELLED"}).status, "cancelled")
+        self.assertEqual(self.end("cancelling").status, "cancelled")
+        self.assertEqual(self.end("running").status, "failed")
+        # The result of a benchmark comes when it starts, not when it is complete.
+        self.assertEqual(self.end("cancelling", kind="benchmark", result={"cnf_features_version": 1}).status, "cancelled")
+
+
 class ActionTests(ManagerCase):
     def worker(self, exited):
         """A stand-in worker whose sentinel is ready once it has exited, as a real one's is."""
@@ -636,6 +671,14 @@ class FailedWriteTests(ManagerCase):
                 with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL), self.assertRaises(sqlite3.OperationalError):
                     self.manager._apply(job, RunEvent(kind, payload={"status": "SAT"}))
                 self.assertIsNone(getattr(job, name))
+
+    def test_a_simplified_formula_that_cannot_be_saved_does_not_fail_an_answered_job(self):
+        # PRE-5: the instance comes a second time after the result, with the simplified formula.
+        job = self.job_in("running", result={"status": "SAT"}, instance={"name": "first"})
+        with mock.patch.object(self.manager.store, "update_job", side_effect=self.FULL):
+            self.manager._apply(job, RunEvent(EVENT_INSTANCE, payload={"name": "second"}))
+        self.assertEqual((job.status, job.instance), ("running", {"name": "first"}))
+        self.assertIn("The simplified formula cannot be shown: OperationalError: database or disk is full", job.logs[-1][1])
 
     def test_shutdown_saves_an_end_that_could_not_be_saved(self):
         job = self.job_in("running", terminal_seen=True)

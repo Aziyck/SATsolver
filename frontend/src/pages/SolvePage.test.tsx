@@ -123,7 +123,7 @@ describe("Simplify the formula", () => {
       { ...solver, key: "dpll", title: "DPLL", fields: [simplify(true)] },
     ],
   };
-  const sent: { options: Record<string, unknown> }[] = [];
+  const sent: { options: Record<string, unknown>; simplify?: Record<string, unknown> }[] = [];
 
   function open(state?: unknown, stored: Record<string, unknown> = {}) {
     sent.length = 0;
@@ -151,6 +151,33 @@ describe("Simplify the formula", () => {
     await waitFor(() => expect(sent.length).toBe(before + 1));
     return sent[before].options;
   };
+
+  it("Encode only sends the switches as the card shows them", async () => {
+    open();
+    const encode = async () => {
+      const before = sent.length;
+      fireEvent.click(screen.getByRole("button", { name: "Encode only" }));
+      await waitFor(() => expect(sent.length).toBe(before + 1));
+      return sent[before];
+    };
+    expect(await encode()).toEqual({ problem: "dimacs", params: { cnf_text: "" }, simplify: { simplify: false } });
+    pick("DPLL");
+    expect((await encode()).simplify).toEqual({ simplify: true });
+    fireEvent.click(theSwitch());
+    expect((await encode()).simplify).toEqual({ simplify: false });
+  });
+
+  it.each([
+    ["with the switch on", "cdcl", { simplify: { simplify: true } }, true],
+    ["made before the switches", "cdcl", {}, false],
+    // It did not simplify, also when the selected solver does so by default.
+    ["made before the switches, for DPLL", "dpll", {}, false],
+  ])("Edit of an encode job %s brings back its switch", async (_name, solver, stored, on) => {
+    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver, options: {}, simplify: { simplify: !on }, timeout: 60, logLevel: "normal" }));
+    open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, ...stored });
+    await waitFor(() => expect(screen.getByLabelText("CNF")).toHaveProperty("value", "x"));
+    expect(theSwitch().checked).toBe(on);
+  });
 
   it("stands in a card of its own, before the solver", () => {
     open();

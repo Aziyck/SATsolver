@@ -37,10 +37,14 @@ This file adds only what is specific to Antigravity.
 
 - Comments posted through `gh` appear under the owner's account. Start every
   GitHub comment and review reply with `**Antigravity:** `.
+- In item claim comments, include your `Conversation ID` from system context
+  (or `local session` if none is shown):
+  ``**Antigravity:** Working on this: conversation `<conversation-id>`, branch `<branch>`.``
 - Use `gh api` REST calls (documented in `docs/guide/github.md`); they work in
   both local and Remote Agent sessions.
-- Keep commit messages clean: leave out `Co-Authored-By` and "Generated with"
-  footers.
+- End every commit message with `Antigravity-Session: <conversation-id>` so
+  `/retro` can map commits back to their transcript folder. It is the only
+  attribution line: leave out `Co-Authored-By` and "Generated with" footers.
 
 ## Difficulty, models, and review
 

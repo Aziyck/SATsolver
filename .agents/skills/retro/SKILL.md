@@ -53,7 +53,9 @@ Then inspect session transcripts only when the owner steered the work and no
 PRs that changed scope beyond the claimed item, or `Decided (<date>)` changes):
 
 - **This session:** already in your context.
-- **Antigravity local transcripts:** compact JSONL logs at
+- **Antigravity transcripts:** Antigravity commits end with
+  `Antigravity-Session: <conversation-id>` and claim comments carry
+  ``conversation `<conversation-id>` ``. Compact JSONL logs live at
   `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`.
   Never read a transcript whole; filter for user messages and tool errors, or
   delegate a large transcript to a `research` subagent on `flash`

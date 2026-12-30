@@ -36,7 +36,8 @@ title starts with an ID (`PLP-3 (#N): ...`), else `#N: <what changed>`. Body,
 wrapped at 72: the cause or reason in one or two lines, one
 `Ruling: <what> - <why> - <what it costs if wrong>` per ruling, measurements,
 and one line of checks. Add any session footer required by your agent
-instructions (such as `Claude-Session: ...` in `CLAUDE.md`).
+instructions (`Claude-Session: ...` in `CLAUDE.md` or
+`Antigravity-Session: ...` in `GEMINI.md`).
 
 Git drops a subject that starts with `#` when the message goes through an
 editor: commit with `-F`, and amend with `--cleanup=whitespace`.

@@ -376,6 +376,43 @@ PRESETS += [
 ]
 
 
+SIMPLIFY_FIVE_VALUES = ["off", "basic", "probing", "elimination", "all"]
+_SIMPLIFY_SUDOKU_SEGMENT = {"source": "generated", "size": "9, 16", "givens": "40", "seed": "1..5"}
+
+
+def _simplify_presets() -> list[BenchmarkPreset]:
+    """Two presets that compare the five simplify settings on generated Sudoku: complete solvers, then local search."""
+
+    def preset(kind: str, solvers: list[dict[str, Any]], repeats: int, about: str) -> BenchmarkPreset:
+        return BenchmarkPreset(
+            key=f"simplify_sudoku_{kind}",
+            title=f"Simplify the formula, Sudoku: {about}",
+            description=(
+                "Generated 9x9 and 16x16 puzzles with 40% givens, across Off, Basic, Basic + Probing, "
+                f"Basic + Elimination and all three steps. Every puzzle has a solution. Solved by {about}."
+            ),
+            labels=("simplify",),
+            request={
+                "problems": ["sudoku"],
+                "segments": [_SIMPLIFY_SUDOKU_SEGMENT],
+                "simplify": list(SIMPLIFY_FIVE_VALUES),
+                "solvers": solvers,
+                "repeats": repeats,
+                "timeout": 30,
+                "rules": [DPLL_FALLBACK_RULE],
+                "seed": 1,
+            },
+        )
+
+    return [
+        preset("complete", [{"solver": "cdcl"}, {"solver": "dpll"}], 1, "CDCL and DPLL"),
+        preset("local", [{"solver": "walksat"}, {"solver": "probsat"}], 5, "WalkSAT and ProbSAT, 5 repeats"),
+    ]
+
+
+PRESETS += _simplify_presets()
+
+
 def all_presets() -> list[BenchmarkPreset]:
     return list(PRESETS)
 

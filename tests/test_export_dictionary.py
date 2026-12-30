@@ -302,6 +302,24 @@ class FilesAndReadmeTests(unittest.TestCase):
             name = line.split("`")[1]
             self.assertIn(name, names | file_names, line)
 
+    def test_the_readme_and_file_list_say_formulas_are_originals_and_give_steps_to_rebuild_simplified(self):
+        holds = {file.name: file.holds for file in EXPORT_FILES}
+        self.assertIn("original formula", holds["instances.csv"].lower())
+        self.assertIn("original formula", holds["cnf/<cnf_sha256>.cnf"].lower())
+
+        text = readme_text()
+        self.assertIn("## Simplified formulas", text)
+        head = text.index("## Simplified formulas")
+        end = text.find("\n## ", head + 1)
+        section = text[head : end if end != -1 else len(text)]
+        self.assertIn("original formulas only", section)
+        self.assertIn("Encode only", section)
+        self.assertIn("Simplify first", section)
+        self.assertIn("solvers.preprocess", section)
+        self.assertIn("simplify(", section)
+        self.assertIn("load_dimacs", section)
+        self.assertIn("clauses_to_dimacs", section)
+
 
 class BuilderManifestVersionTests(unittest.TestCase):
     """"Save as manifest" in the builder (BIM-7) stamps its own copy of the format version."""

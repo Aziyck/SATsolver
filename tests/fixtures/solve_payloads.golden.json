@@ -283,6 +283,7 @@
    "simplify_elimination": true,
    "branching": "vsids",
    "phase": "positive",
+   "target_phases": true,
    "restarts": true,
    "restart_strategy": "luby",
    "restart_interval": 100,

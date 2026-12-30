@@ -372,7 +372,7 @@ EXPORT_FILES: tuple[ExportFile, ...] = (
     ),
     ExportFile(
         "instances.csv",
-        "One line per distinct formula: its hash, problem, parameters and CNF features. No solver results.",
+        "One line per distinct original formula: its hash, problem, parameters and CNF features. No solver results.",
         "instances",
         "default",
     ),
@@ -390,7 +390,7 @@ EXPORT_FILES: tuple[ExportFile, ...] = (
     ),
     ExportFile(
         "cnf/<cnf_sha256>.cnf",
-        "One DIMACS file per distinct formula, named by its hash; the runs of one formula share one file.",
+        "One DIMACS file per distinct original formula, named by its hash; the runs of one formula share one file.",
         "cnf",
         "optional",
     ),
@@ -580,6 +580,34 @@ def readme_text(
     in_zip = {"always": "always", "default": "chosen by default", "optional": "when chosen"}
     for file in data["files"]:
         lines.append(f"| `{file['name']}` | {in_zip[file['in_zip']]} | {_cell(file['holds'])} |")
+    lines += [
+        "",
+        "## Simplified formulas",
+        "",
+        "`instances.csv` and the `cnf` folder hold the original formulas only. "
+        "A run that simplified its formula keeps the original hash and records the smaller size in "
+        "`simplified_variables`, `simplified_clauses` and `simplify_seconds`. "
+        "`solver_label` in `runs.csv` and `simplify` in `manifest.json` name the switches that each run used.",
+        "",
+        "To rebuild a simplified formula in WizSAT:",
+        "",
+        "1. Check out the commit in `wizsat_commit` of `manifest.json`.",
+        "2. Load `cnf/<cnf_sha256>.cnf` on the Solve page under DIMACS CNF, or open the case from `manifest.json`.",
+        "3. Turn on **Simplify first**, and set **Probing** and **Elimination** to match the run.",
+        "4. Press **Encode only** to build the simplified formula.",
+        "5. Download the formula from the **Simplified** tab.",
+        "",
+        "To rebuild a simplified formula from Python, load the original file and call `simplify`:",
+        "",
+        "```python",
+        "from sat_core.dimacs import clauses_to_dimacs, load_dimacs",
+        "from solvers.preprocess import simplify",
+        "",
+        'clauses = load_dimacs("cnf/<cnf_sha256>.cnf")',
+        "simplified = simplify(clauses, probing=True, elimination=False)",
+        "text = clauses_to_dimacs(simplified.clauses)",
+        "```",
+    ]
     for name, entries in data["columns"].items():
         lines += ["", f"## {name}", "", "| Column | Type | Unit | Group | Meaning |", "|---|---|---|---|---|"]
         for entry in entries:

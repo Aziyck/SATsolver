@@ -28,8 +28,9 @@ export const NOT_MEASURED = "not measured";
 export function formatMetric(stats: readonly StatSpec[], metric: Metric, value: number | null | undefined): string {
   const unit = stats.find((spec) => spec.key === metric)?.unit;
   // A statistic with no unit is one the solver counts; a solver that does not have it shows "-", not "not measured".
-  if (value === null || value === undefined) return unit ? NOT_MEASURED : "-";
-  if (metric === TIME_METRIC) return formatSeconds(value);
+  // Nor is a missing time: the run did not simplify.
+  if (value === null || value === undefined) return unit && unit !== "s" ? NOT_MEASURED : "-";
+  if (metric === TIME_METRIC || unit === "s") return formatSeconds(value);
   return unit ? `${value.toFixed(1)} ${unit}` : formatCount(Math.round(value));
 }
 

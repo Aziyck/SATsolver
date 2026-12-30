@@ -221,6 +221,12 @@ class BenchmarkRow:
     cnf_sha256: str | None = None
     # The random_seed the run used. None for a solver without that option and when nothing ran (0 is a seed).
     solver_seed: int | None = None
+    # The options of the run's solver entry, the switches that simplify the formula among them. Only in a benchmark
+    # whose request has `simplify`: its saved solver entries lack the switches.
+    solver_options: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        row = asdict(self)
+        if self.solver_options is None:
+            del row["solver_options"]  # the rows of every other benchmark stay as they were
+        return row

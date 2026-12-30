@@ -333,10 +333,11 @@ def _csv_value(value: Any) -> Any:
 # Raised when a column or a file of the zip is added, removed or redefined, and described in
 # FORMAT_CHANGES. The manifest carries it as `format_version`, and so does the export job's result:
 # "Start export" does not reuse a zip of another version (Job.outdated in sat_web/job.py).
-EXPORT_FORMAT_VERSION = 2
+EXPORT_FORMAT_VERSION = 3
 FORMAT_CHANGES: tuple[tuple[int, str], ...] = (
     (1, "First version: runs.csv, instances.csv, manifest.json, dictionary.json, README.md and the cnf folder."),
     (2, "runs.csv has the column solver_seed after repeat: the random seed the run used."),
+    (3, "runs.csv has the columns simplified_variables, simplified_clauses and simplify_seconds, empty for a run that did not simplify."),
 )
 
 
@@ -459,7 +460,7 @@ def _feature_columns() -> list[Column]:
 
 
 def _statistic_columns() -> list[Column]:
-    # Counts are integers; the memory columns are the ones with a unit.
+    # Counts are integers; the columns of memory and time are the ones with a unit.
     return [
         Column(spec.key, "number" if spec.unit else "integer", spec.unit, _STATS, spec.help)
         for spec in STAT_SPECS

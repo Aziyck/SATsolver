@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BenchmarkRequest, Catalog } from "../api/types";
-import { catalog } from "../test/catalog";
+import { catalog, SIMPLIFY, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
 import { row } from "../test/rows";
@@ -42,6 +42,7 @@ describe("benchmark drafts", () => {
   const catalog = {
     problems: [{ key: "g", title: "G", fields: [MODE, P, EDGES], graph_based: true }],
     solvers: [{ key: "cdcl", title: "CDCL", fields: [field({ name: "restarts", kind: "bool", default: false })] }],
+    benchmark_simplify: SIMPLIFY,
     defaults: { benchmark_timeout: 30, benchmark_rules: [] },
   } as unknown as Catalog;
 
@@ -155,7 +156,7 @@ describe("benchmark drafts", () => {
     // Through a JSON file, as the download and the import read it.
     const manifest = JSON.parse(JSON.stringify(manifestFromDraft(catalog, draft, "pypy")));
     expect(Object.keys(manifest).sort()).toEqual(["benchmarks", "format_version"]);
-    expect(manifest.format_version).toBe(2);
+    expect(manifest.format_version).toBe(3);
     expect(manifest.benchmarks).toHaveLength(1);
     expect(manifest.benchmarks[0].label).toBe("My sweep");
 
@@ -273,6 +274,49 @@ describe("merging the rows of compared benchmarks", () => {
 
     expect(own.rows[0].benchmark_label).toBeUndefined();
     expect(own.rows[0].params).toEqual({ ratio: 3 });
+  });
+});
+
+describe("simplify in a draft", () => {
+  const cdcl = { key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [...SWITCHES, field({ name: "restarts", kind: "bool", default: true })] };
+  const cat = catalog({ solvers: [cdcl] });
+  const base = { problems: [], segments: [{}], repeats: 1, timeout: 5, rules: [] };
+
+  it("round-trips the values, and the entries do not send the switches", () => {
+    const draft = draftFromRequest(cat, { ...base, simplify: ["off", "all"], solvers: [{ solver: "cdcl", options: { restarts: false } }] });
+    const request = requestFromDraft(cat, draft);
+    expect(request.simplify).toEqual(["off", "all"]);
+    expect(request.solvers).toEqual([{ solver: "cdcl", options: { restarts: false }, label: undefined }]);
+    expect(requestFromDraft(cat, draftFromRequest(cat, request))).toEqual(request);
+  });
+
+  it("sends no field for Off alone, which is what a request without it means", () => {
+    expect("simplify" in requestFromDraft(cat, emptyDraft(cat))).toBe(false);
+    expect(requestFromDraft(cat, { ...emptyDraft(cat), simplify: ["basic"] }).simplify).toEqual(["basic"]);
+  });
+
+  it("ticks what the entries of an older request or a saved draft did, in the order of the ticks", () => {
+    const solvers = [{ solver: "cdcl", options: { simplify: true } }, { solver: "cdcl", options: { simplify: true, simplify_probing: false } }, { solver: "cdcl", options: { simplify: false } }];
+    expect(draftFromRequest(cat, { ...base, solvers }).simplify).toEqual(["off", "basic", "all"]);
+    // A draft from before the field, read from the browser: its entries hold the switches.
+    const saved = JSON.parse(JSON.stringify({ ...emptyDraft(cat), simplify: undefined }));
+    expect(requestFromDraft(cat, saved).simplify).toBeUndefined();
+    expect(requestFromDraft(cat, { ...saved, solvers: [{ ...saved.solvers[0], options: { simplify: true, restarts: true } }] }).simplify).toEqual(["all"]);
+    expect(isEmptyDraft(cat, saved)).toBe(true);
+    expect(isEmptyDraft(cat, { ...saved, simplify: ["basic"] })).toBe(false);
+  });
+
+  it("makes one entry of older entries that differ in the switches only, so no run is added", () => {
+    const off = { simplify: false, simplify_probing: true };
+    const on = { simplify: true, simplify_probing: true };
+    const convert = (solvers: BenchmarkRequest["solvers"]) => draftFromRequest(cat, { ...base, solvers }).solvers.map(({ options, label }) => [options.restarts, label]);
+    expect(convert([{ solver: "cdcl", options: off, label: "CDCL (defaults)" }, { solver: "cdcl", options: on, label: "CDCL (simplify=on)" }])).toEqual([[true, ""]]);
+    // Another option keeps its entry and its label, but not a label that names a switch.
+    expect(convert([{ solver: "cdcl", options: off, label: "Mine" }, { solver: "cdcl", options: { ...on, restarts: false }, label: "CDCL (simplify=on; restarts=off)" }])).toEqual([[true, "Mine"], [false, ""]]);
+    // The same entry twice stays twice, as does everything of a request with the field.
+    const twice = [{ solver: "cdcl", options: on, label: "A" }, { solver: "cdcl", options: on, label: "B" }];
+    expect(convert(twice)).toEqual([[true, "A"], [true, "B"]]);
+    expect(draftFromRequest(cat, { ...base, solvers: twice, simplify: ["off"] }).solvers).toHaveLength(2);
   });
 });
 

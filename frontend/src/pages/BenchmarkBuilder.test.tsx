@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useLive } from "../api/live";
 import { jobSummary } from "../api/wireSamples";
 import type { Catalog } from "../api/types";
-import { catalog } from "../test/catalog";
+import { catalog, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { emptyDraft } from "../lib/benchmark";
@@ -43,6 +43,45 @@ it("marks the name and the solver label that the server refused (#731)", async (
   expect(await screen.findByText("broken character in the label")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Solver label" }).getAttribute("aria-invalid")).toBe("true");
   expect(screen.getByRole("textbox", { name: "Name" }).getAttribute("aria-invalid")).toBe("true");
+});
+
+it("ticks the simplify values before the solvers, explains each, and leaves the switches out of a solver entry", async () => {
+  const bodies: Array<{ request: { simplify?: string[] } }> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api/jobs") return new Promise<Response>(() => {});
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ message: "refused", errors: { simplify: "is refused" } }), { status: 422 });
+  });
+  const withSwitches = catalog({ solvers: [{ ...testCatalog.solvers[0], fields: SWITCHES }] });
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], withSwitches]] });
+  const tick = (name: string) => screen.getByRole("checkbox", { name });
+  expect(screen.getByText("Simplify the formula").compareDocumentPosition(screen.getByText("Solvers")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  for (const help of ["As it is.", "Forced values.", "Both steps."]) expect(screen.getByText(help)).toBeTruthy();
+  expect(screen.queryByText("Simplify first")).toBeNull();
+
+  // One value stays ticked.
+  fireEvent.click(tick("Off"));
+  expect(tick("Off")).toHaveProperty("checked", true);
+  fireEvent.click(tick("Basic + Probing"));
+  fireEvent.click(tick("Basic"));
+  fireEvent.click(screen.getByRole("button", { name: "Start benchmark" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].request.simplify).toEqual(["off", "basic", "all"]);
+  expect(await screen.findByText("is refused")).toBeTruthy();
+});
+
+it("keeps the ticks of a form saved before them when a solver is added (its entries hold the switches)", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const withSwitches = catalog({ solvers: [{ ...testCatalog.solvers[0], fields: SWITCHES }] });
+  const { simplify: _ticks, ...old } = emptyDraft(withSwitches);
+  window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...old, solvers: [{ ...old.solvers[0], options: { simplify: true, simplify_probing: true } }] }));
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], withSwitches]] });
+  const ticks = () => ["Off", "Basic", "Basic + Probing"].map((name) => (screen.getByRole("checkbox", { name }) as HTMLInputElement).checked);
+  expect(ticks()).toEqual([false, false, true]);
+  fireEvent.click(screen.getByRole("button", { name: "Add solver" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /CDCL/ }));
+  await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Solver label" })).toHaveLength(2));
+  expect(ticks()).toEqual([false, false, true]);
 });
 
 it("offers the tags in use and starts the benchmark with the typed tag, trimmed", async () => {
@@ -92,8 +131,10 @@ it("selects the default of a field that a saved draft lacks, and sweeps it with 
   const withSudoku = { ...testCatalog, problems: [problem] };
   window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...emptyDraft(withSudoku, "sudoku"), segments: [{}] }));
   renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], withSudoku]] });
-  expect(screen.getByRole("checkbox", { name: "Off" })).toHaveProperty("checked", true);
+  // The first Off is the field's; the second one is a tick of Simplify the formula.
+  const off = () => screen.getAllByRole("checkbox", { name: "Off" })[0];
+  expect(off()).toHaveProperty("checked", true);
   fireEvent.click(screen.getByRole("checkbox", { name: "On" }));
-  expect(screen.getByRole("checkbox", { name: "Off" })).toHaveProperty("checked", true);
+  expect(off()).toHaveProperty("checked", true);
   expect(screen.getByRole("checkbox", { name: "On" })).toHaveProperty("checked", true);
 });

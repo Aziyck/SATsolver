@@ -129,6 +129,39 @@ ELIMINATION_FIELD = ParamField(
 
 SIMPLIFY_FIELDS = (SIMPLIFY_FIELD, PROBING_FIELD, ELIMINATION_FIELD)
 
+# How a benchmark sets the three switches: one value for all solvers, or several to compare. Every solver
+# entry runs once per value (sat_core/benchmark.py).
+SIMPLIFY_VALUES_FIELD = ParamField(
+    "simplify",
+    "Simplify the formula",
+    "choice",
+    default="off",
+    sweepable=True,
+    choices=(
+        Choice("off", "Off", "The solver gets the formula as the encoder wrote it. Tick it too, to see what simplifying saves."),
+        Choice("basic", "Basic", SIMPLIFY_FIELD.help),
+        Choice("probing", "Basic + Probing", f"Basic, then Probing. {PROBING_FIELD.help}"),
+        Choice("elimination", "Basic + Elimination", f"Basic, then Elimination. {ELIMINATION_FIELD.help}"),
+        Choice("all", "Basic + Probing + Elimination", "All three steps. Usually removes the most, and takes the longest."),
+    ),
+    help="Every solver runs once for each value you tick, on the same formula.",
+)
+# The switches of each value, in the order of SIMPLIFY_FIELDS.
+_SIMPLIFY_VALUES = {
+    "off": (False, False, False),
+    "basic": (True, False, False),
+    "probing": (True, True, False),
+    "elimination": (True, False, True),
+    "all": (True, True, True),
+}
+
+
+def simplify_switches(value: str) -> dict[str, bool]:
+    """The solver options that a value of SIMPLIFY_VALUES_FIELD stands for."""
+
+    return {field.name: on for field, on in zip(SIMPLIFY_FIELDS, _SIMPLIFY_VALUES[value], strict=True)}
+
+
 CDCL_BRANCHING = {
     "vsids": "VSIDS",
     "frequent": "Most frequent",
@@ -648,6 +681,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Variables after simplifying",
         "",
         "Variables in the formula that the solver got, after Simplify first; 0 when simplifying decided the formula.",
+        csv=True,
     ),
     StatSpec(
         "simplified_clauses",
@@ -655,6 +689,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "",
         "Clauses in the formula that the solver got, after Simplify first. When simplifying decided the formula, "
         "0 for SAT and 1, the empty clause, for UNSAT.",
+        csv=True,
     ),
     StatSpec(
         "simplify_seconds",
@@ -663,6 +698,8 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Time to make the formula smaller and to turn the model back into one of the original formula. "
         "It is part of the run's time, not of the solver time.",
         unit="s",
+        csv=True,
+        chart=True,
     ),
     # Not reported by a solver: solve_job (MEM-2) or the solver child (MEM-3) adds these two;
     # benchmark rows keep them only with measure_memory (MEM-4), so a row without them has an empty CSV

@@ -470,6 +470,13 @@ Elimination [simplify_elimination]
   Default true
   Visible when simplify is True.
 
+In a benchmark, these three are not options of a solver entry. Simplify the
+formula, above Solvers, has one tick per value: Off, Basic, Basic + Probing, Basic +
+Elimination, and Basic + Probing + Elimination. Every solver entry runs once per
+tick, on the same formula. The label names the tick when there are several, such
+as "CDCL, basic + probing". Sizes, hash, CNF features and limit rules use the
+original formula.
+
 CDCL [cdcl] | complete search
 Branching heuristic [branching]
   How CDCL chooses the next decision variable.
@@ -819,7 +826,8 @@ To see the original answer, look in the row's Answer panel. WizSAT rebuilds the
 case input and overlays the decoded answer saved for that run. Open in Solve
 instead puts the case parameters into the Solve page for a new investigation.
 Running it again can find a different valid answer. Download CNF retrieves the
-rebuilt case as a formula. A CNF file describes the constraints. A model records
+rebuilt case as a formula. A run that simplified offers the original and the
+simplified formula. A CNF file describes the constraints. A model records
 an assignment satisfying them.
 
 Worked graph example. Select Graph Coloring, Manual, 5 vertices, edges 1-2, 3-4,
@@ -1000,15 +1008,15 @@ Time [elapsed] | CSV, chart, s
 Solver time [elapsed] | row detail, s
   Time spent inside the solver, without simplifying, encoding and checking.
 
-Variables after simplifying [simplified_variables] | row detail when reported
+Variables after simplifying [simplified_variables] | CSV
   Variables in the formula that the solver got, after Simplify first; 0 when
   simplifying decided the formula.
 
-Clauses after simplifying [simplified_clauses] | row detail when reported
+Clauses after simplifying [simplified_clauses] | CSV
   Clauses in the formula that the solver got, after Simplify first. When
   simplifying decided the formula, 0 for SAT and 1, the empty clause, for UNSAT.
 
-Simplifying time [simplify_seconds] | row detail when reported, s
+Simplifying time [simplify_seconds] | CSV, chart, s
   Time to make the formula smaller and to turn the model back into one of the
   original formula. It is part of the run's time, not of the solver time.
 
@@ -1521,8 +1529,8 @@ steps in the browser.
 14  Troubleshoot an unexpected result
 =====================================
 The plan is larger than expected. Check for a Cartesian product of swept fields,
-additional grids, repeats, solver entries and multiple graph problems. Narrow one
-field at a time while watching Solver runs.
+additional grids, repeats, solver entries, ticks under Simplify the formula and
+multiple graph problems. Narrow one field at a time while watching Solver runs.
 
 A field turned red. Read its validation message. Check range direction, numeric
 bounds, active choices, graph vertex IDs and DIMACS line numbers. For Mixed or

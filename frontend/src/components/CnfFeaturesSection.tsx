@@ -16,7 +16,7 @@ import { formatStat } from "../lib/format";
  * Older jobs have no `cnf_sha256` key at all and show nothing.
  */
 /** `instance` is a Solve job's instance or a benchmark row: both carry the hash, only the live instance the features. */
-export function CnfFeaturesSection({ instance }: { instance: Pick<InstanceInfo, "cnf_sha256" | "cnf_features"> }) {
+export function CnfFeaturesSection({ instance, note }: { instance: Pick<InstanceInfo, "cnf_sha256" | "cnf_features">; /** Which formula these are of, when that is not clear. */ note?: string }) {
   const [opened, setOpened] = useState(false);
   if (instance.cnf_sha256 === undefined) return null;
   return (
@@ -31,6 +31,7 @@ export function CnfFeaturesSection({ instance }: { instance: Pick<InstanceInfo, 
       >
         CNF features
       </Button>
+      {opened && note ? <Line>{note}</Line> : null}
       {opened ? <FeaturesBody sha256={instance.cnf_sha256} live={instance.cnf_features ?? null} /> : null}
     </Stack>
   );

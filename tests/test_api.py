@@ -31,6 +31,7 @@ from pathlib import Path
 from unittest import mock
 
 try:
+    from fastapi import HTTPException
     from fastapi.testclient import TestClient
     import starlette.testclient
     from starlette.websockets import WebSocketDisconnect
@@ -50,7 +51,8 @@ from sat_core import export
 from sat_core.export import EXPORT_FILES, EXPORT_FORMAT_VERSION
 from sat_core.models import BenchmarkRow, ProblemInstance
 from sat_core.params import MAX_SWEEP_VALUES, ParamError
-from sat_core.runtime import EVENT_ERROR, RunEvent, SkipTime
+from sat_core.runtime import EVENT_ERROR, CancellationError, RunEvent, RunToken, SkipTime, cancel_requested
+from sat_core.solver_registry import simplify_formula
 from sat_web.api import CnfLineIndex, create_app, read_manifest
 from sat_web.config import Settings
 from sat_web.formula_files import write_inputs
@@ -246,6 +248,15 @@ class CatalogTests(ApiTestCase):
         self.assertEqual(data["defaults"]["benchmark_rules"][0]["seconds"], 10.0)
         graph_fields = next(p for p in data["problems"] if p["key"] == "clique")["fields"]
         self.assertEqual(graph_fields[2]["show_if"], {"graph_mode": ["manual"]})
+
+    def test_catalog_has_the_values_of_simplify_each_with_an_explanation(self):
+        field = self.client.get("/api/catalog").json()["benchmark_simplify"]
+        self.assertEqual((field["name"], field["kind"], field["default"], field["sweepable"]), ("simplify", "choice", "off", True))
+        self.assertEqual([choice["value"] for choice in field["choices"]], ["off", "basic", "probing", "elimination", "all"])
+        self.assertTrue(all(choice["help"] for choice in field["choices"]))
+        # The page finds with them which value the entries of an older benchmark ran with.
+        self.assertEqual(list(field["switches"]), [choice["value"] for choice in field["choices"]])
+        self.assertEqual(field["switches"]["probing"], {"simplify": True, "simplify_probing": True, "simplify_elimination": False})
 
     def test_catalog_says_what_a_blank_solver_seed_means(self):
         # A Solve run draws a random seed; a benchmark run derives its seed from the benchmark seed (ADR 0019, #668).
@@ -631,6 +642,70 @@ class JobTests(ApiTestCase):
         case = self.client.get(f"{url}/3/case").json()
         self.assertEqual((case["problem"], case["params"]["symmetry_breaking"]), ("independent_set", "off"))
         self.assertEqual(case["instance"]["clauses"], rows[2]["clauses"])
+
+    def header(self, text):
+        """(variables, clauses) of a DIMACS text's clause lines: the header keeps the original variable numbers."""
+        clauses = [line.split()[:-1] for line in text.splitlines() if line and line[0] not in "cp"]
+        [header] = [line.split() for line in text.splitlines() if line.startswith("p cnf")]
+        self.assertEqual(int(header[3]), len(clauses))
+        return len({literal.lstrip("-") for clause in clauses for literal in clause}), len(clauses)
+
+    def test_the_details_of_a_simplified_row_offer_both_formulas_and_flag_another_size(self):
+        puzzle = {"problems": ["sudoku"], "segments": [{"size": 9, "source": "generated", "seed": 1}], "seed": 1}
+        # The second job names the switches in its entries, without the field `simplify`.
+        entries = [{"solver": "cdcl", "options": {"simplify": on, "simplify_elimination": False}} for on in (False, True)]
+        for request in ({**puzzle, "simplify": ["off", "probing"], "solvers": ["cdcl"]}, {**puzzle, "solvers": entries}):
+            with self.subTest(entries=request["solvers"]):
+                job = self.wait(self.submit("benchmark", request)["id"])
+                url = f"/api/jobs/{job['id']}/rows"
+                off, on = self.client.get(url).json()["rows"]
+                sizes = (on["stats"]["simplified_variables"], on["stats"]["simplified_clauses"])
+                self.assertEqual("solver_options" in on, "simplify" in request)
+                self.assertGreater(sizes[1], 0)
+
+                shown = self.client.get(f"{url}/1/simplified")
+                self.assertEqual(shown.json(), {"variables": sizes[0], "clauses": sizes[1], "matches": True})
+                small = self.client.get(f"{url}/1/cnf", params={"version": "simplified"})
+                self.assertEqual(self.header(small.text), sizes)
+                self.assertIn("simplified", small.text.splitlines()[0])
+                self.assertIn(f"{job['label']}_case2.simplified.cnf", small.headers["content-disposition"])
+                for version in ({}, {"version": "original"}):
+                    original = self.client.get(f"{url}/1/cnf", params=version)
+                    self.assertEqual(self.header(original.text)[1], on["clauses"])
+                    self.assertIn(f"{job['label']}_case2.cnf", original.headers["content-disposition"])
+
+                # The run that did not simplify, a row that does not exist and an unknown version.
+                for path, status in (("0/simplified", 404), ("0/cnf?version=simplified", 404), ("7/simplified", 404), ("1/cnf?version=small", 422)):
+                    self.assertEqual(self.client.get(f"{url}/{path}").status_code, status, path)
+
+                # A run from before Probing and Elimination existed names the first switch only: it ran without them.
+                store = self.client.app.state.manager.store
+                store.add_row(job["id"], 1, {**on, "solver_options": {"simplify": True}})
+                early = self.client.get(f"{url}/1/simplified")
+                self.assertEqual((early.status_code, early.json().get("matches")), (200, False))
+
+                # Made by an older version of the steps: the formula built again has another size.
+                for name in ("simplified_variables", "simplified_clauses"):
+                    store.add_row(job["id"], 1, {**on, "stats": {**on["stats"], name: on["stats"][name] + 1}})
+                    self.assertIs(self.client.get(f"{url}/1/simplified").json()["matches"], False, name)
+                    refused = self.client.get(f"{url}/1/cnf", params={"version": "simplified"})
+                    self.assertEqual(refused.status_code, 409)
+                    self.assertIn("another size", refused.json()["detail"])
+                    self.assertEqual(self.client.get(f"{url}/1/cnf").status_code, 200)
+
+    def test_a_benchmark_with_simplify_values_reruns_with_them(self):
+        request = {"problems": ["n_queens"], "segments": [{"size": 4}], "simplify": ["off", "basic", "all"], "solvers": ["cdcl", "dpll"]}
+        plan = self.client.post("/api/benchmarks/plan", json={"request": request}).json()
+        self.assertEqual((plan["runs"], len(set(plan["solvers"]))), (6, 6))
+        first = self.wait(self.submit("benchmark", request)["id"])
+        again = self.wait(self.client.post(f"/api/jobs/{first['id']}/rerun").json()["id"])
+        self.assertEqual(again["request"], first["request"])
+        self.assertEqual(first["title"], "N-Queens: 1 cases x 2 solvers")
+        labels = [[row["solver_label"] for row in self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]] for job in (first, again)]
+        self.assertEqual(labels, [plan["solvers"]] * 2)
+        self.assertEqual(self.submit("benchmark", {**request, "title": "Mine"})["title"], "Mine")
+        reply = self.submit("benchmark", {**request, "simplify": ["fast"]}, status=422)
+        self.assertEqual(list(reply["errors"]), ["simplify"])
 
     def test_a_running_benchmark_serves_its_rows_from_the_store_and_keeps_no_list(self):
         # A42 (#578): the job kept every row in the server's memory until it ended.
@@ -2312,6 +2387,26 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
                 self.assertEqual(cleaned.dropped, [dropped])
                 self.assertEqual(cleaned.request["segments"][0]["amo_encoding"], expected)
 
+    def test_the_values_of_simplify_are_kept_and_a_removed_one_is_dropped_and_named(self):
+        for value, kept, dropped in (
+            (["off", "all"], ["off", "all"], []),
+            (["off", "best"], ["off"], ["simplify=best"]),
+            (["best"], ["off"], ["simplify=best"]),
+        ):
+            with self.subTest(value=value):
+                cleaned = self.clean({**self.VALID, "simplify": value})
+                self.assertIsNone(cleaned.blocked)
+                self.assertEqual((cleaned.request["simplify"], cleaned.dropped), (kept, dropped))
+                self.assertEqual(len(cleaned.request["solvers"]), 2)
+        self.assertNotIn("simplify", self.clean(self.VALID).request)
+        # The field sets the switches of every entry, so an entry's own ones are dropped, and named.
+        entry = {"solver": "cdcl", "options": {"simplify": "maybe", "simplify_probing": True, "phase": "negative"}}
+        cleaned = self.clean({**self.VALID, "simplify": ["basic"], "solvers": [entry]})
+        self.assertIsNone(cleaned.blocked)
+        self.assertEqual(cleaned.dropped, ["solvers.0.options.simplify", "solvers.0.options.simplify_probing"])
+        self.assertEqual(cleaned.request["solvers"][0]["options"]["phase"], "negative")
+        self.assertIsNotNone(self.clean({**self.VALID, "simplify": []}).blocked)
+
     def test_a_blank_or_non_text_choice_value_still_blocks(self):
         # Only a word can be a choice that was removed; anything else is a mistake to report.
         for value in ("", 3, {"name": "vsids"}):
@@ -2369,7 +2464,7 @@ class CleanBenchmarkRequestTests(unittest.TestCase):
         # A saved (normalized) request must survive the cleaning whole, or Rerun would drop real settings.
         from sat_core.benchmark import BENCHMARK_REQUEST_KEYS, parse_request
 
-        self.assertLessEqual(set(parse_request(self.VALID).normalized), BENCHMARK_REQUEST_KEYS)
+        self.assertLessEqual(set(parse_request({**self.VALID, "simplify": ["basic"]}).normalized), BENCHMARK_REQUEST_KEYS)
 
 
 class ManifestImportTests(ApiTestCase):
@@ -2593,9 +2688,9 @@ class ManifestImportTests(ApiTestCase):
         missing = self.read({"benchmarks": benchmarks})
         self.assertEqual(missing.status_code, 422)
         self.assertIn("format_version", missing.json()["detail"])
-        newer = self.read({"format_version": 3, "benchmarks": benchmarks})
+        newer = self.read({"format_version": EXPORT_FORMAT_VERSION + 1, "benchmarks": benchmarks})
         self.assertEqual(newer.status_code, 422)
-        self.assertEqual(newer.json()["detail"], "This file was made by a newer WizSAT (format 3). Update WizSAT to load it.")
+        self.assertEqual(newer.json()["detail"], f"This file was made by a newer WizSAT (format {EXPORT_FORMAT_VERSION + 1}). Update WizSAT to load it.")
 
     def test_a_file_that_is_not_a_manifest_gets_one_message(self):
         for body in ({"format_version": 1}, {"format_version": 1, "benchmarks": {}}, [1, 2], "text"):
@@ -2698,6 +2793,58 @@ class ManifestImportTests(ApiTestCase):
                 refused = self.client.post("/api/jobs", json={"kind": "benchmark", "request": {**self.REQUEST, "imported_from": bad}})
                 self.assertEqual(refused.status_code, 422, refused.text)
                 self.assertIn("imported_from", refused.json()["errors"])
+
+
+class WhileConnectedTests(unittest.IsolatedAsyncioTestCase):
+    """Simplifying a formula for the page stops when the page no longer waits for it."""
+
+    class Client:
+        def __init__(self, gone):
+            self.gone = gone
+
+        async def is_disconnected(self):
+            return self.gone
+
+    async def test_work_stops_when_the_client_has_gone(self):
+        from sat_web.api import while_connected
+
+        def endless(token):
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if cancel_requested(token):
+                    raise CancellationError()
+                time.sleep(0.01)
+            self.fail("the work was not stopped")
+
+        with self.assertRaises(HTTPException) as caught:
+            await while_connected(self.Client(gone=True), endless)
+        self.assertEqual(caught.exception.status_code, 499)
+
+    async def test_a_client_that_waits_gets_the_answer_and_its_errors(self):
+        from sat_web.api import while_connected
+
+        def refuse(_token):
+            raise HTTPException(404, "none")
+
+        self.assertEqual(await while_connected(self.Client(gone=False), lambda token: 7), 7)
+        with self.assertRaises(HTTPException) as caught:
+            await while_connected(self.Client(gone=False), refuse)
+        self.assertEqual(caught.exception.status_code, 404)
+
+    async def test_the_steps_get_the_token(self):
+        from sat_web import api
+
+        seen = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch("sat_web.api.find_pypy", return_value=None):
+            with local_client(make_settings(folder)) as client:
+                body = {"kind": "benchmark", "request": {"problems": ["n_queens"], "segments": [{"size": 4}], "simplify": ["basic"], "solvers": ["cdcl"]}}
+                job_id = client.post("/api/jobs", json=body).json()["id"]
+                deadline = time.monotonic() + 60
+                while client.get(f"/api/jobs/{job_id}").json()["status"] != "done" and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                with mock.patch.object(api, "simplify_formula", side_effect=lambda *args: seen.append(args[2]) or simplify_formula(*args)):
+                    self.assertEqual(client.get(f"/api/jobs/{job_id}/rows/0/simplified").status_code, 200)
+        self.assertIsInstance(seen[0], RunToken)
 
 
 class CnfLineIndexTests(unittest.TestCase):
@@ -3065,7 +3212,7 @@ class StoredFormulaTests(ApiTestCase):
     def test_opening_a_benchmark_row_reads_and_parses_only_its_own_formula(self):
         # #260: the row view rebuilt every case, so it parsed (and since #255 read) every file of the benchmark.
         files = [{"name": f"f{n}.cnf", "text": f"c file {n}\np cnf 2 1\n{n % 2 + 1} 2 0\n"} for n in range(3)]
-        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": files}], "solvers": ["cdcl"]})
+        job = self.submit("benchmark", {"problems": ["dimacs"], "segments": [{"cnf": files}], "solvers": ["cdcl"], "simplify": ["basic"]})
         self.assertEqual(self.wait(job["id"])["row_count"], 3)
         before = self.client.get(f"/api/jobs/{job['id']}/rows/1/cnf").text
 
@@ -3073,6 +3220,8 @@ class StoredFormulaTests(ApiTestCase):
         stored = sorted(inputs.iterdir())
         for path in stored[:1] + stored[2:]:  # keep only row 1's file
             path.unlink()
+        # Simplifying decides this formula, so nothing is left of it.
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/rows/1/simplified").json(), {"variables": 0, "clauses": 0, "matches": True})
         import problems.dimacs_input as dimacs_input
 
         with mock.patch.object(dimacs_input, "_parse_formula", wraps=dimacs_input._parse_formula) as parse:

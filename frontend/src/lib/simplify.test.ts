@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { SIMPLIFY, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
+import { row } from "../test/rows";
 import { simplifiedInstance } from "../api/wireSamples";
-import { chosenIn, sentSwitches, simplifiedFacts, simplifyingShare, simplifyValues, sizeRows, splitFields } from "./simplify";
+import { chosenIn, sentSwitches, simplifiedFacts, simplifiedRow, simplifyingShare, simplifyValueOf, simplifyValues, sizeRows, splitFields } from "./simplify";
 
 const fieldsWithDefault = (on: boolean) => [
   field({ name: "simplify", kind: "bool", default: on, group: "simplify" }),
@@ -70,5 +72,25 @@ describe("what simplifying made of a formula", () => {
     // Too fast to measure is still a time.
     expect(simplifyingShare({ simplify_seconds: 0 })).toMatch(/simplifying$/);
     expect(simplifyingShare({ decisions: 3 })).toBe("");
+  });
+});
+
+describe("simplifying in a benchmark", () => {
+  it.each([
+    ["no switch", {}, "off"],
+    ["off, with a switch that is hidden then", { simplify: false, simplify_probing: true }, "off"],
+    ["on, with the other switch at its default", { simplify: true }, "all"],
+    ["on alone", { simplify: true, simplify_probing: false }, "basic"],
+  ])("finds the value of an entry with %s", (_name, options, value) => {
+    expect(simplifyValueOf(SIMPLIFY, SWITCHES, options)).toBe(value);
+  });
+
+  it("tells what the solver of a run got", () => {
+    const sizes = { simplified_variables: 8, simplified_clauses: 20, simplify_seconds: 1 };
+    expect(simplifiedRow(row({ stats: { ...sizes, elapsed: 0 } }))).toEqual({ variables: 8, clauses: 20, status: null });
+    expect(simplifiedRow(row({ status: "UNSAT", stats: { ...sizes, simplified_variables: 0, simplified_clauses: 1 } }))).toEqual({ variables: 0, clauses: 1, status: "UNSAT" });
+    // It ended while it was simplifying, or it did not simplify.
+    expect(simplifiedRow(row({ status: "TIMEOUT", stats: { simplify_seconds: 1 } }))).toBeNull();
+    expect(simplifiedRow(row({ stats: { elapsed: 1 } }))).toBeNull();
   });
 });

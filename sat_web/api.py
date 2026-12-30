@@ -50,7 +50,8 @@ from sat_core.jobs import DEFAULT_SOLVE_TIMEOUT, error_text, instance_summary, r
 from sat_core.models import OLD_REPEAT_RULE, made_under_old_repeat_rule
 from sat_core.params import ParamError, ParamField, refuse_broken_character
 from sat_core.presets import all_presets
-from sat_core.solver_registry import LOG_LEVELS, STAT_SPECS, all_solvers, get_solver
+from sat_core.runtime import CancellationError, RunToken
+from sat_core.solver_registry import LOG_LEVELS, SIMPLIFY_VALUES_FIELD, STAT_SPECS, all_solvers, get_solver, simplified_text, simplify_formula, simplify_switches
 from sat_web.config import Settings
 from sat_web.data_lock import DataFolderBusy, holding
 from sat_web.export_snapshot import export_estimate
@@ -196,7 +197,8 @@ def _known_choices(fields: Iterable[ParamField], values: dict[str, Any], prefix:
         if not unknown:
             continue
         kept = [item for item in items if item in allowed]
-        dropped.append(f"{prefix}.{spec_field.name}={','.join(unknown)}")
+        path = f"{prefix}.{spec_field.name}" if prefix else spec_field.name
+        dropped.append(f"{path}={','.join(unknown)}")
         if not kept:
             cleaned[spec_field.name] = spec_field.default
         else:
@@ -215,6 +217,8 @@ def _without_unknown_settings(request: dict[str, Any], *, reset_choices: bool = 
     dropped: list[str] = []
     blocked: list[str] = []
     cleaned = _known_keys(request, BENCHMARK_REQUEST_KEYS, "", dropped)
+    if reset_choices:
+        cleaned = _known_choices((SIMPLIFY_VALUES_FIELD,), cleaned, "", dropped)
 
     problem_keys = cleaned.get("problems") or ([cleaned["problem"]] if cleaned.get("problem") else [])
     # None: the known fields cannot be told, so the segments are left for validation to judge.
@@ -257,6 +261,8 @@ def _without_unknown_settings(request: dict[str, Any], *, reset_choices: bool = 
                 entry = _known_keys(entry, SOLVER_ENTRY_KEYS, f"solvers.{index}", dropped)
             if spec is not None and isinstance(entry, dict) and isinstance(entry.get("options"), dict):
                 names = {spec_field.name for spec_field in spec.fields}
+                if cleaned.get("simplify") is not None:
+                    names -= simplify_switches("off").keys()  # the field sets them, for every entry
                 dropped.extend(f"solvers.{index}.options.{option}" for option in entry["options"] if option not in names)
                 options = {option: value for option, value in entry["options"].items() if option in names}
                 if reset_choices:
@@ -499,7 +505,7 @@ def _validate_job(kind: str, request: dict[str, Any], title: str | None) -> tupl
 
     plan = parse_request(request)
     titles = [get_problem(key).title for key in plan.problems]
-    return plan.normalized, title or plan.title or default_title(titles, len(plan.cases), len(plan.solvers))
+    return plan.normalized, title or plan.title or default_title(titles, len(plan.cases), len(plan.normalized["solvers"]))
 
 
 class CnfLineIndex:
@@ -710,12 +716,35 @@ HOST_REFUSED = (
 )
 
 
+async def while_connected(request: Request, work: Callable[[RunToken], Any]) -> Any:
+    """`work(token)` on the endpoint pool. The token stops it when the client no longer waits for the reply."""
+
+    token = RunToken()
+
+    async def watch() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(0.2)
+        token.cancel()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(work, token)
+    except CancellationError:
+        raise HTTPException(499, "The client closed the request") from None  # nobody reads it
+    finally:
+        watcher.cancel()
+
+
 def catalog() -> dict[str, Any]:
     pypy = find_pypy()  # one probe per server: create_app builds the catalog once, at start-up
     return {
         "version": VERSION,
         "problems": [spec.to_dict() for spec in all_problems()],
         "solvers": [spec.to_dict() for spec in all_solvers()],
+        "benchmark_simplify": {
+            **SIMPLIFY_VALUES_FIELD.to_dict(),
+            "switches": {value: simplify_switches(value) for value in SIMPLIFY_VALUES_FIELD.choice_values()},
+        },
         "stats": [spec.to_dict() for spec in STAT_SPECS],
         "cnf_features": [asdict(spec) for spec in CNF_FEATURE_SPECS],
         "presets": [preset.to_dict() for preset in all_presets()],
@@ -1192,13 +1221,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         return await run_in_threadpool(work)
 
+    def _simplified_again(request: Request, job: Job, stored: dict[str, Any], row: dict[str, Any] | None, token: RunToken | None = None):
+        """The formula that a run's solver got, made again: (its instance, the formula, whether it has the row's size)."""
+
+        if row is not None and row["stats"].get("simplified_clauses") is None:
+            raise HTTPException(404, "This run has no simplified formula")
+        found, _case, _spec, instance = _rebuild_case(request, job, stored, row)
+        options = found.get("solver_options")
+        if options is None:  # the switches are in the solver entry itself: the request has no `simplify`
+            options = stored["solvers"][found["index"] % len(stored["solvers"])]["options"]
+        # A run from before Probing and Elimination existed names neither: it ran without them.
+        simplified = simplify_formula(instance.clauses, {**simplify_switches("off"), **options}, token)
+        size = (found["stats"]["simplified_variables"], found["stats"]["simplified_clauses"])
+        return instance, simplified, (simplified.variables_left, len(simplified.clauses)) == size
+
+    @app.get("/api/jobs/{job_id}/rows/{index}/simplified")
+    async def row_simplified(request: Request, job_id: int, index: int) -> dict[str, Any]:
+        """Apart from the case: simplifying a large formula takes seconds, and the page shows the answer meanwhile."""
+
+        job = benchmark_or_400(job_or_404(request, job_id))
+        row = await run_in_threadpool(manager_of(request).row, job, index)
+        stored = await saved_request(request, job, read_files=False)
+
+        def work(token: RunToken) -> dict[str, Any]:
+            _instance, simplified, matches = _simplified_again(request, job, stored, row, token)
+            return {"variables": simplified.variables_left, "clauses": len(simplified.clauses), "matches": matches}
+
+        return await while_connected(request, work)
+
     @app.get("/api/jobs/{job_id}/rows/{index}/cnf")
-    async def row_cnf(request: Request, job_id: int, index: int) -> PlainTextResponse:
+    async def row_cnf(request: Request, job_id: int, index: int, version: FormulaVersion = "original") -> PlainTextResponse:
         job = benchmark_or_400(job_or_404(request, job_id))
         row = await run_in_threadpool(manager_of(request).row, job, index)
         stored = await saved_request(request, job, read_files=False)
 
         def work() -> str:
+            if version == "simplified":
+                small, simplified, matches = _simplified_again(request, job, stored, row)
+                if not matches:
+                    raise HTTPException(409, "The simplified formula has another size than the one that this run solved, so it cannot be offered.")
+                return clauses_to_dimacs(simplified.clauses, [f"{small.name}, simplified", simplified_text(simplified)])
             _row, case, spec, instance = _rebuild_case(request, job, stored, row)
             comments = [instance.name]
             if spec.key != "dimacs":
@@ -1208,7 +1270,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         text = await run_in_threadpool(work)
         return PlainTextResponse(
             text.encode("utf-8", "backslashreplace"),  # an old file name can hold a lone surrogate (#729)
-            headers={"Content-Disposition": f'attachment; filename="{job.label}_case{index + 1}.cnf"'},
+            headers={"Content-Disposition": f'attachment; filename="{job.label}_case{index + 1}{".simplified" if version == "simplified" else ""}.cnf"'},
         )
 
     # -- live events ----------------------------------------------------------

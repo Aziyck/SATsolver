@@ -3,11 +3,12 @@ import { IconDownload, IconInfoCircle, IconWand } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
-import type { BenchmarkRequest, BenchmarkRow, Catalog } from "../api/types";
+import type { BenchmarkRequest, BenchmarkRow, Catalog, FormulaVersion } from "../api/types";
 import { entryForRow } from "../lib/benchmark";
 import { downloadBlob } from "../lib/download";
-import { formatSeconds } from "../lib/format";
+import { formatCount, formatSeconds } from "../lib/format";
 import { benchmarkFields, formatValue } from "../lib/params";
+import { simplifiedFacts, simplifiedRow } from "../lib/simplify";
 import { RunStatusBadge } from "../lib/status";
 import { CnfFeaturesSection } from "./CnfFeaturesSection";
 import { FactsList } from "./Display";
@@ -19,19 +20,30 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
   const navigate = useNavigate();
   const sourceJob = row?.job_id ?? jobId;
   const own = row !== null && sourceJob === jobId;
+  const simplified = row && simplifiedRow(row);
+  // A refused row stays refused: show the reason at once. Any other failure gets the app's one retry.
+  const retry = (failures: number, error: Error) => failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500);
   const caseQuery = useQuery({
     queryKey: ["case", sourceJob, row?.index],
     queryFn: () => api.rowCase(sourceJob, row!.index),
     enabled: row !== null,
     staleTime: Infinity,
-    // A refused row stays refused: show the reason at once. Any other failure gets the app's one retry.
-    retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
+    retry,
+  });
+  const again = useQuery({
+    // Under the key of its case, so that live.ts drops both when the job numbers start again.
+    queryKey: ["case", sourceJob, row?.index, "simplified"],
+    queryFn: ({ signal }) => api.rowSimplified(sourceJob, row!.index, signal),
+    enabled: simplified !== null,
+    staleTime: Infinity,
+    retry,
   });
   const problem = catalog.problems.find((item) => item.key === row?.problem);
   const solverSpec = catalog.solvers.find((item) => item.key === row?.solver);
   // The run's own seed, under the name that the solver gives its seed option.
   const usedSeed = Object.fromEntries((solverSpec?.fields ?? []).filter((field) => field.kind === "seed").map((field) => [field.name, row?.solver_seed]));
   const entry = row && own ? entryForRow(request, row.index) : undefined;
+  const options = row?.solver_options ?? (entry && entry.solver === row?.solver ? (entry.options ?? {}) : undefined);
 
   return (
     <Drawer opened={row !== null} onClose={onClose} position="right" size="xl" title={row ? <Text fw={650}>{row.case_label}</Text> : null}>
@@ -79,21 +91,30 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
               ...(row.solver_seed == null ? [] : [{ label: "Solver seed", value: String(row.solver_seed) }]),
               { label: "CNF variables", value: row.variables },
               { label: "CNF clauses", value: row.clauses },
+              ...simplifiedFacts({ simplified }),
               { label: "Time limit", value: row.timeout === null ? "none" : formatSeconds(row.timeout) },
             ]}
           />
-          <CnfFeaturesSection instance={row} />
+          {simplified && again.data && !again.data.matches ? (
+            <Alert color="yellow" title="The simplified formula is not the one that ran" icon={<IconInfoCircle />}>
+              <Text size="sm">
+                Made again, it has another size: {formatCount(again.data.variables)} variables and {formatCount(again.data.clauses)} clauses. This run solved one with{" "}
+                {formatCount(simplified.variables)} variables and {formatCount(simplified.clauses)} clauses, made by another version of WizSAT. The original formula is still offered below.
+              </Text>
+            </Alert>
+          ) : null}
+          <CnfFeaturesSection instance={row} note={row.stats.simplify_seconds == null ? undefined : "These are the features of the original formula, not of the simplified one."} />
           {Object.keys(row.stats).length ? <StatsTable stats={row.stats} /> : null}
           {solverSpec ? (
             <Paper withBorder p="md" radius="md">
               <Text fw={600} size="sm" mb="xs">
                 Solver settings
               </Text>
-              {entry && entry.solver === row.solver ? (
+              {options ? (
                 <SolverSettingsTable
                   // A row without the key is from before runs had a solver seed (ADR 0019): a blank seed was random then.
                   spec={row.solver_seed === undefined ? solverSpec : { ...solverSpec, fields: benchmarkFields(solverSpec.fields) }}
-                  options={entry.options}
+                  options={options}
                   used={usedSeed}
                 />
               ) : (
@@ -112,7 +133,23 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
             >
               Open in Solve
             </Button>
-            <DownloadCnf key={`${sourceJob}-${row.index}`} jobId={sourceJob} index={row.index} />
+            <DownloadCnf key={`${sourceJob}-${row.index}`} jobId={sourceJob} index={row.index} label={simplified ? "Download original CNF" : "Download CNF"} />
+            {simplified ? (
+              <DownloadCnf
+                key={`${sourceJob}-${row.index}-simplified`}
+                jobId={sourceJob}
+                index={row.index}
+                version="simplified"
+                label="Download simplified CNF"
+                loading={again.isFetching}
+                disabled={!again.data?.matches}
+              />
+            ) : null}
+            {again.error ? (
+              <Text size="sm" c="dimmed" w="100%">
+                Could not make the simplified formula again. {again.error.message}
+              </Text>
+            ) : null}
           </Group>
           <Paper withBorder p="md" radius="md">
             <Text fw={600} size="sm" mb="xs">
@@ -142,15 +179,15 @@ export function RowDrawer({ row, missing, jobId, request, catalog, onClose }: { 
 }
 
 /** Fetches the file instead of linking to it: the server can refuse the row, and a link would then open its raw JSON answer. */
-function DownloadCnf({ jobId, index }: { jobId: number; index: number }) {
+function DownloadCnf({ jobId, index, version = "original", label, loading = false, disabled = false }: { jobId: number; index: number; version?: FormulaVersion; label: string; loading?: boolean; disabled?: boolean }) {
   const file = useMutation({
-    mutationFn: () => api.rowCnf(jobId, index),
-    onSuccess: (blob) => downloadBlob(blob, `J${jobId}_case${index + 1}.cnf`), // the name the server gives it
+    mutationFn: () => api.rowCnf(jobId, index, version),
+    onSuccess: (blob) => downloadBlob(blob, `J${jobId}_case${index + 1}${version === "simplified" ? ".simplified" : ""}.cnf`), // the name the server gives it
   });
   return (
     <>
-      <Button variant="default" leftSection={<IconDownload size={16} />} loading={file.isPending} onClick={() => file.mutate()}>
-        Download CNF
+      <Button variant="default" leftSection={<IconDownload size={16} />} loading={loading || file.isPending} disabled={disabled} onClick={() => file.mutate()}>
+        {label}
       </Button>
       {file.error ? (
         <Text size="sm" c="red" w="100%" role="alert">

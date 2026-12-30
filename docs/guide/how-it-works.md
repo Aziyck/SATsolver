@@ -269,7 +269,11 @@ A field can name a `group`, the fields that belong together. There are two:
   on. No solver declares them: `register_solver` puts them
   before the fields of every solver, Simplify first with that solver's own default. The
   Solve page draws the group as a card of its own above the solver, and the
-  settings tables as a section of their own (`lib/simplify.ts`).
+  settings tables as a section of their own (`lib/simplify.ts`). A benchmark has
+  its own form of them: the field `simplify` of the request
+  (`SIMPLIFY_VALUES_FIELD`), whose values each stand for a setting of the three
+  switches. `parse_request` makes one solver entry per solver and value, and the
+  rows of such a benchmark store their options (`solver_options`).
 
 [Frontend](#frontend) describes the frontend half. The backend half is
 `sat_core/params.py`. Solve forms, solver options and benchmarks all use it:
@@ -974,7 +978,8 @@ server, a parallel benchmark looks like a sequential benchmark.
   worker busy, and a Stop does not leave a long queue behind.
 - `run_case()` is the same function that the sequential loop uses.
 - Row indices are `case index x number of solver entries + position of the
-  entry`. With three solver entries, the second entry of case 5 is row
+  entry`. With several values of `simplify`, each solver counts as one entry per
+  value. With three solver entries, the second entry of case 5 is row
   5 x 3 + 1 = 16, whenever it finishes. So the rows equal the rows of a
   sequential benchmark, in whatever order the cases finish.
 
@@ -1329,7 +1334,10 @@ would turn off, for a server on another computer (`--host`).
   formula first, and the original. `CnfViewer` reads the lines of one version,
   and `CnfFeaturesSection` reads the features by the hash of that version.
   `lib/simplify.ts` holds the logic: the switches of a request
-  (`sentSwitches`), the size table (`sizeRows`) and the texts.
+  (`sentSwitches`), the size table (`sizeRows`) and the texts. The run drawer of a
+  benchmark (`components/BenchmarkRowDrawer.tsx`) asks the server for the simplified
+  formula of the run in a request of its own. Simplifying again can take seconds,
+  and the answer shows meanwhile.
 - **Answers**: `components/views/ProblemViews.tsx` picks a renderer by the
   `result_view` of the problem:
 

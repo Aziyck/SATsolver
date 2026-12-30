@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { BenchmarkRequest, Catalog, RunEnvironment, SolverSpec } from "../api/types";
+import { SIMPLIFY, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { BenchmarkSetup } from "./BenchmarkSetup";
@@ -18,6 +19,7 @@ const CATALOG: Catalog = {
   version: "test",
   problems: [],
   solvers: [CDCL],
+  benchmark_simplify: SIMPLIFY,
   stats: [],
   cnf_features: [],
   presets: [],
@@ -48,6 +50,19 @@ const ENVIRONMENT: RunEnvironment = {
 };
 
 describe("BenchmarkSetup", () => {
+  it("names the simplify values once, not as switches of each solver", () => {
+    const withSwitches = { ...CATALOG, solvers: [{ ...CDCL, fields: [...SWITCHES, ...CDCL.fields] }] };
+    const entries = [{ solver: "cdcl", options: { restart_interval: 100 } }];
+    const { unmount } = renderWithApp(<BenchmarkSetup request={{ ...request(entries), simplify: ["off", "all"] }} catalog={withSwitches} environment={null} />);
+    expect(screen.getByText("Simplify the formula").parentElement?.textContent).toBe("Simplify the formulaOff; Basic + Probing");
+    expect(screen.queryByText("Simplify first")).toBeNull();
+    unmount();
+
+    // A benchmark whose entries hold the switches still shows them there.
+    renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl", options: { simplify: true } }])} catalog={withSwitches} environment={null} />);
+    expect(screen.getByText("Simplify first")).toBeTruthy();
+  });
+
   it("shows the machine the benchmark ran on, or that it was not recorded", () => {
     const { unmount } = renderWithApp(<BenchmarkSetup request={request([{ solver: "cdcl" }])} catalog={CATALOG} environment={ENVIRONMENT} />);
     expect(screen.getByText("PyPy 3.10.14")).toBeTruthy();

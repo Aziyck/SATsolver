@@ -2,6 +2,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catalog, InstanceInfo, JobDetail, SolveResult } from "../api/types";
 import { simplifiedInstance } from "../api/wireSamples";
+import { SIMPLIFY } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { SolveResultPanel } from "./SolveResultPanel";
@@ -19,6 +20,7 @@ const CATALOG: Catalog = {
       fields: [field({ name: "restarts", label: "Restarts", kind: "bool", default: true })],
     },
   ],
+  benchmark_simplify: SIMPLIFY,
   stats: [],
   cnf_features: [],
   presets: [],

@@ -16,6 +16,7 @@ import type {
   PlanSummary,
   PreviewResponse,
   RowCase,
+  RowSimplified,
 } from "./types";
 
 /** An API failure. `errors` maps field names (e.g. "nodes", "segments.0.ratio") to messages. */
@@ -107,7 +108,9 @@ export const api = {
   cnf: (id: number, version: FormulaVersion, offset: number, limit: number) =>
     request<{ offset: number; lines: string[]; total: number }>(`/api/jobs/${id}/cnf?version=${version}&offset=${offset}&limit=${limit}`),
   rowCase: (id: number, index: number) => request<RowCase>(`/api/jobs/${id}/rows/${index}/case`),
-  rowCnf: (id: number, index: number) => send(urls.rowCnf(id, index)).then((response) => reach(response.blob())),
+  /** Slow for a large formula: the server simplifies it again, until `signal` aborts. */
+  rowSimplified: (id: number, index: number, signal?: AbortSignal) => request<RowSimplified>(`/api/jobs/${id}/rows/${index}/simplified`, { signal }),
+  rowCnf: (id: number, index: number, version: FormulaVersion = "original") => send(urls.rowCnf(id, index, version)).then((response) => reach(response.blob())),
   cnfFeatures: (sha256: string) => request<CnfFeatures>(`/api/cnf-features/${sha256}`),
   /** Read a manifest (already parsed) and clean its benchmarks; starts no job. */
   importManifest: (manifest: unknown) => post<ManifestImport>("/api/benchmarks/manifest", manifest),
@@ -121,6 +124,6 @@ export const urls = {
   exportCsv: (id: number) => `/api/jobs/${id}/export.csv`,
   exportMany: (ids: number[]) => `/api/export.csv?jobs=${ids.join(",")}`,
   exportZip: (id: number) => `/api/jobs/${id}/files/export.zip`,
-  rowCnf: (id: number, index: number) => `/api/jobs/${id}/rows/${index}/cnf`,
+  rowCnf: (id: number, index: number, version: FormulaVersion) => `/api/jobs/${id}/rows/${index}/cnf${version === "simplified" ? "?version=simplified" : ""}`,
   media: (name: string) => `/media/${name}`,
 };

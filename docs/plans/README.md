@@ -53,7 +53,7 @@ clean-up alike.
 
 An accepted plan whose header says `Issues: none yet` gets its issues when
 it reaches `main`: the "Plan issues" workflow runs `to-issues` on it, and a
-second job without AI commits the header change. The Claude Code session that wrote the
+second job without AI commits the header change. The session that wrote the
 plan waits for the run and checks the issues against the plan and the code.
 When that run fails (its log says why), or that session is gone,
 `/write-plan issues <name>` does the same by hand.
@@ -69,12 +69,14 @@ claim comment says by whom.
 
 - **Claim** the item after the pick and before any work. Read its labels again
   first: another session may have claimed it since the pick. Then add the
-  label and post the comment, with the footer when the session's instructions
-  give one. A session without a link writes `local session`.
+  label and post the comment, starting with your agent's comment prefix
+  (`**Claude:**` in `CLAUDE.md`, `**Antigravity:**` in `GEMINI.md`) and ending
+  with any session footer your instructions require. A session without a link
+  writes `local session`.
 
   ```bash
   gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=in progress"
-  gh api repos/{owner}/{repo}/issues/N/comments -f body='**Claude:** Working on this: <session link>, branch `<branch>`.'
+  gh api repos/{owner}/{repo}/issues/N/comments -f body='**<Agent>:** Working on this: <session link>, branch `<branch>`.'
   ```
 
 - **Your own claim** names your session link or your branch. Go on with the
@@ -122,7 +124,8 @@ still be worth a small gain (OPT-2, #519), and only the owner can weigh that.
 ## Difficulty
 
 Difficulty says how much can go wrong, not how long it takes or how big the
-change is. `CLAUDE.md` maps it to a model and a review.
+change is. Your agent instructions (`CLAUDE.md` or `GEMINI.md`) map it to a
+model and a review.
 
 | Level | Means |
 |---|---|
@@ -146,6 +149,8 @@ small the change. A one-line change in a hard area is hard.
   flips), or a change meant to alter a solver's search or results. A
   solver change outside the loops that keeps the search, proven by unchanged
   conflict counts, is not hard by this trigger.
+- **Mutation testing:** `scripts/mutation_sample.py` (#674; run the script on
+  itself in the background, ~20 s per mutant plus the full suite per survivor).
 - **Pattern-setting:** the first task of a plan whose output later tasks of
   the plan copy (a tone, a pattern, a template). Each later task repeats a
   mistake in it, so it is built and reviewed on the hard level, however

@@ -1,8 +1,8 @@
 # GitHub: workflows and `gh` commands
 
-What each GitHub workflow does, and the `gh` calls that work from a Claude
-Code cloud session. The steps of an item, a plan or a pull request are in
-their skills (`do-item`, `write-plan`, `write-pr`).
+What each GitHub workflow does, and the `gh` calls that work from a cloud
+session (Claude Code or Antigravity Remote Agents). The steps of an item, a
+plan or a pull request are in their skills (`do-item`, `write-plan`, `write-pr`).
 
 ## Workflows
 

@@ -15,15 +15,15 @@ still open, so only a task that waits for all of them can close the plan.
 
 The closing task, in this order:
 
-1. **Check the reviewer.** A new version of Claude Code can make the review
-   weaker without a sign (#487, #643). Run
+1. **Check the reviewer.** A change to the agent or review tool can make the
+   review weaker without a sign (#487, #643). Run
    `python scripts/review_check.py <scratchpad>/branch`. It checks out a small
    change with known defects in a new repository, and prints the prompt and the
    list of defects. Send the `reviewer` agent that prompt and nothing else: it
    must not know that the change is a test. Compare the reply with the list,
-   then delete the folder. The reply
-   must name all three defects and give the Claude Code version. When it
-   misses one, stop, tell the owner, and file it as a fault of the review tool
+   then delete the folder. The reply must name all three defects (and include
+   the reviewer header required by `CLAUDE.md` or `GEMINI.md`). When it misses
+   one, stop, tell the owner, and file it as a fault of the review tool
    (`.claude/skills/to-issues/ISSUE-FORMAT.md`, "An issue about the review tool").
 2. **Review the whole plan.** Run the `reviewer` agent at level `high` on
    the plan's whole change, not on one task. First run
@@ -109,6 +109,7 @@ follows the steps of "Closing a plan", with these differences:
   gh api --paginate "repos/{owner}/{repo}/issues/<parent>/sub_issues?per_page=100" --jq '.[].number'
   git log --format='%h %s' origin/main | grep -E '^[0-9a-f]+ [^:]*#(578|579)[,):]'
   ```
+  (On Windows PowerShell, use `Select-String -Pattern '^[0-9a-f]+ [^:]*#(578|579)[,):]'`.)
 - **The goal (step 4 and the report).** The goal of an audit is that each of
   its findings is fixed. So a finding that is not fully fixed, or a bug that
   one of the fixes added, blocks the goal.

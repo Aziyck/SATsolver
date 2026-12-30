@@ -8,7 +8,8 @@ Work exactly one item: $ARGUMENTS
 
 `docs/plans/README.md` holds the rules for the order of work, claims,
 difficulty, the filing bar and closing an item. `AGENTS.md` holds the branch
-rules and the final checks, and `CLAUDE.md` the model and review for each
+rules and the final checks, and your agent instructions (`CLAUDE.md` or
+`GEMINI.md`) hold the model, comment prefix and review rules for each
 difficulty. This skill gives the order to work in.
 
 ## 1. Pick the item
@@ -22,7 +23,7 @@ repository from `git remote get-url origin`.
   Read the plan section that the body links. When `gh` cannot read the issue,
   tell the owner and stop.
 - **An old ID (`A4`, `opt-7`):** the open issue whose title starts with it:
-  `T='<ID>. ' gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | ascii_upcase | startswith(env.T | ascii_upcase)) | "#\(.number) \(.title)"'`.
+  `gh api --paginate "repos/{owner}/{repo}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | ascii_upcase | startswith("<ID>. " | ascii_upcase)) | "#\(.number) \(.title)"'`.
   Then read that issue as above. With no open issue the item is closed: tell
   the owner and stop.
 - **A plan name:** the `Issues:` line of its header. `#N`: the first
@@ -60,14 +61,19 @@ On a match, when the item is not hard already and its body has no `Not hard:`
 line, swap the label
 (`gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=difficulty: hard"`,
 `gh api -X DELETE "repos/{owner}/{repo}/issues/N/labels/difficulty:%20<old>"`)
-and comment `**Claude:** Re-rated <date>: <trigger>`.
+and comment `<agent prefix> Re-rated <date>: <trigger>` (prefix from
+`CLAUDE.md` or `GEMINI.md`).
 
-**The model gate.** Compare the model that runs you (the system prompt or a
-later switch message names it) with the item. Easy and medium need Sonnet or
-larger, hard needs Opus or larger. When it is too small, change nothing and
-end the turn with "<ID> is <difficulty>: switch this session to <model>, then
-say go". After the answer, check the model again. When it is larger than
-needed, say so in one line and go on.
+**The model gate.** Follow the model rule in your agent instructions:
+- In Claude Code (`CLAUDE.md`): compare the session's model with the item
+  (easy and medium need Sonnet or larger; hard needs Opus or larger). When it
+  is too small, change nothing and end the turn with
+  `"<ID> is <difficulty>: switch this session to <model>, then say go"`.
+  After the answer, check again. When it is larger than needed, say so in one
+  line and go on.
+- In Antigravity (`GEMINI.md`): skip self-checked model gating (the owner picks
+  model and effort in the UI/CLI). If the item was re-rated to `difficulty: hard`,
+  inform the owner before building so they can adjust model or effort if needed.
 
 **Claim it**, as "Claims" says: read the labels again, then add the label and
 post the comment. When you continue after a wait, check that the claim is
@@ -182,14 +188,15 @@ and the report.
    - For the pull request, keep the number of places that `--per-module 0`
      printed, and the killed and survived counts of each run.
 3. **Review** a medium or hard item: dispatch the `reviewer` agent with the
-   level, the `Ruling:` lines and no `model` argument, and leave the working
-   tree alone until it replies. For a closing task, also send the base commit
-   and paths (`docs/plans/CLOSING.md`).
-   - Check that the model on its first line is the one in `CLAUDE.md`. When
-     it is another, the agent is unavailable or it says `REVIEW FAILED`, ask
-     the owner to run
-     `/code-review <level> --include-nits --include-pre-existing` on that
-     model and wait.
+   level and the `Ruling:` lines (following your agent instructions in
+   `CLAUDE.md` or `GEMINI.md`), and leave the working tree alone until it
+   replies. For a closing task, also send the base commit and paths
+   (`docs/plans/CLOSING.md`).
+   - Check the reviewer's header line against your agent instructions
+     (`CLAUDE.md` or `GEMINI.md`). When it is wrong, the agent is unavailable,
+     or it says `REVIEW FAILED`, stop and ask the owner to run the review by
+     hand (in Claude Code: `/code-review <level> --include-nits --include-pre-existing`
+     on the review model) and wait.
    - Check each finding against the code, and fix the ones that hold, a
      `nit` too. A finding with the item's cause belongs to the item, also
      when it is `pre_existing` or under `Outside this change`. Any other

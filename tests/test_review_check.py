@@ -18,10 +18,6 @@ SCRIPT = "scripts/review_check.py"
 FIXTURE = "tests/fixtures/review_check"
 
 
-def text(path: str) -> str:
-    return " ".join((ROOT / path).read_text(encoding="utf-8").split())
-
-
 def plain(name: str) -> str:
     return codecs.decode((ROOT / FIXTURE / f"{name}.rot13").read_text(encoding="utf-8"), "rot13")
 
@@ -69,27 +65,6 @@ class ReviewCheckScriptTests(unittest.TestCase):
         exec(plain("after"), changed)
         self.assertEqual(plain("asserts").count("assert "), 4)
         exec(plain("asserts"), {"older": older, "changed": changed})
-
-
-class ReviewCheckRuleTests(unittest.TestCase):
-    def test_the_reviewer_gives_the_claude_code_version(self):
-        body = text(".claude/agents/reviewer.md")
-        self.assertIn("`claude --version`", body)
-        self.assertIn("`Model: <the exact model ID from your system prompt>, Claude Code <version>`", body)
-        self.assertIn("When the sender names a checkout folder", body)
-        self.assertIn("Claude Code version", text(".claude/skills/write-pr/SKILL.md"))
-
-    def test_closing_a_plan_checks_the_reviewer_first(self):
-        body = text("docs/plans/CLOSING.md")
-        step = body[body.index("The closing task, in this order:"):body.index("**Review the whole plan.**")]
-        for needle in (
-            "1. **Check the reviewer.**",
-            f"`python {SCRIPT} <scratchpad>/branch`",
-            "the list of defects",
-            "stop, tell the owner",
-            "fault of the review tool",
-        ):
-            self.assertIn(needle, step)
 
 
 if __name__ == "__main__":

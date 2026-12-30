@@ -118,7 +118,8 @@ it waits for them and checks them.
 
 1. Wait for the merge with a background command, which costs nothing. Give it
    the 2-hour limit, and start it again when the limit ends it:
-   `until [ "$(gh api repos/{owner}/{repo}/pulls/<PR#> --jq .state)" = closed ]; do sleep 60; done`.
+   `until [ "$(gh api repos/{owner}/{repo}/pulls/<PR#> --jq .state)" = closed ]; do sleep 60; done`
+   (on Windows PowerShell: `while ((gh api repos/{owner}/{repo}/pulls/<PR#> --jq .state) -ne 'closed') { Start-Sleep 60 }`).
    Then read `merged_at` of the pull request: empty means closed unmerged, so
    stop. The owner's word that the plan is merged also starts item 2.
 2. Wait in the background until no "Plan issues" run is queued, pending or in
@@ -200,5 +201,5 @@ did not start.
 5. Do step 6.
 
 **Done when** step 6 is done and the header says `Issues: #<parent>`.
-The next step is the owner's: `/clear`, then `/do-item <plan name>` or
-`/do-item #<first task>`.
+The next step is the owner's: start a fresh session, then run
+`/do-item <plan name>` or `/do-item #<first task>`.

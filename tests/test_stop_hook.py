@@ -172,6 +172,64 @@ class StopHookTest(unittest.TestCase):
         (self.project / HOOK).unlink()
         self.assertEqual(stop().returncode, 0)
 
+    def run_antigravity_hook(self, continuation_active=False, termination_reason="NO_TOOL_CALL", flags=(), **env):
+        payload = {
+            "hookEventName": "Stop",
+            "continuationActive": continuation_active,
+            "terminationReason": termination_reason,
+            "lastUserInput": "\u201cdone\u201d",
+        }
+        return subprocess.run(
+            [sys.executable, *flags, str(self.project / HOOK)],
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            encoding="utf-8",
+            env={**os.environ, **env},
+            timeout=120,
+        )
+
+    def test_antigravity_layer_error_requests_continue(self):
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        done = self.run_antigravity_hook()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("may not import", out["reason"])
+
+    def test_antigravity_second_stop_or_cancel_allows_stop(self):
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        continued = self.run_antigravity_hook(continuation_active=True)
+        self.assertEqual((continued.returncode, json.loads(continued.stdout)), (0, {}))
+        canceled = self.run_antigravity_hook(termination_reason="USER_CANCELED")
+        self.assertEqual((canceled.returncode, json.loads(canceled.stdout)), (0, {}))
+
+    @needs_ruff
+    def test_antigravity_clean_changes_emit_empty_json(self):
+        self.baseline()
+        self.write("problems/good.py", "X = 1\n")
+        done = self.run_antigravity_hook()
+        self.assertEqual((done.returncode, json.loads(done.stdout)), (0, {}), done.stderr)
+
+    def test_the_command_in_antigravity_hooks_json_runs_the_hook(self):
+        hooks = json.loads((ROOT / ".agents" / "hooks.json").read_text(encoding="utf-8"))
+        command = hooks["stop-checks"]["Stop"][0]["command"]
+        agents_dir = self.project / ".agents"
+        agents_dir.mkdir(parents=True, exist_ok=True)
+        env = {
+            **os.environ,
+            "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        }
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        payload = json.dumps({"hookEventName": "Stop", "continuationActive": False, "terminationReason": "NO_TOOL_CALL"})
+        done = subprocess.run(command, shell=True, cwd=agents_dir, env=env, input=payload, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "continue")
+        self.assertIn("may not import", out["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

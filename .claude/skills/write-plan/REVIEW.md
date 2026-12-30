@@ -30,16 +30,16 @@ in their place (`repos/<owner>/<repo>/...`).
    Each thread gives `resolved`, `outdated`, `path`, `line` and its
    `comment_ids` in order; the first id names the thread in section 3.
    A thread is yours to handle when it is not resolved and its last comment
-   does not start with `**Claude:** ` (an answered thread waits for the
-   owner). A comment on an outdated line (`outdated`): find the passage by
-   its words in the current doc.
+   does not start with `**Claude:** ` or `**Antigravity:** ` (an answered
+   thread waits for the owner). A comment on an outdated line (`outdated`):
+   find the passage by its words in the current doc.
 4. The owner's other words: general comments on the pull request
    (`gh api --paginate repos/{owner}/{repo}/issues/<PR#>/comments`) and the
    text of submitted reviews
    (`gh api --paginate repos/{owner}/{repo}/pulls/<PR#>/reviews`).
-   One is yours to handle when no later comment starts with `**Claude:** `.
-   You answer it with
-   `gh api repos/{owner}/{repo}/issues/<PR#>/comments -f body='**Claude:** ...'`,
+   One is yours to handle when no later comment starts with `**Claude:** ` or
+   `**Antigravity:** `. You answer it with
+   `gh api repos/{owner}/{repo}/issues/<PR#>/comments -f body='**<Agent>:** ...'`,
    signed as in section 3, item 2; it has no thread to resolve.
 
 **Done when** you have a list of the threads to handle, each with its file,
@@ -68,13 +68,14 @@ Then one of three:
 
 1. One commit for the edits, `Plan <name>: answer review comments`, and
    `git push`. No edits: no commit.
-2. A reply per thread; every reply starts with `**Claude:** ` (`gh` is
+2. A reply per thread; every reply starts with your agent's comment prefix
+   (`**Claude:** ` in `CLAUDE.md`, `**Antigravity:** ` in `GEMINI.md`; `gh` is
    logged in as the owner, so the signature is how the owner tells your
    words from theirs). A change names what was edited and the commit's short
    hash.
 
    ```bash
-   gh api repos/{owner}/{repo}/pulls/<PR#>/comments/<first comment id>/replies -f body='**Claude:** ...'
+   gh api repos/{owner}/{repo}/pulls/<PR#>/comments/<first comment id>/replies -f body='**<Agent>:** ...'
    ```
 
 3. Resolve each thread you answered or changed (not a **Choice** thread):

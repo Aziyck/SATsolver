@@ -55,9 +55,10 @@ These hold for every issue, whoever writes it:
   tests pass, and the conflict counts of `scripts/solver_timings.py` are
   unchanged".
 - **An agent or a skill is run.** An item that changes an agent in
-  `.claude/agents/`, or the steps of a skill so that the agent does
-  something else, has a "Done when" that includes one run of that agent or
-  skill on a test branch or fixture. The pull request shows the run's output. A test of the wording may stay as a guard. It does not replace
+  `.claude/agents/` or `.agents/agents/`, or the steps of a skill so that the
+  agent does something else, has a "Done when" that includes one run of that
+  agent or skill on a test branch or fixture. The pull request shows the run's
+  output. A test of the wording may stay as a guard. It does not replace
   the run (#487, #543).
 - **Names, not line numbers.** Refer to files, functions, settings and
   behaviour. Line numbers are stale after the first edit.
@@ -85,13 +86,13 @@ only `area: workflow`: `/retro` writes its notes there, and nobody works on it.
 |---|---|
 | `difficulty: easy` | a local change with a clear "done when", no hard trigger; it may add a test or be visible |
 | `difficulty: medium` | several parts must change together, or other code depends on what changes, but no hard trigger |
-| `difficulty: hard` | matches a hard trigger or has an open design question; sets Opus and the review at level `high` (`docs/plans/README.md`, "Difficulty") |
+| `difficulty: hard` | matches a hard trigger or has an open design question; uses the hard-tier model and review at level `high` (`docs/plans/README.md`, "Difficulty") |
 | `area: solvers` | the fix touches `solvers/` most |
 | `area: problems` | `problems/` |
 | `area: sat_core` | `sat_core/` |
 | `area: sat_web` | `sat_web/` |
 | `area: frontend` | `frontend/` |
-| `area: workflow` | skills, agents, hooks, CI, `AGENTS.md`, `CLAUDE.md` |
+| `area: workflow` | skills, agents, hooks, CI, `.agents/`, `AGENTS.md`, `GEMINI.md`, `CLAUDE.md` |
 | `area: docs` | documentation only, outside the above |
 | `type: fix` | existing code is wrong or worse than it should be (a bug, a risk, a clean-up); the work starts from a reproduction or from reading the code |
 | `type: feature` | a task of a plan that builds something new; the work starts from the design |

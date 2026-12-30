@@ -1,7 +1,8 @@
-"""Claude Code Stop hook: run ruff and the layer test when Python files changed.
+"""Stop hook (Claude Code and Antigravity): run ruff and the layer test when Python files changed.
 
-Exit code 2 sends stderr back to Claude, which then fixes the errors. It does so
-once: on the next stop `stop_hook_active` is true and the turn ends.
+Claude Code: exit code 2 sends stderr back once (`stop_hook_active` ends the second stop).
+Antigravity (`hookEventName == "Stop"`): exit code 0 with `{"decision": "continue", "reason": ...}`
+on stdout sends errors back once (`continuationActive` or a non-NO_TOOL_CALL stop ends the turn).
 """
 
 import importlib.util
@@ -35,7 +36,17 @@ def python_changed():
 
 def main():
     # Bytes: the input is UTF-8, and sys.stdin on Windows decodes with the locale code page.
-    if json.load(sys.stdin.buffer).get("stop_hook_active") or not python_changed():
+    payload = json.load(sys.stdin.buffer)
+    is_antigravity = payload.get("hookEventName") == "Stop"
+    if is_antigravity:
+        if (
+            payload.get("continuationActive")
+            or payload.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL"
+            or not python_changed()
+        ):
+            print("{}")
+            return 0
+    elif payload.get("stop_hook_active") or not python_changed():
         return 0
     # `python -m ruff` exits with 1 for a lint error and for a missing package, so look first.
     has_ruff = importlib.util.find_spec("ruff") is not None
@@ -45,9 +56,15 @@ def main():
     failed = [done for done in (run(sys.executable, *check) for check in checks) if done.returncode]
     if failed:
         errors = [done.stdout + done.stderr for done in failed]
-        print(*errors, *([] if has_ruff else [NO_RUFF]), sep="\n", file=sys.stderr)
+        message = "\n".join([*errors, *([] if has_ruff else [NO_RUFF])])
+        if is_antigravity:
+            print(json.dumps({"decision": "continue", "reason": message}))
+            return 0
+        print(message, file=sys.stderr)
         return 2
-    if not has_ruff:
+    if is_antigravity:
+        print("{}")
+    elif not has_ruff:
         print(json.dumps({"systemMessage": NO_RUFF}))
     return 0
 

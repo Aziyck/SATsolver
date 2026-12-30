@@ -5,7 +5,7 @@ import { api, ApiError } from "../api/client";
 import type { BenchmarkRequest, BenchmarkRow, ProblemSpec, ResultView, RowCase } from "../api/types";
 import * as files from "../lib/download";
 import { CATEGORICAL } from "../lib/palette";
-import { catalog } from "../test/catalog";
+import { catalog, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
 import { row } from "../test/rows";
 import { renderWithApp } from "../test/render";
@@ -266,5 +266,86 @@ describe("the details of a benchmark run", () => {
     expect(screen.getByText("Answer")).toBeTruthy();
     expect(nodeData().map((data) => data.role)).toEqual(["selected", "", "", "selected"]);
     expect(screen.getByText("chosen: 1, 4")).toBeTruthy();
+  });
+});
+
+describe("the details of a run that simplified the formula", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const solver = { key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: SWITCHES };
+  const stats = { elapsed: 1, simplified_variables: 8, simplified_clauses: 20, simplify_seconds: 0.5 };
+  const details = (run: BenchmarkRow) => {
+    const known = catalog({ problems: [problem(run.problem, "assignment")], solvers: [solver] });
+    return renderWithApp(<RowDrawer row={run} missing={[]} jobId={JOB} request={REQUEST} catalog={known} onClose={() => {}} />, {
+      queryData: [[["catalog"], known], [["cnf-features", "ab"], { version: 1, error: null }]],
+    });
+  };
+  const simplified = row({ cnf_sha256: "ab", stats, solver_options: { simplify: true, simplify_probing: false } });
+
+  it("shows both sizes, its own switches, whose features these are, and both downloads", async () => {
+    vi.spyOn(api, "rowCase").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "rowSimplified").mockResolvedValue({ variables: 8, clauses: 20, matches: true });
+    const download = vi.spyOn(api, "rowCnf").mockResolvedValue(new Blob(["p cnf 0 0"]));
+    const save = vi.spyOn(files, "downloadBlob").mockImplementation(() => {});
+    details(simplified);
+    const fact = (label: string) => screen.getByText(label).parentElement?.textContent;
+    expect(fact("CNF clauses")).toBe("CNF clauses40");
+    expect(fact("Variables after simplifying")).toBe("Variables after simplifying8");
+    expect(fact("Clauses after simplifying")).toBe("Clauses after simplifying20");
+    expect(within(screen.getByText("Probing").closest("tr")!).getByText("Off")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "CNF features" }));
+    expect(screen.getByText(/features of the original formula/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download original CNF" }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.anything(), "J7_case1.cnf"));
+    const small = screen.getByRole("button", { name: "Download simplified CNF" });
+    await waitFor(() => expect(small).toHaveProperty("disabled", false));
+    fireEvent.click(small);
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.anything(), "J7_case1.simplified.cnf"));
+    expect(download.mock.calls).toEqual([[JOB, 0, "original"], [JOB, 0, "simplified"]]);
+    expect(screen.queryByText(/another size/)).toBeNull();
+  });
+
+  it("shows that the formula is being made, stops that when it closes, and forgets it with the case", () => {
+    vi.spyOn(api, "rowCase").mockReturnValue(new Promise(() => {}));
+    const again = vi.spyOn(api, "rowSimplified").mockReturnValue(new Promise(() => {}));
+    const { queryClient, unmount } = details(simplified);
+    expect(screen.getByRole("button", { name: "Download simplified CNF" }).getAttribute("data-loading")).toBe("true");
+    // live.ts drops every key that starts with "case" when the job numbers start again.
+    expect(queryClient.getQueryCache().findAll({ queryKey: ["case", JOB, 0, "simplified"] })).toHaveLength(1);
+    const signal = again.mock.calls[0][2] as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("flags a formula that has another size when it is made again, and still offers the original", async () => {
+    vi.spyOn(api, "rowCase").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "rowSimplified").mockResolvedValue({ variables: 7, clauses: 19, matches: false });
+    details(simplified);
+    expect((await screen.findByText(/another size/)).textContent).toMatch(/7 variables and 19 clauses.*8 variables and 20 clauses/);
+    expect(screen.getByRole("button", { name: "Download simplified CNF" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Download original CNF" })).toHaveProperty("disabled", false);
+  });
+
+  it("says that nothing was left when simplifying decided the run", () => {
+    vi.spyOn(api, "rowCase").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "rowSimplified").mockReturnValue(new Promise(() => {}));
+    details(row({ status: "UNSAT", stats: { simplified_variables: 0, simplified_clauses: 1, simplify_seconds: 0.5 } }));
+    expect(screen.getByText("After simplifying").parentElement?.textContent).toBe("After simplifyingnothing left to solve (UNSAT)");
+  });
+
+  it.each([
+    ["did not simplify", { elapsed: 1 }],
+    ["timed out while simplifying", { simplify_seconds: 5 }],
+  ])("offers one CNF for a run that %s", (_name, own) => {
+    vi.spyOn(api, "rowCase").mockReturnValue(new Promise(() => {}));
+    const again = vi.spyOn(api, "rowSimplified");
+    details(row({ stats: own }));
+    expect(screen.getByRole("button", { name: "Download CNF" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /simplified CNF/ })).toBeNull();
+    expect(again).not.toHaveBeenCalled();
   });
 });

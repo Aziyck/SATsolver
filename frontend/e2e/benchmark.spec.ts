@@ -340,3 +340,37 @@ test("Export on a tag opens its done benchmarks together, and both downloads cov
   const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Start export" }).click()]);
   expect(download.suggestedFilename()).toMatch(/_export\.zip$/);
 });
+
+test("the simplify ticks multiply the runs, and a row shows both sizes and offers both formulas", async ({ page }) => {
+  await page.goto("/benchmarks/new");
+  await page.locator("label").filter({ hasText: /^Sudoku$/ }).click();
+  const ticks = page.getByRole("group", { name: "Simplify the formula" });
+  await expect(ticks.getByRole("checkbox", { name: "Off" })).toBeChecked();
+  await expect(page.getByText("1 cases x 1 solver", { exact: true })).toBeVisible();
+  // force: Mantine draws its own box over the input, which Playwright then sees as covered.
+  await ticks.getByRole("checkbox", { name: "Basic + Probing", exact: true }).check({ force: true });
+  await expect(page.getByText("1 cases x 1 solver x 2 simplify values", { exact: true })).toBeVisible();
+  await expect(page.getByText("CDCL, basic + probing", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Start benchmark" }).click();
+  await expect(page).toHaveURL(/\/benchmarks\/\d+$/);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  const runs = page.getByRole("table", { name: "Solver runs" });
+  await expect(runs.getByRole("columnheader", { name: "Simplifying time" })).toBeVisible();
+  await runs.getByRole("row").filter({ hasText: "CDCL, basic + probing" }).click();
+  const details = page.getByRole("dialog");
+  await expect(details.getByText("CNF clauses")).toBeVisible();
+  await expect(details.getByText("After simplifying").or(details.getByText("Clauses after simplifying")).first()).toBeVisible();
+  for (const [name, file] of [["original", /_case\d+\.cnf$/], ["simplified", /_case\d+\.simplified\.cnf$/]] as const) {
+    const [download] = await Promise.all([page.waitForEvent("download"), details.getByRole("button", { name: `Download ${name} CNF` }).click()]);
+    expect(download.suggestedFilename()).toMatch(file);
+  }
+
+  // "Edit as new" brings the ticks back.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Edit as new" }).click();
+  await expect(page.getByRole("checkbox", { name: "Basic + Probing", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Basic", exact: true })).not.toBeChecked();
+});

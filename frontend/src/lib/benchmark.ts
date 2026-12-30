@@ -1,6 +1,7 @@
 import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, JobSummary, Rule, SolverEntry } from "../api/types";
 import { formatSeconds } from "./format";
 import { cloneValue, defaultValues, isNumericKind, type Values } from "./params";
+import { simplifyValueOf, splitFields } from "./simplify";
 
 export interface SolverDraft {
   id: number;
@@ -16,6 +17,8 @@ export interface BenchmarkDraft {
   problems: string[];
   segments: Values[];
   solvers: SolverDraft[];
+  /** The ticks under "Simplify the formula". Drafts saved before this setting existed have none (withTicks). */
+  simplify?: string[];
   repeats: number | string;
   timeout: number | string;
   seed: number | string;
@@ -79,6 +82,27 @@ export function isVisibleSweep(field: Field, values: Values): boolean {
   });
 }
 
+/**
+ * A draft with its ticks under "Simplify the formula". One from before them has the switches in its solver entries: the
+ * ticks are then what the entries ran with, and entries that differ in the switches only become one, or each would run
+ * once per tick. A label that told such entries apart, or that names a switch, goes.
+ */
+export function withTicks<Draft extends Pick<BenchmarkDraft, "solvers" | "simplify">>(catalog: Catalog, draft: Draft): Draft & { simplify: string[] } {
+  if (draft.simplify) return { ...draft, simplify: draft.simplify };
+  const entries = draft.solvers.map((entry) => {
+    const fields = catalog.solvers.find((solver) => solver.key === entry.solver)?.fields ?? [];
+    const own = splitFields(fields).own.map((field) => entry.options[field.name] ?? field.default);
+    return { entry, value: simplifyValueOf(catalog.benchmark_simplify, fields, entry.options), key: JSON.stringify([entry.solver, own]) };
+  });
+  const solvers = entries.flatMap(({ entry, value, key }, index) => {
+    const sameButSwitches = (other: (typeof entries)[number]) => other.key === key && other.value !== value;
+    if (entries.slice(0, index).some(sameButSwitches)) return [];
+    return [entries.some(sameButSwitches) || /\bsimplify(_\w+)?=/.test(entry.label) ? { ...entry, label: "" } : entry];
+  });
+  const ticks = catalog.benchmark_simplify.choices.map((choice) => choice.value).filter((value) => entries.some((entry) => entry.value === value));
+  return { ...draft, solvers, simplify: ticks.length ? ticks : ["off"] };
+}
+
 export function emptyDraft(catalog: Catalog, problem = "random_3sat"): BenchmarkDraft {
   const fields = unionFields(catalog, [problem]);
   return {
@@ -86,6 +110,7 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
     problems: [problem],
     segments: [sweepDefaults(fields)],
     solvers: [{ id: newId(), solver: "cdcl", options: defaultValues(catalog.solvers.find((s) => s.key === "cdcl")?.fields ?? []), label: "" }],
+    simplify: ["off"],
     repeats: 1,
     timeout: catalog.defaults.benchmark_timeout,
     seed: 1,
@@ -113,7 +138,7 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
     }
     return values;
   });
-  return {
+  return withTicks(catalog, {
     title: request.title ?? "",
     problems,
     segments,
@@ -126,6 +151,7 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
         label: entry.label ?? "",
       };
     }),
+    simplify: request.simplify,
     repeats: request.repeats ?? 1,
     // null is "none" (blank field).
     timeout: request.timeout ?? "",
@@ -135,7 +161,7 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
     workers: request.workers ?? 1,
     measureMemory: request.measure_memory === true,
     importedFrom: request.imported_from,
-  };
+  });
 }
 
 /** The title of a benchmark opened from a manifest: its request's title, or its label when the title is blank (#480). */
@@ -152,13 +178,12 @@ export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
     ...defaultValues(catalog.solvers.find((solver) => solver.key === entry.solver)?.fields ?? []),
     ...entry.options,
   });
-  const comparable = (item: BenchmarkDraft) =>
-    JSON.stringify({
-      ...item,
-      tag: item.tag || undefined,
-      measureMemory: item.measureMemory ?? false,
-      solvers: item.solvers.map((solver) => ({ ...solver, id: 0, options: options(solver) })),
-    });
+  // The settings that an older draft can lack stand apart: the order of its keys must not count.
+  const comparable = (item: BenchmarkDraft) => {
+    const { simplify, solvers } = withTicks(catalog, item);
+    const rest = { ...item, tag: undefined, measureMemory: undefined, simplify: undefined, solvers: undefined };
+    return JSON.stringify([rest, item.tag || "", item.measureMemory ?? false, simplify, solvers.map((solver) => ({ ...solver, id: 0, options: options(solver) }))]);
+  };
   return comparable(draft) === comparable(emptyDraft(catalog));
 }
 
@@ -218,17 +243,20 @@ export function draftForCopy(catalog: Catalog, request: BenchmarkRequest, title:
 /** The request a draft makes. The interpreter is not part of the draft: the form keeps it for one visit (InterpreterSwitch). */
 export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interpreter: Interpreter = "python"): BenchmarkRequest {
   const fields = unionFields(catalog, draft.problems);
+  const { simplify, solvers } = withTicks(catalog, draft);
   return {
     title: draft.title || undefined,
     problems: draft.problems,
     segments: draft.segments.map((values) =>
       Object.fromEntries(fields.filter((field) => isVisibleSweep(field, values)).map((field) => [field.name, values[field.name]])),
     ),
-    solvers: draft.solvers.map((entry) => {
+    solvers: solvers.map((entry) => {
       const spec = catalog.solvers.find((solver) => solver.key === entry.solver);
-      const options = Object.fromEntries((spec?.fields ?? []).map((field) => [field.name, entry.options[field.name]]));
+      const options = Object.fromEntries(splitFields(spec?.fields ?? []).own.map((field) => [field.name, entry.options[field.name]]));
       return { solver: entry.solver, options, label: entry.label.trim() || undefined };
     }),
+    // Off alone is what a request without the field means; its rows then stay smaller.
+    ...(simplify.join() === "off" ? {} : { simplify }),
     repeats: Number(draft.repeats) || 1,
     // Blank after trimming is "no limit", as in parse_timeout (sat_core/benchmark.py); Number(" ") would be 0.
     timeout: draft.timeout === null || String(draft.timeout).trim() === "" ? null : Number(draft.timeout),
@@ -244,7 +272,7 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
 }
 
 /** The `format_version` of the manifest an extended export writes: EXPORT_FORMAT_VERSION in sat_core/export.py (tests/test_export_dictionary.py checks it). */
-export const MANIFEST_FORMAT_VERSION = 2;
+export const MANIFEST_FORMAT_VERSION = 3;
 
 /** The form as a minimal manifest of one benchmark. "Import manifest" reads it back as the same form; the label is the title. */
 export function manifestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interpreter: Interpreter = "python") {
@@ -296,7 +324,7 @@ export function ruleText(rule: Rule, catalog: Catalog): string {
   return `${solver}: ${action} from ${rule.min_variables} variables`;
 }
 
-/** The solver entry that produced a row: rows are numbered case * solvers + position. */
+/** The solver entry that produced a row: rows are numbered case * solvers + position. With `simplify` in the request, the row has its own `solver_options`. */
 export function entryForRow(request: BenchmarkRequest, rowIndex: number): SolverEntry | undefined {
   const solvers = request.solvers ?? [];
   return solvers.length ? solvers[rowIndex % solvers.length] : undefined;

@@ -92,6 +92,12 @@ describe("stats", () => {
     expect(formatMetric(stats, "peak_memory_mb", 0)).toBe("0.0 MiB");
   });
 
+  it("writes a time like the run time, and a run that did not simplify as -", () => {
+    const stats = [statSpec({ key: "simplify_seconds", label: "Simplifying time", unit: "s", chart: true })];
+    expect(formatMetric(stats, "simplify_seconds", 0.0123)).toBe("12.3 ms");
+    expect(formatMetric(stats, "simplify_seconds", undefined)).toBe("-");
+  });
+
   it("labels a measure the catalog no longer charts", () => {
     expect(metricOption([], "peak_memory")).toEqual({ value: "peak_memory", label: "Peak memory" });
   });

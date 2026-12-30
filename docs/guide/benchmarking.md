@@ -15,7 +15,7 @@ the buttons and screens, see the [user guide](user-guide.md#benchmarks).
 | **solver seed** | the random seed that one run of a solver used (`solver_seed` on its row) |
 | **limit rule** | "cap solver X at S seconds" or "skip solver X" once a formula reaches N variables |
 
-The number of runs is `cases x solvers`. Each repeat counts as its own case.
+The number of runs is `cases x solvers`, times the number of values ticked under **Simplify the formula**. Each repeat counts as its own case.
 The plan panel shows the number before you start; a single benchmark is limited to 200,000 runs.
 
 ## Writing parameter values
@@ -93,6 +93,39 @@ The points below about the CNF and the CSV hold for these fields too.
 - In the CSV, the field is one parameter column. A row from a benchmark that
   ran before the field existed used the default encoding. In an export with
   newer rows, its cell is empty; an export of old rows only has no column.
+
+### Comparing with and without simplifying
+
+The section **Simplify the formula** of the builder has one tick per value.
+Every solver runs once for each ticked value, on the same case. Two solvers with
+three ticks make six runs per case.
+
+| Tick | Value in a request | What runs before the solver |
+|---|---|---|
+| Off | `off` | nothing |
+| Basic | `basic` | forced values and pure literals |
+| Basic + Probing | `probing` | Basic, then Probing |
+| Basic + Elimination | `elimination` | Basic, then Elimination |
+| Basic + Probing + Elimination | `all` | all three steps |
+
+The [user guide](user-guide.md#simplify-the-formula) says what the steps do. In a
+request to the API, write `"simplify": ["off", "basic", "all"]`. A request without
+`simplify` does not simplify, unless a solver entry turns on `simplify` in its own
+`options`.
+
+- **Off is a value too.** Tick it with the others to see what simplifying saves.
+- **Labels.** With several ticks, the label of a run names its value: "CDCL, basic
+  + probing". With one tick, the label stays as it is.
+- **The case is the original formula.** Its hash, its size and its CNF features are
+  on every row, whatever the value. A [limit rule](#limit-rules) compares the
+  original size too.
+- **What the solver got** is in three statistics of the row:
+  `simplified_variables`, `simplified_clauses` and `simplify_seconds`. They are
+  empty when the run did not simplify. The time is part of the run's time.
+- **The same solver seed.** The runs of one solver entry on one case differ in the
+  switches only.
+- A simplified formula is not stored. The details of a run make it again for the
+  download, and say so when it has another size than the one that ran.
 
 ## Fair comparisons by construction
 
@@ -173,6 +206,7 @@ The server refuses `inf` and `nan`.
   count for DIMACS files, otherwise the number of distinct CNF variables.
   The distinct variables include the helper variables of an encoding, so the
   size changes with the encoding ([Comparing encodings](#comparing-encodings)).
+  It is the size of the original formula, also for a run that simplifies it.
 - `skip` wins over `cap`; when several caps match, the smallest one applies.
   A cap never raises the benchmark's own time limit.
 - Skipped runs appear as `SKIPPED` rows with the rule in the `rule` column, so
@@ -478,6 +512,9 @@ Measures available in the charts: time, and every `StatSpec` with
 | Propagations | CDCL, DPLL | literals forced by unit propagation |
 | Learned clauses | CDCL | clauses learned from conflicts |
 | Flips | WalkSAT, ProbSAT | variable flips over all tries |
+| Stored literals | all | the most literals the solver kept in clauses at once |
+| Simplifying time | all | the share of the run's time that went into simplifying; no value for a run that did not simplify |
+| Peak memory | all | MiB, with **Measure memory** on ([Measuring memory](#measuring-memory)) |
 
 ## CSV columns
 
@@ -497,13 +534,15 @@ Every benchmark exports the same format, whatever the problem:
 | `expected` | SAT/UNSAT when known by construction, else empty |
 | `verified` | whether a SAT answer passed the checks |
 | `elapsed` | time of the run in seconds: the solver, and simplifying when it is on |
-| `cnf_variables`, `cnf_clauses` | size of the CNF |
+| `cnf_variables`, `cnf_clauses` | size of the CNF, before any simplifying |
 | `size_variables` | the size used by limit rules |
 | `timeout` | the time limit that applied to this run, counted from the start of the solver, or of simplifying when it is on |
 | `rule` | the limit rule that applied, if any |
 | `decisions`, `conflicts`, `propagations`, `learned_clauses`, `restarts` | CDCL/DPLL statistics (`learned_clauses` and `restarts` are CDCL only) |
 | `tries`, `flips`, `best_unsatisfied` | WalkSAT/ProbSAT statistics |
 | `peak_stored_literals` | the most literals the solver kept in clauses at once; every solver reports it, and only CDCL's grows beyond the formula's |
+| `simplified_variables`, `simplified_clauses` | size of the formula that the solver got; empty for a run that did not simplify, or that ended before it had. When simplifying decided the formula, the solver did not start: 0 variables, and 0 clauses for SAT or 1 (the empty clause) for UNSAT |
+| `simplify_seconds` | the part of `elapsed` that simplifying took; empty for a run that did not simplify |
 | `peak_memory_mb`, `baseline_memory_mb` | MiB used by the run's own process, and before the solver started; empty unless the benchmark ran with **Measure memory** ([below](#measuring-memory)) |
 | `error` | the error message for ERROR rows |
 | `python` | the interpreter that ran the solvers, such as `CPython 3.11.15`: the job's own, or the PyPy one when the benchmark's `interpreter` is `"pypy"` |
@@ -734,13 +773,14 @@ what each key means:
 | Key | Meaning |
 |---|---|
 | `_comment` | free text for the reader; the import ignores it |
-| `format_version` | `1` or `2`; the import reads both in the same way. An export and **Save as manifest** write `2`, since `runs.csv` has the column `solver_seed`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
+| `format_version` | `1`, `2` or `3`; the import reads them in the same way. An export and **Save as manifest** write `3`, since `runs.csv` has the three columns about simplifying. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
 | `benchmarks` | the list of benchmarks; each one is a line of the import list |
 | `label` | the name in the list, and the title of the builder when `request.title` is blank |
 | `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |
 | `request.problems` | problem keys, such as `n_queens` |
 | `request.segments` | the grids; each has the fields of its problem, written as in the form (`"size": "4..8"` is a sweep, see [Writing parameter values](#writing-parameter-values)) |
 | `request.solvers` | the solvers; each is `{"solver": "<key>", "options": {...}}` |
+| `request.simplify` | optional: the values of [Simplify the formula](#comparing-with-and-without-simplifying), such as `["off", "basic"]` |
 | `request.repeats`, `timeout`, `seed` | repeats of each case, the time limit of a run in seconds, and the benchmark seed |
 
 **Where the valid names are.** `GET /api/catalog` lists every problem and
@@ -768,7 +808,10 @@ that is not an interpreter: `interpreter=PyPy` for a wrong capital letter.
   this list as the spell check of the file.
   A choice value that the field no longer offers (a removed CDCL `branching`,
   for example) is listed with its old value, `solvers.0.options.branching=old_name`.
-  The field then takes its default, or keeps the other values of its sweep.
+  The field then takes its default, or keeps the other values of its sweep. A
+  removed value of `simplify` is listed as `simplify=old_name`. In a request with
+  `simplify`, the list also names each of the three switches that a solver entry
+  sets itself, because `simplify` sets them for every solver.
   `"interpreter": "pypy"` on a server without PyPy is listed as
   `interpreter=pypy`, and the benchmark opens with Python.
   A `workers` above the number of CPU cores of the server is listed as

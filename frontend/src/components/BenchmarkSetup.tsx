@@ -2,6 +2,7 @@ import { Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import type { BenchmarkRequest, Catalog, Interpreter, RunEnvironment } from "../api/types";
 import { ruleText } from "../lib/benchmark";
 import { formatSeconds } from "../lib/format";
+import { splitFields } from "../lib/simplify";
 import { interpreterOf } from "../lib/interpreter";
 import { benchmarkFields } from "../lib/params";
 import { FactsList } from "./Display";
@@ -25,6 +26,8 @@ export function BenchmarkSetup({
 }) {
   const problems = (request.problems ?? []).map((key) => catalog.problems.find((item) => item.key === key)?.title ?? key);
   const rules = request.rules ?? [];
+  const { simplify } = request;
+  const simplifyLabel = (value: string) => catalog.benchmark_simplify.choices.find((choice) => choice.value === value)?.label ?? value;
 
   return (
     <Stack gap="lg">
@@ -32,6 +35,8 @@ export function BenchmarkSetup({
         facts={[
           { label: problems.length > 1 ? "Problems" : "Problem", value: problems.join(", ") },
           { label: "Segments", value: (request.segments ?? []).length },
+          // The ticks of the whole benchmark; without them, each solver below shows its own switches.
+          ...(simplify ? [{ label: catalog.benchmark_simplify.label, value: simplify.map(simplifyLabel).join("; ") }] : []),
           { label: "Repeats", value: request.repeats ?? 1 },
           { label: "Time limit per run", value: request.timeout === null || request.timeout === undefined ? "none" : formatSeconds(request.timeout) },
           { label: "Parallel workers", value: request.workers ?? 1 },
@@ -64,7 +69,8 @@ export function BenchmarkSetup({
         </Title>
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
           {(request.solvers ?? []).map((entry, index) => {
-            const spec = catalog.solvers.find((item) => item.key === entry.solver);
+            const known = catalog.solvers.find((item) => item.key === entry.solver);
+            const spec = known && simplify ? { ...known, fields: splitFields(known.fields).own } : known;
             return (
               <Paper key={index} withBorder p="md" radius="md">
                 <Text fw={650} mb="xs">

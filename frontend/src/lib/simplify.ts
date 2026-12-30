@@ -1,4 +1,4 @@
-import type { Fact, Field, InstanceInfo, SimplifiedInfo, Stats } from "../api/types";
+import type { BenchmarkRow, Fact, Field, InstanceInfo, SimplifiedInfo, SimplifyValues, Stats } from "../api/types";
 import { formatSeconds } from "./format";
 import { changedFields, defaultValues, visibleValues, type Values } from "./params";
 
@@ -34,6 +34,13 @@ export function allOff(fields: Field[]): Values {
   return Object.fromEntries(splitFields(fields).simplify.map((field) => [field.name, false]));
 }
 
+/** The value of a benchmark's `simplify` with the switches of a solver entry. An entry that names no switch did not simplify. */
+export function simplifyValueOf({ switches }: SimplifyValues, fields: Field[], options: Values): string {
+  if (!splitFields(fields).simplify.some((field) => field.name in options)) return "off";
+  const sent = Object.entries(sentSwitches(fields, options));
+  return Object.keys(switches).find((value) => sent.every(([name, on]) => switches[value][name] === on)) ?? "off";
+}
+
 /** The size of the formula before simplifying, what each step removed, and the size that is left (not after a contradiction: the steps do not add up to it). */
 export function sizeRows(instance: InstanceInfo, simplified: SimplifiedInfo): { label: string; variables: number; clauses: number }[] {
   return [
@@ -44,7 +51,7 @@ export function sizeRows(instance: InstanceInfo, simplified: SimplifiedInfo): { 
 }
 
 /** What simplifying left, for the facts of an instance; none for a job that did not simplify. */
-export function simplifiedFacts({ simplified }: InstanceInfo): Fact[] {
+export function simplifiedFacts({ simplified }: { simplified?: Pick<SimplifiedInfo, "status" | "variables" | "clauses"> | null }): Fact[] {
   if (!simplified) return [];
   if (simplified.status) return [{ label: "After simplifying", value: `nothing left to solve (${simplified.status})` }];
   return [
@@ -56,4 +63,12 @@ export function simplifiedFacts({ simplified }: InstanceInfo): Fact[] {
 /** ", of which 1.40 s simplifying", to follow the time of a run; empty when the run did not simplify. */
 export function simplifyingShare(stats: Stats): string {
   return typeof stats.simplify_seconds === "number" ? `, of which ${formatSeconds(stats.simplify_seconds)} simplifying` : "";
+}
+
+/** What the solver of a benchmark run got; null for a run that did not simplify, or that ended before it had. */
+export function simplifiedRow({ stats, status }: BenchmarkRow): Pick<SimplifiedInfo, "status" | "variables" | "clauses"> | null {
+  const { simplified_variables: variables, simplified_clauses: clauses } = stats;
+  if (typeof variables !== "number" || typeof clauses !== "number") return null;
+  // No time of the solver: it did not start, because simplifying decided the run.
+  return { variables, clauses, status: stats.elapsed == null ? (status as SimplifiedInfo["status"]) : null };
 }

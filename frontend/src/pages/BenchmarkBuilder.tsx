@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Chip,
   Divider,
   Grid,
@@ -40,12 +41,14 @@ import {
   requestFromDraft,
   sweepDefaults,
   unionFields,
+  withTicks,
   type BenchmarkDraft,
 } from "../lib/benchmark";
 import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
 import { effectiveInterpreter, interpreterOf, isLoweredWorkers, isUnknownSetting, LOWERED_WORKERS_NOTE, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
 import { benchmarkFields, defaultValues, errorsUnder } from "../lib/params";
+import { splitFields } from "../lib/simplify";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
 import { InterpreterSwitch } from "../components/InterpreterSwitch";
@@ -59,7 +62,8 @@ export default function BenchmarkBuilder() {
   const catalog = useCatalog().data!;
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const [draft, setDraft, draftNotKept] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
+  const [stored, setDraft, draftNotKept] = usePersistentState<BenchmarkDraft>(DRAFT_KEY, () => emptyDraft(catalog));
+  const draft = useMemo(() => withTicks(catalog, stored), [catalog, stored]);
   // Not stored with the draft: a new visit starts on Python, the interpreter of reported results. A copy of a
   // past benchmark brings the interpreter it ran on (INTERP-3).
   const location = useLocation();
@@ -118,7 +122,7 @@ export default function BenchmarkBuilder() {
 
   const update = (patch: Partial<BenchmarkDraft>) => {
     setSubmitErrors({});
-    setDraft((current) => ({ ...current, ...patch }));
+    setDraft((current) => ({ ...withTicks(catalog, current), ...patch }));
   };
 
   const start = () =>
@@ -275,6 +279,7 @@ export default function BenchmarkBuilder() {
               Add another parameter grid
             </Button>
 
+            <SimplifyCard catalog={catalog} ticks={draft.simplify} onChange={(simplify) => update({ simplify })} error={errors.simplify} />
             <SolversCard catalog={catalog} draft={draft} onChange={update} errors={errors} />
             <SettingsCard catalog={catalog} draft={draft} onChange={update} errors={errors} interpreter={interpreter}
               onInterpreterChange={(choice) => {
@@ -302,7 +307,8 @@ export default function BenchmarkBuilder() {
                       {formatCount(plan.data.runs)}
                     </Text>
                     <Text size="sm" c="dimmed">
-                      {formatCount(plan.data.cases)} cases x {plan.data.solvers.length} solver{plan.data.solvers.length === 1 ? "" : "s"}
+                      {formatCount(plan.data.cases)} cases x {debounced.solvers.length} solver{debounced.solvers.length === 1 ? "" : "s"}
+                      {(debounced.simplify?.length ?? 1) > 1 ? ` x ${debounced.simplify?.length} simplify values` : ""}
                       {plan.data.workers > 1 ? `, ${plan.data.workers} cases at a time` : ""}
                     </Text>
                     {plan.data.measure_memory ? (
@@ -479,6 +485,30 @@ function SegmentCard({
   );
 }
 
+/** One tick per value of `simplify`: every solver entry runs once for each. */
+function SimplifyCard({ catalog, ticks, onChange, error }: { catalog: Catalog; ticks: string[]; onChange: (ticks: string[]) => void; error?: string }) {
+  const field = catalog.benchmark_simplify;
+  return (
+    <Card>
+      <Checkbox.Group
+        label={field.label}
+        description={field.help}
+        error={error}
+        value={ticks}
+        // At least one: with none, no solver would run.
+        onChange={(next) => next.length && onChange(field.choices.map((choice) => choice.value).filter((value) => next.includes(value)))}
+        styles={{ label: { fontWeight: 650, fontSize: "var(--mantine-font-size-md)" } }}
+      >
+        <Stack gap="xs" mt="sm">
+          {field.choices.map((choice) => (
+            <Checkbox key={choice.value} value={choice.value} label={choice.label} description={choice.help} />
+          ))}
+        </Stack>
+      </Checkbox.Group>
+    </Card>
+  );
+}
+
 function SolversCard({
   catalog,
   draft,
@@ -531,11 +561,12 @@ function SolversCard({
       <Stack gap="sm">
         {draft.solvers.map((entry, index) => {
           const spec = catalog.solvers.find((solver) => solver.key === entry.solver)!;
+          const fields = splitFields(spec.fields).own; // the ticks above set the other ones
           const setEntry = (patch: Partial<typeof entry>) =>
             onChange({ solvers: draft.solvers.map((item) => (item.id === entry.id ? { ...item, ...patch } : item)) });
           return (
             <Card key={entry.id} withBorder radius="md" padding="sm">
-              <Group justify="space-between" mb={spec.fields.length ? "xs" : 0} wrap="nowrap">
+              <Group justify="space-between" mb={fields.length ? "xs" : 0} wrap="nowrap">
                 <Group gap="xs" wrap="nowrap">
                   <Badge variant="light">{spec.title}</Badge>
                   <TextInput
@@ -549,9 +580,9 @@ function SolversCard({
                 </Group>
                 <Group gap={4} wrap="nowrap">
                   <ResetToDefaults
-                    fields={spec.fields}
-                    values={{ ...defaultValues(spec.fields), ...entry.options }}
-                    onReset={() => setEntry({ options: defaultValues(spec.fields) })}
+                    fields={fields}
+                    values={{ ...defaultValues(fields), ...entry.options }}
+                    onReset={() => setEntry({ options: defaultValues(fields) })}
                     size="compact-xs"
                   />
                   <ActionIcon
@@ -565,10 +596,10 @@ function SolversCard({
                   </ActionIcon>
                 </Group>
               </Group>
-              {spec.fields.length ? (
+              {fields.length ? (
                 <ParamForm
-                  fields={benchmarkFields(spec.fields)}
-                  values={{ ...defaultValues(spec.fields), ...entry.options }}
+                  fields={benchmarkFields(fields)}
+                  values={{ ...defaultValues(fields), ...entry.options }}
                   resettable
                   errors={errorsUnder(errors, `solvers.${index}.options`)}
                   onChange={(name, value) => setEntry({ options: { ...entry.options, [name]: value } })}

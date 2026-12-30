@@ -531,14 +531,24 @@ these differences:
    The cases are all combinations of the values. **Add another parameter
    grid** adds a second, independent grid (for example small n with many
    seeds and large n with few); the plan is the union of the grids.
-3. **Solvers**: add one or more. Every case runs with every solver on the same
+3. **Simplify the formula**: tick one or more values, from *Off* to *Basic +
+   Probing + Elimination*. Each has an explanation, and
+   [Simplify the formula](#simplify-the-formula) describes the steps. Every solver
+   runs once for each ticked value, so the Plan panel counts more runs, and lists
+   labels such as "CDCL, basic + probing". Only *Off* is ticked at first, and one
+   value always stays ticked. The solvers below do not show these switches again.
+   A benchmark from before this section can have other switches for each solver.
+   Opened here, it ticks every value that one of its solvers had, so check the
+   number of runs. Two entries that differed in the switches only become one.
+   See [Benchmarking](benchmarking.md#comparing-with-and-without-simplifying).
+4. **Solvers**: add one or more. Every case runs with every solver on the same
    CNF. Add the same solver twice with different options (for example CDCL
    with VSIDS and with DLIS) and give each a label to compare settings. A
    label or a benchmark name with half of a two-part Unicode character is
    refused, and its field turns red. The
    same reset buttons as on the Solve page put options back to their
    defaults.
-4. **Run settings**:
+5. **Run settings**:
    - **Repeats**: runs of each instance per solver. A repeat runs the same instance with a new
      solver seed (CDCL, WalkSAT, ProbSAT). DPLL, and CDCL with its default
      options, search the same way each time. For more instances, use a wider
@@ -567,14 +577,14 @@ these differences:
      number of CPU cores). 1 gives the cleanest timings; more finishes sooner
      but makes individual times noisier. See
      [Benchmarking](benchmarking.md#parallel-runs).
-5. **Limit rules** cap the time of a solver, or skip it, once formulas reach a
+6. **Limit rules** cap the time of a solver, or skip it, once formulas reach a
    size:
    *cap DPLL at 10 s when variables >= 200* is there by default, because DPLL
    gets very slow on large formulas. Change the solver (or *Any solver*), the
    action, the variable threshold and the seconds, or remove the rule.
 
 The **Plan** panel on the right updates as you type: the number of solver
-runs, cases x solvers, the largest formula, the limits that apply and the
+runs, cases x solvers (x simplify values, when several are ticked), the largest formula, the limits that apply and the
 first cases. Fields with errors turn red. Press **Start benchmark**. Big plans
 are fine: results stream in, and you can leave the page.
 
@@ -647,8 +657,9 @@ change it until the benchmark ends.
     position for each case label, so the repeats of an instance share one position;
   - **Split into panels by**: a second parameter, one small chart per value;
   - **Measure**: time, or any statistic the catalog marks for charts
-    (decisions, conflicts, propagations, learned clauses, flips, stored literals
-    and peak memory today; peak memory is in MiB and has values only for a
+    (decisions, conflicts, propagations, learned clauses, flips, stored literals,
+    simplifying time and peak memory today; simplifying time has values only for
+    runs that simplified the formula; peak memory is in MiB and has values only for a
     benchmark run with **Measure memory**, so in the others its points are
     empty and its table view says "not measured");
   - **Summary**: median, mean, minimum or maximum over the runs that share an
@@ -660,8 +671,9 @@ change it until the benchmark ends.
   chart has a **Table view** with the same numbers and a download button for
   the image.
 - **Runs** tab: every run, sortable by any column (one column per charted
-  statistic, including **Peak memory** and **Stored literals**; a run without
-  the number shows "not measured", never 0), with search, status and solver
+  statistic, including **Peak memory**, **Stored literals** and **Simplifying
+  time**; a run without a memory number shows "not measured", and one that did not
+  simplify shows "-", never 0), with search, status and solver
   filters. The **#** column numbers the cases. With more than one repeat, it
   shows the instance and the repeat: 1.2 is instance 1, repeat 2, which runs
   the same formula as 1.1. A line above the table and a hover over the number
@@ -686,7 +698,14 @@ change it until the benchmark ends.
   of a benchmark from before the features has none), statistics, the solver's settings for that run
   (**Random seed** is the seed the run used), checks, and buttons to
   **Open in Solve** (rebuilds that exact instance on the Solve page) or
-  **Download CNF**. Below the buttons, the **Answer** box draws the run's
+  **Download CNF**. For a run that simplified the formula, the details also show
+  the number of variables and clauses after simplifying, or that nothing was left
+  to solve. The CNF features are then those of the original formula, and a line
+  above the table says so. There are two downloads: **Download original CNF** and
+  **Download simplified CNF**. The server makes the simplified formula again, so the
+  second button shows that it is loading for a moment. When the formula has another size than the
+  one that ran, because another version of WizSAT made it, a yellow box says so
+  and only the original can be downloaded. Below the buttons, the **Answer** box draws the run's
   solution on its problem, in the same view as the Solve page (a colored
   graph, a Sudoku grid, queens on a board, chosen vertices or a path). A
   SAT run whose answer is not stored shows the **Input** instead, with a
@@ -700,6 +719,7 @@ change it until the benchmark ends.
   below the buttons. The same happens to each row that the server cannot
   rebuild, for example when its formula file is missing.
 - **Setup** tab: what the benchmark ran with. It lists the problem, repeats,
+  the values of **Simplify the formula** when the benchmark has them,
   time limit, parallel workers, whether memory was measured, seed, the limit rules, the **Machine** it ran
   on (Python, operating system, processor, cores, memory, WizSAT version and
   commit; the same facts fill the machine columns of the CSV), and a settings

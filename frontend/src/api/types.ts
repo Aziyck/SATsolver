@@ -30,6 +30,9 @@ export interface Field {
   short: string;
 }
 
+/** The values that a benchmark offers for `simplify`, and the switches among a solver's options that each stands for. */
+export type SimplifyValues = Field & { switches: Record<string, Record<string, boolean>> };
+
 export type ResultView = "sudoku" | "queens" | "graph" | "assignment";
 
 export interface ProblemSpec {
@@ -76,6 +79,8 @@ export interface BenchmarkRequest {
   repeats: number;
   timeout: number | null;
   rules: Rule[];
+  /** Every solver entry runs once per value; off when missing. The entries then have no switches of their own. */
+  simplify?: string[];
   log_level?: string;
   seed?: number | string | null;
   title?: string;
@@ -169,6 +174,7 @@ export interface Catalog {
   version: string;
   problems: ProblemSpec[];
   solvers: SolverSpec[];
+  benchmark_simplify: SimplifyValues;
   stats: StatSpec[];
   cnf_features: CnfFeatureSpec[];
   presets: Preset[];
@@ -418,6 +424,8 @@ export interface BenchmarkRow {
   cnf_sha256?: string | null;
   /** The random seed the run used, as text when it is too large for a JavaScript number (lib/json.ts); null for a solver without that option, for a skipped run and for a case whose encoding failed, absent on rows made before it was recorded. */
   solver_seed?: number | string | null;
+  /** The options of the run's solver entry, with its switches; only when the request has `simplify`. */
+  solver_options?: Record<string, unknown>;
   /** Set on the client when rows of several benchmarks are shown together (lib/benchmark.ts, mergeBenchmarks). */
   benchmark_label?: string;
   job_id?: number;
@@ -442,6 +450,13 @@ export interface PreviewResponse {
   too_large: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the shape depends on the problem; that problem's view reads it
   preview: any;
+}
+
+/** The simplified formula of a run, made again. `matches` is false when it has another size than the row says. */
+export interface RowSimplified {
+  variables: number;
+  clauses: number;
+  matches: boolean;
 }
 
 export interface RowCase {

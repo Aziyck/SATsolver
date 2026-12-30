@@ -25,6 +25,8 @@ grid, and which solvers to run on every generated instance:
   instances come from a wider seed range.
 - The same solver may appear several times with different options (to
   compare heuristics); each entry gets its own label.
+- "simplify": ["off", "basic", "all"] runs every solver entry once per value,
+  each with other switches of "Simplify the formula" (SIMPLIFY_VALUES_FIELD).
 - rules cap the timeout of, or skip, a solver once the formula has at least
   min_variables variables (see ProblemInstance.size_variables).
 """
@@ -52,7 +54,7 @@ from sat_core.models import (
     STATUS_SKIPPED,
     BenchmarkRow,
 )
-from sat_core.params import ParamError, non_default_params, refuse_broken_character
+from sat_core.params import ParamError, non_default_params, refuse_broken_character, sweep_candidates
 from sat_core.runtime import (
     EVENT_CNF_FEATURES,
     EVENT_LOG,
@@ -65,7 +67,18 @@ from sat_core.runtime import (
     skip_requested,
 )
 from sat_core.seeds import fresh_seed, solver_run_seed
-from sat_core.solver_registry import LOG_LEVELS, SOLVER_PYTHON_ENV, get_solver, options_summary, parse_interpreter, run_solver
+from sat_core.solver_registry import (
+    LOG_LEVELS,
+    SIMPLIFY_FIELD,
+    SIMPLIFY_FIELDS,
+    SIMPLIFY_VALUES_FIELD,
+    SOLVER_PYTHON_ENV,
+    get_solver,
+    options_summary,
+    parse_interpreter,
+    run_solver,
+    simplify_switches,
+)
 
 
 MAX_BENCHMARK_RUNS = 200_000
@@ -85,6 +98,8 @@ class SolverRun:
     solver: str
     options: dict[str, Any]
     label: str
+    # Its switches come from the request's `simplify`, so its rows store the options.
+    from_simplify: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"solver": self.solver, "options": self.options, "label": self.label}
@@ -175,7 +190,52 @@ def estimate_case(case: BenchmarkCase) -> dict[str, int] | None:
 # Request parsing
 # ---------------------------------------------------------------------------
 
-def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
+def _parse_simplify(raw: Any) -> list[str] | None:
+    """The values of the request's `simplify`, each once; None when it has none."""
+
+    if raw is None:
+        return None
+    try:
+        values = list(dict.fromkeys(sweep_candidates(SIMPLIFY_VALUES_FIELD, raw, True)))
+    except ValueError as exc:
+        raise ParamError({"simplify": str(exc)}) from None
+    if not values:  # a text of commas only
+        raise ParamError({"simplify": "needs at least one value"})
+    return values
+
+
+def _with_simplify(entries: list[SolverRun], values: list[str]) -> list[SolverRun]:
+    """One run per solver entry and value of `simplify`; the label names the value when there are several."""
+
+    titles = {choice.value: choice.label.lower() for choice in SIMPLIFY_VALUES_FIELD.choices}
+    runs = [
+        SolverRun(
+            entry.solver,
+            {**entry.options, **simplify_switches(value)},
+            entry.label if len(values) == 1 else f"{entry.label}, {titles[value]}",
+            from_simplify=True,
+        )
+        for entry in entries
+        for value in values
+    ]
+    _make_labels_distinct(runs)
+    return runs
+
+
+def _make_labels_distinct(runs: list[SolverRun]) -> None:
+    seen: set[str] = set()
+    for run in runs:
+        base, suffix = run.label, 2
+        while run.label in seen:
+            run.label = f"{base} #{suffix}"
+            suffix += 1
+        seen.add(run.label)
+
+
+def _parse_solvers(raw_solvers: Any, has_simplify: bool) -> list[SolverRun]:
+    """The solver entries of a request. With `simplify` in the request, their options lack the switches it sets."""
+
+    switches = {field.name for field in SIMPLIFY_FIELDS}
     if not isinstance(raw_solvers, list) or not raw_solvers:
         raise ParamError({"solvers": "select at least one solver"})
     runs = []
@@ -188,8 +248,15 @@ def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
             spec = get_solver(raw["solver"])
         except ValueError as exc:
             raise ParamError({f"solvers.{index}.solver": str(exc)}) from None
+        options = raw.get("options")
+        if options is None or isinstance(options, dict):
+            if not has_simplify:
+                # Off whatever the solver's default is, so that an older benchmark keeps its results.
+                options = {SIMPLIFY_FIELD.name: False, **(options or {})}
+            elif given := switches.intersection(options or {}):
+                raise ParamError({f"solvers.{index}.options.{name}": "is set by simplify, for every solver" for name in given})
         try:
-            options = spec.parse_options(raw.get("options"))
+            options = spec.parse_options(options)
         except ParamError as exc:
             raise exc.under(f"solvers.{index}.options") from None
         label = str(raw.get("label") or "").strip()
@@ -201,18 +268,15 @@ def _parse_solvers(raw_solvers: Any) -> list[SolverRun]:
     counts: dict[str, int] = {}
     for run in runs:
         counts[run.solver] = counts.get(run.solver, 0) + 1
-    seen: set[str] = set()
     for run in runs:
         spec = get_solver(run.solver)
         if not run.label:
             run.label = spec.title
             if counts[run.solver] > 1:
                 run.label = f"{spec.title} ({options_summary(spec, run.options)})"
-        base, suffix = run.label, 2
-        while run.label in seen:
-            run.label = f"{base} #{suffix}"
-            suffix += 1
-        seen.add(run.label)
+        if has_simplify:
+            run.options = {name: value for name, value in run.options.items() if name not in switches}
+    _make_labels_distinct(runs)
     return runs
 
 
@@ -453,7 +517,7 @@ DEFAULT_TITLE_PATTERN = re.compile(r".+: \d+ cases x \d+ solvers")
 
 BENCHMARK_REQUEST_KEYS = frozenset({
     "problems", "problem", "segments", "params", "solvers", "repeats", "timeout", "rules",
-    "log_level", "seed", "title", "workers", "interpreter", "measure_memory", "imported_from",
+    "simplify", "log_level", "seed", "title", "workers", "interpreter", "measure_memory", "imported_from",
 })
 # The keys _parse_solvers reads from one solver entry, and _parse_rules from one limit rule.
 SOLVER_ENTRY_KEYS = frozenset({"solver", "options", "label"})
@@ -492,7 +556,9 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     title = str(raw.get("title") or "")
     refuse_broken_character("title", title)
     workers = _parse_workers(raw.get("workers", 1))
-    solvers = _parse_solvers(raw.get("solvers"))
+    simplify = _parse_simplify(raw.get("simplify"))
+    entries = _parse_solvers(raw.get("solvers"), simplify is not None)
+    solvers = entries if simplify is None else _with_simplify(entries, simplify)
     rules = _parse_rules(raw.get("rules"))
     timeout = parse_timeout(raw.get("timeout", DEFAULT_TIMEOUT))
     interpreter = parse_interpreter(raw)
@@ -504,7 +570,7 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
     normalized = {
         "problems": [spec.key for spec in expansion.specs],
         "segments": expansion.segments,
-        "solvers": [solver.to_dict() for solver in solvers],
+        "solvers": [entry.to_dict() for entry in entries],
         "repeats": expansion.repeats,
         "timeout": timeout,
         "rules": [rule.to_dict() for rule in rules],
@@ -515,8 +581,10 @@ def parse_request(raw: dict[str, Any]) -> BenchmarkPlan:
         "interpreter": interpreter,
         "measure_memory": measure_memory,
     }
+    # Only a request that has one of these carries it, so every other saved request stays as it was.
+    if simplify is not None:
+        normalized["simplify"] = simplify
     if imported_from is not None:
-        # Only an imported benchmark carries the key, so every other saved request stays as it was.
         normalized["imported_from"] = imported_from
     return BenchmarkPlan(
         problems=[spec.key for spec in expansion.specs],
@@ -613,6 +681,7 @@ def _row(case, instance, spec, solver, index, **values) -> BenchmarkRow:
         clauses=instance.clause_count if instance else 0,
         size_variables=instance.size_variables if instance else 0,
         expected=spec.expected_status(instance) if instance else None,
+        solver_options=solver.options if solver.from_simplify else None,
     )
     defaults.update(values)
     return BenchmarkRow(**defaults)
@@ -665,7 +734,7 @@ def run_benchmark(
     emit(
         event_callback,
         EVENT_PLAN,
-        f"Benchmark: {len(plan.cases)} cases x {len(plan.solvers)} solvers = {total} runs{workers_text}",
+        f"Benchmark: {len(plan.cases)} cases x {len(plan.solvers)} solver entries = {total} runs{workers_text}",
         payload={"cases": len(plan.cases), "runs": total, "solvers": [solver.label for solver in plan.solvers]},
         current=0,
         total=total,

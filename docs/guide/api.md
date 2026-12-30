@@ -66,6 +66,7 @@ Everything the UI needs to draw its forms:
   "version": "2.0.0",
   "problems": [ProblemSpec, ...],
   "solvers": [SolverSpec, ...],
+  "benchmark_simplify": {...},
   "stats": [StatSpec, ...],
   "cnf_features": [CnfFeatureSpec, ...],
   "presets": [Preset, ...],
@@ -93,7 +94,11 @@ A `ProblemSpec` has `key`, `title`, `summary`, `description`, `category`,
 `summary`, `description` and `fields`. The first three fields of every
 solver are `simplify` (Simplify first, `false` by default), `simplify_probing`
 (Probing) and `simplify_elimination` (Elimination). The last two are `true` by
-default, and are used only when `simplify` is `true`. A `StatSpec` declares one
+default, and are used only when `simplify` is `true`. `benchmark_simplify` is the
+field `simplify` of a [benchmark request](#post-apijobs---201): a field as below,
+whose `choices` are the values with an explanation each, and `switches`, which gives
+the three solver options of each value: `{"basic": {"simplify": true,
+"simplify_probing": false, "simplify_elimination": false}, ...}`. A `StatSpec` declares one
 statistic of a run: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the
@@ -226,7 +231,7 @@ does not stop the others.
 A file that this server cannot read as a manifest gets 422 with one message
 in `detail`, and no list: a body that is not JSON, a missing or invalid
 `format_version`, a `format_version` above the server's export format ("This
-file was made by a newer WizSAT (format 3). Update WizSAT to load it."), or
+file was made by a newer WizSAT (format 4). Update WizSAT to load it."), or
 no `benchmarks` list.
 
 ### `POST /api/benchmarks/group` -> 201
@@ -453,6 +458,7 @@ A **BenchmarkRequest**:
   "problems": ["random_3sat"],
   "segments": [{"variables": "50, 100", "ratio": "3..6:0.5", "mode": ["random"], "seed": "1..10"}],
   "solvers": [{"solver": "cdcl", "options": {}, "label": "CDCL"}, {"solver": "dpll"}],
+  "simplify": ["off", "basic"],
   "repeats": 1,
   "timeout": 30,
   "rules": [{"solver": "dpll", "action": "cap", "min_variables": 200, "seconds": 10}],
@@ -471,6 +477,17 @@ ranges (see [Benchmarking](benchmarking.md#writing-parameter-values)).
 `seconds`) or `skip`. `workers` (default 1, at most `limits.max_workers`,
 the number of CPU cores) is how many cases are solved at the same time; see
 [Benchmarking](benchmarking.md#parallel-runs).
+
+`simplify` is optional: a list of `off`, `basic`, `probing`, `elimination` and
+`all` ([what they mean](benchmarking.md#comparing-with-and-without-simplifying)).
+Every entry of `solvers` runs once per value, so the example makes four runs per
+case, and the limit on runs counts them. The values set the three switches, so an
+entry that names `simplify`, `simplify_probing` or `simplify_elimination` itself is
+then a 422 on that option. The stored request keeps `simplify`,
+each value once, and one entry per line of `solvers`. Without the field, or with
+`null`, a run simplifies only when its entry says `"simplify": true`. An empty list
+or an unknown value is a 422 with `{"errors": {"simplify": "..."}}`. The plan reply
+lists one label per solver and value.
 
 `measure_memory` (default `false`; a JSON boolean, anything else is a 422 with
 `{"errors": {"measure_memory": "..."}}`) runs every solver run in its own
@@ -641,7 +658,12 @@ Benchmark rows: `{"job_id", "label", "rows": [BenchmarkRow, ...]}`. A row has
 `index`, `case_index`, `problem`, `case_label`, `params`, `repeat`, `solver`,
 `solver_label`, `status`, `elapsed`, `variables`, `clauses`,
 `size_variables`, `expected`, `verified`, `check_errors`, `stats`, `timeout`,
-`rule`, `error`, `decoded`, `cnf_sha256` and `solver_seed`. `cnf_sha256` is the CNF hash of
+`rule`, `error`, `decoded`, `cnf_sha256` and `solver_seed`. In a benchmark whose
+request has `simplify`, it also has `solver_options`: the options of its solver
+entry, with the switches of its value. The row index is then
+`case_index * (solvers * values) + position`, where the values of the first solver
+come first. `variables`, `clauses` and `size_variables` are those of the original
+formula. `cnf_sha256` is the CNF hash of
 the case's formula, the same on every row of a case, skipped rows included;
 its features are read with
 [`GET /api/cnf-features/{sha256}`](#get-apicnf-featuressha256). It is `null`
@@ -696,9 +718,13 @@ Cancel, skip and rerun return a job summary.
 | `GET /api/jobs/{id}/export.csv` | the benchmark as CSV |
 | `GET /api/export.csv?jobs=3,4,5` | several benchmarks in one CSV (the `benchmark` column tells them apart) |
 | `GET /api/jobs/{id}/rows/{index}/case` | rebuilds one benchmark case: `{"row", "problem", "params", "instance"}`; the saved solvers and rules are not re-checked, and no CNF features are computed (`instance.cnf_sha256`, `instance.cnf_features` and `instance.simplified` are `null`) |
-| `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case |
+| `GET /api/jobs/{id}/rows/{index}/simplified` | makes the simplified formula of a run again: `{"variables", "clauses", "matches"}`. `matches` is `false` when the size is not the one in the row's `stats`, because another version of the steps made it. It can take seconds for a large formula, and stops when the client closes the request |
+| `GET /api/jobs/{id}/rows/{index}/cnf` | the DIMACS file of one benchmark case. `version=simplified` gives the simplified formula of the run, made again, and is a 409 when it has another size than the row says; the default is `version=original` |
 
-The two row endpoints rebuild the case from the saved request, reading and
+`simplified` and `version=simplified` are a 404 for a run without a simplified
+formula: it did not simplify, or it ended before it had.
+
+The row endpoints rebuild the case from the saved request, reading and
 parsing only that row's formula; when that file is missing they return 409.
 They also return 409 for a row made under the old repeat rule: its `repeat` is
 above 1 and it has no `solver_seed` key

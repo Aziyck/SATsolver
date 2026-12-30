@@ -171,6 +171,140 @@ class PlanTests(unittest.TestCase):
                 self.assertIn(key, context.exception.errors)
 
 
+class SimplifyTests(unittest.TestCase):
+    """The request field `simplify`: every solver entry runs once per value (plan preprocessor, "Simplifying in a benchmark")."""
+
+    SWITCHES = {
+        "off": (False, False, False),
+        "basic": (True, False, False),
+        "probing": (True, True, False),
+        "elimination": (True, False, True),
+        "all": (True, True, True),
+    }
+
+    def switches(self, options):
+        return tuple(options[name] for name in ("simplify", "simplify_probing", "simplify_elimination"))
+
+    def test_one_entry_per_solver_and_value_with_its_switches_and_a_label_of_its_own(self):
+        plan = parse_request(request(simplify=["off", "basic", "all"], solvers=["cdcl", "dpll"]))
+        values = [("cdcl", "off"), ("cdcl", "basic"), ("cdcl", "all"), ("dpll", "off"), ("dpll", "basic"), ("dpll", "all")]
+        self.assertEqual([(run.solver, self.switches(run.options)) for run in plan.solvers], [(key, self.SWITCHES[value]) for key, value in values])
+        self.assertEqual(
+            [run.label for run in plan.solvers],
+            ["CDCL, off", "CDCL, basic", "CDCL, basic + probing + elimination", "DPLL, off", "DPLL, basic", "DPLL, basic + probing + elimination"],
+        )
+        self.assertEqual((plan.total_runs, plan.summary()["runs"]), (12, 12))
+
+    def test_every_value_sets_its_switches_and_one_value_adds_nothing_to_the_label(self):
+        for value, switches in self.SWITCHES.items():
+            with self.subTest(value=value):
+                [run] = parse_request(request(simplify=[value])).solvers
+                self.assertEqual((run.label, self.switches(run.options)), ("CDCL", switches))
+
+    def test_the_labels_stay_distinct(self):
+        solvers = [{"solver": "cdcl", "label": "A"}, {"solver": "dpll", "label": "A, off"}, {"solver": "cdcl", "label": "A, off, off"}]
+        labels = [run.label for run in parse_request(request(simplify=["off", "basic"], solvers=solvers)).solvers]
+        self.assertEqual(len(set(labels)), 6, labels)
+        moms = {"solver": "cdcl", "options": {"branching": "moms"}}
+        labels = [run.label for run in parse_request(request(simplify=["off", "basic"], solvers=["cdcl", moms])).solvers]
+        self.assertEqual(labels, ["CDCL (defaults), off", "CDCL (defaults), basic", "CDCL (branching=MOMS), off", "CDCL (branching=MOMS), basic"])
+
+    def test_the_saved_request_keeps_the_field_and_gives_the_same_plan_again(self):
+        # The workers, Rerun and "Edit as new" read the saved request.
+        plan = parse_request(request(simplify=["all", "off", "all"], solvers=["cdcl", "dpll"], seed=1))
+        self.assertEqual(plan.normalized["simplify"], ["all", "off"])
+        self.assertEqual([entry["label"] for entry in plan.normalized["solvers"]], ["CDCL", "DPLL"])
+        # The ticks are the one place for the switches.
+        self.assertFalse([name for entry in plan.normalized["solvers"] for name in entry["options"] if name.startswith("simplify")])
+        again = parse_request(plan.normalized)
+        self.assertEqual((again.solvers, again.normalized), (plan.solvers, plan.normalized))
+
+    def test_a_request_without_the_field_does_not_simplify_and_its_rows_have_no_new_key(self):
+        # A solver whose own default is on (PRE-8): an older benchmark keeps its results.
+        on = dataclasses.replace(get_solver("cdcl").fields[0], default=True)
+        spec = dataclasses.replace(get_solver("cdcl"), fields=(on, *get_solver("cdcl").fields[1:]))
+        with mock.patch.dict(solver_registry._SOLVERS, {"cdcl": spec}):
+            for solvers in (["cdcl"], [{"solver": "cdcl"}], [{"solver": "cdcl", "options": {"branching": "moms"}}]):
+                plan = parse_request(request(solvers=solvers))
+                self.assertIs(plan.solvers[0].options["simplify"], False)
+        for raw in (request(), request(simplify=None)):
+            plan = parse_request(raw)
+            self.assertNotIn("simplify", plan.normalized)
+            for row in run_benchmark(plan):
+                self.assertNotIn("solver_options", row.to_dict())
+                self.assertFalse([name for name in row.stats if name.startswith("simplif")])
+        # A switch in an entry still counts there.
+        [run] = parse_request(request(solvers=[{"solver": "cdcl", "options": {"simplify": True}}])).solvers
+        self.assertEqual(self.switches(run.options), (True, True, True))
+
+    def test_wrong_values_are_refused(self):
+        for value in ([], ",", ["best"], ["off", "turbo"], [["off"]], {"off": True}, "", 3):
+            with self.subTest(value=value), self.assertRaises(ParamError) as caught:
+                parse_request(request(simplify=value))
+            self.assertEqual(list(caught.exception.errors), ["simplify"])
+
+    def test_a_switch_in_an_entry_is_refused_beside_the_field(self):
+        entry = {"solver": "cdcl", "options": {"simplify_probing": True}}
+        with self.assertRaises(ParamError) as caught:
+            parse_request(request(simplify=["basic"], solvers=["dpll", entry]))
+        self.assertEqual(list(caught.exception.errors), ["solvers.1.options.simplify_probing"])
+
+    def test_the_limit_on_runs_counts_the_values(self):
+        cases = {"segments": [{"size": "4..8"}], "repeats": 10}  # 50 cases
+        with mock.patch("sat_core.benchmark.MAX_BENCHMARK_RUNS", 149):
+            parse_request(request(**cases, simplify=["off", "basic"]))
+            with self.assertRaises(ParamError):
+                parse_request(request(**cases, simplify=["off", "basic", "all"]))
+
+    def test_the_rows_keep_their_switches_the_original_size_and_the_statistics(self):
+        raw = request(problems=["sudoku"], segments=[{}], simplify=["off", "basic", "all"], solvers=["cdcl", "walksat"], seed=1)
+        rows = run_benchmark(parse_request(raw))
+        self.assertEqual([row.index for row in rows], list(range(6)))
+        self.assertEqual(len({(row.cnf_sha256, row.variables, row.clauses, row.size_variables) for row in rows}), 1)
+        names = ("simplified_variables", "simplified_clauses", "simplify_seconds")
+        for row, value in zip(rows, ["off", "basic", "all"] * 2, strict=True):
+            with self.subTest(label=row.solver_label):
+                self.assertEqual(self.switches(row.to_dict()["solver_options"]), self.SWITCHES[value])
+                self.assertEqual([name in row.stats for name in names], [value != "off"] * 3)
+                if value != "off":
+                    self.assertLess(row.stats["simplified_clauses"], row.clauses)
+        # The two entries of one solver differ in the switches only, so they share the seed of the case.
+        self.assertEqual(len({row.solver_seed for row in rows if row.solver == "walksat"}), 1)
+
+        table = list(csv.DictReader(io.StringIO(rows_to_csv(rows))))
+        for name in names:
+            self.assertEqual([line[name] != "" for line in table], [False, True, True] * 2)
+        self.assertEqual({spec.key for spec in solver_registry.STAT_SPECS if spec.key in names and spec.chart}, {"simplify_seconds"})
+
+    def test_a_skipped_run_and_a_failed_encoding_keep_the_switches_too(self):
+        skip = [{"solver": "*", "action": "skip"}]
+        failing = request(problems=["dimacs"], segments=[{"cnf": "p cnf 1 1\n1 0\n"}], simplify=["basic"])
+        with mock.patch.object(type(get_problem("dimacs")), "build", side_effect=ValueError("broken")):
+            [failed] = run_benchmark(parse_request(failing))
+        for row in (*run_benchmark(parse_request(request(simplify=["basic"], rules=skip))), failed):
+            self.assertIn(row.status, ("SKIPPED", "ERROR"))
+            self.assertEqual(self.switches(row.solver_options), self.SWITCHES["basic"])
+
+    def test_a_limit_rule_compares_the_original_size(self):
+        # Basic decides this Sudoku, so nothing of its 729 variables is left.
+        size = 729
+        for minimum, status in ((size, "SKIPPED"), (size + 1, "SAT")):
+            rules = [{"solver": "*", "action": "skip", "min_variables": minimum}]
+            [row] = run_benchmark(parse_request(request(problems=["sudoku"], segments=[{}], simplify=["all"], rules=rules)))
+            self.assertEqual((row.size_variables, row.status), (size, status))
+
+    def test_the_workers_give_the_rows_of_a_sequential_run(self):
+        plan = parse_request(request(simplify=["off", "all"], solvers=["cdcl", "dpll"], workers=2))
+        parallel = run_benchmark(plan)
+        sequential = run_benchmark(dataclasses.replace(plan, workers=1))
+
+        def key(rows):
+            return sorted((row.index, row.solver_label, row.status, row.stats.get("simplified_clauses"), str(row.solver_options)) for row in rows)
+
+        self.assertEqual(len(parallel), 8)
+        self.assertEqual(key(parallel), key(sequential))
+
+
 class ParseCasesTests(unittest.TestCase):
     def test_cases_come_from_the_request_without_its_solvers(self):
         raw = request(segments=[{"size": "4, 5"}], repeats=2, solvers=[{"solver": "no_such_solver"}], rules="garbage")
@@ -1017,6 +1151,7 @@ class CsvTests(unittest.TestCase):
     def test_csv_of_a_fixed_benchmark_is_unchanged(self):
         # Recorded before the statistics became a catalog (ARCH-2); the columns and values must not move. META-4
         # added the machine columns after the last one; this run has no environment, so their cells are empty.
+        # PRE-6 added the three simplify columns after peak_stored_literals; no entry here simplifies, so they are empty.
         # RPT-3 added solver_seed after repeat; the benchmark seed is fixed, because the seed of CDCL comes from it.
         # #669 changed the rule that derives that seed, and so the two seeds of CDCL.
         # The elapsed column varies between runs, so it is blanked. The counts of the seeded local searches

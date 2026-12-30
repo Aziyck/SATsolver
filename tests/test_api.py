@@ -703,6 +703,7 @@ class JobTests(ApiTestCase):
         self.assertEqual(first["title"], "N-Queens: 1 cases x 2 solvers")
         labels = [[row["solver_label"] for row in self.client.get(f"/api/jobs/{job['id']}/rows").json()["rows"]] for job in (first, again)]
         self.assertEqual(labels, [plan["solvers"]] * 2)
+        self.assertEqual(self.submit("benchmark", {**request, "title": "Mine"})["title"], "Mine")
         reply = self.submit("benchmark", {**request, "simplify": ["fast"]}, status=422)
         self.assertEqual(list(reply["errors"]), ["simplify"])
 

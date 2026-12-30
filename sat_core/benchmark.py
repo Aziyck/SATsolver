@@ -205,10 +205,14 @@ def _parse_simplify(raw: Any) -> list[str] | None:
 
 
 def _with_simplify(entries: list[SolverRun], values: list[str]) -> list[SolverRun]:
-    """One run per solver entry and value of `simplify`; the label names the value when there are several."""
+    """
+    One run per solver entry and value of `simplify`; the label names the value when there are several.
+
+    The labels stay distinct: those of the entries are, and no title holds the ", " before it.
+    """
 
     titles = {choice.value: choice.label.lower() for choice in SIMPLIFY_VALUES_FIELD.choices}
-    runs = [
+    return [
         SolverRun(
             entry.solver,
             {**entry.options, **simplify_switches(value)},
@@ -218,18 +222,6 @@ def _with_simplify(entries: list[SolverRun], values: list[str]) -> list[SolverRu
         for entry in entries
         for value in values
     ]
-    _make_labels_distinct(runs)
-    return runs
-
-
-def _make_labels_distinct(runs: list[SolverRun]) -> None:
-    seen: set[str] = set()
-    for run in runs:
-        base, suffix = run.label, 2
-        while run.label in seen:
-            run.label = f"{base} #{suffix}"
-            suffix += 1
-        seen.add(run.label)
 
 
 def _parse_solvers(raw_solvers: Any, has_simplify: bool) -> list[SolverRun]:
@@ -268,15 +260,20 @@ def _parse_solvers(raw_solvers: Any, has_simplify: bool) -> list[SolverRun]:
     counts: dict[str, int] = {}
     for run in runs:
         counts[run.solver] = counts.get(run.solver, 0) + 1
+    seen: set[str] = set()
     for run in runs:
         spec = get_solver(run.solver)
         if not run.label:
             run.label = spec.title
             if counts[run.solver] > 1:
                 run.label = f"{spec.title} ({options_summary(spec, run.options)})"
+        base, suffix = run.label, 2
+        while run.label in seen:
+            run.label = f"{base} #{suffix}"
+            suffix += 1
+        seen.add(run.label)
         if has_simplify:
             run.options = {name: value for name, value in run.options.items() if name not in switches}
-    _make_labels_distinct(runs)
     return runs
 
 

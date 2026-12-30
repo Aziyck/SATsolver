@@ -202,6 +202,7 @@ class SimplifyTests(unittest.TestCase):
                 self.assertEqual((run.label, self.switches(run.options)), ("CDCL", switches))
 
     def test_the_labels_stay_distinct(self):
+        self.assertFalse([choice.label for choice in solver_registry.SIMPLIFY_VALUES_FIELD.choices if ", " in choice.label])
         solvers = [{"solver": "cdcl", "label": "A"}, {"solver": "dpll", "label": "A, off"}, {"solver": "cdcl", "label": "A, off, off"}]
         labels = [run.label for run in parse_request(request(simplify=["off", "basic"], solvers=solvers)).solvers]
         self.assertEqual(len(set(labels)), 6, labels)

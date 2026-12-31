@@ -49,11 +49,12 @@ This file adds only what is specific to Antigravity.
 ## Difficulty, models, and review
 
 - The owner selects the model and thinking effort in the Antigravity UI or CLI
-  (recommended: Gemini Neon or Carbon for `difficulty: hard`, Gemini Helium or
-  Neon for `easy` and `medium`). Because Antigravity does not inject the exact
-  model ID into the system prompt, skip self-checked model gates; if an item is
-  re-rated to `difficulty: hard`, inform the owner before building so they can
-  switch model or effort if needed.
+  (recommended: Gemini Neon for `difficulty: hard`, reserving Carbon for stuck
+  items or failed attempts; Gemini Helium or Neon for `easy` and `medium`).
+  Because Antigravity does not inject the exact model ID into the system
+  prompt, skip self-checked model gates; if an item is re-rated to
+  `difficulty: hard`, inform the owner before building so they can switch model
+  or effort if needed.
 - For `medium` and `hard` items, dispatch the custom `reviewer` subagent
   (`.agents/agents/reviewer.md`, `invoke_subagent` with `TypeName: "reviewer"`,
   `Model: "inherit"` so it keeps its frontmatter `pro` tier) in a fresh context
@@ -67,9 +68,10 @@ This file adds only what is specific to Antigravity.
 ## Subagents and long-running work
 
 - Implement in the main session, one item at a time.
-- Use `research` for broad read-only lookups, `reviewer` for medium/hard
-  reviews, and `browser` for live UI checks when needed (one at a time unless
-  the owner asks for more).
+- Use `research` for broad read-only lookups (such as inspecting external
+  libraries or many files before editing), `reviewer` for medium/hard reviews,
+  and `browser` for live UI checks when needed (one at a time unless the owner
+  asks for more).
 - For long commands (benchmarks, `scripts/solver_timings.py`, `mutation_sample.py`,
   e2e tests), run them in the background (`run_command` with a short
   `WaitMsBeforeAsync`) and wait for the system notification instead of polling.

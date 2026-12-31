@@ -374,3 +374,22 @@ test("the simplify ticks multiply the runs, and a row shows both sizes and offer
   await expect(page.getByRole("checkbox", { name: "Basic + Probing", exact: true })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Basic", exact: true })).not.toBeChecked();
 });
+
+test("each simplify preset loads in the builder with all five values ticked and its solvers", async ({ page }) => {
+  const ticks = ["Off", "Basic", "Basic + Probing", "Basic + Elimination", "Basic + Probing + Elimination"];
+  const presets = [
+    { key: "simplify_sudoku_complete", plan: "10 cases x 2 solvers x 5 simplify values", solvers: ["CDCL, off", "DPLL, off"] },
+    { key: "simplify_sudoku_local", plan: "50 cases x 2 solvers x 5 simplify values", solvers: ["WalkSAT, off", "ProbSAT, off"] },
+  ];
+  for (const preset of presets) {
+    await page.goto(`/benchmarks/new?preset=${preset.key}`);
+    const group = page.getByRole("group", { name: "Simplify the formula" });
+    for (const label of ticks) {
+      await expect(group.getByRole("checkbox", { name: label, exact: true })).toBeChecked();
+    }
+    await expect(page.getByText(preset.plan, { exact: true })).toBeVisible();
+    for (const solver of preset.solvers) {
+      await expect(page.getByText(solver, { exact: true })).toBeVisible();
+    }
+  }
+});

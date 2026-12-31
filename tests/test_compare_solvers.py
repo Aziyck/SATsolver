@@ -719,30 +719,52 @@ class MarkTests(unittest.TestCase):
             self.assertFalse(set(copies[family, 0]) & set(copies[family, 1]), family)
         self.assertEqual(len(cpython), 2 * sum(len(found) for found in copies.values()))
 
-    def report(self, option, family="Random 3-SAT, 200 variables", on=None, other="Random 3-SAT, 150 variables", off=None):
+    def make_rows(self, option, family="Random 3-SAT, 200 variables", on=None, other="Random 3-SAT, 150 variables", off=None):
         """
-        The report on made-up rows of two families. `on(family, check, formula number, interpreter)` gives
-        (conflicts, seconds) of the run with the option on; off is 100 conflicts in 1 s, or `off(family, formula number)`. 240 s is a timeout.
+        Made-up rows of two families. `on(family, check, formula number, interpreter)` gives
+        (conflicts, seconds) or (conflicts, seconds, propagations) of the run with the option on;
+        off is 100 conflicts in 1 s, or `off(family, formula number)`. 240 s is a timeout.
         """
 
         sets = {name: tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), STATUS_SAT, "") for i in range(10)) for name in (family, other)}
 
+        def unpack(values):
+            return (*values, None) if len(values) == 2 else values
+
         def row(run):
             name, number = run.entry.name.rsplit("-", 1)
             check = next(check for check, seeds in enumerate(mark_seeds(name)) if run.shuffle_seed in seeds)
-            conflicts, seconds = off(name, int(number)) if off else (100, 1.0)
+            conflicts, seconds, props = unpack(off(name, int(number)) if off else (100, 1.0))
             if run.options[option]:
-                conflicts, seconds = on(name, check, int(number), run.interpreter) if on else (100, 1.0)
-            status, stats = (STATUS_TIMEOUT, {}) if seconds == 240 else (STATUS_SAT, {"conflicts": conflicts})
+                conflicts, seconds, props = unpack(on(name, check, int(number), run.interpreter) if on else (100, 1.0))
+            stats = {"conflicts": conflicts} if props is None else {"conflicts": conflicts, "propagations": props}
+            status, stats = (STATUS_TIMEOUT, {}) if seconds == 240 else (STATUS_SAT, stats)
             if seconds is None:  # the solver process died
                 status, stats, seconds = STATUS_ERROR, {}, 0.0
             return {"run": run.identity, "status": status, "elapsed": seconds, "wall": seconds, "stats": stats, "error": None, "wrong": None}
 
         with mock.patch.object(compare_solvers, "MAIN_SET", sets):
-            return mark_report(option, [row(run) for run in mark_runs(option)], 120)
+            return sets, [row(run) for run in mark_runs(option)]
+
+    def report(self, option, family="Random 3-SAT, 200 variables", on=None, other="Random 3-SAT, 150 variables", off=None):
+        sets, rows = self.make_rows(option, family=family, on=on, other=other, off=off)
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            return mark_report(option, rows, 120)
 
     def verdict(self, report):
         return next(line for line in report.splitlines() if line.startswith("Verdict"))
+
+    def row_cells(self, report, section, family, check):
+        """The cells of one (family, check) line under `section` ("CPython" or "PyPy")."""
+        in_section = False
+        for line in report.splitlines():
+            if line.startswith(section):
+                in_section = True
+            elif in_section and line.startswith(("CPython", "PyPy")):
+                break
+            elif in_section and line.startswith(f"| {family} | {check} |"):
+                return [cell.strip() for cell in line.split("|")[1:-1]]
+        raise AssertionError(f"no row for {section} / {family} / check {check}")
 
     def test_a_clear_gain_in_both_checks_passes(self):
         report = self.report("target_phases", on=lambda family, *_: (70, 0.7) if "200" in family else (100, 1.0))
@@ -864,6 +886,246 @@ class MarkTests(unittest.TestCase):
         self.assertIn("FAIL", self.verdict(report))
         self.assertIn("PyPy", report)
         self.assertIn("-29.7%", report)
+
+    def test_the_report_shows_pairs_total_seconds_timeouts_and_propagation_changes(self):
+        # Family 200: 1 formula times out off (6 runs x 240 s), 1 formula dies on (6 ERRORs, not timeouts);
+        # finished runs have the same propagations/conflict, 20% slower per propagation.
+        # Family 150: 50% more propagations/conflict, same time per propagation (so 50% slower overall).
+        def off(family, number):
+            if "200" in family and number == 0:
+                return 100, 240, 1000
+            return 100, 1.0, 1000
+
+        def on(family, check, number, interpreter):
+            if "200" in family:
+                if number == 1:
+                    return 100, None, 1000
+                return 100, 1.2, 1000
+            return 100, 1.5, 1500
+
+        report = self.report("rephase", on=on, off=off)
+        self.assertNotIn("not final", report.lower())
+        self.assertNotIn("missing", report.lower())
+        # Family 200 check 1: 60/60 pairs, 54/60 off finished, 54/60 on finished, 6 off timeouts, 0 on timeouts (errors are not timeouts).
+        # Seconds off: 6 * 240 + 54 * 1.0 = 1494.0; seconds on: 54 * 1.2 + 6 * 0.0 = 64.8.
+        cells_200 = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 1)
+        self.assertEqual(cells_200[2:9], ["60/60", "54/60", "54/60", "6", "0", "1494.0", "64.8"])
+        self.assertEqual(cells_200[12:14], ["+0.0%", "+20.0%"])
+        # Family 150 check 1: 60/60 pairs, 0 timeouts, 60.0 s off, 90.0 s on, +50.0% props/conflict, +0.0% time/prop.
+        cells_150 = self.row_cells(report, "CPython", "Random 3-SAT, 150 variables", 1)
+        self.assertEqual(cells_150[2:9], ["60/60", "60/60", "60/60", "0", "0", "60.0", "90.0"])
+        self.assertEqual(cells_150[12:14], ["+50.0%", "+0.0%"])
+        # CPython total across both checks: off = 2 * (1494 + 60) = 3108.0 s, on = 2 * (64.8 + 90) = 309.6 s; 12 off timeouts, 0 on.
+        self.assertIn("Total time: 3108.0 s off, 309.6 s on (-90.0%); timeouts: 12 off, 0 on.", report)
+        # Weighted by finished off_seconds (96 s on family 200, 120 s on family 150): 1.5**(5/9)-1 = +25.3%, 1.2**(4/9)-1 = +8.4%.
+        self.assertIn("Propagations per conflict: +25.3%; time per propagation: +8.4%.", report)
+
+    def test_a_partial_report_names_missing_runs_and_skips_an_unpaired_run(self):
+        sets, rows = self.make_rows("target_phases", on=lambda family, *_: (70, 0.7, 800) if "200" in family else (100, 1.0, 1000), off=lambda *_: (100, 1.0, 1000))
+        # First 5 complete pairs + the first ("off") run of pair 6 = 11 of 960 runs (2 families x 60 pairs x 2 checks x 2 interpreters x 2 sides).
+        partial = rows[:11]
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            report = mark_report("target_phases", partial, 120)
+        self.assertIn("not final", report.lower())
+        self.assertIn("11/960", report)
+        self.assertIn("949 missing", report)
+        self.assertIn("1 unpaired run, not in the tables", report)
+        # Only the 5 complete pairs count: off seconds must be 5.0, not 6.0.
+        cells_done = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 1)
+        self.assertEqual(cells_done[2:9], ["5/60", "5/5", "5/5", "0", "0", "5.0", "3.5"])
+        # Check 2 has no runs yet: 0/60 pairs and dashes, without crashing.
+        cells_empty = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 2)
+        self.assertEqual(cells_empty[2:9], ["0/60", "-", "-", "-", "-", "-", "-"])
+        self.assertEqual(cells_empty[12:15], ["-", "-", "-"])
+        # Two unpaired runs (one off-only, one on-only) both stay out of the tables and use plural wording.
+        two_unpaired = [*rows[:10], rows[10], rows[13]]
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            plural_report = mark_report("target_phases", two_unpaired, 120)
+        self.assertIn("12/960 runs done, 948 missing (2 unpaired runs, not in the tables).", plural_report)
+        self.assertEqual(self.row_cells(plural_report, "CPython", "Random 3-SAT, 200 variables", 1)[2], "5/60")
+        # Zero rows and a single complete pair both render cleanly.
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            empty_report = mark_report("target_phases", [], 120)
+            one_pair_report = mark_report("target_phases", rows[:2], 120)
+        self.assertIn("0/960", empty_report)
+        self.assertIn("960 missing", empty_report)
+        self.assertIn("2/960", one_pair_report)
+        self.assertEqual(self.row_cells(one_pair_report, "CPython", "Random 3-SAT, 200 variables", 1)[2], "1/60")
+
+    def test_verdict_waits_for_all_cpython_runs_and_stands_without_pypy(self):
+        sets, rows = self.make_rows("target_phases", on=lambda family, *_: (70, 0.7, 800) if "200" in family else (100, 1.0, 1000), off=lambda *_: (100, 1.0, 1000))
+        # Check 1 on CPython is complete (240 runs) with a clear gain; check 2 has 0 pairs.
+        check1_only = rows[:240]
+        # Almost all of CPython is done, except 1 run.
+        one_short = rows[:479]
+        # Full CPython half (480 runs), no PyPy runs yet.
+        cpython_only = rows[:480]
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            partial = mark_report("target_phases", check1_only, 120)
+            nearly = mark_report("target_phases", one_short, 120)
+            decided = mark_report("target_phases", cpython_only, 120)
+        self.assertNotIn("PASS", partial)
+        self.assertNotIn("FAIL", partial)
+        self.assertIn("240 of 480 CPython runs are missing", self.verdict(partial))
+        self.assertIn("240/960 runs done, 720 missing", partial)
+
+        self.assertNotIn("PASS", nearly)
+        self.assertNotIn("FAIL", nearly)
+        self.assertIn("1 of 480 CPython run is missing", self.verdict(nearly))
+
+        self.assertIn("Verdict: PASS:", decided)
+        self.assertIn("480/960 runs done, 480 missing", decided)
+
+    def test_zero_propagations_and_mixed_stats_render_cleanly(self):
+        report = self.report("rephase", on=lambda *_: (0, 1.0, 0), off=lambda *_: (0, 1.0, 0))
+        cells = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 1)
+        self.assertEqual(cells[12:14], ["-", "-"])
+        self.assertIn("Propagations per conflict: -; time per propagation: -.", report)
+
+        # Mixed rows: first formula has propagations (20% slower per prop), others omit it.
+        report_mixed = self.report(
+            "rephase",
+            on=lambda family, check, number, _: (100, 1.2, 1000) if "200" in family and number == 0 else (100, 1.0),
+            off=lambda family, number: (100, 1.0, 1000) if "200" in family and number == 0 else (100, 1.0),
+        )
+        self.assertEqual(self.row_cells(report_mixed, "CPython", "Random 3-SAT, 200 variables", 1)[12:14], ["+0.0%", "+20.0%"])
+        self.assertEqual(self.row_cells(report_mixed, "CPython", "Random 3-SAT, 150 variables", 1)[12:14], ["-", "-"])
+
+    def test_progress_reads_while_locked_ignores_a_cut_off_line_and_changes_no_file(self):
+        sets, rows = self.make_rows("target_phases", on=lambda family, *_: (70, 0.7, 700) if "200" in family else (100, 1.0, 1000), off=lambda *_: (100, 1.0, 1000))
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            path = folder / "target_phases.jsonl"
+            # Header with limit 30 s, 3 complete pairs, 1 unpaired off run, plus a cut-off last line without newline.
+            lines = [json.dumps({"limit_seconds": 30}), *(json.dumps(row) for row in rows[:7])]
+            content = ("\n".join(lines) + '\n{"run": {"formula": "cut-off').encode("ascii")
+            path.write_bytes(content)
+
+            # First check on an unlocked clean folder: no lock file, .md file or other file is created.
+            with (
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("started a run")),
+                mock.patch.object(compare_solvers, "load_formula", side_effect=AssertionError("loaded a formula")),
+                mock.patch.object(compare_solvers, "find_pypy", side_effect=AssertionError("checked pypy")),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            self.assertEqual(list(folder.iterdir()), [path])
+            self.assertEqual(path.read_bytes(), content)
+
+            # Next check while another copy holds the folder lock.
+            with (
+                holding(folder, ""),
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("started a run")),
+                mock.patch.object(compare_solvers, "load_formula", side_effect=AssertionError("loaded a formula")),
+                mock.patch.object(compare_solvers, "find_pypy", side_effect=AssertionError("checked pypy")),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            text = output.getvalue()
+            self.assertIn("limit 30 s", text)
+            self.assertIn("not final", text.lower())
+            self.assertIn("7/960", text)
+            self.assertIn("953 missing", text)
+            self.assertEqual(self.row_cells(text, "CPython", "Random 3-SAT, 200 variables", 1)[2], "3/60")
+            # The result file stays byte-for-byte untouched and no .md report is written.
+            self.assertEqual(path.read_bytes(), content)
+            self.assertFalse((folder / "target_phases.md").exists())
+
+            # A file with only a half-written first line still prints a 0-run report without changing the file.
+            half_header = b'{"limit_seconds": 30'
+            path.write_bytes(half_header)
+            with (
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            self.assertIn("0/960", output.getvalue())
+            self.assertEqual(path.read_bytes(), half_header)
+
+            # A complete file with --progress prints the final verdict and still writes no .md file.
+            full = ("\n".join([json.dumps({"limit_seconds": 45}), *(json.dumps(row) for row in rows)]) + "\n").encode("ascii")
+            path.write_bytes(full)
+            with (
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            done_text = output.getvalue()
+            self.assertIn("limit 45 s", done_text)
+            self.assertIn("Verdict: PASS:", done_text)
+            self.assertNotIn("not final", done_text.lower())
+            self.assertFalse((folder / "target_phases.md").exists())
+
+            # An explicit --limit overrides the header's limit_seconds.
+            with (
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                contextlib.redirect_stdout(io.StringIO()) as output,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress", "--limit", "15"])
+            self.assertIn("limit 15 s", output.getvalue())
+
+    def test_progress_without_a_result_file_names_the_missing_file_and_creates_nothing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "missing_folder"
+            with (
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                self.assertRaisesRegex(SystemExit, "target_phases\\.jsonl"),
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            self.assertFalse(folder.exists())
+
+    def test_progress_requires_option_and_rejects_incompatible_flags(self):
+        cases = (
+            (["--progress"], "--progress needs --option"),
+            (["--progress", "--pilot"], "--progress needs --option"),
+            (["--progress", "--download"], "--progress needs --option"),
+            (["--option", "target_phases", "--progress", "--pilot"], "--option runs alone"),
+            (["--option", "target_phases", "--progress", "--download"], "--option runs alone"),
+        )
+        for argv, expected in cases:
+            with self.subTest(argv):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+                    compare_solvers.main(argv)
+                self.assertIn(expected, stderr.getvalue())
+
+    def test_progress_reports_a_broken_line_or_wrong_answer_without_changing_the_file(self):
+        sets, rows = self.make_rows("target_phases")
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            path = folder / "target_phases.jsonl"
+            for bad_data, pattern in (
+                (b'{"limit_seconds": 120}\nnot-json\n', "line 2"),
+                (b'[]\n', "line 1"),
+                (b'{"limit_seconds": 120}\n{}\n', "line 2"),
+                (b'{"limit_seconds": -5}\n', "limit_seconds"),
+                (b'{"limit_seconds": null}\n', "limit_seconds"),
+                (b'{"limit_seconds": true}\n', "limit_seconds"),
+                (b'{"limit_seconds": "30"}\n', "limit_seconds"),
+            ):
+                with self.subTest(bad_data=bad_data):
+                    path.write_bytes(bad_data)
+                    with mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder), self.assertRaisesRegex(SystemExit, pattern):
+                        compare_solvers.main(["--option", "target_phases", "--progress"])
+                    self.assertEqual(path.read_bytes(), bad_data)
+
+            bad_row = {**rows[0], "wrong": "the answer SAT does not satisfy the original formula"}
+            wrong_data = (json.dumps({"limit_seconds": 120}) + "\n" + json.dumps(bad_row) + "\n").encode("ascii")
+            path.write_bytes(wrong_data)
+            with (
+                mock.patch.object(compare_solvers, "MAIN_SET", sets),
+                mock.patch.object(compare_solvers, "RESULTS_FOLDER", folder),
+                self.assertRaisesRegex(SystemExit, "Wrong answer"),
+            ):
+                compare_solvers.main(["--option", "target_phases", "--progress"])
+            self.assertEqual(path.read_bytes(), wrong_data)
 
     def test_the_command_runs_the_mark_run_into_a_file_of_its_own(self):
         with tempfile.TemporaryDirectory() as folder:

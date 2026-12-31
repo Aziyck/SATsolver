@@ -481,6 +481,21 @@ seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
   DPLL reaches its cap on some cases. Degrees 11 to 13 give SAT and UNSAT
   cases. Local search ends in about 1 s.
 
+### Simplify the formula presets (two presets, preset label `simplify`)
+
+These two presets compare all five values of **Simplify the formula** (*Off*,
+*Basic*, *Basic + Probing*, *Basic + Elimination* and *Basic + Probing +
+Elimination*) on generated 9x9 and 16x16 Sudoku puzzles with 40% givens and
+seeds 1..5. Every puzzle has a solution, so local search can finish them too.
+Both presets use a 30 s time limit, benchmark seed 1 and the DPLL cap.
+
+| Preset | Solvers | Repeats | Cases | Runs |
+|---|---|---|---|---|
+| `simplify_sudoku_complete` | CDCL, DPLL | 1 | 10 | 100 |
+| `simplify_sudoku_local` | WalkSAT, ProbSAT | 5 | 50 | 500 |
+
+Each case runs 10 solver entries (2 solvers x 5 simplify values).
+
 ## Reading results
 
 - **Status first, time second.** A fast `UNKNOWN` is not a fast answer.
@@ -583,9 +598,9 @@ and repeat it from the zip alone. The Results page starts it, under **Export**
 |---|---|---|
 | `runs.csv` | one line per run: the CSV above, then the CNF feature columns and `cnf_match` | always |
 | `manifest.json` | how the data was made: time, app commit, each benchmark with its full request, which run used which formula, the mismatched cases | always |
-| `instances.csv` | one line per distinct formula: hash, problem, parameters, features; no solver results | checked at first |
-| `dictionary.json` and `README.md` | what every column of the two CSVs means: the JSON for a program, the README for a person (one checkbox) | checked at first |
-| `cnf/<cnf_sha256>.cnf` | one DIMACS file per distinct formula, named by its hash | unchecked at first |
+| `instances.csv` | one line per distinct original formula: hash, problem, parameters, features; no solver results | checked at first |
+| `dictionary.json` and `README.md` | what every column of the two CSVs means: the JSON for a program, the README for a person (one checkbox); `README.md` also explains how to rebuild a simplified formula | checked at first |
+| `cnf/<cnf_sha256>.cnf` | one DIMACS file per distinct original formula, named by its hash | unchecked at first |
 
 `EXPORT_FILES` in `sat_core/export.py` holds the exact description of each
 file. The README, `dictionary.json`, the size estimate and the hover texts of
@@ -641,7 +656,8 @@ The extended export writes two more CSV files, built by `write_runs_csv` and `wr
   `cnf_features_error` and `cnf_match`.
 - `instances.csv` has one row per distinct pair of `cnf_sha256` and
   `cnf_features_version`: the hash, the version, the problem, the case's
-  parameters, every other feature and `cnf_features_error`. A formula that
+  parameters, every other feature and `cnf_features_error`. It holds the
+  original formulas only, never simplified ones. A formula that
   several benchmarks share is one row. The problem and the parameters are
   those of the first run that met the formula. A case without a hash (its
   encoding failed) is one row too, with an empty hash, so a failed case
@@ -665,7 +681,8 @@ the rows have and no problem has any more (it was renamed or removed). A
 parameter that two problems describe differently gets one description per
 problem. `dictionary_json()` writes `dictionary.json`, and
 `readme_text()` writes `README.md` with the same entries as tables, the file
-list and the changes between format versions (`FORMAT_CHANGES`). A test
+list, steps to rebuild a simplified formula from the original CNF, and the
+changes between format versions (`FORMAT_CHANGES`). A test
 (`tests/test_export_dictionary.py`) fails when a CSV column has no entry.
 `EXPORT_FILES` holds what each file of the zip contains, for the README and
 for the hover texts of the export dialog.
@@ -682,9 +699,11 @@ rows and the job's environment), the features table entries, the files the
 owner chose (`instances`, `dictionary`, `cnf`; `runs.csv` and `manifest.json`
 are always in) and the fingerprint of the snapshot.
 
-- **CNF files.** With `cnf` chosen, the writer rebuilds each case from its
-  benchmark's request, or for a graph problem from the parameters of its row,
-  as "Download CNF" does, and hashes the rebuilt formula.
+- **CNF files.** With `cnf` chosen, the writer rebuilds each case's original
+  formula from its benchmark's request, or for a graph problem from the
+  parameters of its row, as "Download CNF" does, and hashes the rebuilt
+  formula. Simplified formulas are not stored in the zip; `README.md` gives
+  the steps to rebuild one from the original file.
   When the hash equals the `cnf_sha256` of every row of the case, it adds
   `cnf/<cnf_sha256>.cnf`. The file holds the canonical DIMACS text of
   [ADR 0009](../adr/0009-cnf-hash-is-sha256-of-canonical-dimacs.md), so

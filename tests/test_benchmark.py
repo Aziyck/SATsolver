@@ -509,6 +509,31 @@ class PresetTests(unittest.TestCase):
                         self.assertEqual({c.params["seed"] for c in cases}, set(range(1, 6)))
                 self.assertEqual(preset.to_dict()["cases"], COUNTS[key])
 
+    def test_simplify_presets_tick_the_five_values_for_complete_and_local_solvers(self):
+        five = ["off", "basic", "probing", "elimination", "all"]
+        expected = [
+            ("simplify_sudoku_complete", [("cdcl", None), ("dpll", None)], 1, 10, 100),
+            ("simplify_sudoku_local", [("walksat", None), ("probsat", None)], 5, 50, 500),
+        ]
+        for key, solvers, repeats, cases, runs in expected:
+            with self.subTest(preset=key):
+                preset = get_preset(key)
+                req = preset.request
+                self.assertIn("simplify", preset.labels)
+                self.assertEqual(req["problems"], ["sudoku"])
+                self.assertEqual(req["simplify"], five)
+                self.assertEqual([(s["solver"], s.get("options", {}).get("random_seed")) for s in req["solvers"]], solvers)
+                self.assertEqual(req["repeats"], repeats)
+                self.assertEqual(req["timeout"], 30)
+                self.assertEqual(req["seed"], 1)
+                self.assertIn(DPLL_FALLBACK_RULE, req["rules"])
+                plan = parse_request(req)
+                self.assertEqual(len(plan.solvers), 10)
+                self.assertEqual((preset.to_dict()["cases"], preset.to_dict()["runs"]), (cases, runs))
+                self.assertEqual({c.params["size"] for c in plan.cases}, {9, 16})
+                self.assertEqual({c.params["givens"] for c in plan.cases}, {40})
+                self.assertEqual({c.params["seed"] for c in plan.cases}, set(range(1, 6)))
+
     def test_every_preset_parses(self):
         for preset in all_presets():
             with self.subTest(preset=preset.key):

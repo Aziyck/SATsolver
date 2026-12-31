@@ -29,6 +29,7 @@ python scripts/compare_solvers.py --download   # fetch the SATLIB files of the c
 python scripts/compare_solvers.py --pilot      # time ten formulas of each family of the comparison set, and other sizes (limit 10 minutes a run, hours in all), estimate the full run and propose sizes and numbers of formulas, into output/comparison/pilot.jsonl and pilot.md; run alone
 python scripts/compare_solvers.py              # run CDCL on the comparison set (limit 120 seconds a run, hours in all), on this CPython and on PyPy, into output/comparison/full.jsonl; after a stop, the same command continues
 python scripts/compare_solvers.py --option <name>  # pass mark run of one CDCL option (target_phases, rephase, minimise_learned, bump_reasons): on against off, pass or fail (hours), into output/comparison/<name>.jsonl and <name>.md; after a stop, the same command continues; run alone
+python scripts/compare_solvers.py --option <name> --progress  # print the report of a pass mark run from the rows done so far, without taking the lock or changing any file
 python scripts/child_cost.py [PYTHON]    # what the solver child process costs per run
 python scripts/screenshots.py --help     # before and after screenshots for a pull request
 python scripts/compact_db.py             # shrink output/wizsat.db after deleting jobs (server stopped)
@@ -61,9 +62,8 @@ something, read the [file map](docs/guide/architecture.md#file-map).
 
 ## Rules by area
 
-The rules for one part of the code live in that folder's `AGENTS.md`. Claude
-Code loads it (through the folder's `CLAUDE.md`) when it reads a file there;
-if it is not in your context, read it before changing code in that folder.
+The rules for one part of the code live in that folder's `AGENTS.md`. Read it
+before changing code in that folder if your agent has not loaded it.
 
 | Working in | Read |
 |---|---|
@@ -113,12 +113,9 @@ close an item; the issue format is in
   session claimed (`in progress` label) is not free: do not start it, and do
   not suggest it.
 - **Branches.** A change that touches code, tests, CI or dependencies is made
-  on a branch (in a Claude Code cloud session: the branch the session was
-  given), one item or a few small related items per branch, and reaches
+  on a branch, one item or a few small related items per branch, and reaches
   `main` through a pull request so CI runs first. Open the pull request when
-  the work is verified; merging is the owner's call. In a cloud session,
-  subscribe to the pull request with `subscribe_pr_activity` right after you
-  open it, without asking, and fix failing CI. Documentation-only
+  the work is verified; merging is the owner's call. Documentation-only
   changes may go straight to `main`, except a new or changed design doc in
   `docs/plans/`, which goes through a pull request.
 - **One thing per change.** A new problem noticed along the way becomes a new
@@ -153,7 +150,7 @@ every statement is still true, the docs need no edit.
 | the processes, threads, queues, pipes, flags, `Store` callers or `JobManager.lock` (`sat_web/manager.py`, `export_snapshot.py`, `store.py`, `sat_core/jobs.py`, `parallel.py`, `solver_process.py`, `runtime.py`) | `frontend/src/processes/` (`catalogue.ts` draws them, `scenarios.ts` animates them; `tests/test_visualisation_refs.py` catches a renamed function, not a changed order) |
 | a rule that holds only in one folder | that folder's `AGENTS.md` |
 | a term's meaning, or a new term | `GLOSSARY.md`; when a term is renamed, rename it in the open issues that use it (list them with the call in `docs/guide/github.md`) |
-| the workflow | `docs/plans/README.md`; `docs/plans/CLOSING.md` for how a plan or an audit closes |
+| the workflow | `docs/plans/README.md`, `docs/plans/CLOSING.md`, `GEMINI.md`, `CLAUDE.md` |
 | the issue format or the labels | `.claude/skills/to-issues/ISSUE-FORMAT.md` and the labels' descriptions on GitHub |
 | `docs/report/` | thesis material: edit only when the owner asks |
 | `legacy/` | never (frozen archive, ADR 0003) |
@@ -215,8 +212,8 @@ skill, and before a `gh` call that no skill gives.
   fact on its own; a value or option comes in only when the owner saw it.
 - **Skills.** A new skill must replace an existing one, or do a job already
   done by hand three times. A skill is refined only after three uses since
-  its last change. Before writing or changing a skill, `AGENTS.md` or
-  `CLAUDE.md`, read the `writing-for-agents` skill.
+  its last change. Before writing or changing a skill, `AGENTS.md`, `GEMINI.md`
+  or `CLAUDE.md`, read the `writing-for-agents` skill.
 - Python 3.10+, standard library `unittest`, solvers pure Python. When a
   dependency (dev or runtime) would much simplify or fix a problem, say so and
   let the owner decide; a runtime one still needs a good reason.

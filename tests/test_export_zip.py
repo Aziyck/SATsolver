@@ -16,10 +16,11 @@ from pathlib import Path
 
 from sat_core.benchmark import parse_cases, parse_request, run_benchmark
 from sat_core.cnf_features import cnf_features
-from sat_core.dimacs import canonical_dimacs
+from sat_core.dimacs import canonical_dimacs, clauses_to_dimacs, load_dimacs
 from sat_core.export import ExportSource, write_export_zip
 from sat_core.runtime import RunToken
 from problems import get_problem
+from solvers.preprocess import simplify
 
 REQUEST = {
     "problems": ["random_3sat"],
@@ -113,6 +114,73 @@ class CnfFileTests(ZipCase):
         self.assertEqual(built, [])
         self.assertEqual({row["cnf_match"] for row in self.runs()}, {""})
         self.assertEqual(self.manifest()["mismatched_cases"], [])
+
+    def test_simplified_rows_export_the_three_columns_and_keep_only_original_formulas(self):
+        # PRE-7 (#906): runs.csv and dictionary.json have the three simplify columns,
+        # instances.csv and cnf/ hold only the original formulas, and README.md explains how to rebuild.
+        plan = parse_request(
+            {
+                "problems": ["sudoku"],
+                "segments": [{"source": "generated", "size": 4, "givens": 40, "seed": 1}],
+                "simplify": ["off", "basic", "all"],
+                "solvers": [{"solver": "cdcl"}],
+                "seed": 1,
+            }
+        )
+        rows = [row.to_dict() for row in run_benchmark(plan)]
+        case = plan.cases[0]
+        original_clauses = get_problem(case.problem).build(case.params).clauses
+        entry = cnf_features(get_problem(case.problem).build(case.params))
+        features = {(entry["cnf_sha256"], entry["version"]): entry}
+        original_sha = entry["cnf_sha256"]
+
+        write_export_zip(
+            self.path,
+            [ExportSource(label="J1", id=1, request=plan.normalized, cnf_features_version=entry["version"], rows=rows)],
+            features,
+            ("instances", "dictionary", "cnf"),
+            commit="abc1234",
+            fingerprint="f" * 64,
+        )
+
+        # cnf/ holds only the one original formula, never a simplified one.
+        self.assertEqual(self.cnf_names(), {f"cnf/{original_sha}.cnf"})
+        self.assertEqual(self.read(f"cnf/{original_sha}.cnf").decode("ascii"), canonical_dimacs(original_clauses))
+        self.assertEqual(self.manifest()["mismatched_cases"], [])
+
+        # instances.csv has one row, for the original formula.
+        instances = list(csv.DictReader(io.StringIO(self.read("instances.csv").decode("utf-8"))))
+        self.assertEqual(len(instances), 1)
+        self.assertEqual(instances[0]["cnf_sha256"], original_sha)
+        self.assertEqual(int(instances[0]["cnf_clauses"]), len(original_clauses))
+
+        # runs.csv has the three simplify columns: empty for off, populated for basic and all.
+        runs = self.runs()
+        self.assertEqual(len(runs), 3)
+        self.assertEqual({row["cnf_match"] for row in runs}, {"True"})
+        off, basic, all_steps = runs
+        for col in ("simplified_variables", "simplified_clauses", "simplify_seconds"):
+            self.assertEqual(off[col], "")
+            self.assertNotEqual(basic[col], "")
+            self.assertNotEqual(all_steps[col], "")
+        self.assertLess(int(basic["simplified_clauses"]), len(original_clauses))
+        self.assertLess(int(all_steps["simplified_clauses"]), len(original_clauses))
+
+        # dictionary.json describes the three columns, and README.md documents original-only formulas and rebuilding.
+        data = json.loads(self.read("dictionary.json"))
+        run_cols = {col["name"] for col in data["columns"]["runs.csv"]}
+        self.assertLessEqual({"simplified_variables", "simplified_clauses", "simplify_seconds"}, run_cols)
+        readme = self.read("README.md").decode("utf-8")
+        self.assertIn("original formulas only", readme)
+        self.assertIn("solvers.preprocess", readme)
+
+        # Following the README's Python steps rebuilds the simplified formula that ran.
+        extracted = self.path.parent / f"{original_sha}.cnf"
+        extracted.write_bytes(self.read(f"cnf/{original_sha}.cnf"))
+        rebuilt = simplify(load_dimacs(extracted), probing=False, elimination=False)
+        self.assertEqual(rebuilt.variables_left, int(basic["simplified_variables"]))
+        self.assertEqual(len(rebuilt.clauses), int(basic["simplified_clauses"]))
+        self.assertTrue(clauses_to_dimacs(rebuilt.clauses).startswith("p cnf "))
 
 
 class MismatchTests(ZipCase):

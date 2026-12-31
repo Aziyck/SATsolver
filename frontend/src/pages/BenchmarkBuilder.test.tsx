@@ -121,6 +121,62 @@ it("keeps the typed tag when a preset loads from the menu", async () => {
   expect(screen.getByRole("textbox", { name: "Tag" })).toHaveProperty("value", "encodings");
 });
 
+it("loads a simplify preset with all five values ticked and its solvers", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const fiveSimplify = {
+    ...field({
+      name: "simplify", label: "Simplify the formula", kind: "choice", default: "off", sweepable: true, help: "Once for each value.",
+      choices: [
+        { value: "off", label: "Off", help: "As it is." },
+        { value: "basic", label: "Basic", help: "Forced values." },
+        { value: "probing", label: "Basic + Probing", help: "Basic and Probing." },
+        { value: "elimination", label: "Basic + Elimination", help: "Basic and Elimination." },
+        { value: "all", label: "Basic + Probing + Elimination", help: "All three steps." },
+      ],
+    }),
+    switches: {
+      off: { simplify: false, simplify_probing: false, simplify_elimination: false },
+      basic: { simplify: true, simplify_probing: false, simplify_elimination: false },
+      probing: { simplify: true, simplify_probing: true, simplify_elimination: false },
+      elimination: { simplify: true, simplify_probing: false, simplify_elimination: true },
+      all: { simplify: true, simplify_probing: true, simplify_elimination: true },
+    },
+  };
+  const solvers = [
+    { key: "cdcl", title: "CDCL", complete: true, summary: "", description: "", fields: [] },
+    { key: "dpll", title: "DPLL", complete: true, summary: "", description: "", fields: [] },
+  ];
+  const preset = {
+    key: "simplify_sudoku_complete",
+    title: "Simplify the formula, Sudoku: CDCL and DPLL",
+    description: "",
+    labels: ["simplify"],
+    cases: 10,
+    runs: 100,
+    request: {
+      problems: ["sudoku"],
+      segments: [{ source: "generated", size: "9, 16", givens: "40", seed: "1..5" }],
+      simplify: ["off", "basic", "probing", "elimination", "all"],
+      solvers: [{ solver: "cdcl" }, { solver: "dpll" }],
+      repeats: 1,
+      timeout: 30,
+      rules: [],
+      seed: 1,
+    },
+  } as unknown as Catalog["presets"][number];
+  renderWithApp(<BenchmarkBuilder />, {
+    queryData: [[["catalog"], catalog({ solvers, benchmark_simplify: fiveSimplify, presets: [preset] })]],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Load a preset" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /Simplify the formula, Sudoku: CDCL and DPLL/ }));
+  for (const label of ["Off", "Basic", "Basic + Probing", "Basic + Elimination", "Basic + Probing + Elimination"]) {
+    expect(screen.getByRole("checkbox", { name: label })).toHaveProperty("checked", true);
+  }
+  expect(screen.getAllByRole("textbox", { name: "Solver label" })).toHaveLength(2);
+  expect(screen.getByText("CDCL")).toBeTruthy();
+  expect(screen.getByText("DPLL")).toBeTruthy();
+});
+
 it("selects the default of a field that a saved draft lacks, and sweeps it with the next choice (#829)", async () => {
   vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
   const implied = field({

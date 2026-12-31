@@ -2,6 +2,11 @@
 
 ## Notes for Claude Code
 
+- Subfolder `AGENTS.md` files load automatically through each folder's
+  `CLAUDE.md` when you read a file there.
+- In a Claude Code cloud session, work on the branch the session was given, and
+  subscribe to the pull request with `subscribe_pr_activity` right after you
+  open it, without asking, and fix failing CI.
 - Before a larger change, read the one section of a guide that covers it. The
   guides are long (`how-it-works.md` is about 20,000 tokens), so find the
   section first:

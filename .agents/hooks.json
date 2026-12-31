@@ -1,0 +1,11 @@
+{
+  "stop-checks": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python ../.claude/hooks/stop-checks.py",
+        "timeout": 60
+      }
+    ]
+  }
+}

@@ -35,8 +35,9 @@ Subject, at most 72 characters: `<ID> (#N): <what changed>` when the issue's
 title starts with an ID (`PLP-3 (#N): ...`), else `#N: <what changed>`. Body,
 wrapped at 72: the cause or reason in one or two lines, one
 `Ruling: <what> - <why> - <what it costs if wrong>` per ruling, measurements,
-and one line of checks. In a cloud session the last line is
-`Claude-Session: ...` (`CLAUDE.md`).
+and one line of checks. Add any session footer required by your agent
+instructions (`Claude-Session: ...` in `CLAUDE.md` or
+`Antigravity-Session: ...` in `GEMINI.md`).
 
 Git drops a subject that starts with `#` when the message goes through an
 editor: commit with `-F`, and amend with `--cleanup=whitespace`.
@@ -84,9 +85,9 @@ change, `## Evidence`, and `## Known gaps` when a finding is left unfixed. Nothi
      check that failed, was rerun or did not run although it applies, or a
      skip of any other kind, with its reason. A skip for another operating system, or for IPv6 that
      the machine lacks, is usual.
-   - **Review** (medium and hard): its level, model and Claude Code version (the
-     first line of the reviewer's reply), and what it found, fixed and left.
-     In bold when none ran.
+   - **Review** (medium and hard): its level and reviewer header (the first
+     line of the reviewer's reply), and what it found, fixed and left. In bold
+     when none ran.
    - For an item that changes an agent or a skill, the output of one run of
      that agent or skill on a test branch or fixture.
 5. `## Rulings`, each in this form (**Cost of a choice** in step 4):
@@ -179,9 +180,10 @@ in this pull request too"), or said what they want in later work. With none of
 the three, post nothing.
 
 ```text
-**Claude:** Owner corrections and requests in this session:
+**<Agent>:** Owner corrections and requests in this session:
 - <what the owner asked for, in a few words> - <correction, scope or preference>; <the rule or step it concerns, if one exists>
 ```
+(Use `**Claude:**` in Claude Code or `**Antigravity:**` in Antigravity.)
 
 Post it with
 `gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@comment.md` (`<n>`

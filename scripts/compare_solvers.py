@@ -4,6 +4,7 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
     python scripts/compare_solvers.py --download    # fetch the SATLIB files of the set
     python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
     python scripts/compare_solvers.py --option rephase    # a pass mark run: one CDCL option on against off
+    python scripts/compare_solvers.py --option rephase --progress  # report from the rows done so far
     python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
@@ -35,6 +36,8 @@ targets" of the plan). It runs CDCL with the option off and on, one after the
 other on the same shuffled formula: the first ten formulas of each family, in
 two checks with other shuffles. It writes output/comparison/<option>.jsonl and
 prints the verdict, which also goes into <option>.md there. CPython decides.
+With --progress, it prints the report from the rows already in <option>.jsonl
+without taking the lock, starting a solver or changing any file.
 """
 
 from __future__ import annotations
@@ -273,9 +276,21 @@ def _check_header(path: Path, old: dict[str, Any], new: dict[str, Any]) -> None:
 
 def _parsed_line(path: Path, number: int, line: bytes) -> dict[str, Any]:
     try:
-        return json.loads(line)
+        parsed = json.loads(line)
     except ValueError:
         raise ComparisonError(f"line {number} of {path} is broken. To start again, rename or delete the file.") from None
+    if not isinstance(parsed, dict):
+        raise ComparisonError(f"line {number} of {path} is broken. To start again, rename or delete the file.")
+    return parsed
+
+
+def _read_lines(path: Path, data: bytes) -> tuple[bytes, list[dict[str, Any]]]:
+    whole = data[: data.rfind(b"\n") + 1]  # without a last line that was cut off while it was written
+    lines = [_parsed_line(path, number, line) for number, line in enumerate(whole.splitlines(), 1)]
+    for number, row in enumerate(lines[1:], 2):
+        if not isinstance(row.get("run"), dict):
+            raise ComparisonError(f"line {number} of {path} is broken. To start again, rename or delete the file.")
+    return whole, lines
 
 
 def _append(file: BinaryIO, line: dict[str, Any]) -> None:
@@ -315,8 +330,25 @@ def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> d
 
 
 def _check_answer(row: dict[str, Any]) -> None:
-    if row["wrong"]:
-        raise ComparisonError(f"Wrong answer on {row['run']['formula']}: {row['wrong']}. The run: {_key(row['run'])}")
+    if row.get("wrong"):
+        formula = row["run"].get("formula", "unknown")
+        raise ComparisonError(f"Wrong answer on {formula}: {row['wrong']}. The run: {_key(row['run'])}")
+
+
+def read_results(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Read the header and finished rows of a result file without taking the lock or changing anything."""
+
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        raise ComparisonError(f"{path} does not exist yet.") from None
+    _, lines = _read_lines(path, data)
+    if not lines:
+        return {}, []
+    rows = lines[1:]
+    for row in rows:
+        _check_answer(row)
+    return lines[0], rows
 
 
 def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
@@ -343,9 +375,7 @@ def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
     # The lock keeps a second copy of the script away: two solvers at the same time disturb each other's times.
     with holding(path.parent, ""), path.open("a+b") as file:
         file.seek(0)
-        data = file.read()
-        whole = data[: data.rfind(b"\n") + 1]  # without a last line that was cut off while it was written
-        lines = [_parsed_line(path, number, line) for number, line in enumerate(whole.splitlines(), 1)]
+        whole, lines = _read_lines(path, file.read())
         if lines:
             _check_header(path, lines[0], header)
         file.truncate(len(whole))
@@ -561,8 +591,50 @@ def _shown(change: Change | None) -> str:
     return "-" if change is None else f"{change[0]:+.1%} [{change[1]:+.1%}, {change[2]:+.1%}]"
 
 
+def _shown_pct(change: float | None) -> str:
+    if change is None:
+        return "-"
+    if abs(change) < 1e-12:
+        change = 0.0
+    return f"{change:+.1%}"
+
+
+def _timed_out(row: dict[str, Any], limit: float) -> bool:
+    return row["status"] != STATUS_ERROR and not _finished(row, limit)
+
+
 def _conflicts(row: dict[str, Any]) -> int:
     return row["stats"]["conflicts"] + 1  # a formula can be solved without any conflict, and the ratio needs a number
+
+
+def _weighted_change(parts: list[tuple[float, float]]) -> float | None:
+    """Weighted geometric mean of (log ratio, weight) pairs, as a change."""
+
+    total = sum(weight for _, weight in parts)
+    if not total:
+        return None
+    return math.expm1(sum(log * weight for log, weight in parts) / total)
+
+
+def _propagation_changes(both: list[tuple[dict[str, Any], dict[str, Any]]]) -> tuple[float | None, float | None]:
+    """The change in propagations per conflict and in time per propagation, on against off."""
+
+    with_props = [
+        (off, on)
+        for off, on in both
+        if off["stats"].get("propagations") is not None and on["stats"].get("propagations") is not None
+    ]
+    if not with_props:
+        return None, None
+    off_seconds = sum(off["elapsed"] for off, _ in with_props)
+    on_seconds = sum(on["elapsed"] for _, on in with_props)
+    off_conflicts = sum(_conflicts(off) for off, _ in with_props)
+    on_conflicts = sum(_conflicts(on) for _, on in with_props)
+    off_props = sum(off["stats"]["propagations"] for off, _ in with_props)
+    on_props = sum(on["stats"]["propagations"] for _, on in with_props)
+    ppc = (on_props / on_conflicts) / (off_props / off_conflicts) - 1 if off_props > 0 else None
+    tpp = (on_seconds / on_props) / (off_seconds / off_props) - 1 if off_props > 0 and on_props > 0 and off_seconds > 0 else None
+    return ppc, tpp
 
 
 def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
@@ -571,6 +643,11 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
     rule = MARK_RULES[option]
     by_run = {_key(row["run"]): row for row in rows}
     runs = mark_runs(option)
+    present = [by_run[key] for run in runs if (key := _key(run.identity)) in by_run]
+    missing = len(runs) - len(present)
+    cpython_runs = [run for run in runs if run.interpreter == "python"]
+    cpython_missing = sum(_key(run.identity) not in by_run for run in cpython_runs)
+    completed_pairs = 0
     lines: list[str] = []
     reasons: list[str] = []  # why it fails
     gains: list[str] = []
@@ -581,23 +658,42 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
             "",
             "CPython (decides):" if decides else "PyPy (reported, decides nothing):",
             "",
-            "| Family | Check | Finished, off | Finished, on | Conflicts | Time | PAR-2 | Clearly worse |",
-            "|" + "---|" * 8,
+            "| Family | Check | Pairs | Finished, off | Finished, on | Timeouts, off | Timeouts, on | Seconds, off | Seconds, on | Conflicts | Time | PAR-2 | Propagations/conflict | Time/propagation | Clearly worse |",
+            "|" + "---|" * 15,
         ]
         per_conflict: list[tuple[float, float]] = []  # of each family: log of the change, and its weight
+        per_ppc: list[tuple[float, float]] = []
+        per_tpp: list[tuple[float, float]] = []
+        total_pairs = 0
+        total_seconds = [0.0, 0.0]
+        total_timeouts = [0, 0]
         for family, entries in MAIN_SET.items():
             names = {entry.name for entry in entries}
             gained = worse = 0  # the number of checks that show it
             measures: list[str] = []  # what showed the gain, in the checks that did
             sums = [[0.0, 0], [0.0, 0]]  # off, on: seconds and conflicts of the pairs where both runs finished
+            prop_sums = [[0.0, 0, 0], [0.0, 0, 0]]  # off, on: seconds, conflicts and propagations where both finished with propagations
             for check, seeds in enumerate(mark_seeds(family)):
-                found = [
-                    by_run[_key(run.identity)]
+                expected = [
+                    run
                     for run in runs
                     if run.interpreter == interpreter and run.entry.name in names and run.shuffle_seed in seeds
                 ]
-                pairs = list(zip(found[::2], found[1::2]))  # off, on
+                expected_pairs = list(zip(expected[::2], expected[1::2]))
+                pairs = [
+                    (off_row, on_row)
+                    for off_run, on_run in expected_pairs
+                    if (off_row := by_run.get(_key(off_run.identity))) is not None
+                    and (on_row := by_run.get(_key(on_run.identity))) is not None
+                ]
+                total_pairs += len(pairs)
+                completed_pairs += len(pairs)
                 finished = [sum(_finished(pair[side], limit) for pair in pairs) for side in (0, 1)]
+                timeouts = [sum(_timed_out(pair[side], limit) for pair in pairs) for side in (0, 1)]
+                seconds = [sum(_seconds(pair[side]) for pair in pairs) for side in (0, 1)]
+                for side in (0, 1):
+                    total_seconds[side] += seconds[side]
+                    total_timeouts[side] += timeouts[side]
                 both = [(off, on) for off, on in pairs if _finished(off, limit) and _finished(on, limit)]
                 changes = {
                     "conflicts": _change([_conflicts(on) / _conflicts(off) for off, on in both]),
@@ -607,10 +703,16 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
                 if min(finished) < len(pairs):
                     cost = [[row["elapsed"] if _finished(row, limit) else 2 * limit for row in pair] for pair in pairs]
                     par2 = _change([on / off for off, on in cost])
+                ppc, tpp = _propagation_changes(both)
                 for pair in both:
+                    has_props = all(row["stats"].get("propagations") is not None for row in pair)
                     for side, row in enumerate(pair):
                         sums[side][0] += row["elapsed"]
                         sums[side][1] += _conflicts(row)
+                        if has_props:
+                            prop_sums[side][0] += row["elapsed"]
+                            prop_sums[side][1] += _conflicts(row)
+                            prop_sums[side][2] += row["stats"]["propagations"]
 
                 shown = []
                 main_change = changes[rule.measure]
@@ -624,27 +726,63 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
                 # "More than 5% fewer runs finish": 5% of all runs of the check, so one lost run of 20 is not enough.
                 clearly = (conflicts is not None and conflicts[1] > 0) or 20 * (finished[0] - finished[1]) > len(pairs)
                 worse += clearly
+                if pairs:
+                    pair_cells = (
+                        f"{finished[0]}/{len(pairs)} | {finished[1]}/{len(pairs)} | "
+                        f"{timeouts[0]} | {timeouts[1]} | {seconds[0]:.1f} | {seconds[1]:.1f}"
+                    )
+                    worse_cell = "yes" if clearly else "no"
+                else:
+                    pair_cells = "- | - | - | - | - | -"
+                    worse_cell = "-"
                 lines.append(
-                    f"| {family} | {check + 1} | {finished[0]}/{len(pairs)} | {finished[1]}/{len(pairs)} | {_shown(conflicts)} | "
-                    f"{_shown(changes['time'])} | {_shown(par2) if par2 else ''} | {'yes' if clearly else 'no'} |"
+                    f"| {family} | {check + 1} | {len(pairs)}/{len(expected_pairs)} | {pair_cells} | "
+                    f"{_shown(conflicts)} | {_shown(changes['time'])} | {_shown(par2) if par2 else ''} | "
+                    f"{_shown_pct(ppc)} | {_shown_pct(tpp)} | {worse_cell} |"
                 )
             if decides and gained == CHECKS and rule.family in (None, family):
                 gains.append(f"{family} shows at least {' and '.join(wanted[name] for name in wanted if name in measures)} in both checks")
             if decides and worse == CHECKS:
                 reasons.append(f"{family} is clearly worse in both checks")
-            if sums[0][1]:
+            if sums[0][1] and sums[0][0] > 0 and sums[1][0] > 0:
                 (off_seconds, off_conflicts), (on_seconds, on_conflicts) = sums
                 per_conflict.append((math.log(on_seconds / on_conflicts / (off_seconds / off_conflicts)), off_seconds))
-        cost = math.expm1(sum(log * weight for log, weight in per_conflict) / sum(weight for _, weight in per_conflict)) if per_conflict else None
-        lines += ["", f"Time per conflict: {'-' if cost is None else f'{cost:+.1%}'} (each family's seconds by its conflicts, a longer family counts more)."]
-        if decides and rule.limits_time_per_conflict and cost is not None and cost > TIME_PER_CONFLICT_LIMIT:
-            reasons.append(f"the time per conflict is {cost:+.1%}, more than {TIME_PER_CONFLICT_LIMIT:.0%}")
+            # Both logs need positive seconds and propagations; skipping both keeps them over the same families.
+            if prop_sums[0][2] > 0 and prop_sums[1][2] > 0 and prop_sums[0][0] > 0 and prop_sums[1][0] > 0:
+                (p_off_s, p_off_c, p_off_p), (p_on_s, p_on_c, p_on_p) = prop_sums
+                per_ppc.append((math.log((p_on_p / p_on_c) / (p_off_p / p_off_c)), p_off_s))
+                per_tpp.append((math.log((p_on_s / p_on_p) / (p_off_s / p_off_p)), p_off_s))
+        time_per_conflict = _weighted_change(per_conflict)
+        ppc_cost = _weighted_change(per_ppc)
+        tpp_cost = _weighted_change(per_tpp)
+        if total_pairs:
+            total_delta = f" ({_shown_pct(total_seconds[1] / total_seconds[0] - 1)})" if total_seconds[0] > 0 else ""
+            total_line = f"Total time: {total_seconds[0]:.1f} s off, {total_seconds[1]:.1f} s on{total_delta}; timeouts: {total_timeouts[0]} off, {total_timeouts[1]} on."
+        else:
+            total_line = "Total time: -."
+        lines += [
+            "",
+            total_line,
+            f"Time per conflict: {_shown_pct(time_per_conflict)} (each family's seconds by its conflicts, a longer family counts more).",
+            f"Propagations per conflict: {_shown_pct(ppc_cost)}; time per propagation: {_shown_pct(tpp_cost)}.",
+        ]
+        if decides and rule.limits_time_per_conflict and time_per_conflict is not None and time_per_conflict > TIME_PER_CONFLICT_LIMIT:
+            reasons.append(f"the time per conflict is {time_per_conflict:+.1%}, more than {TIME_PER_CONFLICT_LIMIT:.0%}")
 
     if not gains:
         reasons.insert(0, f"{rule.family or 'no family'} {'does not show' if rule.family else 'shows'} at least {wanted[rule.measure]} in both checks")
     verdict = f"FAIL: {'; '.join(reasons)}." if reasons else f"PASS: {'; '.join(gains)}."
-    head = [f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", "", f"Verdict: {verdict}"]
-    errors = sum(row["status"] == STATUS_ERROR for row in rows)
+    head = [f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", ""]
+    if missing:
+        unpaired = len(present) - 2 * completed_pairs
+        extra = f" ({unpaired} unpaired run{'s' if unpaired > 1 else ''}, not in the tables)" if unpaired else ""
+        head.append(f"Not final: {len(present)}/{len(runs)} runs done, {missing} missing{extra}.")
+    if cpython_missing:
+        noun = "run is" if cpython_missing == 1 else "runs are"
+        head.append(f"Verdict: not yet, {cpython_missing} of {len(cpython_runs)} CPython {noun} missing.")
+    else:
+        head.append(f"Verdict: {verdict}")
+    errors = sum(row["status"] == STATUS_ERROR for row in present)
     if errors:
         head.append(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. Such a run counts as unfinished.")
     return "\n".join(head + lines)
@@ -661,20 +799,30 @@ def _check_files(runs: list[Run]) -> None:
         load_formula(entry, SATLIB_FOLDER)
 
 
+def _header_limit(path: Path, header: dict[str, Any]) -> float:
+    if "limit_seconds" not in header:
+        return LIMIT_SECONDS
+    raw = header["limit_seconds"]
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not 0 < raw < math.inf:
+        raise ComparisonError(f"line 1 of {path} has a broken limit_seconds.")
+    return float(raw)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare WizSAT's solvers on a fixed set of formulas.")
     parser.add_argument("--download", action="store_true", help="fetch the SATLIB files of the comparison set, and run nothing")
     parser.add_argument("--pilot", action="store_true", help="time the formulas of the list and of the other sizes (limit 10 minutes), estimate the full run and propose the numbers of formulas")
     parser.add_argument("--option", choices=sorted(MARK_RULES), help="pass mark run: CDCL with this option on against off, and pass or fail (hours)")
+    parser.add_argument("--progress", action="store_true", help="print the report from the rows done so far for --option, without running any solver or taking the lock")
     parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
     args = parser.parse_args(argv)
     if args.pilot and (args.download or args.limit is not None):
         parser.error("--pilot has its own limit and runs alone")
     if args.option and (args.pilot or args.download):
         parser.error("--option runs alone")
-    if args.limit is None:
-        args.limit = LIMIT_SECONDS
-    if not 0 < args.limit < math.inf:
+    if args.progress and not args.option:
+        parser.error("--progress needs --option")
+    if args.limit is not None and not 0 < args.limit < math.inf:
         parser.error("--limit must be a positive number")
     try:
         if args.download:
@@ -688,17 +836,25 @@ def main(argv: list[str] | None = None) -> None:
             (RESULTS_FOLDER / "pilot.md").write_text(report + "\n", encoding="ascii")
             print("\n" + report)
         elif args.option:
-            if args.option not in _option_fields():
-                sys.exit(f"CDCL has no option {args.option} yet, so there is nothing to compare.")
-            runs = mark_runs(args.option)
-            _check_files(runs)
-            report = mark_report(args.option, compare(runs, args.limit, RESULTS_FOLDER / f"{args.option}.jsonl"), args.limit)
-            (RESULTS_FOLDER / f"{args.option}.md").write_text(report + "\n", encoding="ascii")
-            print("\n" + report)
+            path = RESULTS_FOLDER / f"{args.option}.jsonl"
+            if args.progress:
+                header, rows = read_results(path)
+                limit = _header_limit(path, header) if args.limit is None else args.limit
+                print(mark_report(args.option, rows, limit))
+            else:
+                if args.option not in _option_fields():
+                    sys.exit(f"CDCL has no option {args.option} yet, so there is nothing to compare.")
+                limit = LIMIT_SECONDS if args.limit is None else args.limit
+                runs = mark_runs(args.option)
+                _check_files(runs)
+                report = mark_report(args.option, compare(runs, limit, path), limit)
+                (RESULTS_FOLDER / f"{args.option}.md").write_text(report + "\n", encoding="ascii")
+                print("\n" + report)
         else:
+            limit = LIMIT_SECONDS if args.limit is None else args.limit
             path = RESULTS_FOLDER / "full.jsonl"
             copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
-            compare([Run(entry, seed, "cdcl", interpreter=name) for entry, seed in copies for name in INTERPRETERS], args.limit, path)
+            compare([Run(entry, seed, "cdcl", interpreter=name) for entry, seed in copies for name in INTERPRETERS], limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))

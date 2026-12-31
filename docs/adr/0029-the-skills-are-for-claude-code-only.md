@@ -1,6 +1,6 @@
 # 0029. The skills are for Claude Code only
 
-- **Status:** Accepted (2026-12-25)
+- **Status:** Superseded by [ADR 0034](0034-agent-neutral-workflow-with-thin-adapters.md) (was Accepted 2026-12-25)
 - **Decided by:** the repository owner
 - **Replaces:** the last consequence of
   [ADR 0028](0028-one-item-skill-the-owner-switches-the-model.md), that the

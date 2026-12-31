@@ -82,3 +82,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0031](0031-reference-solvers-stay-in-a-script.md) | Reference solvers (CaDiCaL, MiniSat) run only in a script; the app does not list them, and PySAT is a development dependency |
 | [0032](0032-simplifying-is-a-setting-of-the-solver.md) | Simplifying a formula is a setting of each solver; a row keeps the hash and the size of the original formula |
 | [0033](0033-a-killed-launcher-takes-its-interpreter-along.md) | On Windows, the parent that kills a solver child also ends every process under the child; a job object does not reach them |
+| [0034](0034-agent-neutral-workflow-with-thin-adapters.md) | Shared workflow docs and skills stay agent-neutral; `.agents/skills/` holds thin pointer shims and overrides only where runtimes differ (supersedes 0029) |

@@ -66,6 +66,18 @@ function open(run: BenchmarkRow, view: ResultView, visual: unknown) {
   );
 }
 
+function readBlob(blob: Blob): Promise<string> {
+  // Node 22's Response.blob() returns a Node Blob (has .text(), rejected by jsdom's FileReader);
+  // Node 24's returns jsdom's Blob (no .text(), accepted by FileReader).
+  if (typeof blob.text === "function") return blob.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error("Cannot read blob."));
+    reader.readAsText(blob);
+  });
+}
+
 const nodeData = () => drawn.elements.filter((element) => !("source" in element.data)).map((element) => element.data);
 const edgeData = () => drawn.elements.filter((element) => "source" in element.data).map((element) => element.data);
 
@@ -245,7 +257,7 @@ describe("the details of a benchmark run", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Download CNF" }));
     await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.anything(), "J7_case4.cnf"));
-    expect(await saved.mock.calls[0][0].text()).toBe("p cnf 1 1\n1 0\n");
+    expect(await readBlob(saved.mock.calls[0][0])).toBe("p cnf 1 1\n1 0\n");
   });
 
   it("shows why the server refuses the CNF, also when the case was rebuilt before", async () => {

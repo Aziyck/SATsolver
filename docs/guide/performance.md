@@ -994,17 +994,21 @@ only there. The times of both checks:
 
 | Family | Time, off | Time, on |
 |---|---:|---:|
-| Random 3-SAT, 200 variables (SAT) | 153 s | 112 s |
-| Sudoku 25x25 | 877 s, 2 timeouts | 198 s |
+| Random 3-SAT, 200 variables (SAT) | 147 s | 113 s |
+| Sudoku 25x25 | 881 s, 2 timeouts | 197 s |
 | 3-colouring, 250 nodes | 103 s | 101 s |
 | Clique of 6, 40 nodes | 257 s | 275 s |
 | Hamiltonian path, 25 nodes | 83 s | 69 s |
-| The three other families | 128 s | 128 s |
-| All | 1,601 s | 883 s |
+| The three other families | 124 s | 124 s |
+| All | 1,595 s | 879 s |
 
 PyPy shows the same picture: 45% less time in total, and Clique 7% slower. The
-time per conflict went up by 22.2%. A small part of the PyPy runs shared the
-machine with another test, so read its times as a little less exact.
+time per conflict went up by 22.6%.
+
+After this run, the copying of the target phases changed: the first version
+copied the whole assignment each time. The search is the same. 1,729 of the
+recorded runs, started again with the new version, gave the same answers,
+conflicts, propagations and decisions.
 
 | Mark, set before the measurement | Result | |
 |---|---|---|
@@ -1014,8 +1018,12 @@ machine with another test, so read its times as a little less exact.
 
 - **The new code is not the cause of the extra time.** A version that kept the
   target phases but did not use them made the same search as the option off.
-  Its time changed by +0.3% on Clique, -0.7% on satisfiable random 3-SAT and
-  +1.4% on 3-colouring.
+  Its time changed by -0.7% on a Sudoku 25x25, -1.1% on Clique, +0.1% on
+  satisfiable random 3-SAT and +0.5% on 3-colouring (best of 3).
+- **Large, easy formulas stay cheap.** With 8,000 separate groups of three
+  variables, the assignment grows a little at each of 8,000 conflicts. This run
+  took 3.4 s with the option off and 3.6 s with it on. The first version needed
+  7.2 s there.
 - **The search itself changes.** On Sudoku, the solver made 17% more
   propagations per conflict. On Clique, a propagation took 11% longer. The
   learned clauses touched more decision levels in both families, so they were

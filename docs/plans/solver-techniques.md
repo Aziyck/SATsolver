@@ -444,7 +444,7 @@ shuffles, so a small change can be luck.
 |---|---|---|---|
 | The full run is long: 4 solver rows x 2 interpreters x 3 formula versions, three times, and the DPLL table | several nights | the pilot's estimate; the run continues after a stop; the owner can lower the number of formulas | no |
 | A technique helps in CaDiCaL but not in our CDCL | a day of work without a gain | the mark decides, and the numbers go into the docs | no |
-| A new default changes the results of an old benchmark when it is started again | old and new numbers differ | accepted; the docs name the change, and the option can be switched off | no |
+| A new default changes the results of an old benchmark when it is started again | old and new numbers differ | Rerun and Edit keep a new option off for a job that ran without it (`with_recorded_options`, SOLT-6); an older manifest file gets the default, and the docs say so | no |
 | A mark run needs hours in a cloud session, which can end | the run is lost with the machine | the result file is copied out in parts, or the run moves to the owner's computer | no |
 | The full run waits for another plan | this plan and its closing task stay open for longer | wanted by the owner: one long run instead of two | no |
 | No licence was found for the SATLIB files | the repository may not pass them on | they are downloaded, never committed | no |

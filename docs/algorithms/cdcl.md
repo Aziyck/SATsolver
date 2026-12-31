@@ -324,8 +324,10 @@ phases. One with 40 would not.
 
 At a conflict, every level below the current one was propagated without a
 conflict. So `on_conflict()` compares the length of that part of the trail
-with the longest one so far, and copies its values when it is longer.
-Propagation does no extra work, and a run copies at most once per variable.
+with the longest one so far, and copies its values when it is longer. It
+copies only the part after the first literal that differs from the last copy
+(`target_shared`), so a trail that grows a little at each conflict stays cheap
+on a large formula. Propagation does no extra work.
 
 The option has no effect with *Random* as the initial phase or with DLIS,
 because there the value is chosen in another way. The app hides it then.
@@ -338,7 +340,7 @@ more time, so switch the option off to compare there. The numbers are in
 ## Restarts (Luby schedule)
 
 A restart undoes every decision (back to level 0) but keeps the learned
-clauses, the activities and the saved phases. It lets the solver abandon a
+clauses, the activities, and the target and saved phases. It lets the solver abandon a
 bad early decision that backjumping would never revisit. With phase saving
 it costs little, because the solver quickly rebuilds most of the old
 assignment.
@@ -452,6 +454,6 @@ To see a solver work step by step in the app, solve a small formula with
 implication graph on a small example.
 
 Checks: `python -m unittest tests.test_cdcl tests.test_solver_agreement`
-(the second compares eleven CDCL configurations and DPLL with brute force on
+(the second compares ten CDCL configurations and DPLL with brute force on
 400 random formulas), and `python scripts/benchmark_cdcl.py` for a quick run
 of every solver.

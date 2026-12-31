@@ -33,7 +33,6 @@ CDCL_CONFIGS = (
     {"branching": "random", "random_seed": 3},
     {"initial_phase": "negative"},
     {"restarts": False, "clause_deletion": False},
-    {"target_phases": True},
     {"target_phases": False},
     {"target_phases": True, "restart_strategy": "fixed", "restart_interval": 1},
     {"restart_strategy": "fixed", "restart_interval": 1, "learned_clause_limit": 1},

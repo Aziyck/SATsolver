@@ -483,6 +483,29 @@ def recorded_interpreter(kind: str, request: dict[str, Any], environment: dict[s
     return "pypy" if recorded in ("PyPy", UNKNOWN_INTERPRETER["python_implementation"]) else "python"
 
 
+# Options that a solver got after jobs with it were saved, and the value that matches what it did before.
+OPTIONS_ADDED_LATER: dict[str, dict[str, Any]] = {"cdcl": {"target_phases": False}}
+
+
+def with_recorded_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:
+    """A saved request with the options that its solvers did not have yet, set to what the solvers did then.
+
+    A new job is saved with every option, so a missing one says that the job is
+    older. Without this, the job would show today's default, and Rerun would
+    make another search.
+    """
+
+    def filled(entry: dict[str, Any]) -> dict[str, Any]:
+        added = OPTIONS_ADDED_LATER.get(entry.get("solver", ""))
+        return {**entry, "options": {**added, **(entry.get("options") or {})}} if added else entry
+
+    if kind == "solve":
+        return filled(request)
+    if kind == "benchmark" and "solvers" in request:
+        return {**request, "solvers": [filled(entry) for entry in request["solvers"]]}
+    return request
+
+
 def choose_solver_python(kind: str, request: dict[str, Any]) -> str | None:
     """Make this job process run its solvers where the request says; return the interpreter path, or None for this process.
 

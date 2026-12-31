@@ -202,7 +202,7 @@ CDCL_FIELDS = (
             Choice("polarity", "Polarity based", "Use the more frequent polarity of each variable."),
             Choice("random", "Random", "Random value for every decision."),
         ),
-        help="Value tried first for a decision; phase saving reuses the last value afterwards.",
+        help="Value tried first for a variable that had no value yet. Later decisions try its target phase or its last value.",
     ),
     ParamField(
         "target_phases",

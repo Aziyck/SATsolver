@@ -516,7 +516,7 @@ names a formula by its `cnf_sha256`, and readers join on that hash.
 | `id` | the job number, J7 is 7 |
 | `kind`, `title`, `status` | `solve`, `generate`, `benchmark` or `export`; the name shown in the UI; one of the [statuses](#statuses) |
 | `created_at`, `started_at`, `finished_at` | ISO times |
-| `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here) |
+| `request` | the request after validation, with defaults and seeds filled in, so a rerun repeats the same job; each CNF text is replaced by `{name, text_length, file}`, the file in the job's `inputs/` folder (a job saved before [ADR 0013](../adr/0013-pasted-formulas-are-stored-in-the-job-folder.md) keeps the text here). An option that a solver got later is missing in an older request; `with_recorded_options` (`sat_core/jobs.py`) fills it in on reading |
 | `progress` | the last progress report: current step, total, message |
 | `instance` | the encoded formula's summary: size, facts, the picture to draw (`InstanceSummary` in `sat_core/models.py`) |
 | `result` | a solve job's outcome: status, time, statistics, decoded answer, `verified` (`SolveOutcome`); a benchmark's `cnf_features_version`; an export's `fingerprint`, `format_version`, files, counts and, once its sources changed, the `outdated` mark |

@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterator, Sequence
 
 from sat_core.environment import machine_facts
 from sat_core.export import SNAPSHOT_FILE, ZIP_FILE, csv_columns, csv_pieces
-from sat_core.jobs import error_text, recorded_interpreter, run_job
+from sat_core.jobs import error_text, recorded_interpreter, run_job, with_recorded_options
 from sat_core.params import ParamError
 from sat_core.runtime import (
     EVENT_CANCELLED,
@@ -124,7 +124,7 @@ class JobManager:
                 kind=record["kind"],
                 title=record["title"],
                 status=status,
-                request=without_cnf_text(record.get("request") or {}),
+                request=with_recorded_options(record["kind"], without_cnf_text(record.get("request") or {})),
                 created_at=record.get("created_at") or "",
                 # Not the workdir column of an older database: in a copied or moved data folder it names the old place (#804).
                 workdir=self.settings.jobs_dir / str(record["id"]),
@@ -276,7 +276,8 @@ class JobManager:
     def stored_request(self, job: Job) -> dict[str, Any] | None:
         """The request as the database holds it: formula files by name, not read (#260). None once deleted."""
 
-        return self.store.load_request(job.id)
+        stored = self.store.load_request(job.id)
+        return None if stored is None else with_recorded_options(job.kind, stored)
 
     def require_listed(self, job: Job) -> None:
         """KeyError once the job is deleted. Rows are read in batches, so a delete, or a new job that takes

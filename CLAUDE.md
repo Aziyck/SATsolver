@@ -45,6 +45,10 @@
   sessions; the cloud environment must allow the host `cdn.playwright.dev`,
   or the hook warns and the install is retried next session); the pin stays
   at a version whose Chromium installs on the CI's `ubuntu-latest`.
+- The scratchpad is gone when the session ends. When a script that you wrote
+  there would help a later session, name it in the report to the owner: what
+  it does, and where in the repository it would live. The owner decides
+  whether to keep it.
 - Run `python`, not `python3`: in Git Bash on Windows `python3` can be WSL's
   Python, which sees the repository as `/mnt/e/...` and fails on Windows paths.
 - Line endings: git stores LF and converts on checkout (`.gitattributes`), and
@@ -107,6 +111,10 @@ formulas, the e2e suite and waiting for CI take minutes. Don't block on them:
 - Waiting only: run the command with Bash `run_in_background` (or an
   `until` loop that exits when the condition holds). It costs nothing while
   it waits, and you are notified when it ends.
+- A background command is killed after 2 hours at most. Start a longer run of
+  `scripts/compare_solvers.py` with `timeout -s INT 6600 python ...` and Bash
+  `timeout: 7100000`: it stops cleanly after 1 h 50 min (exit code 124). The
+  same command continues with the first run that is missing.
 - Waiting plus judgment (read the output, rerun a failure once, summarise a
   large table): hand it to a background subagent on a cheaper model. Give it
   the exact command, the data dir and the port, and ask for a short report

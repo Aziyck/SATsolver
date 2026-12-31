@@ -97,6 +97,8 @@ together.
 - Outside the skills, if the session's model is below the item's level, say
   so before starting and let the owner choose: switch model, or proceed and
   dispatch `reviewer` for the review.
+- When the owner asks for a second review of an Antigravity UI pull request,
+  only report. Antigravity fixes.
 
 ## Subagents
 

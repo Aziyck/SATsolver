@@ -125,6 +125,10 @@ close an item; the issue format is in
   as that section says. A place with the item's cause is part of the item.
 - **Decisions** that are hard to reverse or were chosen over a real
   alternative get an ADR ([`docs/adr/`](docs/adr/README.md)).
+- **Mistral Vibe** has no file of its own, so its rules are here. It takes
+  only `difficulty: easy` items. They need no AI review, only the checks in
+  "Before you finish". It starts every GitHub comment and review reply with
+  `**Vibe:** `. When an item is re-rated higher, it stops and tells the owner.
 
 ## Which docs go with which code
 
@@ -135,7 +139,7 @@ every statement is still true, the docs need no edit.
 
 | You changed | Check |
 |---|---|
-| a solver (`solvers/`, `sat_core/solver_registry.py`) | `docs/algorithms/<solver>.md`; `docs/guide/performance.md` when speed or the search changed; solver options in `docs/guide/user-guide.md` |
+| a solver (`solvers/`, `sat_core/solver_registry.py`) | `docs/algorithms/<solver>.md`; `docs/visualisations/<solver>/` (ProbSAT's is in `walksat/`) when the solver's search rules change; `docs/guide/performance.md` when speed or the search changed; solver options in `docs/guide/user-guide.md` |
 | a problem or an encoding (`problems/`) | `docs/algorithms/encodings.md`; `docs/guide/user-guide.md` |
 | how problems or solvers are added | `docs/guide/adding-a-problem.md` |
 | benchmark engine, presets, CSV (`sat_core/benchmark.py`, `export.py`, `parallel.py`, `presets.py`) | `docs/guide/benchmarking.md` |

@@ -249,8 +249,8 @@ Each solver shows its own options:
 **Advanced options** holds the rest:
 
 - random seeds;
-- for CDCL, the restart schedule (Luby or fixed) and interval, and the
-  learned-clause clean-up;
+- for CDCL, target phases (on by default), the restart schedule (Luby or
+  fixed) and interval, and the learned-clause clean-up;
 - for WalkSAT, adaptive noise;
 - for ProbSAT, the break exponent `cb`.
 
@@ -388,6 +388,9 @@ The **Result** tab shows:
 Buttons on the result: **Edit** loads the job's parameters back into the
 form, **Rerun** runs exactly the same job again (a job saved by an older
 version drops solver options that no longer exist), the bin deletes it.
+A CDCL job from before *Target phases* existed shows that option as off, and
+Edit and Rerun keep it off, because the job ran without it. The import of an
+older manifest does not know this: there a missing option gets its default.
 **Download the model** saves the assignment as DIMACS `v` lines. A pasted or
 dropped formula is kept in the job's folder (`output/jobs/<id>/inputs/`), so
 Edit and Rerun give it back exactly; if that folder is deleted by hand, they

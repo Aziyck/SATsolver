@@ -1,6 +1,10 @@
 import itertools
+import random
+import re
 import unittest
+from unittest import mock
 
+import solvers.cdcl as cdcl_module
 from solvers.cdcl import Clause, cdcl, clause_lbd, learned_clause_delete_key, learned_clauses_to_delete
 from solvers.dpll import dpll
 from problems import build_problem
@@ -10,6 +14,7 @@ from problems.independent_set import slot_var
 from problems.n_queens import n_queens_var
 from problems.sudoku import sudoku_clauses
 from sat_core.dimacs import load_dimacs
+from sat_core.solver_registry import get_solver, run_solver
 
 
 def satisfies(clauses, model):
@@ -52,9 +57,6 @@ class CDCLTests(unittest.TestCase):
         # Per decision and per conflict, CDCL builds no debug text unless the
         # mode is "debug": the f-string (and name()) would cost time on
         # every step only to be thrown away (#508).
-        from unittest import mock
-
-        import solvers.cdcl as cdcl_module
         from solvers.formula import DebugLog
 
         messages = []
@@ -369,6 +371,130 @@ class CDCLTests(unittest.TestCase):
 
         self.assertIn([sudoku_var(1, 1, 1), sudoku_var(1, 1, 2), sudoku_var(1, 1, 3), sudoku_var(1, 1, 4)], clauses)
 
+
+
+class TargetPhaseTests(unittest.TestCase):
+    """A decision tries the target phase, then the saved phase, then the initial phase (SOLT-6)."""
+
+    @staticmethod
+    def forced(clauses, decisions):
+        """The values that the decisions force, by plain unit propagation: the solver's assignment when it opens its next level."""
+        values = {abs(lit): lit > 0 for lit in decisions}
+        changed = True
+        while changed:
+            changed = False
+            for clause in clauses:
+                if any(values.get(abs(lit)) == (lit > 0) for lit in clause):
+                    continue
+                free = [lit for lit in clause if abs(lit) not in values]
+                if len(free) == 1:
+                    values[abs(free[0])] = free[0] > 0
+                    changed = True
+        return values
+
+    def check_decisions(self, clauses, options, seen):
+        """Follow a run from its debug lines and its learned clauses alone, and check the value of each decision."""
+        events = []
+
+        def note_learned(lits, levels):
+            events.append(list(lits))
+            return clause_lbd(lits, levels)
+
+        with mock.patch.object(cdcl_module, "clause_lbd", note_learned):
+            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, **options})
+
+        clauses = [list(clause) for clause in clauses]
+        variables = {abs(lit) for clause in clauses for lit in clause}
+        decisions, target, older_target = [], {}, {}
+        # The last value of each variable, or None where only the solver knows it: propagation at the level of a conflict stops early.
+        saved = {}
+        for event in events:
+            if isinstance(event, list):
+                clauses.append(event)
+                saved[abs(event[0])] = event[0] > 0  # assigned at once, also when a restart follows
+            elif found := re.search(r"decision \d+ at level (\d+): (\d+)=(\w+)", event):
+                saved.update(self.forced(clauses, decisions))
+                level, var, value = int(found[1]), int(found[2]), found[3] == "True"
+                self.assertEqual(level, len(decisions) + 1)
+                expected = target.get(var, saved.get(var, True))
+                if expected is not None:
+                    self.assertEqual(value, expected, event)
+                    seen["target"] += var in target and saved.get(var) == (not value)
+                    seen["older target"] += var not in target and older_target.get(var) == (not value)
+                    seen["initial"] += var not in target and var not in saved
+                decisions.append(var if value else -var)
+            elif found := re.search(r"conflict \d+ at level (\d+)", event):
+                self.assertEqual(int(found[1]), len(decisions))
+                if decisions:
+                    assignment = self.forced(clauses, decisions[:-1])
+                    if len(assignment) > len(target):
+                        older_target.update(target)
+                        target = assignment
+                    known = {**assignment, abs(decisions[-1]): decisions[-1] > 0}
+                    saved = {var: known.get(var) for var in variables}
+            elif found := re.search(r"backjump to level (\d+)", event):
+                del decisions[int(found[1]):]
+            elif "debug: restart" in event:
+                decisions.clear()
+
+    def test_each_decision_follows_the_longest_assignment_without_a_conflict(self):
+        rng = random.Random(884)
+        seen = dict.fromkeys(("target", "older target", "initial"), 0)
+        for case in range(40):
+            clauses = [[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 51), 3)] for _ in range(205)]
+            for options in ({"target_phases": True}, {"target_phases": True, "restart_strategy": "fixed", "restart_interval": 7}):
+                with self.subTest(case=case, **options):
+                    self.check_decisions(clauses, options, seen)
+        # The runs meet each case where a wrong rule would give the other value.
+        self.assertGreater(min(seen.values()), 5, seen)
+
+    def test_a_longest_assignment_of_one_variable_counts(self):
+        clauses = [[-3, -1], [-2, 5, -3], [5, -4, -2], [-1, 4], [4, -2, 5], [-1, -4], [2, 5, 3], [1, -4, -5], [5, 1, 2]]
+        events = []
+        options = {"target_phases": True, "restart_strategy": "fixed", "restart_interval": 1, "mode": "debug"}
+        cdcl(clauses, event_callback=lambda event: events.append(event.message), options=options)
+        # Only 5=True was assigned before the first conflict. The second conflict sets 5 to False, and then 5 is free again.
+        self.assertIn("decision 1 at level 1: 5=True", events[0])
+        self.assertTrue(any("decision 4 at level 1: 5=True" in event for event in events), events)
+
+    @staticmethod
+    def search(problem, params, **options):
+        result = run_solver(build_problem(problem, params).clauses, "cdcl", options)
+        return result.stats["conflicts"], result.stats["propagations"]
+
+    def test_the_option_does_nothing_where_the_value_is_chosen_in_another_way(self):
+        formula = {"variables": 100, "ratio": 4.26, "mode": "random", "seed": 2}
+        for options in ({"phase": "random", "random_seed": 5}, {"branching": "dlis"}):
+            with self.subTest(**options):
+                self.assertEqual(
+                    self.search("random_3sat", formula, target_phases=True, **options),
+                    self.search("random_3sat", formula, target_phases=False, **options),
+                )
+
+    def test_without_the_option_the_search_is_the_one_from_before_the_new_techniques(self):
+        # Conflicts and propagations of the fast cases of scripts/solver_timings.py at commit d348697.
+        def random_3sat(variables, ratio, seed):
+            return "random_3sat", {"variables": variables, "ratio": ratio, "mode": "random", "seed": seed}
+
+        coloring = {"graph_mode": "gnd", "nodes": 60, "average_degree": 4.5, "colors": 3, "seed": 2}
+        for (problem, params), options, before in (
+            (random_3sat(150, 4.26, 3), {}, (169, 6753)),
+            (random_3sat(120, 5.5, 4), {}, (172, 5127)),
+            (random_3sat(100, 4.26, 1), {"branching": "dlis"}, (25, 873)),
+            (("graph_coloring", coloring), {}, (33, 2524)),
+            (("n_queens", {"size": 40}), {}, (220, 14821)),
+        ):
+            with self.subTest(problem=problem, **params):
+                self.assertEqual(self.search(problem, params, target_phases=False, **options), before)
+
+    def test_the_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
+        params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
+        on, off = (self.search("random_3sat", params, target_phases=value) for value in (True, False))
+        self.assertNotEqual(on, off)
+        self.assertEqual(self.search("random_3sat", params), on)
+        _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
+        self.assertEqual((stats["conflicts"], stats["propagations"]), on)
+        self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == "target_phases"))
 
 
 class HandOverTests(unittest.TestCase):

@@ -961,6 +961,80 @@ The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
 literals), but the run was only about 3% faster. On the satisfiable
 instances the search took a different, longer path.
 
+## Target phases (SOLT-6, #884)
+
+With target phases, a decision first tries the value from the longest
+assignment without a conflict ([CDCL](../algorithms/cdcl.md#target-phases)).
+The option is on by default. It missed one of its marks, and the owner kept it
+for its shorter total time.
+
+Measured on 2026-12-30: Linux cloud container with 4 cores, CPython 3.13.18
+and PyPy 7.3.19 (Python 3.10.16), nothing else running, limit 120 s, commit `e8aef69`,
+`python scripts/compare_solvers.py --option target_phases`. The two checks use
+other shuffles of the same formulas. The brackets hold the 95% interval. This
+is CPython, which decides:
+
+| Family | Conflicts, check 1 | Conflicts, check 2 | Time of both checks, off | Time, on | Timeouts, off | Timeouts, on |
+|---|---:|---:|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | -42% [-56, -23] | -26% [-46, +2] | 316 s | 204 s | 0 | 0 |
+| Random 3-SAT, 150 variables (UNSAT) | +2% [-2, +6] | 0% [-3, +3] | 47 s | 49 s | 0 | 0 |
+| Flat graph colouring | -4% [-25, +23] | +2% [-21, +31] | 32 s | 34 s | 0 | 0 |
+| Logistics planning | -12% [-23, -1] | -11% [-21, 0] | 12 s | 12 s | 0 | 0 |
+| Sudoku 25x25 | -78% [-88, -59] | -58% [-76, -28] | 2,617 s | 903 s | 14 of 40 | 1 of 40 |
+| 3-colouring, 250 nodes | +5% [-4, +15] | +9% [-6, +26] | 277 s | 273 s | 0 | 0 |
+| Clique of 6, 40 nodes | -7% [-18, +6] | +4% [-4, +12] | 1,272 s | 1,454 s | 0 | 0 |
+| Hamiltonian path, 25 nodes | -24% [-47, +8] | -10% [-37, +29] | 166 s | 116 s | 0 | 0 |
+| All | | | 4,740 s | 3,044 s | 14 | 1 |
+
+A timeout counts as 120 s in the times. The conflicts are compared on the
+pairs where both runs finished.
+
+On PyPy, the conflicts are the same, apart from the Sudoku runs that finish
+only there. The times of both checks:
+
+| Family | Time, off | Time, on |
+|---|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | 147 s | 113 s |
+| Sudoku 25x25 | 881 s, 2 timeouts | 197 s |
+| 3-colouring, 250 nodes | 103 s | 101 s |
+| Clique of 6, 40 nodes | 257 s | 275 s |
+| Hamiltonian path, 25 nodes | 83 s | 69 s |
+| The three other families | 124 s | 124 s |
+| All | 1,595 s | 879 s |
+
+PyPy shows the same picture: 45% less time in total, and Clique 7% slower. The
+time per conflict went up by 22.6%.
+
+After this run, the copying of the target phases changed: the first version
+copied the whole assignment each time. The search is the same. 1,729 of the
+recorded runs, started again with the new version, gave the same answers,
+conflicts, propagations and decisions.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 20% fewer conflicts on satisfiable random 3-SAT, in both checks | 42% and 26% fewer | met |
+| no family clearly worse in both checks | none | met |
+| at most 5% more time per conflict | 13.2% more | missed |
+
+- **The new code is not the cause of the extra time.** A version that kept the
+  target phases but did not use them made the same search as the option off.
+  Its time changed by -0.7% on a Sudoku 25x25, -1.1% on Clique, +0.1% on
+  satisfiable random 3-SAT and +0.5% on 3-colouring (best of 3).
+- **Large, easy formulas stay cheap.** With 8,000 separate groups of three
+  variables, the assignment grows a little at each of 8,000 conflicts. This run
+  took 3.4 s with the option off and 3.6 s with it on. The first version needed
+  7.2 s there.
+- **The search itself changes.** On Sudoku, the solver made 17% more
+  propagations per conflict. On Clique, a propagation took 11% longer. The
+  learned clauses touched more decision levels in both families, so they were
+  weaker.
+- **Nearly all of the gain in total time is Sudoku.** Without it, the total is
+  2,123 s with the option off and 2,141 s with it on.
+- **Clique got slower**, by 13% and 16% in the two checks.
+- **How it was decided.** The mark says to remove the option. The owner kept it
+  on 2026-12-31, because the total time went down. The owner said during the
+  measurement, after the first numbers, that the 5% alone would not decide.
+
 ## The plan's total gain (solver-optimisations, OPT-8)
 
 The plan [solver-optimisations](../plans/done/solver-optimisations.md)

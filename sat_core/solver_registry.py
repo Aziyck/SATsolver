@@ -202,7 +202,19 @@ CDCL_FIELDS = (
             Choice("polarity", "Polarity based", "Use the more frequent polarity of each variable."),
             Choice("random", "Random", "Random value for every decision."),
         ),
-        help="Value tried first for a decision; phase saving reuses the last value afterwards.",
+        help="Value tried first for a variable that had no value yet. Later decisions try its target phase or its last value.",
+    ),
+    ParamField(
+        "target_phases",
+        "Target phases",
+        "bool",
+        default=True,
+        help=(
+            "A decision first tries the value that the variable had in the longest assignment without a conflict so far. "
+            "This leads the search back to where it came closest to a solution."
+        ),
+        show_if=(("branching", ("vsids", "frequent", "moms", "random")), ("phase", ("positive", "negative", "polarity"))),
+        advanced=True,
     ),
     ParamField(
         "restarts",
@@ -359,6 +371,7 @@ def _run_cdcl(clauses, options, log_options, event_callback, token, hand_over=Fa
             "hand_over": hand_over,
             "branching": CDCL_BRANCHING[options["branching"]],
             "initial_phase": CDCL_PHASES[options["phase"]],
+            "target_phases": options["target_phases"],
             "restarts": options["restarts"],
             "restart_strategy": options["restart_strategy"],
             "restart_interval": options["restart_interval"],

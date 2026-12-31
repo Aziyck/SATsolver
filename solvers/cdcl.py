@@ -169,6 +169,7 @@ class CdclOptions:
     """The search options of one cdcl() run, as _read_options() parsed them."""
     branching: str
     initial_phase: str
+    target_phases: bool
     restarts: bool
     restart_strategy: str
     restart_interval: int
@@ -190,6 +191,7 @@ def _read_options(settings):
             ("Positive first", "Negative first", "Polarity based", "Random"),
             "Positive first",
         ),
+        target_phases=flag(settings.get("target_phases"), True),
         restarts=flag(settings.get("restarts"), True),
         restart_strategy=_choice(settings.get("restart_strategy"), ("luby", "fixed"), "luby"),
         restart_interval=positive_int(settings.get("restart_interval"), 100),
@@ -239,6 +241,8 @@ def cdcl(
     `logging_options`, still works):
     - branching: VSIDS (default), Most frequent, MOMS, DLIS, Random
     - initial_phase: Positive first (default), Negative first, Polarity based, Random
+    - target_phases: True (default) or False: a decision tries the value from
+      the longest assignment without a conflict first
     - restarts: True (default) or False
     - restart_strategy: luby (default) or fixed
     - restart_interval: conflicts per restart unit (default 100)
@@ -279,6 +283,7 @@ def cdcl(
     # choose_phase), where an attribute lookup costs time.
     branching_mode = options.branching
     initial_phase_mode = options.initial_phase
+    target_phases = options.target_phases
     restarts_enabled = options.restarts
     auto_cleanup = options.auto_cleanup
     restart_strategy = options.restart_strategy
@@ -379,6 +384,11 @@ def cdcl(
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
     saved_phase = [None] * (max_var + 1)  # last value used for each variable
+    # Values of the longest assignment without a conflict so far; None for a
+    # variable outside it, and for all of them when the option is off.
+    target_phase = [None] * (max_var + 1)
+    target_trail = []  # its literals, in the order of the trail
+    target_shared = 0  # how many of them still start the trail: a longer assignment copies only what follows
     activity = [0.0] * (max_var + 1)      # VSIDS score
     preferred_phase = [True] * (max_var + 1)
     seen = [False] * (max_var + 1)        # scratch marks for conflict analysis
@@ -818,12 +828,13 @@ def cdcl(
         This is the "non-chronological" part of CDCL: after learning, we jump
         directly to the useful level instead of undoing one decision at a time.
         """
-        nonlocal qhead
+        nonlocal qhead, target_shared
 
         if current_level() <= level:
             return
         start = trail_lim[level]
         del trail_lim[level:]
+        target_shared = min(target_shared, start)
 
         for lit in trail[start:]:
             var = abs(lit)
@@ -975,6 +986,7 @@ def cdcl(
         """
         Choose the truth value for a decision variable.
 
+        target_phase leads back to the longest assignment without a conflict.
         saved_phase implements phase saving: after a variable was useful with a
         truth value, later decisions try that value again.
         """
@@ -982,6 +994,8 @@ def cdcl(
             return branch_phase
         if initial_phase_mode == "Random":
             return bool(rng.getrandbits(1))
+        if target_phase[var] is not None:
+            return target_phase[var]
         if saved_phase[var] is not None:
             return saved_phase[var]
         return preferred_phase[var]
@@ -1003,6 +1017,7 @@ def cdcl(
         it uses (analyse_conflict, backtrack, enqueue) stay closures.
         """
         nonlocal conflicts_since_restart, luby_index, restart_limit, reduce_interval, next_reduce
+        nonlocal target_shared
         stats["conflicts"] += 1
         conflicts_since_restart += 1
         if log_mode == "debug" and log_debug.emitted < log_debug.limit:
@@ -1016,6 +1031,16 @@ def cdcl(
 
         if max_conflicts is not None and stats["conflicts"] >= max_conflicts:
             return "UNKNOWN"
+
+        # The levels below this one were propagated without a conflict.
+        size = trail_lim[-1]
+        if target_phases and size > len(target_trail):
+            for lit in target_trail[target_shared:]:
+                target_phase[abs(lit)] = None
+            target_trail[target_shared:] = trail[target_shared:size]
+            for lit in target_trail[target_shared:]:
+                target_phase[abs(lit)] = lit > 0
+            target_shared = size
 
         # Resolve the conflict through the implication graph, learn a new
         # clause, and jump to the level where that clause becomes asserting.
@@ -1048,7 +1073,7 @@ def cdcl(
 
         if restarts_enabled and conflicts_since_restart >= restart_limit:
             # A restart discards the current decisions but keeps learned
-            # clauses (and VSIDS scores and saved phases), so the search
+            # clauses (and VSIDS scores, target and saved phases), so the search
             # starts again from a stronger formula.
             conflicts_since_restart = 0
             luby_index += 1

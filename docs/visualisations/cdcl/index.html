@@ -537,7 +537,7 @@
     <div class="side-block">
       <div class="section-title">Idee cheie</div>
       <p class="explain-note">
-        Nivel nou apare doar la decizie. După backjump, exemplul arată că d=1 este permis; fără o clauză suplimentară nu există motiv să forțăm d=0.
+        Nivel nou apare doar la decizie. După backjump, d este liber, iar solverul încearcă mai întâi d=1.
       </p>
     </div>
   </aside>
@@ -684,7 +684,7 @@ const STEP_DATA = [
   {
     desc:"Rezolvăm pe <code>d</code>, deoarece R1 are <code>¬d</code>, iar motivul pentru <code>d=1</code> este C3, care conține <code>d</code>. Obținem clauza învățată L.",
     clauses:{C3:"active", L:"learned"}, activeLevel:"L3",
-    levels:{ L1:[{t:"a=1", k:"decision", note:"decizie"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"forțat de C1"}], L2:[{t:"f=1", k:"decision", note:"decizie"}], L3:[{t:"b=1", k:"conflict", note:"literal curent"}, {arrow:"logical"}, {t:"d=1", k:"conflict", note:"motiv: C3"}, {arrow:"logical"}, {t:"e=1", k:"forced", note:"motiv: C4"}], BJ:[{t:"L=(¬b ∨ ¬c)", k:"learned", note:"clauză învățată"}] },
+    levels:{ L1:[{t:"a=1", k:"decision", note:"decizie"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"forțat de C1"}], L2:[{t:"f=1", k:"decision", note:"decizie"}], L3:[{t:"b=1", k:"conflict", note:"literal curent"}, {arrow:"logical"}, {t:"d=1", k:"conflict", note:"motiv: C3"}, {arrow:"logical"}, {t:"e=1", k:"forced", note:"motiv: C4"}], BJ:[] },
     sources:[{t:"d=1 ← C3", k:"active", d:"Folosim C3 ca motiv pentru d=1."}, {t:"L ← rezoluție", k:"learned", d:"După rezoluție obținem L=(¬b ∨ ¬c)."}],
     chain:["R1 conține ¬d.", "Motivul lui d=1 este C3.", "Rezolvăm R1 cu C3 pe d."],
     resolution:["R1: (¬b ∨ ¬c ∨ ¬d)", "C3: (¬b ∨ d)", "eliminăm: ¬d și d", "L: (¬b ∨ ¬c)"]
@@ -692,7 +692,7 @@ const STEP_DATA = [
   {
     desc:"L are un singur literal din nivelul curent: <code>¬b</code>. Variabila <code>b</code> era la nivelul 3, iar <code>c</code> era la nivelul 1. De aceea <code>¬b</code> este asserting literal.",
     clauses:{L:"learned"}, activeLevel:"BJ",
-    levels:{ L1:[{t:"a=1", k:"decision", note:"decizie"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"nivel 1"}], L2:[{t:"f=1", k:"decision", note:"nivel 2, irelevant"}], L3:[{t:"b=1", k:"conflict", note:"nivel 3"}, {t:"d=1", k:"forced", note:"nivel 3"}, {t:"e=1", k:"forced", note:"nivel 3"}], BJ:[{t:"L=(¬b ∨ ¬c)", k:"learned", note:"¬b nivel 3, ¬c nivel 1"}] },
+    levels:{ L1:[{t:"a=1", k:"decision", note:"decizie"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"nivel 1"}], L2:[{t:"f=1", k:"decision", note:"nivel 2, irelevant"}], L3:[{t:"b=1", k:"conflict", note:"nivel 3"}, {t:"d=1", k:"forced", note:"nivel 3"}, {t:"e=1", k:"forced", note:"nivel 3"}], BJ:[] },
     sources:[{t:"L=(¬b ∨ ¬c)", k:"learned", d:"¬b este literalul din nivelul curent; ¬c este din nivelul 1."}],
     chain:["level(b)=3", "level(c)=1", "L are un singur literal din nivelul curent: ¬b"],
     resolution:["L: (¬b ∨ ¬c)", "asserting literal: ¬b", "backjump level: 1"]
@@ -730,7 +730,7 @@ const STEP_DATA = [
     resolution:["f=1 este decizie, nu rezultat din conflict."]
   },
   {
-    desc:"Acum, ca să nu mai pară că <code>d=0</code> a fost ales arbitrar, solverul încearcă <code>d=1</code>. Cu <code>c=1</code>, C4 devine <code>(¬d ∨ e)</code>, deci <code>d=1</code> forțează <code>e=1</code>.",
+    desc:"Acum <code>d</code> este liber, iar solverul încearcă mai întâi <code>d=1</code>. Cu <code>c=1</code>, C4 devine <code>(¬d ∨ e)</code>, deci <code>d=1</code> forțează <code>e=1</code>.",
     clauses:{C2:"sat", C4:"active", C3:"sat", C5:"sat", L:"learned"}, activeLevel:"L3",
     levels:{ L1:[{t:"a=1", k:"decision", note:"rămâne"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"forțat de C1"}, {arrow:"learned"}, {t:"b=0", k:"learned", note:"forțat de L"}], L2:[{t:"f=1", k:"decision", note:"decizie pentru C2"}], L3:[{t:"d=1", k:"decision", note:"încercare permisă"}, {arrow:"logical"}, {t:"e=1", k:"forced", note:"forțat de C4"}], BJ:[] },
     sources:[{t:"e=1 ← C4", k:"active", d:"C4: (¬c ∨ ¬d ∨ e). Cu c=1 și d=1, rămâne e=1."}],
@@ -738,12 +738,12 @@ const STEP_DATA = [
     resolution:["Nu apare conflict, deoarece C5 este deja satisfăcută de b=0."]
   },
   {
-    desc:"Formula este SAT. Observă diferența: fără o clauză suplimentară de tip <code>(¬e)</code>, solverul nu are motiv să concluzioneze că <code>d</code> trebuie să fie 0. Varianta <code>d=1, e=1</code> este validă.",
+    desc:"Formula este SAT. <code>d</code> este liber, iar solverul încearcă mai întâi <code>d=1</code>; varianta <code>d=1, e=1</code> este validă.",
     clauses:{C1:"sat", C2:"sat", C3:"sat", C4:"sat", C5:"sat", L:"learned"}, activeLevel:"BJ",
     levels:{ L1:[{t:"a=1", k:"decision", note:"satisface C1 prin c"}, {arrow:"logical"}, {t:"c=1", k:"forced", note:"forțat de C1"}, {arrow:"learned"}, {t:"b=0", k:"learned", note:"forțat de L"}], L2:[{t:"f=1", k:"decision", note:"satisface C2"}], L3:[{t:"d=1", k:"decision", note:"ales după backjump"}, {arrow:"logical"}, {t:"e=1", k:"forced", note:"forțat de C4"}], BJ:[{t:"SAT", k:"sat", note:"toate clauzele sunt satisfăcute"}] },
     sources:[{t:"C4 satisfăcută", k:"active", d:"e=1 satisface C4."}, {t:"C5 satisfăcută", k:"learned", d:"b=0 face ¬b=true, deci C5 este satisfăcută indiferent de e."}],
     chain:["a=1, c=1, b=0, f=1, d=1, e=1", "toate clauzele sunt satisfăcute"],
-    resolution:["Formula este SAT.", "d=0 nu este obligatoriu în această formulă; d=1 funcționează."]
+    resolution:["Formula este SAT.", "d este liber; solverul încearcă mai întâi d=1."]
   },
 ];
 
@@ -822,9 +822,13 @@ function renderLevels(step) {
       </div>`;
     }).join("") : `<div class="assign"><div class="assign-note">Nu există atribuiri aici în acest pas.</div></div>`;
 
+    let subtitle = level.subtitle;
+    if (level.key === "L3" && items.some(i => i.t === "d=1" && i.k === "decision")) {
+      subtitle = "decizie: d=1";
+    }
     card.innerHTML = `
       <div class="level-header ${headerClass}">
-        ${level.title}<br><span style="font-weight:600;text-transform:none;letter-spacing:0;color:var(--muted)">${level.subtitle}</span>
+        ${level.title}<br><span style="font-weight:600;text-transform:none;letter-spacing:0;color:var(--muted)">${subtitle}</span>
       </div>
       <div class="level-body">${body}</div>
     `;

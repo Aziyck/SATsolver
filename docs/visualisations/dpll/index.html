@@ -415,7 +415,7 @@
       <div class="section-title">Observație logică</div>
       <p style="font-size:13px;line-height:1.55;color:var(--muted)">
         Culoarea clauzelor este calculată după assignment-ul curent:
-        verde = satisfăcută, roșu = conflict/falsă, galben = clauză activă pentru propagare.
+        verde = satisfăcută, roșu = conflict/falsă, galben = clauză afectată de pasul curent.
       </p>
     </div>
   </aside>
@@ -450,7 +450,7 @@
 <div class="legend">
   <strong style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.7px">Legendă:</strong>
   <span class="legend-item"><span class="legend-dot ld-blue"></span>decizie / variabilă</span>
-  <span class="legend-item"><span class="legend-dot ld-yellow"></span>pas curent / forced decision</span>
+  <span class="legend-item"><span class="legend-dot ld-yellow"></span>pas curent / propagare</span>
   <span class="legend-item"><span class="legend-dot ld-red"></span>conflict</span>
   <span class="legend-item"><span class="legend-dot ld-green"></span>SAT</span>
 </div>
@@ -516,7 +516,7 @@ function edgeList(ids) {
 
 const STEPS = [
   {
-    desc: "Formula este în forma CNF. Demonstrația arată cum DPLL explorează ramurile, detectează conflictele și ajunge la o atribuire SAT.",
+    desc: "Formula este în forma CNF. Demonstrația arată cum DPLL explorează ramurile, detectează conflictele și ajunge la o atribuire SAT. Exemplul încearcă mai întâi 0 pentru a arăta conflictele; solverul WizSAT încearcă mai întâi 1 și rezolvă această formulă fără conflicte.",
     nodes: [], edges: [], activeClauses: [], conflictClauses: [], vars: {}, impl: null
   },
   {
@@ -615,7 +615,7 @@ const STEPS = [
     nodes: nodeList(["root","a0","a0b0","a0b0c0","a0b0c1","a0b1","a0b1c0","a0b1c1","a1","a1b0","a1b1"], "a1b1", ["a0b0c0","a0b0c1","a0b1c0","a0b1c1","a1b0"]), edges: edgeList(["a0","a0b0","a0b0c0","a0b0c1","a0b1","a0b1c0","a0b1c1","a1","a1b0","a1b1"]), activeClauses: [7], conflictClauses: [], vars: {a:{value:1,type:"decizie"}, b:{value:1,type:"decizie"}}, impl: null
   },
   {
-    desc: "Decizie forțată: clauza <strong>(¬a ∨ ¬b ∨ c)</strong> devine unitară, deoarece a=1 și b=1. Rezultă <strong>c = 1</strong>.",
+    desc: "Propagare: clauza <strong>(¬a ∨ ¬b ∨ c)</strong> devine unitară, deoarece a=1 și b=1. Rezultă <strong>c = 1</strong>.",
     nodes: nodeList(["root","a0","a0b0","a0b0c0","a0b0c1","a0b1","a0b1c0","a0b1c1","a1","a1b0","a1b1","a1b1c1"], "a1b1c1", ["a0b0c0","a0b0c1","a0b1c0","a0b1c1","a1b0"]), edges: edgeList(["a0","a0b0","a0b0c0","a0b0c1","a0b1","a0b1c0","a0b1c1","a1","a1b0","a1b1","a1b1c1"]), activeClauses: [7], conflictClauses: [], vars: {a:{value:1,type:"decizie"}, b:{value:1,type:"decizie"}, c:{value:1,type:"forced"}}, impl: {
       title: "Propagare: (¬a ∨ ¬b ∨ c) forțează c=1",
       nodes: [

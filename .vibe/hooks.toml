@@ -1,0 +1,7 @@
+[[hooks]]
+name = "stop-checks"
+type = "post_agent"
+match = "main"
+command = "python .claude/hooks/stop-checks.py"
+timeout = 60
+description = "Run ruff and the layer test when the main agent finishes its turn; retry with the errors on failure."

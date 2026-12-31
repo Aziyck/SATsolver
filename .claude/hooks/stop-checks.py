@@ -1,8 +1,11 @@
-"""Stop hook (Claude Code and Antigravity): run ruff and the layer test when Python files changed.
+"""Stop hook (Claude Code, Antigravity and Mistral Vibe): run ruff and the layer test when Python files changed.
 
 Claude Code: exit code 2 sends stderr back once (`stop_hook_active` ends the second stop).
 Antigravity (`hookEventName == "Stop"`): exit code 0 with `{"decision": "continue", "reason": ...}`
 on stdout sends errors back once (`continuationActive` or a non-NO_TOOL_CALL stop ends the turn).
+Mistral Vibe (`hook_event_name == "post_agent"`, `.vibe/hooks.toml`): exit code 0 with
+`{"decision": "deny", "reason": ...}` on stdout asks for a retry with the errors (Vibe caps
+retries at 3 per turn); a clean run exits 0 with empty stdout.
 """
 
 import importlib.util
@@ -38,7 +41,11 @@ def main():
     # Bytes: the input is UTF-8, and sys.stdin on Windows decodes with the locale code page.
     payload = json.load(sys.stdin.buffer)
     is_antigravity = payload.get("hookEventName") == "Stop"
-    if is_antigravity:
+    is_vibe = payload.get("hook_event_name") == "post_agent"
+    if is_vibe:
+        if not python_changed():
+            return 0
+    elif is_antigravity:
         if (
             payload.get("continuationActive")
             or payload.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL"
@@ -57,11 +64,16 @@ def main():
     if failed:
         errors = [done.stdout + done.stderr for done in failed]
         message = "\n".join([*errors, *([] if has_ruff else [NO_RUFF])])
+        if is_vibe:
+            print(json.dumps({"decision": "deny", "reason": message}))
+            return 0
         if is_antigravity:
             print(json.dumps({"decision": "continue", "reason": message}))
             return 0
         print(message, file=sys.stderr)
         return 2
+    if is_vibe:
+        return 0  # Empty stdout: passthrough.
     if is_antigravity:
         print("{}")
     elif not has_ruff:

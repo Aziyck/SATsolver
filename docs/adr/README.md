@@ -83,3 +83,4 @@ What becomes easier, what becomes harder, what to watch.
 | [0032](0032-simplifying-is-a-setting-of-the-solver.md) | Simplifying a formula is a setting of each solver; a row keeps the hash and the size of the original formula |
 | [0033](0033-a-killed-launcher-takes-its-interpreter-along.md) | On Windows, the parent that kills a solver child also ends every process under the child; a job object does not reach them |
 | [0034](0034-agent-neutral-workflow-with-thin-adapters.md) | Shared workflow docs and skills stay agent-neutral; `.agents/skills/` holds thin pointer shims and overrides only where runtimes differ (supersedes 0029) |
+| [0035](0035-the-mistral-vibe-adapter.md) | Vibe loads `.agents/skills/` and `AGENTS.md` directly; `.vibe/hooks.toml` runs the shared `stop-checks.py` as a `post_agent` hook (refines 0034) |

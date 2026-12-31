@@ -71,7 +71,8 @@ compares our solvers with MiniSat and CaDiCaL.
     it.
 11. CDCL has an advanced option `rephase`, measured with `target_phases` at its
     new default. "Rephasing" below defines it. Two runs with the same options
-    still give the same conflicts, also without a random seed.
+    still give the same conflicts, also without a random seed. (Measured and
+    removed on 2026-12-31.)
 12. CDCL has an advanced option `minimise_learned`, measured with
     `target_phases` at its new default (`rephase` was removed, see "Rephasing").
 13. CDCL has an advanced option `bump_reasons`, measured with the options
@@ -214,7 +215,7 @@ conflicts, so only long runs meet it.
 
 **Result (2026-12-31):** removed. In our CDCL it failed its mark: no family
 needed at least 20% fewer conflicts in the first check, and Sudoku 25x25 needed
-111% more. Three versions closer to CaDiCaL did not come near the mark either
+111% more. Three versions closer to CaDiCaL did not meet the mark either
 ([numbers](../guide/performance.md#rephasing-solt-7-885-tried-dropped)). The
 owner stopped the run in the second check, because the mark could no longer be
 met. The techniques after it are measured without rephasing.

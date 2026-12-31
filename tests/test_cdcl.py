@@ -14,7 +14,7 @@ from problems.independent_set import slot_var
 from problems.n_queens import n_queens_var
 from problems.sudoku import sudoku_clauses
 from sat_core.dimacs import load_dimacs
-from sat_core.solver_registry import run_solver
+from sat_core.solver_registry import get_solver, run_solver
 
 
 def satisfies(clauses, model):
@@ -448,6 +448,15 @@ class TargetPhaseTests(unittest.TestCase):
         # The runs meet each case where a wrong rule would give the other value.
         self.assertGreater(min(seen.values()), 5, seen)
 
+    def test_a_longest_assignment_of_one_variable_counts(self):
+        clauses = [[-3, -1], [-2, 5, -3], [5, -4, -2], [-1, 4], [4, -2, 5], [-1, -4], [2, 5, 3], [1, -4, -5], [5, 1, 2]]
+        events = []
+        options = {"target_phases": True, "restart_strategy": "fixed", "restart_interval": 1, "mode": "debug"}
+        cdcl(clauses, event_callback=lambda event: events.append(event.message), options=options)
+        # Only 5=True was assigned before the first conflict. The second conflict sets 5 to False, and then 5 is free again.
+        self.assertIn("decision 1 at level 1: 5=True", events[0])
+        self.assertTrue(any("decision 4 at level 1: 5=True" in event for event in events), events)
+
     @staticmethod
     def search(problem, params, **options):
         result = run_solver(build_problem(problem, params).clauses, "cdcl", options)
@@ -477,8 +486,15 @@ class TargetPhaseTests(unittest.TestCase):
         ):
             with self.subTest(problem=problem, **params):
                 self.assertEqual(self.search(problem, params, target_phases=False, **options), before)
-        # The option of the app reaches the solver.
-        self.assertNotEqual(self.search(*random_3sat(150, 4.26, 3), target_phases=True), (169, 6753))
+
+    def test_the_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
+        params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
+        on, off = (self.search("random_3sat", params, target_phases=value) for value in (True, False))
+        self.assertNotEqual(on, off)
+        self.assertEqual(self.search("random_3sat", params), on)
+        _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
+        self.assertEqual((stats["conflicts"], stats["propagations"]), on)
+        self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == "target_phases"))
 
 
 class HandOverTests(unittest.TestCase):

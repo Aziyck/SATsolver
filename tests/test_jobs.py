@@ -15,7 +15,7 @@ from sat_core.benchmark import parse_request
 from sat_core.dimacs import canonical_dimacs, parse_dimacs
 from sat_core.environment import run_environment
 from sat_core import jobs as jobs_module
-from sat_core.jobs import execute_job, parse_encode_request, parse_problem_request, parse_solve_request, recorded_interpreter, solve_job
+from sat_core.jobs import execute_job, parse_encode_request, parse_problem_request, parse_solve_request, recorded_interpreter, solve_job, with_recorded_options
 from sat_core.params import ParamError
 from sat_core.solver_registry import get_solver, run_solver
 from sat_core.runtime import (
@@ -892,6 +892,33 @@ class StopTimingTests(unittest.TestCase):
         self.assertEqual(len(of_type(events, EVENT_ROW)), 3)
         self.assertEqual(of_type(events, EVENT_CANCELLED), [])
         self.assertEqual(events[-1].type, EVENT_DONE)
+
+
+class RecordedOptionsTests(unittest.TestCase):
+    """A saved request from before a solver option existed (SOLT-6)."""
+
+    def test_an_option_that_the_solver_got_later_is_filled_in_as_the_solver_ran_then(self):
+        old, dpll = {"solver": "cdcl", "options": {"branching": "moms"}}, {"solver": "dpll", "options": {}}
+        filled = {"solver": "cdcl", "options": {"target_phases": False, "branching": "moms"}}
+        new = {"solver": "cdcl", "options": {"target_phases": True}}
+        self.assertEqual(with_recorded_options("solve", {**old, "timeout": 5}), {**filled, "timeout": 5})
+        self.assertEqual(with_recorded_options("solve", new), new)
+        self.assertEqual(with_recorded_options("benchmark", {"seed": 1, "solvers": [dpll, old, new]}), {"seed": 1, "solvers": [dpll, filled, new]})
+        self.assertEqual(old["options"], {"branching": "moms"})
+
+    def test_a_request_that_no_version_saves_stays_as_it_is(self):
+        # The server reads every saved request at its start, so an odd one must not stop it. Rerun refuses it.
+        for kind, request in (
+            ("solve", {}),
+            ("solve", {"solver": "cdcl", "options": None}),
+            ("solve", {"solver": ["cdcl"], "options": {}}),
+            ("encode", {"solver": "cdcl", "options": {}}),
+            ("benchmark", {}),
+            ("benchmark", {"solvers": None}),
+            ("benchmark", {"solvers": ["cdcl", None, {"solver": "gone", "options": {}}]}),
+        ):
+            with self.subTest(kind=kind, request=request):
+                self.assertEqual(with_recorded_options(kind, request), request)
 
 
 if __name__ == "__main__":

@@ -492,16 +492,18 @@ def with_recorded_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:
 
     A new job is saved with every option, so a missing one says that the job is
     older. Without this, the job would show today's default, and Rerun would
-    make another search.
+    make another search. The server reads all its jobs through this at its
+    start, so an entry of another shape passes unchanged.
     """
 
-    def filled(entry: dict[str, Any]) -> dict[str, Any]:
-        added = OPTIONS_ADDED_LATER.get(entry.get("solver", ""))
-        return {**entry, "options": {**added, **(entry.get("options") or {})}} if added else entry
+    def filled(entry: Any) -> Any:
+        if not isinstance(entry, dict) or not isinstance(entry.get("options"), dict):
+            return entry
+        return {**entry, "options": {**OPTIONS_ADDED_LATER.get(str(entry.get("solver")), {}), **entry["options"]}}
 
     if kind == "solve":
         return filled(request)
-    if kind == "benchmark" and "solvers" in request:
+    if kind == "benchmark" and isinstance(request.get("solvers"), list):
         return {**request, "solvers": [filled(entry) for entry in request["solvers"]]}
     return request
 

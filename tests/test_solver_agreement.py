@@ -35,13 +35,8 @@ CDCL_CONFIGS = (
     {"restarts": False, "clause_deletion": False},
     {"target_phases": False},
     {"target_phases": True, "restart_strategy": "fixed", "restart_interval": 1},
-    {"rephase": False},
     {"restart_strategy": "fixed", "restart_interval": 1, "learned_clause_limit": 1},
 )
-
-
-# No formula here reaches the 1,000 conflicts of the first rephasing: here it comes after 1, 3, 6, ... conflicts.
-FREQUENT_REPHASING = mock.patch("solvers.cdcl.REPHASE_STEP", 1)
 
 
 def brute_force_sat(clauses, variables):
@@ -89,7 +84,6 @@ SETTINGS = [{"probing": probing, "elimination": elimination} for elimination in 
 
 
 class SolverAgreementTests(unittest.TestCase):
-    @FREQUENT_REPHASING
     def test_complete_solvers_agree_with_brute_force(self):
         rng = random.Random(2024)
         for case in range(400):
@@ -105,7 +99,6 @@ class SolverAgreementTests(unittest.TestCase):
                         mentioned = {abs(lit) for clause in clauses for lit in clause}
                         self.assertTrue(mentioned <= set(model), clauses)
 
-    @FREQUENT_REPHASING
     def test_cdcl_agrees_with_brute_force_on_binary_heavy_formulas(self):
         rng = random.Random(151)
         for case in range(300):

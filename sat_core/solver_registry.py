@@ -224,23 +224,6 @@ CDCL_FIELDS = (
         help="Now and then drop all decisions and start again, keeping learned clauses and scores.",
     ),
     ParamField(
-        "rephase",
-        "Rephasing",
-        "bool",
-        default=True,
-        help=(
-            "After 1,000 conflicts, then 2,000 more, 3,000 more, ..., restart and replace the last value of every variable: "
-            "by its opposite, by the value from the longest assignment without a conflict, by a random one or by the initial phase. "
-            "The search then looks at another part of the space."
-        ),
-        show_if=(
-            ("branching", ("vsids", "frequent", "moms", "random")),
-            ("phase", ("positive", "negative", "polarity")),
-            ("restarts", (True,)),
-        ),
-        advanced=True,
-    ),
-    ParamField(
         "restart_strategy",
         "Restart schedule",
         "choice",
@@ -291,7 +274,7 @@ CDCL_FIELDS = (
         optional=True,
         placeholder="random",
         benchmark_placeholder="from the benchmark seed",
-        help="Makes Random branching and Random phase reproducible, and changes the random step of Rephasing.",
+        help="Makes Random branching and Random phase reproducible.",
         advanced=True,
     ),
 )
@@ -389,7 +372,6 @@ def _run_cdcl(clauses, options, log_options, event_callback, token, hand_over=Fa
             "branching": CDCL_BRANCHING[options["branching"]],
             "initial_phase": CDCL_PHASES[options["phase"]],
             "target_phases": options["target_phases"],
-            "rephase": options["rephase"],
             "restarts": options["restarts"],
             "restart_strategy": options["restart_strategy"],
             "restart_interval": options["restart_interval"],

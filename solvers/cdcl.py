@@ -50,6 +50,21 @@ UNASSIGNED = 0
 REDUCE_FIRST = 2000
 REDUCE_STEP = 300
 
+# Rephasing, as in CaDiCaL: the first time is after REPHASE_STEP conflicts, and
+# each later wait is REPHASE_STEP longer. The steps say where the new saved
+# phases come from, one after the other and then again from the start.
+REPHASE_STEP = 1000
+REPHASE_ORDER = (
+    "opposite of the initial phase",
+    "best",
+    "opposite of the saved phase",
+    "best",
+    "random",
+    "best",
+    "initial phase",
+    "best",
+)
+
 # On PyPy, a handed-over formula (OPT-10) runs a full collection after every
 # so many clauses read, and one at the end. PyPy frees released clauses only
 # at a major collection, which otherwise comes after the solver's copy has
@@ -170,6 +185,7 @@ class CdclOptions:
     branching: str
     initial_phase: str
     target_phases: bool
+    rephase: bool
     restarts: bool
     restart_strategy: str
     restart_interval: int
@@ -192,6 +208,7 @@ def _read_options(settings):
             "Positive first",
         ),
         target_phases=flag(settings.get("target_phases"), True),
+        rephase=flag(settings.get("rephase"), True),
         restarts=flag(settings.get("restarts"), True),
         restart_strategy=_choice(settings.get("restart_strategy"), ("luby", "fixed"), "luby"),
         restart_interval=positive_int(settings.get("restart_interval"), 100),
@@ -243,6 +260,9 @@ def cdcl(
     - initial_phase: Positive first (default), Negative first, Polarity based, Random
     - target_phases: True (default) or False: a decision tries the value from
       the longest assignment without a conflict first
+    - rephase: True (default) or False: now and then, replace the saved phases,
+      forget the target phases and restart. No effect without restarts, with
+      DLIS and with the Random initial phase
     - restarts: True (default) or False
     - restart_strategy: luby (default) or fixed
     - restart_interval: conflicts per restart unit (default 100)
@@ -285,11 +305,16 @@ def cdcl(
     initial_phase_mode = options.initial_phase
     target_phases = options.target_phases
     restarts_enabled = options.restarts
+    # Rephasing includes a restart, and it changes nothing where the value of a decision is chosen in another way.
+    rephasing = options.rephase and restarts_enabled and initial_phase_mode != "Random" and branching_mode != "DLIS"
     auto_cleanup = options.auto_cleanup
     restart_strategy = options.restart_strategy
     restart_interval = options.restart_interval
     learned_clause_limit = options.learned_clause_limit
-    rng = make_rng(settings.get("random_seed"))
+    seed = settings.get("random_seed")
+    rng = make_rng(seed)
+    # A fixed seed when the run has none, so that CDCL with its defaults repeats its search.
+    rephase_rng = make_rng(0 if seed in (None, "") else seed)
     last_progress_work = 0
 
     # Learned-clause statistics are kept as running totals. (Recomputing them
@@ -384,11 +409,13 @@ def cdcl(
     levels = [0] * (max_var + 1)          # decision level of each assignment
     reasons = [None] * (max_var + 1)      # clause that forced each propagation
     saved_phase = [None] * (max_var + 1)  # last value used for each variable
-    # Values of the longest assignment without a conflict so far; None for a
-    # variable outside it, and for all of them when the option is off.
+    # Values of the longest assignment without a conflict since the last
+    # rephasing; None for a variable outside it, and for all of them when
+    # target phases and rephasing are both off.
     target_phase = [None] * (max_var + 1)
     target_trail = []  # its literals, in the order of the trail
     target_shared = 0  # how many of them still start the trail: a longer assignment copies only what follows
+    best_trail = []  # the longest target_trail of the whole run, up to the last rephasing
     activity = [0.0] * (max_var + 1)      # VSIDS score
     preferred_phase = [True] * (max_var + 1)
     seen = [False] * (max_var + 1)        # scratch marks for conflict analysis
@@ -994,11 +1021,50 @@ def cdcl(
             return branch_phase
         if initial_phase_mode == "Random":
             return bool(rng.getrandbits(1))
-        if target_phase[var] is not None:
+        if target_phases and target_phase[var] is not None:
             return target_phase[var]
         if saved_phase[var] is not None:
             return saved_phase[var]
         return preferred_phase[var]
+
+    rephases = 0
+    next_rephase = REPHASE_STEP
+
+    def rephase():
+        """
+        Replace the saved phases by those of the next step, and forget the target phases.
+
+        The caller restarts right after it: the next conflict of the old
+        assignment would make its values the target phases again.
+        """
+        nonlocal target_trail, target_shared, best_trail, rephases, next_rephase
+        step = REPHASE_ORDER[rephases % len(REPHASE_ORDER)]
+        rephases += 1
+        next_rephase += REPHASE_STEP * (rephases + 1)
+        log_debug(f"rephase {rephases} after {stats['conflicts']} conflicts: {step}")
+
+        for lit in target_trail:
+            target_phase[abs(lit)] = None
+        if len(target_trail) > len(best_trail):
+            best_trail = target_trail
+        target_trail = []
+        target_shared = 0
+
+        if step == "best":
+            # A variable outside the best assignment keeps its saved phase.
+            for lit in best_trail:
+                saved_phase[abs(lit)] = lit > 0
+        elif step == "random":
+            for var in variables:
+                saved_phase[var] = bool(rephase_rng.getrandbits(1))
+        elif step == "opposite of the saved phase":
+            # Each variable has one: the first step gave it.
+            for var in variables:
+                saved_phase[var] = not saved_phase[var]
+        else:
+            opposite = step == "opposite of the initial phase"
+            for var in variables:
+                saved_phase[var] = preferred_phase[var] != opposite
 
     # Counts every restart point, also one at level 0 that stats["restarts"] skips.
     luby_index = 0
@@ -1034,7 +1100,7 @@ def cdcl(
 
         # The levels below this one were propagated without a conflict.
         size = trail_lim[-1]
-        if target_phases and size > len(target_trail):
+        if (target_phases or rephasing) and size > len(target_trail):
             for lit in target_trail[target_shared:]:
                 target_phase[abs(lit)] = None
             target_trail[target_shared:] = trail[target_shared:size]
@@ -1071,18 +1137,22 @@ def cdcl(
         elif learned_clause_limit is not None and len(learned_db) > learned_clause_limit:
             reduce_learned(learned_clause_limit // 2)
 
-        if restarts_enabled and conflicts_since_restart >= restart_limit:
-            # A restart discards the current decisions but keeps learned
-            # clauses (and VSIDS scores, target and saved phases), so the search
-            # starts again from a stronger formula.
+        restart = restarts_enabled and conflicts_since_restart >= restart_limit
+        if restart:
             conflicts_since_restart = 0
             luby_index += 1
             if restart_strategy == "luby":
                 restart_limit = restart_interval * luby(luby_index)
-            if current_level() > 0:
-                stats["restarts"] += 1
-                log_debug(f"restart {stats['restarts']} after {stats['conflicts']} conflicts")
-                backtrack(0)
+        if rephasing and stats["conflicts"] >= next_rephase:
+            rephase()
+            restart = True  # the restart schedule goes on as if it had not happened
+        if restart and current_level() > 0:
+            # A restart discards the current decisions but keeps learned
+            # clauses (and VSIDS scores, target and saved phases), so the search
+            # starts again from a stronger formula.
+            stats["restarts"] += 1
+            log_debug(f"restart {stats['restarts']} after {stats['conflicts']} conflicts")
+            backtrack(0)
         return None
 
     while True:

@@ -285,6 +285,7 @@
    "phase": "positive",
    "target_phases": true,
    "restarts": true,
+   "rephase": true,
    "restart_strategy": "luby",
    "restart_interval": 100,
    "clause_deletion": true,

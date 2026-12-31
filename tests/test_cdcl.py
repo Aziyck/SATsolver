@@ -374,7 +374,13 @@ class CDCLTests(unittest.TestCase):
 
 
 class TargetPhaseTests(unittest.TestCase):
-    """A decision tries the target phase, then the saved phase, then the initial phase (SOLT-6)."""
+    """
+    A decision tries the target phase, then the saved phase, then the initial
+    phase (SOLT-6). Rephasing replaces the saved phases now and then (SOLT-7).
+    """
+
+    # Of the plan: https://github.com/Aziyck/SATsolver/blob/main/docs/plans/solver-techniques.md#rephasing
+    ORDER = ("opposite of the initial phase", "best", "opposite of the saved phase", "best", "random", "best", "initial phase", "best")
 
     @staticmethod
     def forced(clauses, decisions):
@@ -405,23 +411,35 @@ class TargetPhaseTests(unittest.TestCase):
 
         clauses = [list(clause) for clause in clauses]
         variables = {abs(lit) for clause in clauses for lit in clause}
-        decisions, target, older_target = [], {}, {}
+        decisions, target, older_target, best = [], {}, {}, {}
+        target_phases, initial = options.get("target_phases", True), options.get("initial_phase") != "Negative first"
+        random_step = random.Random(options.get("random_seed", 0))
+        rephases = 0
+        # The step that set the saved phase of a variable, and the value before it, until the variable gets a value again.
+        rephased = {}
         # The last value of each variable, or None where only the solver knows it: propagation at the level of a conflict stops early.
         saved = {}
         for event in events:
             if isinstance(event, list):
                 clauses.append(event)
                 saved[abs(event[0])] = event[0] > 0  # assigned at once, also when a restart follows
+                rephased.pop(abs(event[0]), None)
             elif found := re.search(r"decision \d+ at level (\d+): (\d+)=(\w+)", event):
-                saved.update(self.forced(clauses, decisions))
+                assigned = self.forced(clauses, decisions)
+                saved.update(assigned)
+                rephased = {var: step for var, step in rephased.items() if var not in assigned}
                 level, var, value = int(found[1]), int(found[2]), found[3] == "True"
                 self.assertEqual(level, len(decisions) + 1)
-                expected = target.get(var, saved.get(var, True))
+                expected = target.get(var, saved.get(var, initial)) if target_phases else saved.get(var, initial)
                 if expected is not None:
                     self.assertEqual(value, expected, event)
                     seen["target"] += var in target and saved.get(var) == (not value)
-                    seen["older target"] += var not in target and older_target.get(var) == (not value)
-                    seen["initial"] += var not in target and var not in saved
+                    if "older target" in seen:
+                        seen["older target"] += var not in target and older_target.get(var) == (not value)
+                        seen["initial"] += var not in target and var not in saved
+                    if var in rephased and not (target_phases and var in target):
+                        step, before = rephased[var]
+                        seen[step] = seen.get(step, 0) + (before == (not value))
                 decisions.append(var if value else -var)
             elif found := re.search(r"conflict \d+ at level (\d+)", event):
                 self.assertEqual(int(found[1]), len(decisions))
@@ -430,10 +448,29 @@ class TargetPhaseTests(unittest.TestCase):
                     if len(assignment) > len(target):
                         older_target.update(target)
                         target = assignment
+                    if len(assignment) > len(best):
+                        best = assignment
                     known = {**assignment, abs(decisions[-1]): decisions[-1] > 0}
                     saved = {var: known.get(var) for var in variables}
+                    rephased = {}
             elif found := re.search(r"backjump to level (\d+)", event):
                 del decisions[int(found[1]):]
+            elif found := re.search(r"rephase (\d+) after \d+ conflicts: (.+)", event):
+                step = self.ORDER[rephases % 8]
+                rephases += 1
+                self.assertEqual((int(found[1]), found[2]), (rephases, step))
+                before = dict(saved)
+                for var in sorted(variables):
+                    old = saved.get(var, initial)
+                    saved[var] = {
+                        "opposite of the initial phase": not initial,
+                        "initial phase": initial,
+                        "best": best.get(var, old),
+                        "opposite of the saved phase": None if old is None else not old,
+                        "random": step == "random" and bool(random_step.getrandbits(1)),
+                    }[step]
+                rephased = {var: (step, value) for var, value in before.items() if value is not None}
+                target, older_target = {}, {}
             elif "debug: restart" in event:
                 decisions.clear()
 
@@ -447,6 +484,40 @@ class TargetPhaseTests(unittest.TestCase):
                     self.check_decisions(clauses, options, seen)
         # The runs meet each case where a wrong rule would give the other value.
         self.assertGreater(min(seen.values()), 5, seen)
+
+    def test_each_decision_follows_the_phases_that_rephasing_left(self):
+        rng = random.Random(885)
+        seen = dict.fromkeys(("target", *self.ORDER), 0)
+        with mock.patch.object(cdcl_module, "REPHASE_STEP", 2):
+            for case in range(6):
+                clauses = [[rng.choice((-1, 1)) * var for var in rng.sample(range(1, 91), 3)] for _ in range(387)]
+                for options in ({}, {"target_phases": False}, {"initial_phase": "Negative first", "random_seed": 5}):
+                    with self.subTest(case=case, **options):
+                        self.check_decisions(clauses, {"rephase": True, **options}, seen)
+        # The runs meet each step where a wrong rule would give the other value.
+        self.assertGreater(min(seen.values()), 5, seen)
+
+    def test_rephasing_comes_after_1000_conflicts_and_each_wait_is_1000_longer(self):
+        events = []
+        cdcl(
+            build_problem("random_3sat", {"variables": 200, "ratio": 4.6, "mode": "random", "seed": 1}).clauses,
+            max_conflicts=6001,
+            event_callback=lambda event: events.append(event.message),
+            options={"rephase": True, "mode": "debug", "verbose_limit": 10**6},
+        )
+        rephases = [index for index, event in enumerate(events) if "debug: rephase" in event]
+        self.assertEqual([int(re.search(r"after (\d+) conflicts", events[index])[1]) for index in rephases], [1000, 3000, 6000])
+        # The search goes back to level 0, or the next conflict would make the old values the target phases again.
+        for index in rephases:
+            self.assertRegex(events[index + 1], r"restart \d+ after \d+ conflicts")
+
+    def test_two_runs_with_rephasing_make_the_same_search_also_without_a_seed(self):
+        params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 1}
+        with mock.patch.object(cdcl_module, "REPHASE_STEP", 10):
+            runs = {seed: [self.search("random_3sat", params, rephase=True, random_seed=seed) for _ in range(2)] for seed in (None, 1, 2)}
+        for seed, (first, second) in runs.items():
+            self.assertEqual(first, second, seed)
+        self.assertEqual(len({first for first, _ in runs.values()}), 3)
 
     def test_a_longest_assignment_of_one_variable_counts(self):
         clauses = [[-3, -1], [-2, 5, -3], [5, -4, -2], [-1, 4], [4, -2, 5], [-1, -4], [2, 5, 3], [1, -4, -5], [5, 1, 2]]
@@ -464,12 +535,17 @@ class TargetPhaseTests(unittest.TestCase):
 
     def test_the_option_does_nothing_where_the_value_is_chosen_in_another_way(self):
         formula = {"variables": 100, "ratio": 4.26, "mode": "random", "seed": 2}
-        for options in ({"phase": "random", "random_seed": 5}, {"branching": "dlis"}):
-            with self.subTest(**options):
-                self.assertEqual(
-                    self.search("random_3sat", formula, target_phases=True, **options),
-                    self.search("random_3sat", formula, target_phases=False, **options),
-                )
+        for option, other in (
+            ("target_phases", {"phase": "random", "random_seed": 5}),
+            ("target_phases", {"branching": "dlis"}),
+            ("rephase", {"phase": "random", "random_seed": 5}),
+            ("rephase", {"branching": "dlis"}),
+            # Rephasing starts the search again, which the user switched off.
+            ("rephase", {"restarts": False}),
+        ):
+            with self.subTest(option, **other), mock.patch.object(cdcl_module, "REPHASE_STEP", 2):
+                on, off = (self.search("random_3sat", formula, **{option: value}, **other) for value in (True, False))
+                self.assertEqual(on, off)
 
     def test_without_the_option_the_search_is_the_one_from_before_the_new_techniques(self):
         # Conflicts and propagations of the fast cases of scripts/solver_timings.py at commit d348697.
@@ -485,16 +561,18 @@ class TargetPhaseTests(unittest.TestCase):
             (("n_queens", {"size": 40}), {}, (220, 14821)),
         ):
             with self.subTest(problem=problem, **params):
-                self.assertEqual(self.search(problem, params, target_phases=False, **options), before)
+                self.assertEqual(self.search(problem, params, target_phases=False, rephase=False, **options), before)
 
-    def test_the_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
-        params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
-        on, off = (self.search("random_3sat", params, target_phases=value) for value in (True, False))
-        self.assertNotEqual(on, off)
-        self.assertEqual(self.search("random_3sat", params), on)
-        _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
-        self.assertEqual((stats["conflicts"], stats["propagations"]), on)
-        self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == "target_phases"))
+    def test_each_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
+        for option in ("target_phases", "rephase"):
+            with self.subTest(option), mock.patch.object(cdcl_module, "REPHASE_STEP", 20):
+                params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
+                on, off = (self.search("random_3sat", params, **{option: value}) for value in (True, False))
+                self.assertNotEqual(on, off)
+                self.assertEqual(self.search("random_3sat", params), on)
+                _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
+                self.assertEqual((stats["conflicts"], stats["propagations"]), on)
+                self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == option))
 
 
 class HandOverTests(unittest.TestCase):

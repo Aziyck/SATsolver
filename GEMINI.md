@@ -58,6 +58,8 @@ This file adds only what is specific to Antigravity.
   (`.agents/agents/reviewer.md`, `invoke_subagent` with `TypeName: "reviewer"`,
   `Model: "inherit"` so it keeps its frontmatter `pro` tier) in a fresh context
   and leave the working tree untouched until it replies.
+- For a UI pull request, the owner can also ask Claude for a second review.
+  Claude only reports; Antigravity fixes.
 - Antigravity Remote Agents do not have `subscribe_pr_activity`: after opening
   a pull request, check CI status when requested or use `/schedule` only if the
   owner asks to monitor it.

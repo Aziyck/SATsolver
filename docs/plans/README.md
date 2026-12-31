@@ -70,9 +70,9 @@ claim comment says by whom.
 - **Claim** the item after the pick and before any work. Read its labels again
   first: another session may have claimed it since the pick. Then add the
   label and post the comment, starting with your agent's comment prefix
-  (`**Claude:**` in `CLAUDE.md`, `**Antigravity:**` in `GEMINI.md`) and ending
-  with any session footer your instructions require. A session without a link
-  writes `local session`.
+  (`**Claude:**` in `CLAUDE.md`, `**Antigravity:**` in `GEMINI.md`,
+  `**Vibe:**` in `AGENTS.md`) and ending with any session footer your
+  instructions require. A session without a link writes `local session`.
 
   ```bash
   gh api repos/{owner}/{repo}/issues/N/labels -f "labels[]=in progress"

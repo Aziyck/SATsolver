@@ -32,18 +32,19 @@ Start with what the repository already records, before any transcript:
   `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments` (the
   conversation), `gh api --paginate repos/{owner}/{repo}/pulls/<n>/reviews`
   and `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments` (line
-  comments); a comment that starts `**Claude:** Owner corrections` or
-  `**Vibe:** Owner corrections` is the
-  first evidence to read: it lists what the owner had to correct, added to
-  the scope or wants in later work, also in a cloud session;
+  comments); a comment that starts `**Claude:** Owner corrections`,
+  `**Antigravity:** Owner corrections` or `**Vibe:** Owner corrections` is
+  the first evidence to read: it lists what the owner had to correct, added
+  to the scope or wants in later work, also in a cloud session;
 - notes that sessions left for the retro: a comment on an issue or a pull
-  request that starts `**Claude:** Notes for retro` or
-  `**Vibe:** Notes for retro`. A session that wants
-  the next retro to read something writes it under that heading. Find them
+  request that starts `**Claude:** Notes for retro`,
+  `**Antigravity:** Notes for retro` or `**Vibe:** Notes for retro`. A
+  session that wants the next retro to read something writes it under that
+  heading. Find them
   by creation time, from the first day of the retro's range to the day after
   its last (`since` filters on the update time, so the `created_at` check
   stays):
-  `gh api --paginate "repos/{owner}/{repo}/issues/comments?since=<first day>T00:00:00Z&per_page=100" --jq '.[] | select(.created_at >= "<first day>" and .created_at < "<day after last>") | select((.body | startswith("**Claude:** Notes for retro")) or (.body | startswith("**Vibe:** Notes for retro"))) | "\(.html_url)\n\(.body)"'`;
+  `gh api --paginate "repos/{owner}/{repo}/issues/comments?since=<first day>T00:00:00Z&per_page=100" --jq '.[] | select(.created_at >= "<first day>" and .created_at < "<day after last>") | select((.body | startswith("**Claude:** Notes for retro")) or (.body | startswith("**Antigravity:** Notes for retro")) or (.body | startswith("**Vibe:** Notes for retro"))) | "\(.html_url)\n\(.body)"'`;
 - findings filed "found while" an item: issues
   (`gh api --paginate "repos/{owner}/{repo}/issues?state=all&per_page=100" --jq '.[] | select(.pull_request | not) | select((.body // "") | test("found while"; "i")) | "#\(.number) \(.state) \(.title)"'`).
 

@@ -5,7 +5,7 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
     python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
     python scripts/compare_solvers.py --option rephase    # a pass mark run: one CDCL option on against off
     python scripts/compare_solvers.py --option rephase --progress  # report from the rows done so far
-    python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
+    python scripts/compare_solvers.py              # run CDCL and the reference solvers on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
 output/comparison/satlib, which git ignores: no licence was found for them, so
@@ -13,17 +13,22 @@ the repository does not hold them.
 
 The results go into output/comparison/full.jsonl, one JSON object per line. The
 first line holds what the numbers depend on: the code, the machine, the
-interpreters, the limit and the default settings of each solver. Each other
-line is one run, with the settings that it changes, written as soon as it ends. After a stop, the same command continues with the first run that is
-missing. When something in the first line changed, it stops instead.
+interpreters, the versions of the reference solvers, the limit and the default
+settings of each solver. Each other line is one run, with the settings that it
+changes, written as soon as it ends. After a stop, the same command continues
+with the first run that is missing. When something in the first line changed,
+it stops instead.
 
-Each formula is solved on the CPython that starts this script and on PyPy, one
-after the other. PyPy is found as in the app: WIZSAT_SOLVER_PYTHON, else pypy3
-or pypy on PATH. Both run in the solver child, so their times and their peak
-memory are measured in the same way. The "stats" of a row hold the memory in
-MiB, or null when it is not known: a run that had to be ended at the limit
-cannot report it. "elapsed" is the time of the solver, and "wall" is the time
-of the whole run, with the start of the child and the building of the formula.
+Each formula is solved by our solvers on the CPython that starts this script
+and on PyPy, and by the C++ reference solvers (MiniSat 2.2, CaDiCaL 1.9.5 as
+shipped, and CaDiCaL 1.9.5 set up like CDCL) through PySAT. PyPy is found as in
+the app: WIZSAT_SOLVER_PYTHON, else pypy3 or pypy on PATH. Every run happens in
+a child process of its own, which measures peak_memory_mb() before and after
+solving and is ended at the limit when it does not stop on its own. The "stats"
+of a row hold the memory in MiB, or null when it is not known: a run that had
+to be ended at the limit cannot report it, and its counts stay empty. "elapsed"
+is the time of the solver, and "wall" is the time of the whole run, with the
+start of the child and the building of the formula.
 
 The pilot does the same for ten formulas of each family and for some of each
 other size, with a limit of 10 minutes, and writes output/comparison/pilot.jsonl.
@@ -43,32 +48,38 @@ without taking the lock, starting a solver or changing any file.
 from __future__ import annotations
 
 import argparse
+from collections import deque
+from collections.abc import Iterable
+import contextlib
+from dataclasses import dataclass, field
 import hashlib
 import http.client
 import io
 import json
 import math
 import os
+from pathlib import Path
+import queue
 import statistics
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+from typing import Any, BinaryIO, TextIO
 import urllib.request
 import zlib
-from collections.abc import Iterable
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, BinaryIO
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from problems import build_problem  # noqa: E402
+from sat_core import solver_process  # noqa: E402
 from sat_core.dimacs import canonical_dimacs, parse_dimacs_text  # noqa: E402
 from sat_core.environment import INTERPRETER_TIMEOUT_SECONDS, find_pypy, run_environment  # noqa: E402
-from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNSAT  # noqa: E402
+from sat_core.memory import peak_memory_mb  # noqa: E402
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT, SolveResult  # noqa: E402
 from sat_core.seeds import rng_for  # noqa: E402
 from sat_core.solver_registry import INTERPRETERS, SOLVER_PYTHON_ENV, all_solvers, run_solver  # noqa: E402
 from sat_core.verify import check_assignment  # noqa: E402
@@ -95,6 +106,38 @@ CHECKS = 2  # a gain counts, and a family is clearly worse, only when each check
 TIME_PER_CONFLICT_LIMIT = 0.05
 # Student's t for a 95% interval with 1 to 4 degrees of freedom; the series in _t95 is too narrow there.
 SMALL_T95 = (12.706, 4.303, 3.182, 2.776)
+
+REFERENCE_SOLVERS = ("minisat22", "cadical195")
+# Every option compiled into PySAT's CaDiCaL 1.9.5 build (options.hpp without LOGOPT and QUTOPT, as PySAT builds with -DQUIET).
+# PySAT discards CaDiCaL's set() return value, so we check option names here instead of letting typos slip past silently.
+CADICAL195_OPTIONS = frozenset(
+    (
+        "arena", "arenacompact", "arenasort", "arenatype", "binary", "block", "blockmaxclslim", "blockminclslim",
+        "blockocclim", "bump", "bumpreason", "bumpreasondepth", "check", "checkassumptions", "checkconstraint",
+        "checkfailed", "checkfrozen", "checkproof", "checkwitness", "chrono", "chronoalways", "chronolevelim",
+        "chronoreusetrail", "compact", "compactint", "compactlim", "compactmin", "condition", "conditionint",
+        "conditionmaxeff", "conditionmaxrat", "conditionmineff", "conditionreleff", "cover", "covermaxclslim",
+        "covermaxeff", "coverminclslim", "covermineff", "coverreleff", "decompose", "decomposerounds", "deduplicate",
+        "eagersubsume", "eagersubsumelim", "elim", "elimands", "elimaxeff", "elimbackward", "elimboundmax",
+        "elimboundmin", "elimclslim", "elimequivs", "elimineff", "elimint", "elimites", "elimlimited", "elimocclim",
+        "elimprod", "elimreleff", "elimrounds", "elimsubst", "elimsum", "elimxorlim", "elimxors", "emagluefast",
+        "emaglueslow", "emajump", "emalevel", "emasize", "ematrailfast", "ematrailslow", "externallrat", "flush",
+        "flushfactor", "flushint", "forcephase", "frat", "idrup", "ilb", "ilbassumptions", "inprocessing",
+        "instantiate", "instantiateclslim", "instantiateocclim", "instantiateonce", "lrat", "lucky", "minimize",
+        "minimizedepth", "otfs", "phase", "probe", "probehbr", "probeint", "probemaxeff", "probemineff", "probereleff",
+        "proberounds", "profile", "radixsortlim", "realtime", "reduce", "reduceint", "reducetarget", "reducetier1glue",
+        "reducetier2glue", "reluctant", "reluctantmax", "rephase", "rephaseint", "report", "reportall", "reportsolve",
+        "restart", "restartint", "restartmargin", "restartreusetrail", "restoreall", "restoreflush", "reverse", "score",
+        "scorefactor", "seed", "shrink", "shrinkreap", "shuffle", "shufflequeue", "shufflerandom", "shufflescores",
+        "stabilize", "stabilizefactor", "stabilizeint", "stabilizemaxint", "stabilizeonly", "stats", "subsume",
+        "subsumebinlim", "subsumeclslim", "subsumeint", "subsumelimited", "subsumemaxeff", "subsumemineff",
+        "subsumeocclim", "subsumereleff", "subsumestr", "target", "terminateint", "ternary", "ternarymaxadd",
+        "ternarymaxeff", "ternarymineff", "ternaryocclim", "ternaryreleff", "ternaryrounds", "transred",
+        "transredmaxeff", "transredmineff", "transredreleff", "veripb", "vivify", "vivifyinst", "vivifymaxeff",
+        "vivifymineff", "vivifyonce", "vivifyredeff", "vivifyreleff", "walk", "walkmaxeff", "walkmineff",
+        "walknonstable", "walkredundant", "walkreleff",
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -124,6 +167,20 @@ class ComparisonError(Exception):
     """The results cannot be trusted, or are not complete; the message says why."""
 
 
+def _validate_reference_options(solver: str, options: dict[str, Any]) -> None:
+    if solver not in REFERENCE_SOLVERS:
+        raise ValueError(f"Unknown reference solver: {solver!r}")
+    if solver == "minisat22":
+        if options:
+            raise ValueError(f"minisat22 takes no options, got {sorted(options)}")
+        return
+    for name, value in options.items():
+        if name not in CADICAL195_OPTIONS:
+            raise ValueError(f"cadical195 has no option {name!r}")
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"cadical195 option {name!r} expects an int, got {value!r}")
+
+
 @dataclass(frozen=True)
 class Run:
     """One solver on one shuffled copy of a formula."""
@@ -132,13 +189,71 @@ class Run:
     shuffle_seed: int
     solver: str
     options: dict[str, Any] = field(default_factory=dict)
-    interpreter: str = "python"  # one of INTERPRETERS, as in the app: "python" is the CPython that starts this script
+    interpreter: str = ""  # INTERPRETERS for our solvers (default "python"), "c++" for REFERENCE_SOLVERS
+
+    def __post_init__(self) -> None:
+        if self.solver in REFERENCE_SOLVERS:
+            if self.interpreter not in ("", "c++"):
+                raise ValueError(f"{self.solver} is written in C++ and does not run on {self.interpreter!r}")
+            _validate_reference_options(self.solver, self.options)
+            if not self.interpreter:
+                object.__setattr__(self, "interpreter", "c++")
+        elif not self.interpreter:
+            object.__setattr__(self, "interpreter", "python")
 
     @property
     def identity(self) -> dict[str, Any]:
         """What tells this run from the others in a result file."""
 
         return {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options, "interpreter": self.interpreter}
+
+
+def cadical_like_cdcl_options() -> dict[str, int]:
+    """
+    The CaDiCaL 1.9.5 settings that match our CDCL's defaults: single-mode EVSIDS,
+    Luby restarts with CDCL's restart interval, Glue-2 half-cleanup, and no simplifying
+    step or search shortcut that our CDCL lacks.
+    """
+
+    cdcl_defaults = next(spec.default_options() for spec in all_solvers() if spec.key == "cdcl")
+    return {
+        "bumpreason": int(bool(cdcl_defaults.get("bump_reasons"))),
+        "chrono": 0,
+        "compact": 0,
+        "decompose": 0,
+        "deduplicate": 0,
+        "eagersubsume": 0,
+        "elim": 0,
+        "inprocessing": 0,
+        "lucky": 0,
+        "minimize": int(bool(cdcl_defaults.get("minimise_learned"))),
+        "otfs": 0,
+        "probe": 0,
+        "reducetarget": 50,
+        "reducetier2glue": 2,
+        "reluctant": int(cdcl_defaults["restart_interval"]),
+        "reluctantmax": 0,
+        "rephase": int(bool(cdcl_defaults.get("rephase"))),
+        "restartreusetrail": 0,
+        "shrink": 0,
+        "stabilizeonly": 1,
+        "subsume": 0,
+        "target": int(bool(cdcl_defaults.get("target_phases"))),
+        "ternary": 0,
+        "transred": 0,
+        "vivify": 0,
+        "walk": 0,
+    }
+
+
+def reference_runs(entry: Entry, shuffle_seed: int = 1) -> list[Run]:
+    """The three reference solver runs on one shuffled copy: MiniSat 2.2, CaDiCaL 1.9.5 as shipped, and CaDiCaL 1.9.5 set up like CDCL."""
+
+    return [
+        Run(entry, shuffle_seed, "minisat22"),
+        Run(entry, shuffle_seed, "cadical195"),
+        Run(entry, shuffle_seed, "cadical195", cadical_like_cdcl_options()),
+    ]
 
 
 def _sha256(text: str) -> str:
@@ -253,6 +368,22 @@ def _pypy_version(path: str) -> str:
     return subprocess.run(command, capture_output=True, text=True, check=True, timeout=INTERPRETER_TIMEOUT_SECONDS).stdout.strip()
 
 
+def reference_solver_versions() -> dict[str, str]:
+    """The versions of the reference solvers and of PySAT, which ships them."""
+
+    try:
+        import pysat
+        from pysat.solvers import Cadical195, Minisat22
+    except ImportError:
+        raise ComparisonError("python-sat is not installed: run python -m pip install -r requirements-dev.txt") from None
+    _ = (Minisat22, Cadical195)
+    return {
+        "minisat22": "2.2",
+        "cadical195": "1.9.5",
+        "python_sat": str(pysat.__version__),
+    }
+
+
 def _header(limit: float, pypy_version: str) -> dict[str, Any]:
     # run_environment names this interpreter, which also runs the solvers of the "python" runs.
     return {
@@ -260,7 +391,7 @@ def _header(limit: float, pypy_version: str) -> dict[str, Any]:
         "pypy_version": pypy_version,
         "code_sha256": code_sha256(),
         "solver_defaults": {spec.key: spec.default_options() for spec in all_solvers()},
-        "reference_solvers": {},
+        "reference_solvers": reference_solver_versions(),
         "limit_seconds": limit,
     }
 
@@ -303,19 +434,275 @@ def _key(identity: dict[str, Any]) -> str:
     return json.dumps(identity, sort_keys=True)
 
 
-def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> dict[str, Any]:
-    """Do one run in a child process of `python` and check its answer against `clauses`, the original formula."""
+def _solve_with_pysat(solver: str, clauses: list[list[int]], options: dict[str, int]) -> dict[str, Any]:
+    """Solve `clauses` with a PySAT reference solver; options are set before any clause is added."""
+
+    from pysat.solvers import Cadical195, Minisat22
+
+    solver_cls = Minisat22 if solver == "minisat22" else Cadical195
+    started = time.perf_counter()
+    with solver_cls() as instance:
+        if options:
+            instance.configure(options)
+        instance.append_formula(clauses)
+        sat = instance.solve()
+        elapsed = time.perf_counter() - started
+        model = instance.get_model() if sat else None
+        stats = {name: int(value) for name, value in (instance.accum_stats() or {}).items()}
+    status = STATUS_SAT if sat is True else (STATUS_UNSAT if sat is False else STATUS_UNKNOWN)
+    return {"status": status, "model": model, "stats": stats, "elapsed": elapsed}
+
+
+def _serve_reference_request(request: dict[str, Any], out: TextIO) -> None:
+    """Run one reference solver request and write its ready and result JSON lines to `out`."""
+
+    solver = request["solver"]
+    options = request["options"]
+    _validate_reference_options(solver, options)
+    baseline_mb = peak_memory_mb()
+    out.write(json.dumps({"type": "ready"}) + "\n")
+    out.flush()
+    solved = _solve_with_pysat(solver, request["clauses"], options)
+    peak_mb = peak_memory_mb()
+    if baseline_mb is not None and peak_mb is not None:
+        solved["stats"]["baseline_memory_mb"] = round(baseline_mb, 1)
+        solved["stats"]["peak_memory_mb"] = round(peak_mb, 1)
+    out.write(json.dumps({"type": "result", **solved}) + "\n")
+    out.flush()
+
+
+def _serve_reference_child(lifeline: bool = False) -> int:
+    """Entry point of the child process that runs one PySAT reference solver."""
+
+    if isinstance(sys.stdin, io.TextIOWrapper):
+        sys.stdin.reconfigure(encoding="utf-8")
+    # Duplicate the real stdout descriptor for JSON lines alone and send file descriptor 1 to stderr,
+    # so any C/C++ output from MiniSat or CaDiCaL cannot corrupt the JSON pipe.
+    protocol_fd = os.dup(1)
+    os.dup2(2, 1)
+    real_stdout, sys.stdout = sys.stdout, sys.stderr
+    try:
+        with os.fdopen(protocol_fd, "w", encoding="utf-8", closefd=True) as protocol_out:
+            line = sys.stdin.readline()
+            if not line:
+                return 1
+            request = json.loads(line)
+            if lifeline:
+                solver_process.exit_when_stdin_closes(sys.stdin)
+            import pysat.solvers  # loaded before baseline_memory_mb(), as part of the interpreter and library
+
+            _ = pysat.solvers
+            _serve_reference_request(request, protocol_out)
+    finally:
+        sys.stdout = real_stdout
+    return 0
+
+
+def _reference_child_command() -> list[str]:
+    return [sys.executable, str(Path(__file__).resolve()), "--reference-child"]
+
+
+def _parse_reference_line(line: str) -> dict[str, Any] | None:
+    try:
+        parsed = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    kind = parsed.get("type")
+    if kind == "ready":
+        return parsed
+    if (
+        kind == "result"
+        and parsed.get("status") in (STATUS_SAT, STATUS_UNSAT, STATUS_UNKNOWN)
+        and (parsed.get("model") is None or isinstance(parsed.get("model"), list))
+        and isinstance(parsed.get("stats"), dict)
+        and not isinstance(parsed.get("elapsed"), bool)
+        and isinstance(parsed.get("elapsed"), (int, float))
+    ):
+        return parsed
+    return None
+
+
+def _run_reference_solver(clauses: list[list[int]], solver: str, options: dict[str, Any], limit: float) -> SolveResult:
+    """
+    Run one PySAT reference solver in its own child process, ended at `limit`.
+
+    PySAT cannot interrupt CaDiCaL while C++ solves, so the parent kills the child when `limit`
+    expires (measured from the child's `ready` line) and returns TIMEOUT with empty stats.
+    A child that fails to start, crashes, or breaks the JSON protocol returns ERROR.
+    """
+
+    _validate_reference_options(solver, options)
+    clause_count = len(clauses)
+
+    def make_result(
+        status: str,
+        elapsed: float = 0.0,
+        solution: dict[int, bool] | None = None,
+        stats: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> SolveResult:
+        return SolveResult(
+            solver=solver,
+            status=status,
+            elapsed=elapsed,
+            solution=solution,
+            stats=stats or {},
+            clauses=clause_count,
+            error=error,
+        )
+
+    text = json.dumps({"solver": solver, "clauses": clauses, "options": options}) + "\n"
+    env = {name: value for name, value in os.environ.items() if name != SOLVER_PYTHON_ENV}
+    env["PYTHONIOENCODING"] = "utf-8"
+    try:
+        child = subprocess.Popen(
+            _reference_child_command(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            cwd=ROOT,
+            env=env,
+        )
+    except OSError as exc:
+        return make_result(
+            STATUS_ERROR,
+            error=f"The reference solver process for {solver} could not be started: {exc}",
+        )
+
+    assert child.stdin is not None
+    lines: queue.Queue[str | None] = queue.Queue()
+    stderr_tail: deque[str] = deque(maxlen=solver_process.STDERR_TAIL_LINES)
+    started = time.perf_counter()
+    ready_at: float | None = None
+    stopped_at = 0.0
+    timed_out = False
+    broken: str | None = None
+    result: dict[str, Any] | None = None
+
+    def take(raw_line: str) -> bool:
+        """Consume one stdout line; return True when solving is finished or broken."""
+
+        nonlocal ready_at, result, broken
+        parsed = _parse_reference_line(raw_line)
+        if parsed is None:
+            broken = raw_line
+            return True
+        if parsed["type"] == "ready":
+            if ready_at is None:
+                ready_at = time.perf_counter()
+            return False
+        result = parsed
+        return True
+
+    def drain() -> bool:
+        while True:
+            try:
+                queued = lines.get_nowait()
+            except queue.Empty:
+                return False
+            if queued is None:
+                return False
+            if take(queued):
+                return True
+
+    with child:
+        writer = threading.Thread(target=solver_process._write_request, args=(child.stdin, text), daemon=True)
+        out_reader = threading.Thread(target=solver_process._read_lines, args=(child.stdout, lines.put, lines.put), daemon=True)
+        err_reader = threading.Thread(target=solver_process._read_lines, args=(child.stderr, stderr_tail.append, None), daemon=True)
+        for thread in (out_reader, err_reader, writer):
+            thread.start()
+        try:
+            while True:
+                clock_start = ready_at if ready_at is not None else started + solver_process.START_UP_SECONDS
+                remaining = clock_start + limit - time.perf_counter()
+                if remaining <= 0:
+                    if not drain():
+                        timed_out = True
+                        stopped_at = time.perf_counter()
+                    break
+                try:
+                    line = lines.get(timeout=remaining)
+                except queue.Empty:
+                    if not drain():
+                        timed_out = True
+                        stopped_at = time.perf_counter()
+                    break
+                if line is None:
+                    break
+                if take(line):
+                    break
+        finally:
+            if child.poll() is None:
+                child.kill()
+            if result is None:
+                with contextlib.suppress(OSError):
+                    solver_process._end_children_of(child)
+            writer.join(timeout=solver_process.PIPE_SECONDS)
+            if writer.is_alive():
+                child.stdin = None
+            else:
+                with contextlib.suppress(OSError):
+                    child.stdin.close()
+            child.wait()
+            out_reader.join(timeout=solver_process.PIPE_SECONDS)
+            if out_reader.is_alive():
+                child.stdout = None
+            err_reader.join(timeout=solver_process.PIPE_SECONDS)
+            if err_reader.is_alive():
+                child.stderr = None
+
+    if broken is not None:
+        quoted = broken.strip()[: solver_process.QUOTED_CHARACTERS]
+        return make_result(
+            STATUS_ERROR,
+            error=f"The reference solver process for {solver} sent an unexpected line: {quoted!r}.",
+        )
+    if timed_out or (result is not None and float(result["elapsed"]) > limit):
+        elapsed = float(result["elapsed"]) if result is not None else stopped_at - (ready_at if ready_at is not None else started)
+        return make_result(STATUS_TIMEOUT, elapsed=elapsed)
+    if result is None:
+        stderr = "".join(stderr_tail).strip()
+        last_line = stderr.splitlines()[-1][: solver_process.QUOTED_CHARACTERS] if stderr else ""
+        detail = f": {last_line}" if last_line else "."
+        return make_result(
+            STATUS_ERROR,
+            error=f"The reference solver process for {solver} ended without a result (exit code {child.returncode}){detail}",
+        )
+    model = result["model"]
+    solution = (
+        None
+        if result["status"] != STATUS_SAT or model is None
+        else {abs(int(lit)): int(lit) > 0 for lit in model if int(lit) != 0}
+    )
+    return make_result(
+        result["status"],
+        elapsed=float(result["elapsed"]),
+        solution=solution,
+        stats=dict(result["stats"]),
+    )
+
+
+def _run_row(run: Run, clauses: list[list[int]], limit: float, pythons: dict[str, str]) -> dict[str, Any]:
+    """Do one run in a child process of its own and check its answer against `clauses`, the original formula."""
 
     copy, renamed = shuffled(clauses, run.shuffle_seed)
-    setting = os.environ.get(SOLVER_PYTHON_ENV)  # the user's, which find_pypy() reads
-    os.environ[SOLVER_PYTHON_ENV] = python  # also for CPython: a child reports its own memory, and its crash does not end the script
-    try:
-        result = run_solver(copy, run.solver, run.options, timeout=limit)
-    finally:
-        if setting is None:
-            del os.environ[SOLVER_PYTHON_ENV]
-        else:
-            os.environ[SOLVER_PYTHON_ENV] = setting
+    if run.solver in REFERENCE_SOLVERS:
+        result = _run_reference_solver(copy, run.solver, run.options, limit)
+    else:
+        setting = os.environ.get(SOLVER_PYTHON_ENV)  # the user's, which find_pypy() reads
+        os.environ[SOLVER_PYTHON_ENV] = pythons[run.interpreter]  # also for CPython: a child reports its own memory, and its crash does not end the script
+        try:
+            result = run_solver(copy, run.solver, run.options, timeout=limit)
+        finally:
+            if setting is None:
+                del os.environ[SOLVER_PYTHON_ENV]
+            else:
+                os.environ[SOLVER_PYTHON_ENV] = setting
     wrong = None
     if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
         wrong = f"the answer is {result.status}, but the known status is {run.entry.status}"
@@ -395,7 +782,7 @@ def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
                 missing[run.entry.name] = str(error)
                 print(f"[{number}/{len(runs)}] {run.entry.name} is left out: {error}", flush=True)
                 continue
-            row = _run_row(run, clauses, limit, pythons[run.interpreter])
+            row = _run_row(run, clauses, limit, pythons)
             row["wall"] = time.perf_counter() - started
             # The solver child reads the code from the disk, so an edit during a long night would mix two versions.
             if code_sha256() != header["code_sha256"]:
@@ -815,7 +1202,12 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--option", choices=sorted(MARK_RULES), help="pass mark run: CDCL with this option on against off, and pass or fail (hours)")
     parser.add_argument("--progress", action="store_true", help="print the report from the rows done so far for --option, without running any solver or taking the lock")
     parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
+    parser.add_argument("--reference-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.reference_child:
+        if args.download or args.pilot or args.option or args.progress or args.limit is not None:
+            parser.error("--reference-child runs alone")
+        sys.exit(_serve_reference_child(lifeline=True))
     if args.pilot and (args.download or args.limit is not None):
         parser.error("--pilot has its own limit and runs alone")
     if args.option and (args.pilot or args.download):
@@ -854,7 +1246,12 @@ def main(argv: list[str] | None = None) -> None:
             limit = LIMIT_SECONDS if args.limit is None else args.limit
             path = RESULTS_FOLDER / "full.jsonl"
             copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
-            compare([Run(entry, seed, "cdcl", interpreter=name) for entry, seed in copies for name in INTERPRETERS], limit, path)
+            runs = [
+                run
+                for entry, seed in copies
+                for run in (*(Run(entry, seed, "cdcl", interpreter=name) for name in INTERPRETERS), *reference_runs(entry, seed))
+            ]
+            compare(runs, limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))

@@ -41,3 +41,10 @@ so the shared documents already reach it.
   `tests/test_stop_hook.py` in step.
 - Project hooks and `.agents` skills load only in trusted folders; the model
   gate of ADR 0028 remains Claude-only.
+- The `retro` skill has an Antigravity-only override
+  (`.agents/skills/retro/SKILL.md`). Its canonical form reads GitHub records and
+  Claude Code transcripts, but no Vibe session transcripts: `/retro` in Vibe
+  can use the GitHub parts and must list unreadable Vibe sessions as a gap.
+  A Vibe override would follow the same thin-override pattern, after checking
+  how Vibe deduplicates same-named skills in `.vibe/skills/` and
+  `.agents/skills/`.

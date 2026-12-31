@@ -231,5 +231,92 @@ class StopHookTest(unittest.TestCase):
         self.assertIn("may not import", out["reason"])
 
 
+    def run_vibe_hook(self, flags=(), **env):
+        payload = {
+            "hook_event_name": "post_agent",
+            "agent_name": "main",
+            "turn_id": "t1",
+            "response_text": "\u201cdone\u201d",
+        }
+        return subprocess.run(
+            [sys.executable, *flags, str(self.project / HOOK)],
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            encoding="utf-8",
+            env={**os.environ, **env},
+            timeout=120,
+        )
+
+    def test_vibe_layer_error_requests_deny(self):
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        done = self.run_vibe_hook()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("may not import", out["reason"])
+
+    @needs_ruff
+    def test_vibe_lint_error_requests_deny(self):
+        self.baseline()
+        self.write("problems/bad.py", LINT_ERROR)
+        done = self.run_vibe_hook()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("F401", out["reason"])
+
+    @needs_ruff
+    def test_vibe_clean_changes_exit_0_with_empty_stdout(self):
+        self.baseline()
+        self.write("problems/good.py", "X = 1\n")
+        done = self.run_vibe_hook()
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+    def test_vibe_no_python_change_runs_no_check(self):
+        # The baseline holds an error, so a check that runs would deny.
+        self.write("problems/bad.py", LINT_ERROR)
+        self.baseline()
+        done = self.run_vibe_hook()
+        self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
+
+    def test_vibe_missing_ruff_still_denies_on_layer_error(self):
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        done = self.run_vibe_hook(flags=("-S",))  # -S: no site-packages, so no ruff
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("ruff is not installed", out["reason"])
+
+    def test_vibe_missing_ruff_warns_on_a_clean_run(self):
+        self.baseline()
+        self.write("problems/good.py", "X = 1\n")
+        done = self.run_vibe_hook(flags=("-S",))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(list(out), ["system_message"])  # no decision: the turn ends
+        self.assertIn("ruff is not installed", out["system_message"])
+
+    def test_the_command_in_vibe_hooks_toml_runs_the_hook(self):
+        # Python 3.10 has no tomllib; the file is flat, so read the fields as text.
+        text = (ROOT / ".vibe" / "hooks.toml").read_text(encoding="utf-8")
+        self.assertIn('type = "post_agent"', text)
+        self.assertIn('match = "main"', text)
+        command = next(line for line in text.splitlines() if line.startswith("command")).split('"')[1]
+        env = {
+            **os.environ,
+            "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        }
+        self.baseline()
+        self.write("problems/bad.py", LAYER_ERROR)
+        payload = json.dumps({"hook_event_name": "post_agent", "agent_name": "main"})
+        done = subprocess.run(command, shell=True, cwd=self.project, env=env, input=payload, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out["decision"], "deny")
+        self.assertIn("may not import", out["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

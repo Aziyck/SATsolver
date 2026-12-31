@@ -645,6 +645,8 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
     runs = mark_runs(option)
     present = [by_run[key] for run in runs if (key := _key(run.identity)) in by_run]
     missing = len(runs) - len(present)
+    cpython_runs = [run for run in runs if run.interpreter == "python"]
+    cpython_missing = sum(_key(run.identity) not in by_run for run in cpython_runs)
     completed_pairs = 0
     lines: list[str] = []
     reasons: list[str] = []  # why it fails
@@ -775,7 +777,9 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
         unpaired = len(present) - 2 * completed_pairs
         extra = f" ({unpaired} unpaired run{'s' if unpaired > 1 else ''}, not in the tables)" if unpaired else ""
         head.append(f"Not final: {len(present)}/{len(runs)} runs done, {missing} missing{extra}.")
-        head.append(f"Verdict so far (not final): {verdict}")
+    if cpython_missing:
+        noun = "run is" if cpython_missing == 1 else "runs are"
+        head.append(f"Verdict: not yet, {cpython_missing} of {len(cpython_runs)} CPython {noun} missing.")
     else:
         head.append(f"Verdict: {verdict}")
     errors = sum(row["status"] == STATUS_ERROR for row in present)

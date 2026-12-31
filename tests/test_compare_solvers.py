@@ -952,6 +952,30 @@ class MarkTests(unittest.TestCase):
         self.assertIn("2/960", one_pair_report)
         self.assertEqual(self.row_cells(one_pair_report, "CPython", "Random 3-SAT, 200 variables", 1)[2], "1/60")
 
+    def test_verdict_waits_for_all_cpython_runs_and_stands_without_pypy(self):
+        sets, rows = self.make_rows("target_phases", on=lambda family, *_: (70, 0.7, 800) if "200" in family else (100, 1.0, 1000), off=lambda *_: (100, 1.0, 1000))
+        # Check 1 on CPython is complete (240 runs) with a clear gain; check 2 has 0 pairs.
+        check1_only = rows[:240]
+        # Almost all of CPython is done, except 1 run.
+        one_short = rows[:479]
+        # Full CPython half (480 runs), no PyPy runs yet.
+        cpython_only = rows[:480]
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            partial = mark_report("target_phases", check1_only, 120)
+            nearly = mark_report("target_phases", one_short, 120)
+            decided = mark_report("target_phases", cpython_only, 120)
+        self.assertNotIn("PASS", partial)
+        self.assertNotIn("FAIL", partial)
+        self.assertIn("240 of 480 CPython runs are missing", self.verdict(partial))
+        self.assertIn("240/960 runs done, 720 missing", partial)
+
+        self.assertNotIn("PASS", nearly)
+        self.assertNotIn("FAIL", nearly)
+        self.assertIn("1 of 480 CPython run is missing", self.verdict(nearly))
+
+        self.assertIn("Verdict: PASS:", decided)
+        self.assertIn("480/960 runs done, 480 missing", decided)
+
     def test_zero_propagations_and_mixed_stats_render_cleanly(self):
         report = self.report("rephase", on=lambda *_: (0, 1.0, 0), off=lambda *_: (0, 1.0, 0))
         cells = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 1)

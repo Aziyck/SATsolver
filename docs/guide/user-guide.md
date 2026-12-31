@@ -249,8 +249,8 @@ Each solver shows its own options:
 **Advanced options** holds the rest:
 
 - random seeds;
-- for CDCL, the restart schedule (Luby or fixed) and interval, and the
-  learned-clause clean-up;
+- for CDCL, target phases (on by default), the restart schedule (Luby or
+  fixed) and interval, and the learned-clause clean-up;
 - for WalkSAT, adaptive noise;
 - for ProbSAT, the break exponent `cb`.
 

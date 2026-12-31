@@ -63,7 +63,7 @@ loop:
     else:
         var = next decision variable            # VSIDS heap by default
         if none left:  return SAT
-        open a new decision level; assign var = saved or preferred phase
+        open a new decision level; assign var = target, saved or initial phase
 ```
 
 Everything below explains one line of this loop.
@@ -91,6 +91,7 @@ each step.
 | `activity` | variable | VSIDS score |
 | `heap` | rank | unassigned variables ordered by activity |
 | `saved_phase` | variable | the last value the variable had |
+| `target_phase` | variable | its value in the longest assignment without a conflict so far (`None` outside it) |
 
 Literals are stored at index `max_var + literal`, so one list covers
 `-max_var .. max_var`.
@@ -285,9 +286,11 @@ cost is part of what a comparison with VSIDS shows.
 The value tried for a decision:
 
 1. if the heuristic chose one (DLIS), that one;
-2. otherwise the **saved phase**: the value the variable had the last time
+2. otherwise, with *Target phases* on, the **target phase**: the value the
+   variable had in the longest assignment without a conflict of this run;
+3. otherwise the **saved phase**: the value the variable had the last time
    it was assigned;
-3. for a variable never assigned, the **initial phase** option: *Positive
+4. for a variable never assigned, the **initial phase** option: *Positive
    first* (default), *Negative first*, *Polarity based* (the sign it has
    most often in the formula) or *Random*.
 
@@ -295,6 +298,42 @@ The value tried for a decision:
 constructive choice (place a queen, give node v color c). Phase saving makes
 the solver return to the part of the search space it was in before a
 backjump or restart, instead of starting over.
+
+### Target phases
+
+Phase saving remembers the *last* value of each variable. Target phases
+remember the values of the *longest* assignment that the run reached without
+a conflict, which is where it came closest to a solution. The option is on by
+default (*Target phases*, advanced), and CaDiCaL has the same technique.
+
+Example. A formula has 50 variables:
+
+1. The solver gives 40 of them a value before it meets a conflict, with
+   `x7 = True`. These 40 values become the target phases.
+2. After a backjump, a learned clause forces `x7 = False`. The saved phase of
+   `x7` is now `False`. The next conflict comes after 25 variables, so the
+   target phases stay.
+3. A restart frees `x7`, and the solver decides it again. Phase saving alone
+   would try `False`. With target phases the solver tries `True`, and so it
+   goes back towards the 40.
+4. `x9` was not among the 40, so it has no target phase. The solver tries its
+   saved phase.
+
+An assignment of 41 variables without a conflict would replace all the target
+phases. One with 40 would not.
+
+At a conflict, every level below the current one was propagated without a
+conflict. So `on_conflict()` compares the length of that part of the trail
+with the longest one so far, and copies its values when it is longer.
+Propagation does no extra work, and a run copies at most once per variable.
+
+The option has no effect with *Random* as the initial phase or with DLIS,
+because there the value is chosen in another way. The app hides it then.
+
+Target phases help most where a solution exists but is hard to reach: 65% less
+time on Sudoku 25x25 and 35% less on satisfiable random 3-SAT. Clique took 14%
+more time, so switch the option off to compare there. The numbers are in
+[Solver performance](../guide/performance.md#target-phases-solt-6-884).
 
 ## Restarts (Luby schedule)
 
@@ -382,6 +421,7 @@ WalkSAT report for the formula.
 |---|---|---|
 | Branching heuristic | `branching` | `VSIDS` |
 | Initial phase | `initial_phase` | `Positive first` |
+| Target phases (advanced) | `target_phases` | on |
 | Restarts | `restarts` | on |
 | Restart schedule (advanced) | `restart_strategy` | `luby` |
 | Restart interval (advanced) | `restart_interval` | 100 conflicts |
@@ -412,6 +452,6 @@ To see a solver work step by step in the app, solve a small formula with
 implication graph on a small example.
 
 Checks: `python -m unittest tests.test_cdcl tests.test_solver_agreement`
-(the second compares eight CDCL configurations and DPLL with brute force on
+(the second compares eleven CDCL configurations and DPLL with brute force on
 400 random formulas), and `python scripts/benchmark_cdcl.py` for a quick run
 of every solver.

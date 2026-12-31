@@ -961,6 +961,54 @@ The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
 literals), but the run was only about 3% faster. On the satisfiable
 instances the search took a different, longer path.
 
+## Target phases (SOLT-6, #884)
+
+With target phases, a decision first tries the value from the longest
+assignment without a conflict ([CDCL](../algorithms/cdcl.md#target-phases)).
+The option is on by default. It missed one of its marks, and the owner kept it
+for its shorter total time.
+
+Measured on 2026-12-30: Linux cloud container with 4 cores, CPython 3.13.18,
+nothing else running, limit 120 s, commit `e8aef69`,
+`python scripts/compare_solvers.py --option target_phases`. The two checks use
+other shuffles of the same formulas. The brackets hold the 95% interval.
+
+| Family | Conflicts, check 1 | Conflicts, check 2 | Time of both checks, off | Time, on | Timeouts, off | Timeouts, on |
+|---|---:|---:|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | -42% [-56, -23] | -26% [-46, +2] | 316 s | 204 s | 0 | 0 |
+| Random 3-SAT, 150 variables (UNSAT) | +2% [-2, +6] | 0% [-3, +3] | 48 s | 49 s | 0 | 0 |
+| Flat graph colouring | -4% [-25, +23] | +2% [-21, +31] | 32 s | 33 s | 0 | 0 |
+| Logistics planning | -12% [-23, -1] | -11% [-21, 0] | 12 s | 12 s | 0 | 0 |
+| Sudoku 25x25 | -78% [-88, -59] | -58% [-76, -28] | 2,617 s | 903 s | 14 of 40 | 1 of 40 |
+| 3-colouring, 250 nodes | +5% [-4, +15] | +9% [-6, +26] | 278 s | 273 s | 0 | 0 |
+| Clique of 6, 40 nodes | -7% [-18, +6] | +4% [-4, +12] | 1,272 s | 1,453 s | 0 | 0 |
+| Hamiltonian path, 25 nodes | -24% [-47, +8] | -10% [-37, +29] | 166 s | 116 s | 0 | 0 |
+| All | | | 4,741 s | 3,043 s | 14 | 1 |
+
+A timeout counts as 120 s in the times. The conflicts are compared on the
+pairs where both runs finished.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 20% fewer conflicts on satisfiable random 3-SAT, in both checks | 42% and 26% fewer | met |
+| no family clearly worse in both checks | none | met |
+| at most 5% more time per conflict | 13.2% more | missed |
+
+- **The new code is not the cause of the extra time.** A version that kept the
+  target phases but did not use them made the same search as the option off.
+  Its time changed by +0.3% on Clique, -0.7% on satisfiable random 3-SAT and
+  +1.4% on 3-colouring.
+- **The search itself changes.** On Sudoku, the solver made 17% more
+  propagations per conflict. On Clique, a propagation took 11% longer. The
+  learned clauses touched more decision levels in both families, so they were
+  weaker.
+- **Nearly all of the gain in total time is Sudoku.** Without it, the total is
+  2,124 s with the option off and 2,140 s with it on.
+- **Clique got slower**, by 13% and 16% in the two checks.
+- **How it was decided.** The mark says to remove the option. The owner kept it
+  on 2026-12-31, because the total time went down. The owner said during the
+  measurement, after the first numbers, that the 5% alone would not decide.
+
 ## The plan's total gain (solver-optimisations, OPT-8)
 
 The plan [solver-optimisations](../plans/done/solver-optimisations.md)

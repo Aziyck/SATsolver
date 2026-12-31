@@ -496,6 +496,13 @@ Initial phase [phase]
     Polarity based [polarity]  Use the more frequent polarity of each variable.
     Random [random]  Random value for every decision.
 
+Target phases [target_phases]
+  A decision first tries the value that the variable had in the longest assignment
+  without a conflict so far. This leads the search back to where it came closest
+  to a solution.
+  Default true | advanced
+  Visible when branching is not dlis and phase is not random.
+
 Restarts [restarts]
   Now and then drop all decisions and start again, keeping learned clauses and
   scores.

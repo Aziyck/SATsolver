@@ -182,7 +182,14 @@ uses several shuffles of each file.
 This is the simplest form in CaDiCaL (`target` on, `rephase` off), and the one
 that was measured. Inside CaDiCaL it gave 36% fewer conflicts on satisfiable
 random 3-SAT (interval -46% to -24%, 200 pairs), and no clear change on the four
-other families measured. It has not been tried in our CDCL.
+other families measured.
+
+**Result (2026-12-31):** kept, on by default. In our CDCL it met its gain (42%
+and 26% fewer conflicts on satisfiable random 3-SAT), and no family was clearly
+worse. It missed the limit of 5% more time per conflict (13.2%). The owner
+accepted that for this technique, because the total time went down by 36%
+([numbers](../guide/performance.md#target-phases-solt-6-884)). The marks of the
+other techniques do not change.
 
 ### Rephasing
 

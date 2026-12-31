@@ -699,6 +699,29 @@ exits within a second, and then its pool workers exit. A solver child exits
 when its stdin closes. At the next start, the manager marks the job
 `interrupted`.
 
+```text
+server (sat_web)                 parent dies
+     |                              |
+  job process -- parent.join() ----+--> os._exit(1) (within ~1 s)
+     |
+     +-- pool worker -- parent.join() --> os._exit(1) (within ~1 s)
+     |        |
+     |        +-- solver child -- stdin EOF --> os._exit(1) (immediate)
+     |
+     +-- solver child (workers = 1) -- stdin EOF --> os._exit(1) (immediate)
+```
+
+All of this process handling stays our own code on the standard library
+([ADR 0024](../adr/0024-the-process-handling-is-our-own.md)).
+Process libraries such as Pebble or `psutil` do not remove the orphan
+problem when a parent dies, and Celery needs a separate message broker.
+Moving subprocess handling to `asyncio` or `anyio` does not simplify it
+either. The solver child must stay dependency-free so it can run under
+PyPy ([ADR 0018](../adr/0018-the-solvers-stay-plain-python.md)). On the
+server side, the operating system rules (orphans and the Windows launcher
+of [ADR 0033](../adr/0033-a-killed-launcher-takes-its-interpreter-along.md))
+stay the same.
+
 #### What the solver child and its parent say
 
 The parent and the solver child talk JSON over the standard pipes of the
@@ -1427,7 +1450,10 @@ app writes its address into the file for a second start. A server that
 cannot take the lock stops with `WizSAT already runs at <address>`, before
 it touches the database. This also holds for a server started without the
 launcher. Two servers on two data folders, such as two git worktrees, run
-side by side.
+side by side. A third-party library such as `filelock` would wrap the same
+operating system calls (`fcntl.flock` and `msvcrt.locking`) and add a
+runtime dependency. The code that writes, reads and probes the server
+address would still stay our own.
 
 On a full disk, the server cannot always write its address into the lock
 file. It then logs a warning and starts all the same, and a second start

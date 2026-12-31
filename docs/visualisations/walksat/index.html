@@ -119,6 +119,7 @@
   .badge.flip { background:var(--yellow-bg); color:var(--yellow); }
   .badge.random { background:var(--purple-bg); color:var(--purple); }
   .badge.greedy { background:var(--green-bg); color:var(--green); }
+  .badge.free { background:var(--blue-bg); color:var(--blue); }
   .metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
   .metric strong { display:block; font-size:13px; }
   .metric span { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.4px; }
@@ -206,7 +207,7 @@
   .branch-card:last-child::after {
     content: "";
   }
-  .bottom-grid { display:grid; grid-template-columns:.9fr 1.1fr; gap:12px; }
+  .bottom-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
   .bottom-card {
     background:var(--soft); border:1px solid var(--border); border-radius:12px;
     padding:9px 10px; min-height:150px;
@@ -298,13 +299,13 @@
         <div class="branch-trace" id="branch-trace"></div>
         <div class="branch-banner" id="branch-banner">
           <strong>Ramură alternativă cu soluție</strong>
-          Revenim la momentul alegerii din <code>C1</code>. Ramura greedy ar fi ales <code>a</code> și s-ar fi terminat rapid cu SAT.
-          Aici arătăm ce se întâmplă dacă noise-ul alege random <code>b</code>.
+          Revenim la S0 și la alegerea din <code>C1</code>. La C1 nu există free move (break(a)=1, break(b)=2),
+          deci noise-ul poate alege orice variabilă a clauzei — inclusiv <code>b</code>, deși greedy ar alege <code>a</code>.
         </div>
         <div class="branch-banner bad-branch-banner" id="bad-branch-banner">
           <strong>Ramură fără soluție în buget</strong>
-          Revenim din nou la aceeași zonă, dar presupunem că solverul face o alegere mai slabă.
-          Formula poate fi SAT, dar această rulare locală se oprește înainte să găsească soluția.
+          Din T1, greedy alege <code>b</code> și ne întoarce la S0. Solverul oscilează între S0 și T1;
+          cu buget mic rezultatul este <code>UNKNOWN</code>, nu UNSAT.
         </div>
         <div class="section-title">Variabile / assignment complet</div>
         <div class="vars" id="vars"></div>
@@ -340,6 +341,22 @@
         <div class="bottom-title">Concept important</div>
         <div class="chain" id="concept"></div>
       </div>
+      <div class="bottom-card">
+        <div class="bottom-title">ProbSAT: cum alege variabila</div>
+        <div class="chain">
+          <div>La aceeași decizie (S0, clauza C1), ProbSAT nu are reguli free/greedy și nici parametrul noise.</div>
+          <div>P(x) = f(break(x)) / Σ f(break(y)), pentru variabilele y din C.</div>
+          <div>f(b) = (0.9 + b)<sup>-2.06</sup> (clauze de lungime ≤ 3, cb = 2.06).</div>
+          <table>
+            <thead><tr><th>var</th><th>break</th><th>f(break)</th><th>P</th></tr></thead>
+            <tbody>
+              <tr><td>a</td><td>1</td><td>0.267</td><td>≈ 70%</td></tr>
+              <tr><td>b</td><td>2</td><td>0.112</td><td>≈ 30%</td></tr>
+            </tbody>
+          </table>
+          <div>P(a) = 0.267 / (0.267 + 0.112). Variabila mai rea (b) rămâne posibilă, ca la noise.</div>
+        </div>
+      </div>
     </div>
   </section>
 </div>
@@ -365,7 +382,9 @@ const CLAUSES = [
   {id:"C1", lits:[1,2], label:"(a ∨ b)"},
   {id:"C2", lits:[-1,3], label:"(¬a ∨ c)"},
   {id:"C3", lits:[-2,-3], label:"(¬b ∨ ¬c)"},
-  {id:"C4", lits:[1,-3], label:"(a ∨ ¬c)"}
+  {id:"C4", lits:[1,-3], label:"(a ∨ ¬c)"},
+  {id:"C5", lits:[-2,3], label:"(¬b ∨ c)"},
+  {id:"C6", lits:[-2,4], label:"(¬b ∨ d)"}
 ];
 
 const idToName = Object.fromEntries(VARS.map(v => [v.id, v.name]));
@@ -412,180 +431,857 @@ function score(a, v) {
 
 const STEPS = [
   {
-    desc:"WalkSAT pornește cu o atribuire completă aleatoare: toate variabilele au deja valori.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:null, candidates:[], flipVar:null, mode:null, branch:false,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["Assignment random","a=0, b=0, c=1, d=0"]
+    "desc": "WalkSAT pornește cu o atribuire completă aleatoare: toate variabilele au deja valori. Aici: a=0, b=0, c=0, d=0.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": null,
+    "mode": null,
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Assignment random",
+        "a=0, b=0, c=0, d=0."
+      ],
+      [
+        "Buget demonstrativ",
+        "1 try × 5 flip-uri; fiecare ramură este o rulare separată."
+      ]
     ],
-    loop:["1. Generează assignment random.", "2. Calculează clauzele nesatisfăcute.", "3. Dacă nu există clauze false, returnează SAT."],
-    concept:["WalkSAT nu are niveluri de decizie ca DPLL/CDCL.", "El mută un punct prin spațiul tuturor assignment-urilor."]
+    "loop": [
+      "1. Generează assignment random.",
+      "2. Calculează clauzele nesatisfăcute.",
+      "3. Dacă nu există clauze false, returnează SAT."
+    ],
+    "concept": [
+      "WalkSAT nu are niveluri de decizie ca DPLL/CDCL.",
+      "El mută un punct prin spațiul tuturor assignment-urilor."
+    ]
   },
   {
-    desc:"Se evaluează formula. <code>C1</code> și <code>C4</code> sunt nesatisfăcute, deci WalkSAT trebuie să repare una dintre ele.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:null, candidates:[], flipVar:null, mode:null, branch:false,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["C1 este falsă","a=0 și b=0 fac (a ∨ b) falsă."],
-      ["C4 este falsă","a=0 și c=1 fac (a ∨ ¬c) falsă."]
+    "desc": "Se evaluează formula. <code>C1=(a ∨ b)</code> este falsă (a=0 și b=0); celelalte cinci clauze sunt satisfăcute. unsat = 1.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": null,
+    "mode": null,
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "C1 este falsă",
+        "a=0 și b=0 fac (a ∨ b) falsă."
+      ],
+      [
+        "C2–C6 sunt satisfăcute",
+        "C2 are ¬a adevărat, C3 are ¬b și ¬c, C4 are ¬c, C5 și C6 au ¬b adevărat."
+      ]
     ],
-    loop:["find unsatisfied clauses", "unsatisfied = {C1, C4}", "alege una dintre ele"],
-    concept:["O clauză este SAT dacă are cel puțin un literal adevărat.", "Dacă are 0 literali adevărați, este UNSAT."]
+    "loop": [
+      "calculează clauzele false",
+      "unsatisfied = {C1}",
+      "alege una dintre ele"
+    ],
+    "concept": [
+      "O clauză este SAT dacă are cel puțin un literal adevărat.",
+      "Dacă are 0 literali adevărați, este UNSAT."
+    ]
   },
   {
-    desc:"WalkSAT alege aleator o clauză nesatisfăcută. În demonstrație alegem <code>C1=(a ∨ b)</code>.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:"C1", candidates:["a","b"], flipVar:null, mode:"preview", branch:false,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["Clauză aleasă: C1","Candidații pentru flip sunt variabilele din C1: a sau b."]
+    "desc": "WalkSAT alege aleator o clauză nesatisfăcută. C1 este singura clauză falsă, deci este aleasă. Candidații pentru flip sunt variabilele din C1: a sau b.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
     ],
-    loop:["pick random unsatisfied clause", "chosen = C1", "candidate variables = {a,b}"],
-    concept:["Alegerea clauzei este random.", "Apoi solverul decide ce variabilă din clauză va fi flipată."]
+    "flipVar": null,
+    "mode": "preview",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Clauză aleasă: C1",
+        "Este singura clauză falsă; candidații sunt a și b."
+      ]
+    ],
+    "loop": [
+      "pick random unsatisfied clause",
+      "chosen = C1 (singura falsă)",
+      "candidate variables = {a,b}"
+    ],
+    "concept": [
+      "Alegerea clauzei este random.",
+      "Apoi solverul decide ce variabilă din clauză va fi flipată."
+    ]
   },
   {
-    desc:"Se calculează scorul candidaților. <code>flip(a)</code> duce direct la 0 clauze nesatisfăcute, iar <code>flip(b)</code> lasă 1 clauză nesatisfăcută.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:"C1", candidates:["a","b"], flipVar:null, mode:"preview", branch:false,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["a este greedy-best","flip(a) repară C1 și C4."],
-      ["b este posibil, dar mai slab","flip(b) repară C1, dar C4 rămâne falsă."]
+    "desc": "Se calculează <code>break</code> pentru candidați. <code>break(a) = 1</code> (C2 are ¬a ca singur literal adevărat), <code>break(b) = 2</code> (C5 și C6 au ¬b ca singur literal adevărat). Niciun candidat nu are break 0, deci nu există free move.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
     ],
-    loop:["calculează score pentru a", "calculează score pentru b", "alege greedy sau random în funcție de noise"],
-    concept:["make = câte clauze false devin adevărate.", "break = câte clauze adevărate devin false."]
+    "flipVar": null,
+    "mode": "preview",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "break(a) = 1",
+        "C2 = (¬a ∨ c): doar ¬a este adevărat (c=0)."
+      ],
+      [
+        "break(b) = 2",
+        "C5 = (¬b ∨ c) și C6 = (¬b ∨ d): doar ¬b este adevărat."
+      ]
+    ],
+    "loop": [
+      "calculează break(a) = 1",
+      "calculează break(b) = 2",
+      "niciun break 0 → fără free move"
+    ],
+    "concept": [
+      "break(x) = câte clauze adevărate ar deveni false dacă flipi x.",
+      "Free move: un candidat cu break 0. Aici nu există, deci urmează noise sau greedy."
+    ]
   },
   {
-    desc:"Ramura greedy: WalkSAT alege <code>a</code>, pentru că este candidatul cu scorul cel mai bun.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:"C1", candidates:["a","b"], flipVar:"a", mode:"greedy", branch:false,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["Flip ales: a","După flip(a), unsatisfied_count va deveni 0."]
+    "desc": "Ramura principală: fără free move, cu probabilitatea 1 − noise = 0.433 WalkSAT face un pas <strong>greedy</strong>: alege variabila cu break minim, <code>a</code> (1 &lt; 2).",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
     ],
-    loop:["mode = greedy repair", "chosen variable = a", "urmează flip(a)"],
-    concept:["Aceasta este ramura principală, greedy.", "După următorul pas formula va fi SAT."]
+    "flipVar": "a",
+    "mode": "greedy",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Flip ales: a",
+        "break(a) = 1 < break(b) = 2; greedy alege break minim."
+      ]
+    ],
+    "loop": [
+      "mode = greedy repair",
+      "chosen variable = a (break minim)",
+      "urmează flip(a)"
+    ],
+    "concept": [
+      "Greedy înseamnă break minim, nu make maxim.",
+      "Noise (0.567) ar fi ales orice variabilă a clauzei, inclusiv b."
+    ]
   },
   {
-    desc:"După <code>flip(a)</code>, toate clauzele sunt satisfăcute. Aceasta este soluția rapidă de pe ramura greedy.",
-    a:{a:true,b:false,c:true,d:false},
-    chosen:null, candidates:[], flipVar:"a", mode:"greedy", branch:false,
-    m:{try:1, flips:1, unsat:0, best:0, noise:"0.50", status:"SAT"},
-    sources:[
-      ["SAT găsit","Nu mai există clauze nesatisfăcute."],
-      ["Soluție","a=1, b=0, c=1, d=0"]
+    "desc": "După <code>flip(a)</code>, C1 devine satisfăcută, dar <code>C2=(¬a ∨ c)</code> devine falsă: a=1 face ¬a fals, iar c=0. unsat rămâne 1.",
+    "a": {
+      "a": true,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "a",
+    "mode": "greedy",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 1,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "C1 reparată",
+        "a=1 face (a ∨ b) adevărată."
+      ],
+      [
+        "C2 nou falsă",
+        "a=1 și c=0 fac (¬a ∨ c) falsă."
+      ]
     ],
-    loop:["flip(a)", "unsatisfied_count = 0", "return SAT"],
-    concept:["Într-o rulare reală solverul s-ar opri aici.", "Următoarele pași arată o ramură alternativă pentru explicație."]
+    "loop": [
+      "flip(a)",
+      "unsatisfied_count: 1 → 1",
+      "alege următoarea clauză falsă: C2"
+    ],
+    "concept": [
+      "Un flip poate repara o clauză și poate strica alta în același timp.",
+      "WalkSAT continuă până când nu mai există clauze false."
+    ]
   },
   {
-    desc:"<strong>RAMURĂ ALTERNATIVĂ.</strong> Revenim la pasul cu <code>C1</code>. De data aceasta presupunem că noise-ul alege random <code>b</code> în loc de <code>a</code>.",
-    a:{a:false,b:false,c:true,d:false},
-    chosen:"C1", candidates:["a","b"], flipVar:"b", mode:"random", branch:true,
-    m:{try:1, flips:0, unsat:2, best:2, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["Flip random: b","Aceasta nu continuă după SAT; este un traseu alternativ posibil."]
+    "desc": "La <code>C2=(¬a ∨ c)</code>, candidații sunt <code>a</code> (break 1) și <code>c</code> (break 0). Există un <strong>free move</strong>: WalkSAT alege <code>c</code> direct, fără să consulte noise-ul.",
+    "a": {
+      "a": true,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C2",
+    "candidates": [
+      "a",
+      "c"
     ],
-    loop:["revenim mental la C1", "mode = random walk", "chosen variable = b"],
-    concept:["Noise permite alegeri non-greedy.", "Asta poate ajuta în probleme unde greedy-ul se blochează."]
+    "flipVar": "c",
+    "mode": "free",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 1,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "break(c) = 0",
+        "Nicio clauză satisfăcută nu are c ca unic literal adevărat."
+      ],
+      [
+        "Free move: c",
+        "flip(c) repara C2 și nu strică nicio clauză."
+      ]
+    ],
+    "loop": [
+      "chosen = C2",
+      "candidate variables = {a,c}",
+      "break(c) = 0 → free move"
+    ],
+    "concept": [
+      "Free move: clauza falsă se repară fără să strice altceva.",
+      "Dacă există un free move, WalkSAT îl alege și nu consultă noise-ul."
+    ]
   },
   {
-    desc:"După <code>flip(b)</code>, C1 devine satisfăcută, dar C4 rămâne nesatisfăcută. WalkSAT continuă.",
-    a:{a:false,b:true,c:true,d:false},
-    chosen:"C4", candidates:[], flipVar:"b", mode:"random", branch:true,
-    m:{try:1, flips:1, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["C1 reparată","b=1 face (a ∨ b) adevărată."],
-      ["C4 încă falsă","a=0 și c=1 fac (a ∨ ¬c) falsă."]
+    "desc": "După <code>flip(c)</code>, toate clauzele sunt satisfăcute. Soluție: <code>a=1, b=0, c=1, d=0</code>.",
+    "a": {
+      "a": true,
+      "b": false,
+      "c": true,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "c",
+    "mode": "free",
+    "branch": false,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 2,
+      "unsat": 0,
+      "best": 0,
+      "noise": "0.567",
+      "status": "SAT"
+    },
+    "sources": [
+      [
+        "SAT găsit",
+        "Nu mai există clauze nesatisfăcute."
+      ],
+      [
+        "Soluție",
+        "a=1, b=0, c=1, d=0"
+      ]
     ],
-    loop:["flip(b)", "unsatisfied_count: 2 → 1", "alege următoarea clauză falsă: C4"],
-    concept:["Un flip random poate îmbunătăți formula, chiar dacă nu este cel mai bun."]
+    "loop": [
+      "flip(c)",
+      "unsatisfied_count = 0",
+      "return SAT"
+    ],
+    "concept": [
+      "La următorul flip, solverul verifică unsatisfied_count = 0 și se oprește cu SAT.",
+      "Următorii pași arată ramuri alternative pentru explicație."
+    ]
   },
   {
-    desc:"Pentru C4, candidații sunt <code>a</code> și <code>c</code>. Aici <code>c</code> este varianta bună: <code>flip(c)</code> duce la 0 clauze nesatisfăcute. <code>flip(a)</code> ar lăsa C3 falsă.",
-    a:{a:false,b:true,c:true,d:false},
-    chosen:"C4", candidates:["a","c"], flipVar:null, mode:"preview", branch:true,
-    m:{try:1, flips:1, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["c este greedy-best","flip(c) repară C4 și nu strică celelalte clauze."],
-      ["a nu rezolvă complet","flip(a) repară C4, dar C3 rămâne falsă când b=1 și c=1."]
+    "desc": "<strong>RAMURĂ ALTERNATIVĂ.</strong> Revenim la S0 și la C1. Niciun candidat nu are break 0, deci <strong>noise</strong> (probabilitatea 0.567) poate alege orice variabilă a clauzei: <code>b</code> în loc de <code>a</code>.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
     ],
-    loop:["chosen = C4", "candidate variables = {a,c}", "calculează make/break"],
-    concept:["Aici se vede clar diferența între make și break.", "Greedy alege variabila care lasă cele mai puține clauze false după flip."]
+    "flipVar": "b",
+    "mode": "random",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Flip random: b",
+        "Noise alege b (break 2), deși greedy ar alege a (break 1)."
+      ]
+    ],
+    "loop": [
+      "revenim la S0 / C1",
+      "mode = random walk (noise)",
+      "chosen variable = b"
+    ],
+    "concept": [
+      "Noise permite alegeri non-greedy.",
+      "Poate ajuta când greedy se blochează — sau poate strica, ca în ramura 3."
+    ]
   },
   {
-    desc:"WalkSAT alege <code>c</code>, face flip și ajunge la SAT pe ramura alternativă.",
-    a:{a:false,b:true,c:false,d:false},
-    chosen:null, candidates:[], flipVar:"c", mode:"greedy", branch:true,
-    m:{try:1, flips:2, unsat:0, best:0, noise:"0.50", status:"SAT"},
-    sources:[
-      ["SAT găsit pe ramura alternativă","Nu mai există clauze nesatisfăcute."],
-      ["Soluție alternativă","a=0, b=1, c=0, d=0"]
+    "desc": "După <code>flip(b)</code>, C1 devine satisfăcută, dar <code>C5=(¬b ∨ c)</code> și <code>C6=(¬b ∨ d)</code> devin false: b=1 face ¬b fals, iar c=0 și d=0. unsat: 1 → 2.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": false,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "b",
+    "mode": "random",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 1,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "C1 reparată",
+        "b=1 face (a ∨ b) adevărată."
+      ],
+      [
+        "C5 și C6 noi false",
+        "b=1, c=0, d=0 fac (¬b ∨ c) și (¬b ∨ d) false."
+      ]
     ],
-    loop:["flip(c)", "unsatisfied_count = 0", "return SAT"],
-    concept:["WalkSAT poate găsi soluții diferite în rulări diferite.", "Aici ramura alternativă chiar este SAT: toate clauzele sunt verzi."]
+    "loop": [
+      "flip(b)",
+      "unsatisfied_count: 1 → 2",
+      "alege următoarea clauză falsă"
+    ],
+    "concept": [
+      "Un flip random poate înrăutăți formula: aici sunt 2 clauze false.",
+      "WalkSAT alege acum aleator între C5 și C6."
+    ]
   },
   {
-    desc:"<strong>A DOUA RAMURĂ ALTERNATIVĂ.</strong> Revenim la momentul în care avem <code>a=0, b=1, c=1</code> și clauza falsă este <code>C4=(a ∨ ¬c)</code>. De data aceasta noise-ul alege <code>a</code>.",
-    a:{a:false,b:true,c:true,d:false},
-    chosen:"C4", candidates:["a","c"], flipVar:"a", mode:"random", branch:true, badBranch:true,
-    m:{try:2, flips:1, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["Alegere random: a","Alegerea pare bună pentru C4, dar poate strica C3."],
-      ["Scopul ramurii","Arătăm că o rulare locală poate să nu ajungă la soluție imediat."]
+    "desc": "WalkSAT alege aleator <code>C5=(¬b ∨ c)</code>. Candidații: <code>b</code> (break 1) și <code>c</code> (break 2). Fără free move, noise alege din nou random: <code>c</code>.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C5",
+    "candidates": [
+      "b",
+      "c"
     ],
-    loop:["revenim la C4", "mode = random walk", "chosen variable = a"],
-    concept:["Aceasta este o ramură demonstrativă separată.", "Nu este continuarea după SAT; este alt traseu posibil al aceleiași metode."]
+    "flipVar": "c",
+    "mode": "random",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 1,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Clauză aleasă: C5",
+        "Alegere aleatoare dintre C5 și C6."
+      ],
+      [
+        "Flip random: c",
+        "Noise alege c (break 2), deși greedy ar alege b (break 1)."
+      ]
+    ],
+    "loop": [
+      "chosen = C5",
+      "candidate variables = {b,c}",
+      "mode = random walk (noise) → c"
+    ],
+    "concept": [
+      "Din aceeași stare (T1), ramura 2 alege noise → c; ramura 3 va alege greedy → b.",
+      "Ambele mișcări sunt legale: depinde de rezultatul tragerii aleatoare."
+    ]
   },
   {
-    desc:"După <code>flip(a)</code>, C4 devine satisfăcută, dar <code>C3=(¬b ∨ ¬c)</code> rămâne falsă deoarece <code>b=1</code> și <code>c=1</code>.",
-    a:{a:true,b:true,c:true,d:false},
-    chosen:"C3", candidates:[], flipVar:"a", mode:"random", branch:true, badBranch:true,
-    m:{try:2, flips:2, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["C4 reparată","a=1 face C4 adevărată."],
-      ["C3 falsă","b=1 și c=1 fac ¬b=false și ¬c=false."]
+    "desc": "După <code>flip(c)</code>, C5 devine satisfăcută, dar <code>C3=(¬b ∨ ¬c)</code> și <code>C4=(a ∨ ¬c)</code> devin false, iar C6 rămâne falsă. unsat: 2 → 3.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": true,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "c",
+    "mode": "random",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 2,
+      "unsat": 3,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "C5 reparată",
+        "c=1 face (¬b ∨ c) adevărată."
+      ],
+      [
+        "C3, C4 și C6 false",
+        "b=1 și c=1 fac C3 falsă; a=0 și c=1 fac C4 falsă; b=1 și d=0 fac C6 falsă."
+      ]
     ],
-    loop:["flip(a)", "C4 devine SAT", "C3 rămâne UNSAT"],
-    concept:["Un flip poate repara o clauză, dar formula poate rămâne nesatisfăcută.", "WalkSAT continuă să repare local clauzele false."]
+    "loop": [
+      "flip(c)",
+      "unsatisfied_count: 2 → 3",
+      "alege următoarea clauză falsă: C4"
+    ],
+    "concept": [
+      "Noise poate înrăutăți temporar formula.",
+      "Best rămâne 1: niciodată nu am avut mai puține clauze false decât la S0."
+    ]
   },
   {
-    desc:"Solverul încearcă să repare <code>C3</code>. Dacă alege <code>b</code>, atunci <code>b</code> devine 0, dar poate reapărea problema cu C1.",
-    a:{a:true,b:true,c:true,d:false},
-    chosen:"C3", candidates:["b","c"], flipVar:"b", mode:"random", branch:true, badBranch:true,
-    m:{try:2, flips:2, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["C3 aleasă","Candidații sunt b și c."],
-      ["Alegere mai slabă","Aici alegem b ca să arătăm o mișcare care nu finalizează rapid."]
+    "desc": "WalkSAT alege <code>C4=(a ∨ ¬c)</code>. Candidații: <code>a</code> (break 0) și <code>c</code> (break 1). Există free move: <code>a</code> se alege direct.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": true,
+      "d": false
+    },
+    "chosen": "C4",
+    "candidates": [
+      "a",
+      "c"
     ],
-    loop:["chosen = C3", "candidate variables = {b,c}", "noise alege b"],
-    concept:["În local search, solverul poate oscila între zone apropiate.", "De aceea restarturile și noise-ul sunt importante."]
+    "flipVar": "a",
+    "mode": "free",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 2,
+      "unsat": 3,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "break(a) = 0",
+        "Nicio clauză satisfăcută nu are a ca unic literal adevărat."
+      ],
+      [
+        "Free move: a",
+        "flip(a) repară C4 fără să strice alte clauze."
+      ]
+    ],
+    "loop": [
+      "chosen = C4",
+      "candidate variables = {a,c}",
+      "break(a) = 0 → free move"
+    ],
+    "concept": [
+      "Free move din nou: break 0 înseamnă că flip-ul nu strică nimic.",
+      "WalkSAT preferă întotdeauna free move, indiferent de noise."
+    ]
   },
   {
-    desc:"Presupunem că solverul nu apucă să facă flip-ul salvator. Rămâne blocat cu <code>C3</code> falsă până se termină bugetul foarte mic al demonstrației.",
-    a:{a:true,b:true,c:true,d:false},
-    chosen:"C3", candidates:["b","c"], flipVar:null, mode:"stuck", branch:true, badBranch:true,
-    m:{try:2, flips:2, unsat:1, best:1, noise:"0.50", status:"RUNNING"},
-    sources:[
-      ["C3 încă falsă","b=1 și c=1 fac C3 falsă."],
-      ["Buget mic","Într-o rulare reală, cu mai multe flip-uri, solverul ar putea găsi SAT."]
+    "desc": "După <code>flip(a)</code>, C4 devine satisfăcută. Rămân false <code>C3=(¬b ∨ ¬c)</code> și <code>C6=(¬b ∨ d)</code>. unsat: 3 → 2.",
+    "a": {
+      "a": true,
+      "b": true,
+      "c": true,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "a",
+    "mode": "free",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 3,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "C4 reparată",
+        "a=1 face (a ∨ ¬c) adevărată."
+      ],
+      [
+        "C3 și C6 false",
+        "b=1 și c=1 fac C3 falsă; b=1 și d=0 fac C6 falsă."
+      ]
     ],
-    loop:["C3 rămâne UNSAT", "nu mai avem flip-uri în bugetul demonstrativ", "urmează UNKNOWN"],
-    concept:["Această ramură arată un eșec de căutare, nu o contradicție logică.", "Formula rămâne SAT, dar această rulare nu a găsit soluția."]
+    "loop": [
+      "flip(a)",
+      "unsatisfied_count: 3 → 2",
+      "alege următoarea clauză falsă: C3"
+    ],
+    "concept": [
+      "Chiar și free move-urile pot lăsa clauze false în urmă.",
+      "Urmează încă un free move."
+    ]
   },
   {
-    desc:"Variantă didactică de buget mic: dacă oprim solverul înainte de flip-ul salvator, el ar returna <code>UNKNOWN</code>. Asta nu înseamnă UNSAT; înseamnă doar că această rulare nu a găsit soluția în buget.",
-    a:{a:true,b:true,c:true,d:false},
-    chosen:"C3", candidates:["b","c"], flipVar:null, mode:null, branch:true, badBranch:true,
-    m:{try:2, flips:2, unsat:1, best:1, noise:"0.50", status:"UNKNOWN"},
-    sources:[
-      ["UNKNOWN demonstrativ","Bugetul se oprește cu C3 încă nesatisfăcută."],
-      ["Formula tot este SAT","Ramurile anterioare au arătat soluții SAT."]
+    "desc": "WalkSAT alege <code>C3=(¬b ∨ ¬c)</code>. Candidații: <code>b</code> (break 0) și <code>c</code> (break 2). Free move: <code>b</code>.",
+    "a": {
+      "a": true,
+      "b": true,
+      "c": true,
+      "d": false
+    },
+    "chosen": "C3",
+    "candidates": [
+      "b",
+      "c"
     ],
-    loop:["bugetul de flips se termină", "unsatisfied_count = 1", "return UNKNOWN, nu UNSAT"],
-    concept:["Această ramură nu găsește soluția în buget.", "UNKNOWN este rezultat de local search, nu dovadă logică."]
+    "flipVar": "b",
+    "mode": "free",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 3,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "break(b) = 0",
+        "C1 are doi literali adevărați; nicio clauză satisfăcută nu are b ca unic literal adevărat."
+      ],
+      [
+        "Free move: b",
+        "flip(b) repară C3 și C6 fără să strice alte clauze."
+      ]
+    ],
+    "loop": [
+      "chosen = C3",
+      "candidate variables = {b,c}",
+      "break(b) = 0 → free move"
+    ],
+    "concept": [
+      "Acesta este al patrulea flip al ramurii.",
+      "Bugetul demonstrativ (5 flip-uri) lasă solverului un pas pentru verificarea SAT."
+    ]
+  },
+  {
+    "desc": "După <code>flip(b)</code>, toate clauzele sunt satisfăcute. Soluție: <code>a=1, b=0, c=1, d=0</code>.",
+    "a": {
+      "a": true,
+      "b": false,
+      "c": true,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": "b",
+    "mode": "free",
+    "branch": true,
+    "badBranch": false,
+    "m": {
+      "try": 1,
+      "flips": 4,
+      "unsat": 0,
+      "best": 0,
+      "noise": "0.567",
+      "status": "SAT"
+    },
+    "sources": [
+      [
+        "SAT găsit pe ramura alternativă",
+        "Nu mai există clauze nesatisfăcute."
+      ],
+      [
+        "Soluție",
+        "a=1, b=0, c=1, d=0"
+      ]
+    ],
+    "loop": [
+      "flip(b)",
+      "unsatisfied_count = 0",
+      "return SAT"
+    ],
+    "concept": [
+      "Ramura alternativă ajunge la SAT prin alt drum: noise, noise, free, free.",
+      "Drumuri diferite pot duce la același model."
+    ]
+  },
+  {
+    "desc": "<strong>A DOUA RAMURĂ ALTERNATIVĂ (fără soluție în buget).</strong> Revenim la S0 și la C1. Noise alege din nou <code>b</code> — la fel ca în ramura 2.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
+    ],
+    "flipVar": "b",
+    "mode": "random",
+    "branch": true,
+    "badBranch": true,
+    "m": {
+      "try": 1,
+      "flips": 0,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Alegere random: b",
+        "Aceeași pornire ca în ramura 2."
+      ],
+      [
+        "Scopul ramurii",
+        "Arătăm o rulare care oscilează și nu găsește soluția în buget."
+      ]
+    ],
+    "loop": [
+      "revenim la S0 / C1",
+      "mode = random walk (noise)",
+      "chosen variable = b"
+    ],
+    "concept": [
+      "Aceasta este o ramură demonstrativă separată.",
+      "Nu este continuarea după SAT; este alt traseu posibil al aceleiași metode."
+    ]
+  },
+  {
+    "desc": "La T1, WalkSAT alege <code>C5</code>. Candidații: <code>b</code> (break 1) și <code>c</code> (break 2). Fără free move, de data aceasta <strong>greedy</strong> alege <code>b</code> — flip-ul ne întoarce exact la S0.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C5",
+    "candidates": [
+      "b",
+      "c"
+    ],
+    "flipVar": "b",
+    "mode": "greedy",
+    "branch": true,
+    "badBranch": true,
+    "m": {
+      "try": 1,
+      "flips": 1,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Flip greedy: b",
+        "break(b) = 1 < break(c) = 2; după flip(b) suntem din nou la S0."
+      ]
+    ],
+    "loop": [
+      "chosen = C5",
+      "candidate variables = {b,c}",
+      "mode = greedy repair → b"
+    ],
+    "concept": [
+      "Din T1, aceeași clauză C5 permite două mișcări legale: noise → c (ramura 2) sau greedy → b (ramura 3).",
+      "Greedy poate oscila între aceleași două assignment-uri."
+    ]
+  },
+  {
+    "desc": "După <code>flip(b)</code> suntem din nou la S0, cu C1 falsă. Noise alege din nou <code>b</code>: solverul oscilează între S0 și T1, fără să ajungă la SAT.",
+    "a": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "chosen": "C1",
+    "candidates": [
+      "a",
+      "b"
+    ],
+    "flipVar": "b",
+    "mode": "random",
+    "branch": true,
+    "badBranch": true,
+    "m": {
+      "try": 1,
+      "flips": 2,
+      "unsat": 1,
+      "best": 1,
+      "noise": "0.567",
+      "status": "RUNNING"
+    },
+    "sources": [
+      [
+        "Oscilație S0 ↔ T1",
+        "fiecare pereche de flip-uri revine la starea de plecare."
+      ]
+    ],
+    "loop": [
+      "revenim la S0",
+      "unsatisfied_count = 1",
+      "noise alege din nou b"
+    ],
+    "concept": [
+      "Local search poate rămâne blocat într-un ciclu.",
+      "De aceea sunt importante restarturile și noise-ul."
+    ]
+  },
+  {
+    "desc": "Buget demonstrativ: 1 try × 5 flip-uri. După 5 flip-uri de oscilație, <code>C5</code> și <code>C6</code> sunt încă false (unsat = 2, best = 1). Rezultat: <code>UNKNOWN</code> — nu UNSAT.",
+    "a": {
+      "a": false,
+      "b": true,
+      "c": false,
+      "d": false
+    },
+    "chosen": null,
+    "candidates": [],
+    "flipVar": null,
+    "mode": null,
+    "branch": true,
+    "badBranch": true,
+    "m": {
+      "try": 1,
+      "flips": 5,
+      "unsat": 2,
+      "best": 1,
+      "noise": "0.567",
+      "status": "UNKNOWN"
+    },
+    "sources": [
+      [
+        "UNKNOWN demonstrativ",
+        "Bugetul de 5 flip-uri se termină cu C5 și C6 nesatisfăcute."
+      ],
+      [
+        "Formula tot este SAT",
+        "Ramurile 1 și 2 au găsit soluții SAT."
+      ]
+    ],
+    "loop": [
+      "bugetul de flips se termină",
+      "unsatisfied_count = 2",
+      "return UNKNOWN, nu UNSAT"
+    ],
+    "concept": [
+      "Această ramură nu găsește soluția în buget.",
+      "UNKNOWN este rezultat de local search, nu dovadă logică."
+    ]
   }
 ];
 
@@ -609,20 +1305,20 @@ function renderBranchTrace(s, index) {
   const cards = [
     {
       key: "greedy",
-      title: "1. Greedy → SAT",
-      text: "C1 alege a. Formula ajunge rapid la SAT.",
-      done: index > 5
+      title: "1. Greedy + free → SAT",
+      text: "C1: fără free move, greedy alege a (break 1 < 2). Apoi free move pe c → SAT în 2 flip-uri.",
+      done: index > 7
     },
     {
       key: "alt",
-      title: "2. Random b → SAT",
-      text: "Noise alege b. Traseu diferit, dar tot găsește soluție.",
-      done: index > 9
+      title: "2. Noise → SAT",
+      text: "Noise alege b, apoi c; free moves pe a și b → SAT în 4 flip-uri.",
+      done: index > 15
     },
     {
       key: "fail",
-      title: "3. Buget mic → UNKNOWN",
-      text: "O ramură demonstrativă se oprește cu o clauză încă falsă.",
+      title: "3. Oscilație → UNKNOWN",
+      text: "S0 și T1 se repetă; buget epuizat: UNKNOWN, nu UNSAT.",
       done: false,
       fail: true
     }
@@ -697,17 +1393,19 @@ function renderChoice(s) {
     return;
   }
   const scores = s.candidates.map(v => ({v, ...score(s.a, v)}));
-  const best = Math.min(...scores.map(x => x.afterUnsat));
+  const bestBreak = Math.min(...scores.map(x => x.break));
   const rows = scores.map(x => {
-    const cls = s.flipVar === x.v ? "chosen" : x.afterUnsat === best ? "best" : "";
+    const cls = s.flipVar === x.v ? "chosen" : x.break === bestBreak ? "best" : "";
     return `<tr class="${cls}"><td>${x.v}</td><td>${x.make}</td><td>${x.break}</td><td>${x.afterUnsat}</td></tr>`;
   }).join("");
-  const modeLabel = s.mode === "random" ? "random walk" : s.mode === "greedy" ? "greedy repair" : "preview";
-  const modeClass = s.mode === "random" ? "random" : "greedy";
+  const modeLabels = {free: "free move", random: "random walk (noise)", greedy: "greedy repair", preview: "preview"};
+  const modeClasses = {free: "free", random: "random", greedy: "greedy", preview: "candidate"};
+  const modeLabel = modeLabels[s.mode] || "preview";
+  const modeClass = modeClasses[s.mode] || "candidate";
   root.innerHTML = `
     <div class="box" style="margin-bottom:8px">
       <span class="badge ${modeClass}">mod: ${modeLabel}</span><br>
-      Candidații vin din clauza ${s.chosen}.
+      Candidații vin din clauza ${s.chosen}. WalkSAT alege după <strong>break</strong>: free move = break 0, altfel greedy = break minim sau noise = random.
     </div>
     <table>
       <thead><tr><th>var</th><th>make</th><th>break</th><th>unsat după</th></tr></thead>

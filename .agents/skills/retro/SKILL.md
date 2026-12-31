@@ -31,15 +31,15 @@ Start with what GitHub already records before reading any session transcript:
   `gh api --paginate repos/{owner}/{repo}/issues/<n>/comments`,
   `gh api --paginate repos/{owner}/{repo}/pulls/<n>/reviews`, and
   `gh api --paginate repos/{owner}/{repo}/pulls/<n>/comments`.
-  Read comments starting with `**Claude:** Owner corrections` or
-  `**Antigravity:** Owner corrections` first: they list what the owner
+  Read comments starting with `**Claude:** Owner corrections`,
+  `**Antigravity:** Owner corrections` or `**Vibe:** Owner corrections` first: they list what the owner
   corrected, added to scope, or asked for in later work.
-- Notes left for the retro: comments starting with `**Claude:** Notes for retro`
-  or `**Antigravity:** Notes for retro` created between `<first day>` and
+- Notes left for the retro: comments starting with `**Claude:** Notes for retro`,
+  `**Antigravity:** Notes for retro` or `**Vibe:** Notes for retro` created between `<first day>` and
   `<day after last>`:
 
   ```text
-  gh api --paginate "repos/{owner}/{repo}/issues/comments?since=<first day>T00:00:00Z&per_page=100" --jq '.[] | select(.created_at >= "<first day>" and .created_at < "<day after last>") | select((.body | startswith("**Claude:** Notes for retro")) or (.body | startswith("**Antigravity:** Notes for retro"))) | "\(.html_url)\n\(.body)"'
+  gh api --paginate "repos/{owner}/{repo}/issues/comments?since=<first day>T00:00:00Z&per_page=100" --jq '.[] | select(.created_at >= "<first day>" and .created_at < "<day after last>") | select((.body | startswith("**Claude:** Notes for retro")) or (.body | startswith("**Antigravity:** Notes for retro")) or (.body | startswith("**Vibe:** Notes for retro"))) | "\(.html_url)\n\(.body)"'
   ```
 
 - Findings filed while working:

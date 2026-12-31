@@ -183,7 +183,8 @@ the three, post nothing.
 **<Agent>:** Owner corrections and requests in this session:
 - <what the owner asked for, in a few words> - <correction, scope or preference>; <the rule or step it concerns, if one exists>
 ```
-(Use `**Claude:**` in Claude Code or `**Antigravity:**` in Antigravity.)
+(Use `**Claude:**` in Claude Code, `**Antigravity:**` in Antigravity or
+`**Vibe:**` in Mistral Vibe.)
 
 Post it with
 `gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@comment.md` (`<n>`

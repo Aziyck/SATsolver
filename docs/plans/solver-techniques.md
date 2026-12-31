@@ -242,6 +242,7 @@ it:
 python scripts/compare_solvers.py --download               # the SATLIB files
 python scripts/compare_solvers.py --pilot                  # how long things take
 python scripts/compare_solvers.py --option target_phases   # a pass mark: on against off
+python scripts/compare_solvers.py --option target_phases --progress  # report from rows done so far
 python scripts/compare_solvers.py                          # the full run
 python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 ```

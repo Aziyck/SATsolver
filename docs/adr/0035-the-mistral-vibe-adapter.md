@@ -24,7 +24,7 @@ so the shared documents already reach it.
 - `stop-checks.py` speaks a third contract: Vibe's payload names the event
   `hook_event_name`; failures are reported as
   `{"decision": "deny", "reason": ...}` with exit code 0, clean runs as empty
-  stdout.
+  stdout, or as a `system_message` when ruff is missing.
 
 ## Alternatives considered
 

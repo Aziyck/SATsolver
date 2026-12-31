@@ -289,6 +289,15 @@ class StopHookTest(unittest.TestCase):
         self.assertEqual(out["decision"], "deny")
         self.assertIn("ruff is not installed", out["reason"])
 
+    def test_vibe_missing_ruff_warns_on_a_clean_run(self):
+        self.baseline()
+        self.write("problems/good.py", "X = 1\n")
+        done = self.run_vibe_hook(flags=("-S",))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(list(out), ["system_message"])  # no decision: the turn ends
+        self.assertIn("ruff is not installed", out["system_message"])
+
     def test_the_command_in_vibe_hooks_toml_runs_the_hook(self):
         # Python 3.10 has no tomllib; the file is flat, so read the fields as text.
         text = (ROOT / ".vibe" / "hooks.toml").read_text(encoding="utf-8")

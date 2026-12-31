@@ -5,7 +5,8 @@ Antigravity (`hookEventName == "Stop"`): exit code 0 with `{"decision": "continu
 on stdout sends errors back once (`continuationActive` or a non-NO_TOOL_CALL stop ends the turn).
 Mistral Vibe (`hook_event_name == "post_agent"`, `.vibe/hooks.toml`): exit code 0 with
 `{"decision": "deny", "reason": ...}` on stdout asks for a retry with the errors (Vibe caps
-retries at 3 per turn); a clean run exits 0 with empty stdout.
+retries at 3 per turn); a clean run exits 0 with empty stdout, or with a `system_message` when
+ruff is missing.
 """
 
 import importlib.util
@@ -72,12 +73,10 @@ def main():
             return 0
         print(message, file=sys.stderr)
         return 2
-    if is_vibe:
-        return 0  # Empty stdout: passthrough.
     if is_antigravity:
         print("{}")
     elif not has_ruff:
-        print(json.dumps({"systemMessage": NO_RUFF}))
+        print(json.dumps({"system_message" if is_vibe else "systemMessage": NO_RUFF}))
     return 0
 
 

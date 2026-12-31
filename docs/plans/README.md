@@ -125,7 +125,7 @@ still be worth a small gain (OPT-2, #519), and only the owner can weigh that.
 
 Difficulty says how much can go wrong, not how long it takes or how big the
 change is. Your agent instructions (`CLAUDE.md` or `GEMINI.md`) map it to a
-model and a review.
+model and a review. Mistral Vibe's rules are in `AGENTS.md`.
 
 | Level | Means |
 |---|---|

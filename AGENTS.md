@@ -139,7 +139,7 @@ every statement is still true, the docs need no edit.
 
 | You changed | Check |
 |---|---|
-| a solver (`solvers/`, `sat_core/solver_registry.py`) | `docs/algorithms/<solver>.md`; `docs/visualisations/<solver>/` when the solver's search rules change; `docs/guide/performance.md` when speed or the search changed; solver options in `docs/guide/user-guide.md` |
+| a solver (`solvers/`, `sat_core/solver_registry.py`) | `docs/algorithms/<solver>.md`; `docs/visualisations/<solver>/` (ProbSAT's is in `walksat/`) when the solver's search rules change; `docs/guide/performance.md` when speed or the search changed; solver options in `docs/guide/user-guide.md` |
 | a problem or an encoding (`problems/`) | `docs/algorithms/encodings.md`; `docs/guide/user-guide.md` |
 | how problems or solvers are added | `docs/guide/adding-a-problem.md` |
 | benchmark engine, presets, CSV (`sat_core/benchmark.py`, `export.py`, `parallel.py`, `presets.py`) | `docs/guide/benchmarking.md` |

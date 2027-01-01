@@ -3145,7 +3145,7 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(fresh.status_code, 422)
                 self.assertIn("options.noise", fresh.json()["errors"])
 
-    def test_a_cdcl_job_from_before_target_phases_says_that_it_ran_without_them(self):
+    def test_a_cdcl_job_from_before_an_option_says_that_it_ran_without_it(self):
         cdcl = {"problem": "n_queens", "params": {"size": 5}, "solver": "cdcl"}
         benchmark = {"problems": ["n_queens"], "segments": [{"size": "4"}], "solvers": [{"solver": "dpll"}, {"solver": "cdcl"}]}
         with tempfile.TemporaryDirectory() as folder:
@@ -3156,18 +3156,26 @@ class PersistenceTests(unittest.TestCase):
                     deadline = time.monotonic() + 60
                     while client.get(f"/api/jobs/{ids[kind]}").json()["status"] != "done" and time.monotonic() < deadline:
                         time.sleep(0.1)
-                stored = {kind: client.get(f"/api/jobs/{job_id}").json()["request"] for kind, job_id in ids.items()}
+                details = {kind: client.get(f"/api/jobs/{job_id}").json() for kind, job_id in ids.items()}
+                stored = {kind: detail["request"] for kind, detail in details.items()}
+                result = details["solve"]["result"]
 
             from sat_web.store import Store
 
-            self.assertIs(stored["solve"]["options"].pop("target_phases"), True)
-            self.assertIs(stored["benchmark"]["solvers"][1]["options"].pop("target_phases"), True)
+            for option in ("target_phases", "minimise_learned"):
+                self.assertIs(stored["solve"]["options"].pop(option), True)
+                self.assertIs(result["options"].pop(option), True)
+                self.assertIs(stored["benchmark"]["solvers"][1]["options"].pop(option), True)
             store = Store(make_settings(folder).db_path)
             for kind, job_id in ids.items():
                 store.update_job(job_id, request=stored[kind])
+            store.update_job(ids["solve"], result=result)
             store.close()
 
             with local_client(make_settings(folder)) as client:
+                # The Settings tab of a job reads the options of the result.
+                shown = client.get(f"/api/jobs/{ids['solve']}").json()["result"]["options"]
+                self.assertEqual((shown["target_phases"], shown["minimise_learned"]), (False, False))
                 rerun = {kind: client.post(f"/api/jobs/{job_id}/rerun").json()["id"] for kind, job_id in ids.items()}
                 for name, path in (("details", "/api/jobs/{}"), ("Edit", "/api/jobs/{}/request")):
                     for jobs in (ids, rerun):
@@ -3175,10 +3183,11 @@ class PersistenceTests(unittest.TestCase):
                             found = {kind: client.get(path.format(job_id)).json() for kind, job_id in jobs.items()}
                             if name == "details":
                                 found = {kind: detail["request"] for kind, detail in found.items()}
-                            self.assertIs(found["solve"]["options"]["target_phases"], False)
                             dpll, cdcl_entry = found["benchmark"]["solvers"]
-                            self.assertNotIn("target_phases", dpll["options"])
-                            self.assertIs(cdcl_entry["options"]["target_phases"], False)
+                            for option in ("target_phases", "minimise_learned"):
+                                self.assertIs(found["solve"]["options"][option], False)
+                                self.assertNotIn(option, dpll["options"])
+                                self.assertIs(cdcl_entry["options"][option], False)
 
     def test_a_dimacs_job_loaded_at_startup_keeps_only_the_text_length_in_memory(self):
         text = big_dimacs_text()

@@ -7,6 +7,7 @@ from unittest import mock
 import solvers.cdcl as cdcl_module
 from solvers.cdcl import Clause, cdcl, clause_lbd, learned_clause_delete_key, learned_clauses_to_delete
 from solvers.dpll import dpll
+from solvers.formula import array_numbering
 from problems import build_problem
 from problems.encoding import color_var, readable_pair_var, sudoku_var
 from problems.hamiltonian_path import hamiltonian_var
@@ -401,7 +402,7 @@ class TargetPhaseTests(unittest.TestCase):
             return clause_lbd(lits, levels)
 
         with mock.patch.object(cdcl_module, "clause_lbd", note_learned):
-            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, **options})
+            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, "minimise_learned": False, **options})
 
         clauses = [list(clause) for clause in clauses]
         variables = {abs(lit) for clause in clauses for lit in clause}
@@ -485,16 +486,125 @@ class TargetPhaseTests(unittest.TestCase):
             (("n_queens", {"size": 40}), {}, (220, 14821)),
         ):
             with self.subTest(problem=problem, **params):
-                self.assertEqual(self.search(problem, params, target_phases=False, **options), before)
+                self.assertEqual(self.search(problem, params, target_phases=False, minimise_learned=False, **options), before)
 
-    def test_the_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
+    def test_each_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
         params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
-        on, off = (self.search("random_3sat", params, target_phases=value) for value in (True, False))
-        self.assertNotEqual(on, off)
-        self.assertEqual(self.search("random_3sat", params), on)
-        _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
-        self.assertEqual((stats["conflicts"], stats["propagations"]), on)
-        self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == "target_phases"))
+        for option in ("target_phases", "minimise_learned"):
+            with self.subTest(option):
+                on, off = (self.search("random_3sat", params, **{option: value}) for value in (True, False))
+                self.assertNotEqual(on, off)
+                self.assertEqual(self.search("random_3sat", params), on)
+                _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
+                self.assertEqual((stats["conflicts"], stats["propagations"]), on)
+                self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == option))
+
+
+class MinimiseLearnedTests(unittest.TestCase):
+    """A learned clause loses each literal that its other literals imply (SOLT-8)."""
+
+    @staticmethod
+    def learned(clauses, minimise):
+        """The learned clauses in order, each as its literals and its LBD, and the status."""
+        found = []
+        # The solver can renumber the variables 1..n.
+        original = array_numbering([list(clause) for clause in clauses], sorted({abs(lit) for clause in clauses for lit in clause}), None)[2]
+
+        def note_learned(lits, levels):
+            found.append(([original[abs(lit) - 1] * (1 if lit > 0 else -1) for lit in lits], clause_lbd(lits, levels)))
+            return found[-1][1]
+
+        with mock.patch.object(cdcl_module, "clause_lbd", note_learned):
+            _, stats = cdcl([list(clause) for clause in clauses], return_stats=True, options={"minimise_learned": minimise})
+        return found, stats["status"]
+
+    def check_first(self, clauses, full, minimised):
+        for minimise, expected in ((False, full), (True, minimised)):
+            with self.subTest(minimise=minimise):
+                lits = self.learned(clauses, minimise)[0][0][0]
+                self.assertEqual((lits[0], set(lits)), (expected[0], set(expected)))
+                self.assertEqual(len(lits), len(expected))
+
+    # Each formula starts with decisions in the order 1, 2, 3, ...: a variable that occurs more often goes first,
+    # so pad() adds clauses that are true as soon as that variable is.
+    @staticmethod
+    def pad(*counts):
+        extra = itertools.count(101)
+        return [[var, next(extra), next(extra)] for var, count in enumerate(counts, 1) for _ in range(count)]
+
+    def test_a_literal_goes_when_the_others_imply_it_through_two_literal_clauses(self):
+        # 1 forces 11, and 11 forces 12. Then 2 forces 13, and the last clause forbids it: (-2 or -12 or -1).
+        clauses = [[-1, 11], [-11, 12], [-2, -1, 13], [-2, -12, -13], *self.pad(20, 10)]
+        self.check_first(clauses, [-2, -12, -1], [-2, -1])
+
+    def test_a_literal_goes_when_the_others_imply_it_through_longer_clauses(self):
+        # 1 forces 11 and 12. 2 forces 13 through (-2 or -11 or 13), and 14 through (-13 or -12 or 14).
+        # 3 then meets 14, 11, 12 and 2. They imply 14: it goes. 2 and 11, 12 stay, as nothing leads back to the decision 1.
+        clauses = [[-1, 11], [-1, 12], [-2, -11, 13], [-13, -12, 14], [-3, -14, -11, 15], [-3, -15, -2, -12], *self.pad(30, 20, 10)]
+        self.check_first(clauses, [-3, -14, -11, -2, -12], [-3, -11, -2, -12])
+
+    def test_a_failed_check_does_not_spoil_the_next_one(self):
+        # Level 1: 1 forces 10, 10 forces 11 and 12, and 1 forces 20, 20 forces 21. Neither 11 nor 12 is implied:
+        # both lead back through 10 to the decision 1, which is not in the clause. 21 is implied by 20, which is.
+        clauses = [
+            [-1, 10], [-10, 11], [-10, 12], [-1, 20], [-20, 21],
+            [-2, -11, -12, 30], [-2, -30, -20, -21], *self.pad(30, 20),
+        ]
+        self.check_first(clauses, [-2, -11, -12, -20, -21], [-2, -11, -12, -20])
+
+    def test_a_literal_stays_when_only_a_part_of_its_reason_is_implied(self):
+        # 14 comes from 12 and 13. 10, which is in the clause, implies 12. But 13 comes from the decision 1, which is not.
+        for reason in ([-12, -13, 14], [-13, -12, 14]):  # whichever of the two the check reads first
+            clauses = [[-1, 10], [-10, 12], [-1, 13], reason, [-2, -10, 15], [-2, -15, -14], *self.pad(30, 20)]
+            self.check_first(clauses, [-2, -10, -14], [-2, -10, -14])
+
+    def test_a_literal_stays_when_it_needs_a_level_that_the_clause_does_not_have(self):
+        # 12 comes from 2 and from 11, which level 1 forced. The clause has 2 and 12, but nothing of level 1.
+        clauses = [[-1, 11], [-2, -11, 12], [-3, -2, 13], [-3, -12, -13], *self.pad(30, 20, 10)]
+        self.check_first(clauses, [-3, -2, -12], [-3, -2, -12])
+
+    def test_a_value_of_level_0_does_not_keep_a_literal(self):
+        # 40 is a fact of the formula, so 1 alone forces 12.
+        clauses = [[40], [-1, -40, 12], [-2, -1, 13], [-2, -12, -13], *self.pad(20, 10)]
+        self.check_first(clauses, [-2, -12, -1], [-2, -1])
+
+    def test_every_learned_clause_still_follows_from_the_clauses_before_it(self):
+        def conflict_follows(clauses, lits):
+            """Whether unit propagation finds a conflict when all of lits are false."""
+            true = {-lit for lit in lits}
+            while True:
+                size = len(true)
+                for clause in clauses:
+                    if not any(lit in true for lit in clause):
+                        free = [lit for lit in clause if -lit not in true]
+                        if not free:
+                            return True
+                        if len(free) == 1:
+                            true.add(free[0])
+                if len(true) == size:
+                    return False
+
+        rng = random.Random(886)
+        shorter = 0
+        for case in range(40):
+            clauses = [
+                [rng.choice((-1, 1)) * var for var in rng.sample(range(1, 41), rng.choice((2, 3, 3, 3)))] for _ in range(140)
+            ]
+            on, off = (self.learned(clauses, minimise) for minimise in (True, False))
+            with self.subTest(case=case):
+                self.assertEqual(on[1], off[1])
+                if on[0]:
+                    # Until the first learned clause, both runs are the same.
+                    (short, short_lbd), (full, full_lbd) = on[0][0], off[0][0]
+                    self.assertEqual(short[0], full[0])
+                    self.assertLessEqual(set(short), set(full))
+                    self.assertEqual(short_lbd, full_lbd)
+                    shorter += len(short) < len(full)
+                known = [list(clause) for clause in clauses]
+                for lits, _ in on[0]:
+                    self.assertTrue(conflict_follows(known, lits), lits)
+                    known.append(lits)
+        self.assertGreater(shorter, 5)
 
 
 class HandOverTests(unittest.TestCase):

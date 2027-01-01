@@ -132,7 +132,8 @@ class JobManager:
                 finished_at=record.get("finished_at"),
                 progress=record.get("progress") or {"current": None, "total": None, "message": ""},
                 instance=record.get("instance"),
-                result=record.get("result"),
+                # A solve job's result names its solver and options as the request does, and its Settings tab shows these.
+                result=record.get("result") and with_recorded_options(record["kind"], record["result"]),
                 error=error,
                 errors=record.get("errors"),
                 environment=record.get("environment"),

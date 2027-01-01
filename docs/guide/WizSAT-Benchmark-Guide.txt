@@ -533,6 +533,11 @@ Learned clause limit [learned_limit]
   Default blank | min 1 | advanced
   Visible when clause_deletion is True.
 
+Minimise learned clauses [minimise_learned]
+  Remove each literal of a learned clause that its other literals imply. Shorter
+  clauses are read faster and force values sooner.
+  Default true | advanced
+
 Random seed [random_seed]
   Makes Random branching and Random phase reproducible.
   Default blank | nonnegative integer | advanced

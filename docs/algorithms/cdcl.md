@@ -55,7 +55,7 @@ loop:
     conflict = propagate()                      # unit propagation
     if conflict:
         if no decision is open:  return UNSAT
-        learned, level = analyse(conflict)      # First UIP
+        learned, level = analyse(conflict)      # First UIP, then minimised
         add learned clause
         backjump to level; assign learned[0]    # the clause is unit there
         maybe clean up learned clauses
@@ -228,6 +228,53 @@ and then c5 has every literal false: a conflict.
 
 The learned clause is `(-4 or -6)`: "x4 and x6 cannot both be true". Its
 only level-2 literal is `-4`, the asserting literal.
+
+### Minimising the learned clause
+
+A learned clause can hold a literal that its other literals already imply.
+With the option *Minimise learned clauses* on (the default), the solver
+removes each such literal before it stores the clause, as MiniSat does.
+
+Example. Clauses:
+
+```text
+c1 = (-1 or 5)            c2 = (-5 or 2)
+c3 = (-3 or -1 or 4)      c4 = (-3 or -2 or -4)
+```
+
+The solver decides `x1 = True` at level 1; c1 and c2 force `x5` and `x2`. It
+decides `x3 = True` at level 2; c3 forces `x4`, and c4 is a conflict. The
+analysis learns `(-3 or -2 or -1)`. But `x2` is true only because of `x5`, and
+`x5` only because of `x1`. So "x1 is true" already says that `x2` is true, and
+`-2` adds nothing. The solver stores `(-3 or -1)`.
+
+The check (`implied()`) follows the reasons of a literal back through the
+implication graph. The literal goes when every path ends in a literal of the
+clause or in a value of level 0. It stays when a path reaches a decision, or a
+level that the clause does not have. Two rules keep the check cheap:
+
+- The result for each variable on the way is kept for the rest of the conflict,
+  so no variable is followed twice.
+- A literal that is the only one of its level in the clause always stays, so it
+  is not checked. The asserting literal is one of them.
+
+Because of the second rule, the clause keeps all its levels: its LBD and the
+level of the backjump do not change.
+
+No clause is deleted here, and a shorter clause is stronger: it rules out more
+assignments. Still, the run is not always shorter:
+
+- **Less work.** A shorter clause is quicker to read and forces values sooner.
+  This shows most on UNSAT formulas, where the solver must rule out everything.
+- **Another path.** Other clauses lead to other decisions. On a satisfiable
+  formula, the solver stops at the first solution, so luck can outweigh the
+  saved work.
+
+In CPython, the option took 37% less time in total on Clique, 6% less on UNSAT
+random 3-SAT, and 17% less on the whole comparison set. On PyPy, it gained
+nothing in total: Clique got faster, and most other families got slower. The
+numbers are in
+[Solver performance](../guide/performance.md#learned-clause-minimisation-solt-8-886).
 
 ## Backjumping
 
@@ -436,6 +483,7 @@ WalkSAT report for the formula.
 | Restart interval (advanced) | `restart_interval` | 100 conflicts |
 | Clean up learned clauses (advanced) | `clause_deletion` | on |
 | Learned clause limit (advanced) | `learned_clause_limit` | automatic |
+| Minimise learned clauses (advanced) | `minimise_learned` | on |
 | Random seed (advanced) | `random_seed` | random |
 
 The registry (`sat_core/solver_registry.py`) turns the app's options into
@@ -461,6 +509,6 @@ To see a solver work step by step in the app, solve a small formula with
 implication graph on a small example.
 
 Checks: `python -m unittest tests.test_cdcl tests.test_solver_agreement`
-(the second compares ten CDCL configurations and DPLL with brute force on
+(the second compares eleven CDCL configurations and DPLL with brute force on
 400 random formulas), and `python scripts/benchmark_cdcl.py` for a quick run
 of every solver.

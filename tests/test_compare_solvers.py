@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -21,7 +22,7 @@ from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNK
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
 from sat_web.data_lock import holding
 from scripts import compare_solvers
-from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, shuffled
+from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, screen, screen_runs, screen_seeds, shuffled
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
@@ -1161,6 +1162,182 @@ class MarkTests(unittest.TestCase):
             for argv in (["--option", "restarts"], ["--option", "target_phases", "--pilot"]):
                 with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     compare_solvers.main(argv)
+
+
+def dying_screen_run(task):
+    """A screen run whose worker process dies, as after an out-of-memory kill."""
+    os._exit(1)
+
+
+def failing_screen_run(task):
+    return {"run": task[0].identity, "status": STATUS_ERROR, "stats": {}, "error": "the solver broke", "wrong": None}
+
+
+class ScreenTests(unittest.TestCase):
+    """The screen of one CDCL option by its conflicts, and the mark run that stops early (#952)."""
+
+    FAMILY = "Random 3-SAT, 200 variables"
+    # All eight clauses of three variables: UNSAT, and CDCL needs more than one conflict for it.
+    EIGHT = [[a, 2 * b, 3 * c] for a in (1, -1) for b in (1, -1) for c in (1, -1)]
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        (self.folder / "eight.cnf").write_bytes(cnf(self.EIGHT))
+        entry = Entry("eight", Satlib("RND3SAT/tiny.tar.gz", "eight.cnf"), STATUS_UNSAT, cnf_sha256(self.EIGHT))
+        for name, value in (("MAIN_SET", {self.FAMILY: (entry,)}), ("SATLIB_FOLDER", self.folder), ("RESULTS_FOLDER", self.folder / "results")):
+            patch = mock.patch.object(compare_solvers, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def screen(self, option="target_phases", workers=1, limit=300_000):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return screen(option, workers, limit)
+
+    def row(self, report):
+        return [cell.strip() for cell in next(line for line in report.splitlines() if line.startswith(f"| {self.FAMILY} |")).split("|")[1:-1]]
+
+    def test_no_seed_of_a_screen_is_a_seed_of_a_mark_run(self):
+        for family in ("Logistics planning", "Sudoku 25x25, 40% givens", self.FAMILY):
+            with self.subTest(family):
+                self.assertFalse(set(screen_seeds(family)) & {seed for seeds in mark_seeds(family) for seed in seeds})
+                self.assertEqual(screen_seeds(family)[0], 9000)
+        self.assertEqual([len(screen_seeds(family)) for family in ("Logistics planning", "Sudoku 25x25, 40% givens", self.FAMILY)], [15, 6, 6])
+        off, on = screen_runs("target_phases")[:2]
+        self.assertEqual((off.shuffle_seed, off.options, on.options), (on.shuffle_seed, {"target_phases": False}, {"target_phases": True}))
+
+    def test_the_table_does_not_depend_on_the_number_of_workers_and_no_result_file_appears(self):
+        report = self.screen(workers=1)
+        self.assertEqual(report, self.screen(workers=3))
+        self.assertEqual(self.row(report)[1:4], ["6", "0", "0"])
+        self.assertRegex(self.row(report)[4], r"% \[")
+        self.assertNotIn("PASS", report)
+        self.assertNotIn("cannot decide", report)
+        self.assertFalse(list((self.folder / "results").glob("*.json*")))
+
+    def test_a_run_that_reaches_the_conflict_limit_is_counted_apart(self):
+        # The setting of the app must not move the solver out of the worker, which holds the limit.
+        with mock.patch.dict(os.environ, {SOLVER_PYTHON_ENV: sys.executable}):
+            report = self.screen(limit=1)
+        self.assertEqual(self.row(report)[1:5], ["0", "6", "6", "-"])
+        self.assertIn("left out of the change", report)
+
+    def test_a_worker_that_dies_ends_the_screen_with_an_error(self):
+        with mock.patch.object(compare_solvers, "_screen_row", dying_screen_run), self.assertRaisesRegex(ComparisonError, "worker process"):
+            self.screen(workers=2)
+
+    def test_the_workers_end_when_the_screen_is_killed(self):
+        # Workers that go on keep the lock, and then no mark run can start.
+        code = (
+            "import time\n"
+            "from concurrent.futures import ProcessPoolExecutor\n"
+            "from scripts.compare_solvers import _screen_worker\n"
+            "if __name__ == '__main__':\n"
+            "    pool = ProcessPoolExecutor(2, initializer=_screen_worker, initargs=(1,))\n"
+            "    tasks = pool.map(time.sleep, [600, 600])\n"
+            "    time.sleep(2)\n"
+            "    print('ready', flush=True)\n"
+            "    list(tasks)\n"
+        )
+        screen_process = subprocess.Popen([sys.executable, "-c", code], cwd=compare_solvers.ROOT, stdout=subprocess.PIPE)
+        self.addCleanup(screen_process.stdout.close)
+        self.assertEqual(screen_process.stdout.readline().strip(), b"ready")
+        screen_process.kill()
+        screen_process.communicate(timeout=30)  # the workers share this pipe, so it ends only when they do
+
+    def test_the_screen_prints_the_message_of_a_run_that_failed(self):
+        output = io.StringIO()
+        with mock.patch.object(compare_solvers, "_screen_row", failing_screen_run), contextlib.redirect_stdout(output):
+            screen("target_phases", 1)
+        self.assertIn("eight, shuffle 9000: the solver broke", output.getvalue())
+
+    def test_conflicts_cannot_decide_an_option_whose_mark_is_in_time(self):
+        with mock.patch.object(compare_solvers, "screen_runs", return_value=[]):
+            self.assertIn("Conflicts cannot decide minimise_learned", self.screen("minimise_learned"))
+
+    def test_a_wrong_answer_ends_the_screen(self):
+        wrong = Entry("eight", Satlib("RND3SAT/tiny.tar.gz", "eight.cnf"), STATUS_SAT, cnf_sha256(self.EIGHT))
+        with mock.patch.object(compare_solvers, "MAIN_SET", {self.FAMILY: (wrong,)}), self.assertRaisesRegex(ComparisonError, "Wrong answer on eight"):
+            self.screen(workers=2)
+
+    def test_the_command_runs_the_screen_on_pypy(self):
+        command = ["/some/pypy3", compare_solvers.__file__, "--option", "target_phases", "--screen", "--workers", "2"]
+        for system, patched in (("posix", "os.execv"), ("nt", "subprocess.run")):
+            with (
+                self.subTest(system),
+                mock.patch.object(compare_solvers, "find_pypy", return_value={"path": "/some/pypy3"}),
+                mock.patch.object(compare_solvers, "_option_fields", return_value={"target_phases"}),
+                mock.patch.object(compare_solvers, "_system", system),
+                # execv does not return; the stand-ins end the command in its place.
+                mock.patch(f"scripts.compare_solvers.{patched}", side_effect=SystemExit(1) if system == "posix" else None,
+                           return_value=mock.Mock(returncode=1)) as run,
+                self.assertRaises(SystemExit) as ended,
+            ):
+                compare_solvers.main(["--option", "target_phases", "--screen", "--workers", "2"])
+            self.assertEqual(ended.exception.code, 1)
+            self.assertEqual(run.call_args.args, ("/some/pypy3", command) if system == "posix" else (command,))
+        for argv in (["--screen"], ["--option", "target_phases", "--screen", "--progress"], ["--option", "target_phases", "--screen", "--limit", "5"],
+                     ["--option", "target_phases", "--screen", "--run-all"], ["--option", "target_phases", "--workers", "2"], ["--run-all"],
+                     ["--option", "target_phases", "--progress", "--run-all"]):
+            with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ended:
+                compare_solvers.main(argv)
+            self.assertEqual(ended.exception.code, 2)
+
+    def mark(self, conflicts_on, *flags):
+        """Run the mark run of target_phases with made-up runs. conflicts_on(check) is the count with the option on; off is 100."""
+
+        def run_row(run, clauses, limit, python):
+            check = next(check for check, seeds in enumerate(mark_seeds(self.FAMILY)) if run.shuffle_seed in seeds)
+            conflicts = conflicts_on(check) if run.options["target_phases"] else 100
+            return {"run": run.identity, "status": STATUS_UNSAT, "elapsed": conflicts / 100, "stats": {"conflicts": conflicts}, "error": None, "wrong": None}
+
+        with (
+            mock.patch.object(compare_solvers, "_run_row", run_row),
+            mock.patch.object(compare_solvers, "find_pypy", return_value={"path": sys.executable}),
+            mock.patch.object(compare_solvers, "_option_fields", return_value={"target_phases"}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            compare_solvers.main(["--option", "target_phases", *flags])
+        rows = len((self.folder / "results" / "target_phases.jsonl").read_text().splitlines()) - 1
+        return rows, (self.folder / "results" / "target_phases.md").read_text()
+
+    def test_a_mark_run_without_a_gain_in_the_first_check_stops_there_with_fail(self):
+        for _ in range(2):  # the same command again does nothing more
+            rows, report = self.mark(lambda check: 100)
+            self.assertEqual(rows, 12)
+            self.assertIn("Verdict: FAIL: " + self.FAMILY + " does not show at least 20% fewer conflicts in check 1", report)
+            self.assertIn("--option target_phases --run-all", report)
+        self.assertIn("already decided after check 1", report)
+        rows, report = self.mark(lambda check: 100, "--run-all")
+        self.assertEqual(rows, 48)
+        self.assertNotIn("--run-all", report)
+
+    def test_the_command_for_the_rest_keeps_the_limit_of_the_run(self):
+        _, report = self.mark(lambda check: 100, "--limit", "60")
+        self.assertIn("--run-all --limit 60", report)
+
+    def test_a_verdict_decided_early_gives_no_reason_from_a_check_that_is_not_done(self):
+        family = self.FAMILY
+        sets, rows = MarkTests().make_rows("bump_reasons", on=lambda *_: (200, 1.0))
+        per_check = sum(len(seeds[0]) for seeds in map(mark_seeds, sets)) * 10 * 2
+        with mock.patch.object(compare_solvers, "MAIN_SET", sets):
+            report = mark_report("bump_reasons", rows[: per_check + 4], 120)
+        verdict = next(line for line in report.splitlines() if line.startswith("Verdict"))
+        self.assertIn("in check 1", verdict)
+        self.assertNotIn("clearly worse", verdict)
+        self.assertNotIn(family + " is", verdict)
+
+    def test_a_mark_run_with_a_gain_goes_on(self):
+        rows, report = self.mark(lambda check: 50)
+        self.assertEqual(rows, 48)
+        self.assertIn("Verdict: PASS", report)
+
+    def test_a_gain_that_the_second_check_does_not_show_stops_before_pypy(self):
+        rows, report = self.mark(lambda check: 50 if check == 0 else 100)
+        self.assertEqual(rows, 24)
+        self.assertIn("Verdict: FAIL", report)
+        self.assertIn("--option target_phases --run-all", report)
 
 
 if __name__ == "__main__":

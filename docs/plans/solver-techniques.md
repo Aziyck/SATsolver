@@ -258,6 +258,8 @@ python scripts/compare_solvers.py --download               # the SATLIB files
 python scripts/compare_solvers.py --pilot                  # how long things take
 python scripts/compare_solvers.py --option target_phases   # a pass mark: on against off
 python scripts/compare_solvers.py --option target_phases --progress  # report from rows done so far
+python scripts/compare_solvers.py --option target_phases --screen    # filter: conflicts only, minutes
+python scripts/compare_solvers.py --option target_phases --run-all   # no early stop of a pass mark
 python scripts/compare_solvers.py                          # the full run
 python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 ```
@@ -358,6 +360,13 @@ technique. The gain is the geometric mean of the pairs, with its 95% interval.
   both runs show it.
 - PyPy runs the same check. Its numbers are reported and decide nothing
   ([ADR 0018](../adr/0018-the-solvers-stay-plain-python.md)).
+- **Screen.** `scripts/compare_solvers.py --option <name> --screen` compares the
+  conflicts alone, on PyPy, in minutes. It is a filter before a mark run: it may
+  only reject a clear failure. Anything close gets the full mark run. It cannot
+  decide a mark in time (minimisation).
+- **Early stop.** A mark run stops after the first CPython check that leaves no
+  family with the gain in both checks, and the verdict is FAIL. `--run-all`
+  runs the rest.
 
 ## Main flow and failures
 

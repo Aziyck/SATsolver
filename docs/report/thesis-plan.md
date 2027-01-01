@@ -82,13 +82,19 @@ automatically. The dates are estimates, without exams and coursework.
 | 6 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings, and local search also with the settings of the pilot where these are better | the best 2 or 3 encodings for each problem and solver are known |
 | 7 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
-- **Before the freeze** comes only PRE-8 (#907), which sets the defaults of
-  *Simplify first*. After SOLT-9, CDCL gets no new technique. After the freeze, a
-  solver changes only when it gives a wrong result.
+- **Before the freeze** come only three items, in this order:
+  1. #969: better default settings for WalkSAT and ProbSAT.
+  2. #970: a `cb` of ProbSAT that adapts during the run. **Cut-off: 12 January.** When
+     it is not merged by then, it becomes future work.
+  3. PRE-8 (#907): the defaults of *Simplify first*. It measures CDCL and DPLL first,
+     WalkSAT after #969, and ProbSAT after #970 or after the cut-off. Then it closes.
+- After SOLT-9, CDCL gets no new technique. After the freeze, a solver changes only
+  when it gives a wrong result.
 - **Why a pilot before Round A.** With its defaults, ProbSAT solved none of three
   Sudokus 25x25, and all three with a higher `cb`. A solver that fails with every
   encoding cannot show which encoding is best for it. The pilot changes options
-  only, not the code or the defaults, so it can run after the freeze. Three rules:
+  only, not the code or the defaults, so it can run after the freeze. #969 and #970 can make it
+  smaller: it then only checks their defaults on each problem. Three rules:
   - `cb` is another function when no clause has more than 3 literals, so choose its
     value apart for those formulas.
   - Give both solvers the same number of settings to try.

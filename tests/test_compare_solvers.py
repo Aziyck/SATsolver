@@ -325,8 +325,17 @@ class RunnerTests(unittest.TestCase):
 
     def test_a_run_that_was_ended_at_the_limit_has_an_empty_peak_memory(self):
         # A margin this small ends the child at once, before it can report anything.
-        with mock.patch.object(solver_process, "KILL_MARGIN_SECONDS", -1000):
-            self.compare(RUNS[:1])
+        # The solver child sleeps instead of solving, so on a busy machine it cannot
+        # answer before the parent ends it (#949).
+        real_popen = subprocess.Popen
+        def popen(args, **kwargs):
+            if isinstance(args, list) and "sat_core.solver_process" in args:
+                args = [sys.executable, "-c", "import time; time.sleep(60)"]
+            return real_popen(args, **kwargs)
+
+        with mock.patch("subprocess.Popen", side_effect=popen):
+            with mock.patch.object(solver_process, "KILL_MARGIN_SECONDS", -1000):
+                self.compare(RUNS[:1])
         self.assertEqual(self.rows()[0]["status"], STATUS_TIMEOUT)
         self.assertEqual(self.rows()[0]["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
 

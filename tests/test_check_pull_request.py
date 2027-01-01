@@ -1,7 +1,8 @@
 """The rules of .github/workflows/pr-check.yml (scripts/check_pull_request.py).
 
 A pull request that changes what a user sees needs before and after
-screenshots, and its title must carry the issue's ID.
+screenshots, its title must carry the issue's ID, and a closing word
+before an issue number is allowed only at the start of a `Fixes #N` line.
 """
 
 import importlib.util
@@ -168,6 +169,35 @@ class TitleRuleTests(unittest.TestCase):
     def test_both_rules_report_together(self):
         problems = run("#5: x", WITHOUT_SHOTS, ["frontend/src/pages/Solve.tsx"])
         self.assertEqual(len(problems), 2)
+
+
+class ClosingWordTests(unittest.TestCase):
+    """GitHub closes an issue when a closing word precedes `#N`, also inside a
+    sentence and with a colon (#966). Only a line that starts with `Fixes #N`
+    is allowed."""
+
+    def test_a_to_fix_line_fails_and_names_the_line(self):
+        body = "Fixes #6\n\n## Known gaps\n\n- To fix: #891 builds the table\n"
+        problems = run("#6: x", body)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("To fix: #891 builds the table", problems[0])
+
+    def test_a_closing_word_inside_a_sentence_fails(self):
+        body = "Fixes #6\n\nThis fixes #5 when the pull request merges.\n"
+        self.assertTrue(run("#6: x", body))
+
+    def test_every_closing_word_form_fails(self):
+        for word in ("close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"):
+            for separator in (" #5", ": #5", ":#5"):
+                body = f"Fixes #6\n\nPlease {word}{separator} later.\n"
+                self.assertTrue(run("#6: x", body), f"{word}{separator}")
+
+    def test_fixes_lines_at_the_start_of_a_line_pass(self):
+        self.assertEqual(run("#6: x", "Fixes #6\nFixes #5\n"), [])
+        self.assertEqual(run("#6: x", "Fixes #6\n  fixes #5\n"), [])
+
+    def test_a_second_closing_word_on_a_fixes_line_fails(self):
+        self.assertTrue(run("#6: x", "Fixes #6 and fixes #5\n"))
 
 
 if __name__ == "__main__":

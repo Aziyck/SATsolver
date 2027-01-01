@@ -154,6 +154,11 @@ a `nit` too, in this form, in the report and under `## Known gaps`:
 - **<what the owner would notice>.** Left: <why>. To fix: <what would change, and where>.
 ```
 
+Put another word between `To fix:` and an issue number, as in
+`To fix: the encoder, which would name the file.` GitHub closes an issue whose
+number follows a closing word on merge, and `scripts/check_pull_request.py`
+rejects such a line (#966).
+
 `<why>` is one of:
 
 - `it does not hold: <what shows it>`: the first part is then the claim, and

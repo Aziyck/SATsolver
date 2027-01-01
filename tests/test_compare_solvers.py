@@ -1259,11 +1259,11 @@ class ReferenceTests(unittest.TestCase):
 
     def test_cadical_set_up_like_cdcl_follows_the_defaults_of_cdcl(self):
         options = compare_solvers.cadical_like_cdcl()
-        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (100, 1, 0, 0))
-        later = mock.Mock(key="cdcl", default_options=lambda: {"restart_interval": 50, "target_phases": False, "minimise_learned": True, "bump_reasons": True})
+        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (100, 1, 1, 0))
+        later = mock.Mock(key="cdcl", default_options=lambda: {"restart_interval": 50, "target_phases": False, "minimise_learned": False, "bump_reasons": True})
         with mock.patch.object(compare_solvers, "all_solvers", return_value=[later]):
             options = compare_solvers.cadical_like_cdcl()
-        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (50, 0, 1, 1))
+        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (50, 0, 0, 1))
 
     def test_each_setting_of_cadical_set_up_like_cdcl_changes_its_search(self):
         # PySAT ignores an option name that CaDiCaL does not know, so a typo would change nothing without an error.

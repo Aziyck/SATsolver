@@ -190,8 +190,8 @@ class Run:
 def cadical_like_cdcl() -> dict[str, int]:
     """
     The settings of CaDiCaL 1.9.5 that make it search like our CDCL with its defaults: the same restarts, and no
-    technique that CDCL does not have and a setting can switch off. A technique that becomes a default of CDCL is
-    switched on here too.
+    technique that CDCL does not have and a setting can switch off. A technique that is on by default in CDCL
+    is on here too.
 
     The names are those of CaDiCaL's src/options.hpp. PySAT ignores a wrong one without an error, so a test
     checks that each setting changes the search.
@@ -209,8 +209,8 @@ def cadical_like_cdcl() -> dict[str, int]:
         "reducetarget": 50,  # a clean-up deletes half of the weak learned clauses, and keeps the glue clauses
         "reducetier2glue": 2,
         "target": int(defaults["target_phases"]),
-        "minimize": int(defaults.get("minimise_learned", False)),
-        "bumpreason": int(defaults.get("bump_reasons", False)),
+        "minimize": int(defaults["minimise_learned"]),
+        "bumpreason": int(defaults["bump_reasons"]),
         "rephase": 0,  # also the short local search that is a part of it
         "shrink": 0,
         "chrono": 0,

@@ -443,7 +443,18 @@ without the larger budget.
 The budget is five times as large. So a run that finds nothing takes longer before it
 says `UNKNOWN`. Seconds for one run, one run at a time, on a 4-core cloud machine:
 
-@@TIMES@@
+| Formula | Solver | PyPy, old | PyPy, new | CPython, old | CPython, new |
+|---|---|---:|---:|---:|---:|
+| Random 3-SAT, 150 variables (UNSAT) | WalkSAT | 1.2 | 4.3 | 3.3 | 16.6 |
+| Random 3-SAT, 150 variables (UNSAT) | ProbSAT | 1.0 | 4.4 | 3.1 | 16.2 |
+| 3-colouring, 250 nodes (UNSAT) | WalkSAT | 0.7 | 3.4 | 3.2 | 17.1 |
+| 3-colouring, 250 nodes (UNSAT) | ProbSAT | 0.8 | 3.9 | 3.2 | 16.2 |
+| Hamiltonian path, 25 nodes (UNSAT) | WalkSAT | 2.5 | 11.4 | 20.4 | 98.6 |
+| Hamiltonian path, 25 nodes (UNSAT) | ProbSAT | 2.4 | 11.4 | 20.4 | 98.6 |
+| Clique of 6, 40 nodes (UNSAT) | WalkSAT | 3.0 | 15.6 | 26.7 | 129.6 |
+| Clique of 6, 40 nodes (UNSAT) | ProbSAT | 3.1 | 15.3 | 25.4 | 129.4 |
+| Sudoku 25x25, 40% givens (a seed that found nothing) | WalkSAT | 8.5 | 19.4 | 51.3 | 144.3 |
+| Sudoku 25x25, 40% givens (a seed that found nothing) | ProbSAT | 8.0 | 21.0 | 51.4 | 148.7 |
 
 A Sudoku or a Clique on CPython can need minutes. Set a time limit, or a smaller
 budget, for formulas that may have no solution.

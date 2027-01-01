@@ -258,7 +258,9 @@ were touched.
 first** on, simplifying can prove it before the search starts, and the log says
 so. The default budget is 5 tries x 1,000,000 flips.
 On an unsatisfiable formula, the solver spends the whole budget before it
-says `UNKNOWN`: @@TIME@@. In
+says `UNKNOWN`. On the formulas that were measured, that took 3 to 21 seconds on
+PyPy and 16 to 150 seconds on CPython
+([times](../guide/performance.md#what-a-run-without-a-solution-costs)). In
 benchmarks with UNSAT cases, a limit rule such as "cap WalkSAT at 1 s"
 avoids that wait.
 

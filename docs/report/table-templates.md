@@ -32,7 +32,7 @@
 | Solver | File | Complete | Possible statuses | Main options |
 |---|---|---|---|---|
 | DPLL | `solvers/dpll.py` | yes | SAT, UNSAT, TIMEOUT, CANCELLED, ERROR | none (small-clause heuristic) |
-| CDCL | `solvers/cdcl.py` | yes | SAT, UNSAT, TIMEOUT, CANCELLED | branching, phase, restarts (Luby/fixed), learned-clause clean-up, seed |
+| CDCL | `solvers/cdcl.py` | yes | SAT, UNSAT, TIMEOUT, CANCELLED | branching, phase, target phases, restarts (Luby/fixed), learned-clause clean-up, clause minimising, reason bumping, seed |
 | WalkSAT | `solvers/walksat.py` | no | SAT, UNKNOWN, TIMEOUT, CANCELLED | tries, flips, noise, adaptive noise, seed |
 | ProbSAT | `solvers/walksat.py` (`selection_mode="probsat"`) | no | SAT, UNKNOWN, TIMEOUT, CANCELLED | tries, flips, cb, seed |
 
@@ -83,8 +83,7 @@ x value, and the CSV has every run.
 
 | Limitation | Impact | Direction |
 |---|---|---|
-| Benchmarks do not measure memory | the performance analysis is partial | add memory measurements |
 | WalkSAT and ProbSAT are incomplete | they can return UNKNOWN | report separately from UNSAT |
 | DPLL has no options in the interface | simpler but less flexible comparison | expose more heuristics |
 | Pure Python solvers | absolute times are much higher than industrial solvers | compare relative behaviour, not absolute times |
-| Pairwise at-most-one encoding | quadratic clause counts on large instances | sequential-counter encodings |
+| Pairwise at-most-one encoding by default | quadratic clause counts on large instances | compare with the four other encodings |

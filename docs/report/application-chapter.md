@@ -244,8 +244,9 @@ Clauses:
 2. each node has at most one color;
 3. adjacent nodes do not share a color.
 
-Graph coloring has no encoding choice yet: rule 2 is always pairwise. The
-decoder produces a mapping node -> color, drawn as a colored graph.
+Rule 2 is always pairwise. The field `node_colors` can leave it out: a node may
+then get several colors, and the answer uses the lowest. The decoder produces a
+mapping node -> color, drawn as a colored graph.
 
 [Figure 4: Graph preview for graph coloring]
 
@@ -336,8 +337,12 @@ variables after the problem's own variables. So the problem's variables keep
 the same numbers whatever the encoding, and the decoder reads only them. The
 CNF hash (section 3.5) tells the encodings of one instance apart.
 
-TODO (after #388 part B): the extended clauses, which add rules that follow
-from the problem (Sudoku, N-Queens) or break its symmetries (graph coloring).
+Two more fields add clauses. Both are off by default:
+
+- `implied_clauses` (Sudoku, N-Queens) adds rules that follow from the problem,
+  for example that every column has a queen. The solutions stay the same.
+- `symmetry_breaking` (every problem but Sudoku, Random 3-SAT and DIMACS input)
+  removes copies of a solution, for example a mirrored board.
 
 ## 3.5 CNF features
 
@@ -428,14 +433,22 @@ backjumping:
   clauses") are never deleted;
 - periodic deletion of weak learned clauses;
 - a binary heap for VSIDS decisions;
-- phase saving and Luby restarts.
+- phase saving, target phases and Luby restarts;
+- minimising of the learned clauses.
 
 Options exposed in the interface:
 
 - branching heuristic: VSIDS, most frequent, MOMS, DLIS, random;
 - initial phase: positive first, negative first, polarity based, random;
 - restarts (Luby schedule or a fixed interval, on by default);
+- target phases (on by default): a decision first tries the value from the
+  longest assignment without a conflict so far;
 - automatic learned-clause clean-up, or a fixed limit;
+- minimising of learned clauses (on by default): a learned clause loses each
+  literal that its other literals imply;
+- reason bumping (off by default): VSIDS also raises the scores of the variables
+  just behind the learned clause. It makes Clique faster and N-Queens much
+  slower;
 - a seed for reproducible random choices.
 
 The options are declared as typed fields in the solver registry and passed to
@@ -583,9 +596,11 @@ Presets (`sat_core/presets.py`) reproduce the experiments of the report:
 - CDCL branching heuristics;
 - a graph suite (clique vs independent set);
 - the 3-coloring threshold;
-- Sudoku sizes.
-
-TODO: the encoding presets of chapter 4 (#588).
+- graph coloring with and without the rule of one color per node;
+- Sudoku sizes;
+- the encodings of chapter 4: every encoding, and the implied clauses and
+  symmetry breaking, for the complete solvers and for local search apart;
+- simplifying on Sudoku.
 
 What a benchmark records, beyond the time and the status:
 
@@ -701,7 +716,7 @@ Current limitations:
    checks one trend with a C solver;
 2. DPLL uses a fixed heuristic and has no options in the interface;
 3. WalkSAT and ProbSAT cannot prove `UNSAT`;
-4. graph coloring has no encoding choice yet;
+4. graph coloring has no choice of at-most-one encoding;
 5. the Sudoku generator gives puzzles with many solutions, which hides the
    effect of extended encodings;
 6. results on random formulas depend on the seed and must be read
@@ -710,13 +725,14 @@ Current limitations:
 Since the first version, several earlier directions have been implemented:
 formal checks of decoded answers, dedicated phase-transition experiments,
 the visualisations inside the application, memory measurement, choosable
-encodings, CNF features, PyPy as a choice per job, the extended export and
-the manifest import.
+encodings, implied clauses and symmetry breaking, CNF features, PyPy as a choice
+per job, the extended export, the manifest import, and a SAT preprocessor
+(*Simplify first*: forced values, pure literals, failed literals and bounded
+variable elimination).
 
 Future work, beyond chapters 4 to 6:
 
-1. a general SAT preprocessor: unit propagation, subsumption, equivalent
-   literals, failed literals and bounded variable elimination (#388, part A);
+1. more steps for the SAT preprocessor, such as self-subsumption (#924);
 2. a pattern library that finds constraint shapes in any CNF and adds the
    clauses they imply (#388, part C);
 3. totalizer and sorting-network counters for the set encodings (#413);

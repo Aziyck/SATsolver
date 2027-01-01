@@ -168,8 +168,10 @@ every statement is still true, the docs need no edit.
    when you change platform code. An ignore names its error code and has a
    comment with the reason: `# type: ignore[attr-defined]  # <reason>`.
 2. Run the tests once, with a command that also lists the skips:
-   `python -m unittest discover -s tests -v 2>&1 | grep -E "\.\.\. skipped|^Ran|^OK|^FAILED"`
-   (Git Bash; in PowerShell use `Select-String` with the same pattern). The
+   `python scripts/run_tests.py` (on a machine where the parallel parts
+   disturb each other, use the single command
+   `python -m unittest discover -s tests -v 2>&1 | grep -E "\.\.\. skipped|^Ran|^OK|^FAILED"`;
+   in PowerShell use `Select-String` with the same pattern). The
    run passes, and the API tests really run: no skip line names `test_api`
    for a missing dependency (`WIZSAT_REQUIRE_API_TESTS=1` enforces it). Do
    not run the suite again to find a skip.

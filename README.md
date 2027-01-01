@@ -212,7 +212,7 @@ npm run dev                              # UI on http://localhost:5173, proxies 
 python -m pip install -r requirements-dev.txt   # FastAPI, httpx, mypy, ruff and python-sat
 python -m ruff check .
 python -m mypy
-python -m unittest discover -s tests
+python scripts/run_tests.py                     # parallel test run; or: python -m unittest discover -s tests
 
 # Frontend: type check, lint, unit tests, production build
 cd frontend

@@ -1,7 +1,7 @@
 # Thesis plan
 
-- **Written:** 2026-12-19, first version. The owner adapts it.
-- **Time left:** about six months.
+- **Written:** 2026-12-19, first version. The owner adapts it. Order of work: 2027-01-01.
+- **Time left:** until June 2027.
 - **Related:** [application chapter](application-chapter.md),
   [benchmark plan](benchmark-plan.md), [table templates](table-templates.md),
   [encodings](../algorithms/encodings.md), [CNF features](../algorithms/cnf-features.md).
@@ -17,7 +17,7 @@ the items stay GitHub issues.
 | G1 | Develop and improve the web application | WizSAT as a reproducible workbench: its design, its engineering process and its quality checks (chapter 3) |
 | G2 | Analyse CNF encodings, minimal and extended | how the encoding of the same problem changes the work of each solver family (chapter 4) |
 | G3 | A custom algorithm | a small hybrid of local search and CDCL, measured against its own parts (chapter 5) |
-| G4 | Automatic choice of the algorithm | a selector that picks an (encoding, solver) pair per instance (chapter 6) |
+| G4 | Automatic choice of the algorithm | a selector that picks the encoding, the solver and, where they matter, its options per instance (chapter 6) |
 
 ## Research questions
 
@@ -31,9 +31,9 @@ the items stay GitHub issues.
 - **RQ3 (custom algorithm).** Does a short ProbSAT run that seeds the CDCL
   phases, or a fixed schedule of the two, bring CDCL closer to the best of
   the four solvers on the encoded problems?
-- **RQ4 (selection).** Can a cheap selector that picks the encoding and the
-  solver close a useful share of the gap between the single best solver and
-  the virtual best solver?
+- **RQ4 (selection).** Can a cheap selector that picks the encoding, the
+  solver and the options that matter close a useful share of the gap between
+  the single best solver and the virtual best solver?
 
 ## Position against the literature
 
@@ -57,7 +57,7 @@ in December 2026; chapter 2 cites the papers.
 | 1 | Introduction | motivation, RQ1 to RQ4, contributions, structure | this file | to write |
 | 2 | Background and related work | P vs NP, SAT, DPLL, CDCL, local search, encodings, algorithm selection | [algorithm-analysis.md](algorithm-analysis.md) section 7 and 8.1, the literature review | to write |
 | 3 | Design and implementation of WizSAT | architecture, encoders, solvers, benchmarks, data, engineering process | [application-chapter.md](application-chapter.md) | first version |
-| 4 | Experiments: replication and encodings | RQ1 and RQ2 | [benchmark-plan.md](benchmark-plan.md), [random-3sat-benchmark-plan.md](random-3sat-benchmark-plan.md) | presets to add, no runs yet |
+| 4 | Experiments: replication and encodings | RQ1 and RQ2 | [benchmark-plan.md](benchmark-plan.md), [random-3sat-benchmark-plan.md](random-3sat-benchmark-plan.md) | presets ready, no runs yet |
 | 5 | A hybrid of local search and CDCL | RQ3 | - | not started |
 | 6 | Choosing the encoding and the solver | RQ4 | - | not started |
 | 7 | Conclusions and future work | answers to RQ1 to RQ4, limitations, threats to validity | - | to write last |
@@ -66,96 +66,119 @@ in December 2026; chapter 2 cites the papers.
 
 ## Order of work
 
-### 1. Make the measurements trustworthy
+The owner's plan of 2027-01-01. The goal is to measure which encoding, solver and
+options work best for each problem, and then to use that data to choose them
+automatically. The dates are estimates, without exams and coursework.
 
-- #139: with the solver child, the variables of a formula are counted twice.
-- #140: a run killed at its time limit reports an `elapsed` below the limit.
-- #578: a running benchmark keeps every row in the server's memory.
+### January: build and explore
 
-The thesis runs use PyPy, and #139 and #140 change the times measured
-through the PyPy child. So they come before any run whose numbers go into
-the thesis.
+| # | Step | What to do | Done when |
+|---|---|---|---|
+| 1 | Groups of benchmarks | the tag plan (#610 to #618) | done: a group can be started, stopped, rerun and exported |
+| 2 | Extended clauses (#388, part B) | implied clauses and symmetry breaking | done: an option of each problem, off by default, with presets |
+| 3 | Check against other solvers | MiniSat and CaDiCaL in a separate script (SOLT-10, #888) | no answer differs on the comparison set |
+| 4 | **Freeze, about 17 January** | stop changing solvers, encodings and their defaults. Note the commit and the PyPy version | all later data comes from one version |
+| 5 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings | the best 2 or 3 encodings for each problem and solver are known |
+| 6 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
-### 2. The encoding presets (#588)
+- **Before the freeze** comes only PRE-8 (#907), which sets the defaults of
+  *Simplify first*. After SOLT-9, CDCL gets no new technique. After the freeze, a
+  solver changes only when it gives a wrong result.
+- **Round B starts with the options that already showed an effect:** target
+  phases, clause minimising, reason bumping and *Simplify first*. For local search
+  these are `cb`, the noise and the flips of each try (#957).
+- **When January gets short,** make Round B smaller before the freeze moves.
+- Also in January: start the bibliography, and settle "Work with the colleague".
 
-Add presets that sweep every encoding of a problem, on the same instances:
+### February and March: lighter work
 
-- N-Queens, Sudoku and Hamiltonian Path: `amo_encoding`, all 5 choices.
-- Clique and Independent Set: `set_encoding`, `slots` and `counter`.
-- Separate presets for the complete solvers (CDCL, DPLL, 1 repeat) and for
-  the local-search solvers (WalkSAT, ProbSAT, 5 repeats). A repeat gives a
-  complete solver nothing new, and local search needs several seeds.
-- All presets share the preset label `encodings`, so the preset list shows
-  them together.
-- A short pilot run chooses the sizes. The slowest solver reaches the time
-  limit on some cases, but not on all of them.
+| # | Step | What to do | Done when |
+|---|---|---|---|
+| 7 | Round C: final data | the best combinations, more sizes, and enough seeds (below). Run it overnight | the dataset for chapter 4 and for the automatic choice exists |
+| 8 | Comparisons | CaDiCaL on the formulas of Round C; CPython against PyPy on a small set; the full run of the solver comparison (SOLT-15, #893) | one table or chart for each |
+| 9 | Hybrid (the colleague) | add it as a normal solver, and run it on the instances of Round C | its results are in the dataset by the end of March |
+| 10 | Writing | chapters 2 and 3, the screenshots, a draft of chapter 4 | the drafts are ready for the supervisor |
 
-### 3. Chapter 4: run the presets
+- **Seeds in Round C:** about 60 for a family whose formulas mostly have a
+  solution, and 20 where they have none ("Luck on formulas with a solution" says
+  why). With 20 pairs of Sudoku runs, luck alone can look like a factor of about
+  1.7; with 60 pairs, of about 1.35.
+- **The computer is the narrow point.** The full run of the solver comparison
+  needs about three nights, by the estimate of its pilot. Round C goes first.
 
-- Run the random 3-SAT presets (RQ1) and the encoding presets (RQ2) on PyPy,
-  with `workers` at 1.
-- Report SAT and UNSAT cases apart. Local search can never finish an UNSAT
-  case.
-- Fill the tables in [table-templates.md](table-templates.md) from the CSV.
+### April to June: finish
 
-### 4. Extended clauses (#388, part B)
+| # | Step | What to do | Done when |
+|---|---|---|---|
+| 11 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
+| 12 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
+| 13 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
 
-Write the plan with `/write-plan`, then build it:
+### Notes for the hybrid (chapter 5)
 
-- Sudoku extended: each digit at least once per row, column and box.
-- Graph coloring: symmetry breaking (a fixed clique, or node 1 fixed to
-  colour 1), and the variant without the per-node at-most-one clauses.
-- N-Queens: each column has a queen.
-
-The Sudoku generator gives puzzles with many solutions, and #388 shows that
-this hides the effect. Measure on 16x16 puzzles, or add puzzles with exactly
-one solution.
-
-### 5. The benchmark view and the features (#411, part of #408)
-
-- Collect the colleague's concrete examples first. #411 and #408 both wait
-  for them.
-- From #408, add failed-literal probing and a short ProbSAT probe. They are
-  the cheap features a selector needs. Louvain modularity needs `networkx`
-  or a hand-written version: the owner decides.
-
-### 6. Chapter 5: the hybrid
-
-- First version: run ProbSAT for a short budget, then start CDCL with the
-  best assignment as its initial phase. CDCL already has an
-  `initial_phase` option.
+- First version: run ProbSAT for a short budget, then start CDCL with the best
+  assignment as its first phases.
+- Target phases come before the initial phase, so the hybrid must say what
+  happens to them. One choice is to load the assignment of ProbSAT as the first
+  target phases.
 - Second version: a fixed schedule ("ProbSAT for t seconds, then CDCL").
 - Option: clause weighting for local search (#414).
 - Compare with each part alone and with the virtual best solver.
 
-### 7. Chapter 6: the selector
+### Notes for the automatic choice (chapter 6)
 
-- Train a decision tree or a random forest on the benchmark rows and the
-  CNF features.
-- The encoding must be chosen before the formula exists, so the encoding
-  choice uses problem parameters (n, density, k). The solver choice can use
-  the CNF features.
-- Baselines: the single best solver and the virtual best solver. Report the
-  share of the gap that the selector closes.
+- The encoding must be chosen before the formula exists, so the encoding choice
+  uses problem parameters (n, density, k). The choice of the solver and its
+  options can use the CNF features.
+- Baselines: the single best solver and the virtual best solver. Report the share
+  of the gap that the selector closes.
 - Hold out whole problem families and sizes in cross-validation.
 - Count the feature time in the selector's time.
-- Later, if time allows: an "Auto" solver in the app.
 
-## Timeline
+### Questions that the data must answer
 
-| Month | Work |
-|---|---|
-| 1 (January) | #139, #140, #578; the encoding presets (#588); pilot runs; start the bibliography |
-| 2 | Chapter 4 runs; #388 part B; first draft of chapters 2 and 3 |
-| 3 | Chapter 4 written; #411 and the probing features |
-| 4 | Chapter 5: the hybrid, its runs and its text |
-| 5 | Chapter 6: the selector, its runs and its text |
-| 6 | Introduction, conclusions, abstract, appendices, defence questions; no new features |
+1. Is `binary` really the fastest encoding for Sudoku 16x16, and for which
+   solvers?
+2. Does the best encoding depend on the solver?
+3. Do the extended clauses help, and where?
+4. Do the same encodings win in CaDiCaL?
+5. Does the automatic choice beat one fixed solver?
+
+### When time runs short
+
+Cut in this order: the Rust or C port, the "Auto" button, the extended clauses of
+graph colouring, a part of Round B. Protect Round C, the analysis of the
+automatic choice, and the writing.
+
+Future work, not for this thesis: the pattern library (#388, part C), checked
+UNSAT proofs (#591), more problems (#427) and new charts (#411).
+
+## What the solver measurements already show
+
+From SOLT-6 to SOLT-9 (December 2026 and January 2027). The numbers are in the
+[performance guide](../guide/performance.md), and the lessons for the selector in
+#867.
+
+| Finding | Evidence | Used in |
+|---|---|---|
+| A technique that helps CaDiCaL can hurt here | rephasing: 36% fewer conflicts on Sudoku 25x25 inside CaDiCaL, 111% more in our CDCL (first check). It was removed | chapters 5 and 7 |
+| One option helps some problems and hurts others | target phases: 65% less time on Sudoku 25x25, 14% more on Clique. Reason bumping: 41% less on Clique, and 22 s instead of 0.24 s on 40-Queens | RQ4: the selector can choose options too |
+| The interpreter changes the answer | clause minimising: 17% less time in total on CPython, no change on PyPy | rule 2 |
+| Default settings can be unfair to local search | three Sudokus 25x25, one try of 5 million flips: ProbSAT solved none with its default `cb` of 5.4, and all three with 15 and with 20 | RQ2, Round B |
+| A test set can hide a loss | reason bumping was clearly worse on none of eight families, and N-Queens was not one of them | rule 11 |
+
+**For the threats to validity (chapter 7):** each technique had a mark that was
+set before it was measured. Target phases and reason bumping missed the limit of
+5% more time per conflict, and the owner kept both as options, target phases on
+by default. The thesis must say so.
 
 ## Rules for every experiment
 
 1. Run timings alone, with `workers` at 1 and no other heavy job.
-2. Use PyPy for every timing in the thesis, and say so in the text.
+2. Use PyPy for every timing in the thesis, and say so in the text. Two
+   comparisons are exceptions: CPython against PyPy, and the reference solvers.
+   The defaults of CDCL were decided on CPython, and an option can gain there
+   and not on PyPy. The thesis must say this too.
 3. Report the machine-independent counters (decisions, conflicts,
    propagations, flips) next to the times. The solvers are pure Python, so a
    time also measures the implementation.
@@ -164,14 +187,23 @@ one solution.
 6. Give local search several seeds, and report medians and solved shares.
 7. Check one key result with a scrambled formula (variables, clauses and
    signs permuted), so an ordering accident cannot explain it.
-8. Check one key trend with a solver written in C (CaDiCaL or Kissat through
-   PySAT), in an analysis script only. ADR 0018 keeps the app's solvers plain
-   Python, so this script lives outside the app.
+8. Check one key trend with a solver written in C++ (MiniSat or CaDiCaL through
+   PySAT), in `scripts/compare_solvers.py` only. The app does not show these
+   solvers (ADR 0031).
 9. Keep the extended export of every benchmark behind a figure. Its
    manifest lets anyone repeat the benchmark.
 10. Give a formula that has a solution many shuffles (other variable names and
     clause order), also with CDCL. One run says little there, as the next
     section shows.
+11. Measure a setting on every problem of the app before it becomes a default or
+    a rule of the selector, also on a problem outside the test set.
+12. Run a small pilot first, to estimate the time.
+13. Keep the runs that fail or reach the time limit.
+14. Keep some seeds and sizes apart, to test the automatic choice.
+15. For Sudoku, use 16x16 or puzzles with exactly one solution. The generator
+    gives puzzles with many solutions, which hides the effect of an encoding.
+16. After each round, make an extended export, keep a copy off the computer, and
+    write half a page on what won and what was a surprise.
 
 ## Luck on formulas with a solution
 
@@ -266,7 +298,8 @@ TODO, to agree with the colleague and the supervisor:
 | Pure Python times mislead | counters, PyPy, one check with a C solver |
 | No effect visible because the instances are too easy | pilot runs that size the presets |
 | The selector learns the generators by heart | hold out families and sizes |
-| New features eat the writing time | no new features in month 6; fixes that change no measured result wait |
+| New features eat the writing time | the freeze of 17 January, and no new features in June; fixes that change no measured result wait |
+| Improving CDCL has no end | SOLT-9 was the last technique; ideas go into an issue |
 | A claim turns out to be known | check chapter 2 with the supervisor before claiming anything as new |
 
 ## Still to write

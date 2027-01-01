@@ -303,6 +303,15 @@ names what the 5% alone would count.
 |---|---|---|
 | Time of Basic | at most 2 seconds | Sudoku 25x25 with 40% givens (750,875 clauses), CPython, on the machine of the mark run |
 
+**N-Queens is measured too**, for each solver, in two sizes that it finishes: the
+original formula and four shuffles of each. It is not in the comparison set and no
+part of the marks. A setting that is clearly slower there does not become a default
+without the owner's yes (owner, 2027-01-01, after SOLT-9).
+
+**When settings differ.** The default of a solver is the setting with the lowest
+PAR-2 of those that pass the marks and have a lower PAR-2 than Off. Each family
+counts the same in it. When none passes, Simplify first is off.
+
 A step that fails goes out of the code. The docs keep its numbers and the reason. If
 Basic is the only step that passes, the two extra switches go.
 

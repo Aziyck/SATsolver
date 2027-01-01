@@ -281,7 +281,8 @@ best settings on the measured families, not in general. Chapter 7 must say so.
 
 **What limits the risk.** The formulas and the marks were fixed before the
 results. The thesis must name two exceptions. Target phases and reason bumping
-missed a mark and stayed as options (above). And the owner changed a mark of PRE-8
+missed a mark, and the owner kept both: target phases on by default, reason bumping
+off (above). And the owner changed a mark of PRE-8
 after the first CDCL runs: a slowdown below 0.1 seconds per run does not count.
 Each family is measured twice, with other shuffles, and a gain counts
 only when both checks show it. A setting that is clearly slower on one family in

@@ -1,6 +1,7 @@
 """scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
 the two interpreters with the peak memory (SOLT-3, #881), the pilot (SOLT-4, #882), the pass mark run
-(SOLT-5, #883), the reference solvers (SOLT-10, #888), and the pass mark run of the simplify settings (PRE-8, #907)."""
+(SOLT-5, #883), the reference solvers (SOLT-10, #888), the version simplified by CaDiCaL (SOLT-11, #889), and the
+pass mark run of the simplify settings (PRE-8, #907)."""
 
 import contextlib
 import io
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -20,7 +22,7 @@ from unittest import mock
 
 from problems import build_problem
 from sat_core import solver_process
-from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT, SolveResult
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, all_solvers, run_solver, simplify_switches
 from sat_web.data_lock import holding
 from scripts import compare_solvers
@@ -415,8 +417,8 @@ class RunnerTests(unittest.TestCase):
             self.compare()
         self.assertEqual(len(self.rows()), 3)
 
-    def test_the_code_hash_changes_with_a_solver_and_not_with_a_guide(self):
-        for folder in ("solvers", "sat_core", "scripts", "docs"):
+    def test_the_code_hash_changes_with_a_solver_or_an_encoder_and_not_with_a_guide(self):
+        for folder in ("solvers", "problems", "sat_core", "scripts", "docs"):
             (self.folder / folder).mkdir()
         (self.folder / "solvers" / "cdcl.py").write_text("a")
         (self.folder / "docs" / "guide.md").write_text("a")
@@ -425,7 +427,10 @@ class RunnerTests(unittest.TestCase):
             (self.folder / "docs" / "guide.md").write_text("b")
             self.assertEqual(compare_solvers.code_sha256(), first)
             (self.folder / "solvers" / "cdcl.py").write_text("b")
-            self.assertNotEqual(compare_solvers.code_sha256(), first)
+            self.assertNotEqual(second := compare_solvers.code_sha256(), first)
+            # An encoder can change the order of a formula, which its CNF hash does not show.
+            (self.folder / "problems" / "n_queens.py").write_text("a")
+            self.assertNotEqual(compare_solvers.code_sha256(), second)
 
     def test_a_solver_edited_during_a_run_stops_the_script_without_a_row(self):
         with (
@@ -518,8 +523,9 @@ class RunnerTests(unittest.TestCase):
         runs, limit, path = runner.call_args.args
         copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, 13 if family == "Logistics planning" else 2)]
         rows = [("cdcl", "python"), ("cdcl", "pypy"), ("minisat22", "c++"), ("cadical195", "c++"), ("cadical195", "c++")]
-        self.assertEqual([(run.entry, run.shuffle_seed, run.solver, run.interpreter) for run in runs], [(*copy, *row) for copy in copies for row in rows])
-        self.assertEqual([bool(run.options) for run in runs[:5]], [False, False, False, False, True])  # the last row is CaDiCaL set up like CDCL
+        expected = [(*copy, *row, version) for copy in copies for version in ("original", "cadical") for row in rows]  # the same rows on both versions
+        self.assertEqual([(run.entry, run.shuffle_seed, run.solver, run.interpreter, run.version) for run in runs], expected)
+        self.assertEqual([bool(run.options) for run in runs[:10]], [False, False, False, False, True] * 2)  # the last row is CaDiCaL set up like CDCL
         self.assertEqual(limit, LIMIT_SECONDS)
         self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
 
@@ -1186,7 +1192,7 @@ class SimplifyMarkTests(unittest.TestCase):
         switches = {name: run.options[name] for name in simplify_switches("off")}
         return next(value for value in ("off", *SIMPLIFY_SETTINGS) if simplify_switches(value) == switches)
 
-    def report(self, seconds, solver="cdcl", keep=lambda run: True):
+    def report(self, seconds, solver="cdcl", keep=lambda run: True, sets=None):
         """The report of made-up rows: `seconds(family, setting, check, number, interpreter)` of a run; "gave up" is an UNKNOWN after 1 s."""
 
         def row(run):
@@ -1196,7 +1202,7 @@ class SimplifyMarkTests(unittest.TestCase):
             status, elapsed = (STATUS_UNKNOWN, 1.0) if found == "gave up" else (STATUS_TIMEOUT if found >= 120 else run.entry.status, found)
             return {"run": run.identity, "status": status, "elapsed": elapsed, "wall": elapsed, "stats": {}, "error": None, "wrong": None}
 
-        with mock.patch.multiple(compare_solvers, MAIN_SET=self.SETS, QUEENS_SET=self.QUEENS):
+        with mock.patch.multiple(compare_solvers, MAIN_SET=sets or self.SETS, QUEENS_SET=self.QUEENS):
             return simplify_report(solver, [row(run) for run in simplify_runs(solver) if keep(run)], 120)
 
     def line(self, report, start):
@@ -1254,7 +1260,7 @@ class SimplifyMarkTests(unittest.TestCase):
 
         self.assertIn("Simplify first off", self.line(self.report(seconds(10.6, (0, 1))), "Default"))
         self.assertIn("clearly slower on Easy", self.line(self.report(seconds(10.6, (0, 1))), "- Basic:"))
-        for slower, checks in ((10.4, (0, 1)), (20.0, (0,))):  # below 5%, and in one check only
+        for slower, checks in ((10.4, (0, 1)), (18.0, (0,))):  # below 5%, and in one check only
             self.assertIn("Simplify first on", self.line(self.report(seconds(slower, checks)), "Default"))
 
     def test_a_slowdown_below_a_tenth_of_a_second_is_reported_and_does_not_count(self):
@@ -1264,8 +1270,12 @@ class SimplifyMarkTests(unittest.TestCase):
         report = self.report(seconds(0.29, queens=0.29))  # 45% slower, but 0.09 s
         self.assertEqual(self.line(report, "Default"), "Default for CDCL: Simplify first on, with Probing off and Elimination off.")
         self.assertNotIn("clearly slower", self.line(report, "- Basic:"))
-        self.assertIn("slower by less than 0.1 s per run on Easy, N-Queens 40", self.line(report, "- Basic:"))
+        self.assertIn("slower by less than 0.1 s per run in a check on Easy, N-Queens 40", self.line(report, "- Basic:"))
         self.assertIn("Simplify first off", self.line(self.report(seconds(0.31)), "Default"))
+        # On both sides of the limit in the two checks: it does not count, and the report still names it.
+        mixed = self.report(lambda family, setting, check, *_: 1.0 if setting == "off" else 0.5 if family != "Easy" else 1.09 if check else 1.11)
+        self.assertIn("Simplify first on", self.line(mixed, "Default"))
+        self.assertIn("slower by less than 0.1 s per run in a check on Easy", self.line(mixed, "- Basic:"))
         # Lost runs count whatever the time of the others.
         lost = self.report(lambda family, setting, check, number, _: 0.2 if setting == "off" else 120 if number == 0 and family == "Easy" else 0.1)
         self.assertIn("clearly slower on Easy", self.line(lost, "- Basic:"))
@@ -1278,10 +1288,32 @@ class SimplifyMarkTests(unittest.TestCase):
                 self.assertIn("clearly slower on Easy, Hard", self.line(report, "- Basic:"))
 
     def test_an_unsolved_run_costs_twice_the_limit_and_each_family_counts_the_same(self):
-        # Basic wins the one family and loses the other: 240 s for one formula of ten, and 5 s for the others.
+        # Basic does not finish one formula of ten of Hard: 240 s. Every other run takes 5 s.
         report = self.report(lambda family, setting, check, number, _: "gave up" if setting == "basic" and number == 0 and family == "Hard" else 5.0)
         self.assertIn("| Hard | 5.00 | 28.50 | 5.00 | 5.00 | 5.00 |", report)
         self.assertIn("| All families | 5.00 | 16.75 | 5.00 | 5.00 | 5.00 |", report)
+
+        # Fewer runs of one family do not make it count less.
+        few = {**self.SETS, "Hard": self.SETS["Hard"][:2]}
+        report = self.report(lambda family, setting, *_: 5.0 if setting == "off" else 1.0 if family == "Hard" else 4.0, sets=few)
+        self.assertIn("| All families | 5.00 | 2.50 | 2.50 | 2.50 | 2.50 |", report)
+
+    def test_the_default_is_the_best_setting_that_passes_the_marks_and_beats_off(self):
+        # All three steps have the lowest PAR-2, and are clearly slower on one family. Basic passes.
+        def seconds(family, setting, *_):
+            return {"off": 10.0, "all": 1.0 if family == "Hard" else 11.0}.get(setting, 8.0)
+
+        self.assertEqual(self.line(self.report(seconds), "Default"), "Default for CDCL: Simplify first on, with Probing off and Elimination off.")
+        # A gain on one family, and a few very slow runs on the other: too uneven for "clearly slower", but Off has the lower PAR-2.
+        slow = self.report(lambda family, setting, check, number, _: 10.0 if setting == "off" else 8.0 if family != "Hard" else 110.0 if number == 9 else 9.0)
+        self.assertIn("Simplify first off", self.line(slow, "Default"))
+
+    def test_an_unfinished_turn_is_left_out_of_the_mean_par_2(self):
+        runs = [run for run in simplify_runs("cdcl") if run.entry.name == MAIN_SET["Logistics planning"][0].name]
+        # One whole turn, and the first run of the next one: a timeout with Off.
+        rows = [{"run": run.identity, "status": STATUS_SAT, "elapsed": 1.0, "wall": 1.0, "stats": {}, "error": None, "wrong": None} for run in runs[:6]]
+        rows[5].update(status=STATUS_TIMEOUT, elapsed=120.0)
+        self.assertEqual(self.line(simplify_report("cdcl", rows, 120), "| Logistics planning"), "| Logistics planning | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |")
 
     def test_queens_is_reported_apart_and_asks_for_the_owner(self):
         report = self.report(lambda family, setting, *_: 10.0 if setting == "off" else 30.0 if "Queens" in family else 5.0)
@@ -1481,6 +1513,122 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(self.compare([Run(QUEENS4, 1, "cdcl")])[0]["status"], STATUS_SAT)
 
 
+QUEENS8 = queens(8, STATUS_SAT)  # CaDiCaL removes 8 of its 64 variables and leaves the search to do
+
+
+class SimplifiedTests(unittest.TestCase):
+    """The formula after CaDiCaL simplified it (SOLT-11, #889)."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "full.jsonl"
+        pypy = mock.patch.object(compare_solvers, "find_pypy", return_value={"path": sys.executable, "version": "3.10.14"})
+        pypy.start()
+        self.addCleanup(pypy.stop)
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def compare(self, runs):
+        self.output = io.StringIO()
+        with contextlib.redirect_stdout(self.output):
+            return compare(runs, 60, self.path)
+
+    def both(self, entry, solver="cdcl", interpreter="python"):
+        return [Run(entry, 1, solver, {}, interpreter, version) for version in ("original", "cadical")]
+
+    def test_the_solver_gets_the_simplified_formula_and_its_answer_is_checked_against_the_original(self):
+        seen = []
+
+        def spy(clauses, *args, **kwargs):
+            seen.append({abs(lit) for clause in clauses for lit in clause})
+            return run_solver(clauses, *args, **kwargs)
+
+        with mock.patch.object(compare_solvers, "run_solver", spy):
+            original, simplified = self.compare(self.both(QUEENS8))
+        self.assertEqual([len(variables) for variables in seen], [64, 56])
+        self.assertEqual(original["run"], {"formula": "queens8", "shuffle_seed": 1, "solver": "cdcl", "options": {}, "interpreter": "python"})
+        # Every row has the two columns, and they are empty on the original.
+        self.assertEqual((original["simplify_seconds"], original["solved_by_simplifying"]), (None, False))
+        self.assertEqual(simplified["run"], {**original["run"], "version": "cadical"})
+        # SAT and not wrong: the removed variables got their values back before the check.
+        self.assertEqual((simplified["status"], simplified["wrong"], simplified["solved_by_simplifying"]), (STATUS_SAT, None, False))
+        self.assertGreater(simplified["simplify_seconds"], 0)
+        header = json.loads(self.path.read_text(encoding="ascii").splitlines()[0])
+        self.assertIn("cadical195", header["reference_solvers"])  # it made the formulas, also in a file without its rows
+        self.assertIn("queens8 simplified cdcl on python SAT", self.output.getvalue())
+
+    def test_the_time_to_simplify_is_not_in_any_other_time_of_the_row(self):
+        from pysat.process import Processor
+
+        process = Processor.process
+
+        def slow(*args, **kwargs):
+            time.sleep(3)
+            return process(*args, **kwargs)
+
+        with mock.patch.object(Processor, "process", slow):
+            rows = self.compare([Run(QUEENS8, seed, "minisat22", {}, "c++", "cadical") for seed in (1, 2)])
+        self.assertGreaterEqual(rows[0]["simplify_seconds"], 3)
+        self.assertEqual(rows[1]["simplify_seconds"], rows[0]["simplify_seconds"])  # one formula is simplified once
+        for row in rows:
+            self.assertLess(row["elapsed"], 3)
+            self.assertLess(row["wall"], 3)
+
+    def test_the_order_of_the_clauses_does_not_change_the_simplified_formula(self):
+        # An encoder that only changes its order keeps the CNF hash, so a continued run must get the same formula.
+        clauses = build_problem("n_queens", {"size": 8}).clauses
+        reordered = [clause[::-1] for clause in clauses[::-1]]
+        self.assertEqual(compare_solvers.simplify(reordered).clauses, compare_solvers.simplify(clauses).clauses)
+
+    def test_a_continued_run_keeps_the_time_to_simplify_of_the_finished_rows(self):
+        runs = [Run(QUEENS8, seed, "minisat22", {}, "c++", "cadical") for seed in (1, 2)]
+        first = self.compare(runs[:1])[0]
+        rows = self.compare(runs)
+        self.assertEqual(rows[1]["simplify_seconds"], first["simplify_seconds"])
+
+    def test_ctrl_c_while_simplifying_stops_as_in_a_run(self):
+        from pysat.process import Processor
+        from pysolvers import error  # what PySAT raises for a SIGINT during process()
+
+        with (
+            mock.patch.object(Processor, "process", side_effect=error("Caught keyboard interrupt")),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            compare_solvers.simplify(FIRST)
+        with mock.patch.object(Processor, "process", side_effect=error("another")), self.assertRaises(error):
+            compare_solvers.simplify(FIRST)
+
+    def test_a_formula_that_simplifying_solves_says_so_and_starts_no_solver(self):
+        runs = [run for entry in (QUEENS4, QUEENS3) for run in (*self.both(entry)[1:], *self.both(entry, "minisat22", "c++")[1:])]
+        never = AssertionError("a solver started")
+        with mock.patch.object(compare_solvers, "run_solver", side_effect=never), mock.patch.object(compare_solvers, "_run_reference", side_effect=never):
+            rows = self.compare(runs)
+        self.assertEqual([row["status"] for row in rows], [STATUS_SAT] * 2 + [STATUS_UNSAT] * 2)
+        for row in rows:
+            self.assertEqual((row["solved_by_simplifying"], row["elapsed"], row["error"], row["wrong"]), (True, None, None, None))
+            self.assertEqual(row["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
+            self.assertGreater(row["simplify_seconds"], 0)
+        self.assertIn("queens4 simplified cdcl on python SAT by simplifying", self.output.getvalue())
+
+    def test_a_wrong_answer_on_the_simplified_formula_stops_the_script(self):
+        from pysat.process import Processor
+
+        wrong_status = Entry("queens4", QUEENS4.source, STATUS_UNSAT, QUEENS4.cnf_sha256)
+        with self.assertRaisesRegex(ComparisonError, "the answer is SAT, but the known status is UNSAT"):
+            self.compare(self.both(wrong_status)[1:])
+        # A model that the rebuilding spoils is caught against the original formula.
+        self.path.unlink()
+        with mock.patch.object(Processor, "restore", return_value=[]), self.assertRaisesRegex(ComparisonError, "does not satisfy the original formula"):
+            self.compare(self.both(QUEENS8)[1:])
+        # The rebuilding can repair a bad model, so the answer is checked against the simplified formula first.
+        self.path.unlink()
+        bad = mock.Mock(return_value=SolveResult(solver="cdcl", status=STATUS_SAT, elapsed=0.1, solution={}, clauses=0))
+        with mock.patch.object(compare_solvers, "run_solver", bad), self.assertRaisesRegex(ComparisonError, "does not satisfy the simplified formula"):
+            self.compare(self.both(QUEENS8)[1:])
+
+
 def dying_screen_run(task):
     """A screen run whose worker process dies, as after an out-of-memory kill."""
     os._exit(1)
@@ -1604,7 +1752,7 @@ class ScreenTests(unittest.TestCase):
     def mark(self, conflicts_on, *flags):
         """Run the mark run of target_phases with made-up runs. conflicts_on(check) is the count with the option on; off is 100."""
 
-        def run_row(run, clauses, limit, python):
+        def run_row(run, clauses, limit, python, simplified):
             check = next(check for check, seeds in enumerate(mark_seeds(self.FAMILY)) if run.shuffle_seed in seeds)
             conflicts = conflicts_on(check) if run.options["target_phases"] else 100
             return {"run": run.identity, "status": STATUS_UNSAT, "elapsed": conflicts / 100, "stats": {"conflicts": conflicts}, "error": None, "wrong": None}

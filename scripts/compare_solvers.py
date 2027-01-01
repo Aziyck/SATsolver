@@ -39,6 +39,14 @@ as for our solvers, so it also holds the time to hand them over to C++, which
 this script, PySAT and the formula. PySAT has the core of MiniSat, without the
 step of the minisat program that simplifies the formula first.
 
+Each formula has two versions: the original, and the formula after CaDiCaL 1.9.5
+simplified it (one round of its preprocessor), which PySAT also gives. The same
+solvers run on both. A SAT answer on the second version is checked against the
+original formula. The rows of that version have "version": "cadical" in "run".
+Each row has "simplify_seconds", which is a part of no other time and is null on
+the original, and "solved_by_simplifying". When simplifying alone solves the
+formula, no solver starts, and "elapsed" of such a row is null.
+
 Ctrl+C also ends the solver. After a kill of the script, a reference solver can
 run on for the limit and one minute more, because nothing can interrupt it. Wait
 for that before you start the script again, or it disturbs the next times.
@@ -99,7 +107,7 @@ import zlib
 from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -154,6 +162,7 @@ SCREEN_WORKERS = 4
 # The reference solvers, as PySAT names them, and their versions, which PySAT does not tell.
 REFERENCE_SOLVERS = {"minisat22": "2.2", "cadical195": "1.9.5"}
 CPP = "c++"  # the "interpreter" of a reference run
+ORIGINAL, CADICAL = "original", "cadical"  # the versions of a formula: as listed, and after CaDiCaL simplified it
 
 _system = os.name  # a name of its own, so a test can try both ways to start PyPy
 # Student's t for a 95% interval with 1 to 4 degrees of freedom; the series in _t95 is too narrow there.
@@ -196,12 +205,15 @@ class Run:
     solver: str
     options: dict[str, Any] = field(default_factory=dict)
     interpreter: str = "python"  # one of INTERPRETERS, as in the app: "python" is the CPython that starts this script; or CPP
+    version: str = ORIGINAL  # or CADICAL
 
     @property
     def identity(self) -> dict[str, Any]:
         """What tells this run from the others in a result file."""
 
-        return {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options, "interpreter": self.interpreter}
+        identity = {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options, "interpreter": self.interpreter}
+        # Only another version is named, so that --progress still finds the rows of an older result file.
+        return identity if self.version == ORIGINAL else {**identity, "version": self.version}
 
 
 def cadical_like_cdcl() -> dict[str, int]:
@@ -243,6 +255,43 @@ def reference_runs(entry: Entry, shuffle_seed: int) -> list[Run]:
 
     settings: list[tuple[str, dict[str, Any]]] = [("minisat22", {}), ("cadical195", {}), ("cadical195", cadical_like_cdcl())]
     return [Run(entry, shuffle_seed, solver, options, CPP) for solver, options in settings]
+
+
+@dataclass(frozen=True)
+class Simplified:
+    """A formula after CaDiCaL simplified it."""
+
+    clauses: list[list[int]]
+    status: str | None  # SAT or UNSAT when simplifying alone solved the formula
+    seconds: float
+    restore: Callable[[dict[int, bool]], dict[int, bool]]  # a model of `clauses` to one of the original formula
+
+
+def simplify(clauses: list[list[int]]) -> Simplified:
+    """One round of the preprocessor of CaDiCaL 1.9.5, the version of the reference rows."""
+
+    from pysat.process import Processor
+
+    # CaDiCaL depends on the order of the clauses. So the CNF hash alone decides the result, as for a shuffled copy.
+    clauses = parse_dimacs_text(canonical_dimacs(clauses))
+    started = time.perf_counter()
+    # shortcut: in this process, with no limit, so a crash here ends the script; move it to a process of its own
+    # when a formula outside the fixed list needs it (the restore of a model then has to happen there too).
+    processor = Processor(bootstrap_with=clauses, engine="cd195")
+    try:
+        formula = processor.process()
+    except Exception as error:  # PySAT raises an error of its own for Ctrl+C, and not KeyboardInterrupt
+        if "keyboard interrupt" in str(error):
+            raise KeyboardInterrupt from None
+        raise
+    seconds = time.perf_counter() - started
+
+    def restore(solution: dict[int, bool]) -> dict[int, bool]:
+        model = processor.restore([variable if value else -variable for variable, value in solution.items()])
+        return {abs(lit): lit > 0 for lit in model}
+
+    status = STATUS_UNSAT if not processor.status else None if formula.clauses else STATUS_SAT
+    return Simplified(formula.clauses, status, seconds, restore)
 
 
 def _sha256(text: str) -> str:
@@ -322,9 +371,9 @@ def shuffled(clauses: list[list[int]], seed: int) -> tuple[list[list[int]], dict
     A copy of a formula with its variables renamed and its clauses reordered, and the new name of each variable.
 
     The new names are 1 to n, and the signs stay: CDCL tries "true" first because that suits our encoders, and
-    changed signs would hide it. The CNF hash and the seed alone decide the copy. So an encoder that only
+    changed signs would hide it. The CNF hash and the seed alone decide the copy, except for seed 0. So an encoder that only
     changes its order keeps its copies, and two formulas do not share a renaming that happens to suit a solver.
-    Seed 0 gives the formula itself.
+    Seed 0 gives the formula itself, in the order of the encoder.
     """
 
     if seed == 0:
@@ -345,7 +394,8 @@ def code_sha256() -> str:
     """A hash of all the code that can change the numbers. The commit alone does not show an edit that is not committed."""
 
     digest = hashlib.sha256()
-    files = [*(ROOT / "solvers").rglob("*.py"), *(ROOT / "sat_core").rglob("*.py"), *(ROOT / "scripts").glob("compar*.py")]
+    # The encoders too: the CNF hash of a formula does not see its order, which seed 0 keeps.
+    files = [*(ROOT / "solvers").rglob("*.py"), *(ROOT / "problems").rglob("*.py"), *(ROOT / "sat_core").rglob("*.py"), *(ROOT / "scripts").glob("compar*.py")]
     for path in sorted(files):
         content = path.read_bytes()
         digest.update(f"{path.relative_to(ROOT).as_posix()} {len(content)}\n".encode())
@@ -418,7 +468,7 @@ def _key(identity: dict[str, Any]) -> str:
     return json.dumps(identity, sort_keys=True)
 
 
-def _wrong(run: Run, result: SolveResult, clauses: list[list[int]], renamed: dict[int, int]) -> str | None:
+def _wrong(run: Run, result: SolveResult, clauses: list[list[int]], renamed: dict[int, int], simplified: Simplified | None = None) -> str | None:
     """Why the answer of a run on the shuffled copy is wrong for `clauses`, the original formula; None when it is not."""
 
     if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
@@ -427,6 +477,11 @@ def _wrong(run: Run, result: SolveResult, clauses: list[list[int]], renamed: dic
         names = result.solution
         # A variable without a value stays out, as check_assignment expects.
         solution = None if names is None else {old: names[new] for old, new in renamed.items() if new in names}
+        if simplified is not None and solution is not None:
+            # Rebuilding the removed variables can flip a value, and so repair a model that the solver got wrong.
+            if not check_assignment(simplified.clauses, solution):
+                return "the answer SAT does not satisfy the simplified formula"
+            solution = simplified.restore(solution)
         if not check_assignment(clauses, solution):
             return "the answer SAT does not satisfy the original formula"
     return None
@@ -511,13 +566,26 @@ def _run_own(run: Run, clauses: list[list[int]], limit: float, python: str) -> S
             os.environ[SOLVER_PYTHON_ENV] = setting
 
 
-def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> dict[str, Any]:
-    """Do one run in a child process of `python` and check its answer against `clauses`, the original formula."""
+def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str, simplified: Simplified | None) -> dict[str, Any]:
+    """
+    Do one run in a child process of `python` and check its answer against `clauses`, the original formula.
 
-    copy, renamed = shuffled(clauses, run.shuffle_seed)
-    result = _run_reference(copy, run.solver, run.options, limit) if run.interpreter == CPP else _run_own(run, copy, limit, python)
+    With `simplified`, the solver gets that formula. When simplifying solved it, no solver starts.
+    """
+
+    if simplified is not None and simplified.status is not None:
+        renamed: dict[int, int] = {}
+        result = SolveResult(solver=run.solver, status=simplified.status, elapsed=0.0, solution={}, clauses=0)
+    else:
+        copy, renamed = shuffled(clauses if simplified is None else simplified.clauses, run.shuffle_seed)
+        result = _run_reference(copy, run.solver, run.options, limit) if run.interpreter == CPP else _run_own(run, copy, limit, python)
     stats = {"baseline_memory_mb": None, "peak_memory_mb": None, **result.stats}
-    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": stats, "error": result.error, "wrong": _wrong(run, result, clauses, renamed)}
+    row = {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": stats, "error": result.error, "wrong": _wrong(run, result, clauses, renamed, simplified)}
+    row["simplify_seconds"] = None if simplified is None else simplified.seconds
+    row["solved_by_simplifying"] = simplified is not None and simplified.status is not None
+    if row["solved_by_simplifying"]:
+        row["elapsed"] = None  # nothing was solved after the simplifying, and an unknown time is empty, never zero
+    return row
 
 
 def _check_answer(row: dict[str, Any]) -> None:
@@ -558,7 +626,7 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
             f"No PyPy with Python 3.10 or newer was found: {SOLVER_PYTHON_ENV} is '{os.environ.get(SOLVER_PYTHON_ENV, '')}'. "
             "Set it to the path of PyPy, or leave it empty to use the pypy3 or pypy on PATH."
         )
-    header = _header(limit, _pypy_version(pypy["path"]), any(run.interpreter == CPP for run in runs))
+    header = _header(limit, _pypy_version(pypy["path"]), any(run.interpreter == CPP or run.version == CADICAL for run in runs))
     if header["python_implementation"] != "CPython":
         raise ComparisonError("Start this script with CPython: it runs each solver on the Python that starts it and on PyPy.")
     pythons = {"python": sys.executable, "pypy": pypy["path"], CPP: sys.executable}
@@ -577,6 +645,7 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
         for row in rows:
             _check_answer(row)
         done = {_key(row["run"]) for row in rows}
+        last: tuple[str, Simplified] | None = None  # the formula that was simplified last, for its other runs
         for number, run in enumerate(runs, 1):
             if stop and stop(number - 1, rows):
                 break
@@ -589,7 +658,17 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
                 missing[run.entry.name] = str(error)
                 print(f"[{number}/{len(runs)}] {run.entry.name} is left out: {error}", flush=True)
                 continue
-            row = _run_row(run, clauses, limit, pythons[run.interpreter])
+            loading = time.perf_counter() - started
+            simplified = None
+            if run.version == CADICAL:
+                if last is None or last[0] != run.entry.name:
+                    formula = simplify(clauses)
+                    # A finished row keeps its time, so one formula has one time also after a stop.
+                    times = (row["simplify_seconds"] for row in rows if row["run"]["formula"] == run.entry.name and "version" in row["run"])
+                    last = (run.entry.name, replace(formula, seconds=next(times, formula.seconds)))
+                simplified = last[1]
+            started = time.perf_counter() - loading  # the time to simplify is not a part of "wall"
+            row = _run_row(run, clauses, limit, pythons[run.interpreter], simplified)
             row["wall"] = time.perf_counter() - started
             # The solver child reads the code from the disk, so an edit during a long night would mix two versions.
             if code_sha256() != header["code_sha256"]:
@@ -597,7 +676,9 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
             _append(file, row)
             rows.append(row)
             solver = f"{run.solver} like CDCL" if run.interpreter == CPP and run.options else run.solver
-            print(f"[{number}/{len(runs)}] {run.entry.name} {solver} on {run.interpreter} {row['status']} {row['elapsed']:.2f} s {row['error'] or ''}".rstrip(), flush=True)
+            name = run.entry.name if run.version == ORIGINAL else f"{run.entry.name} simplified"
+            took = "by simplifying" if row["elapsed"] is None else f"{row['elapsed']:.2f} s"
+            print(f"[{number}/{len(runs)}] {name} {solver} on {run.interpreter} {row['status']} {took} {row['error'] or ''}".rstrip(), flush=True)
             _check_answer(row)
     errors = sum(row["status"] == STATUS_ERROR for row in rows)
     if errors:
@@ -1094,7 +1175,7 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
     def compared(before: str, after: str, interpreter: str) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
         """
         The table of one setting against another; the families that gain and are clearly slower in both checks; the
-        N-Queens that are clearly slower; and what is slower by less than CLEARLY_SLOWER_SECONDS, which does not count.
+        N-Queens that are clearly slower; and what the part alone would call slower, which does not count.
         """
 
         table = [
@@ -1122,7 +1203,7 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
                 gains.append(family)
             if worse:
                 slower.append(family)
-            elif by_part:
+            if by_part:
                 slightly.append(family)
             simplifying = sum(on["stats"].get("simplify_seconds") or 0 for _, on in pairs)
             table.append(
@@ -1130,18 +1211,25 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
                 f"{_shown(change)} | {_shown(par2) if par2 else ''} | {simplifying:.1f} | {'yes' if shown else 'no'} | {'yes' if worse else f'below {CLEARLY_SLOWER_SECONDS} s' if by_part else 'no'} |"
             )
         queens = QUEENS_SET[solver]
-        both = [[family for family in dict.fromkeys(found) if found.count(family) == CHECKS] for found in (gains, slower, slightly)]
-        return table, both[0], both[1], [family for family in slower if family in queens], both[2] + [family for family in slightly if family in queens]
+        both = [[family for family in dict.fromkeys(found) if found.count(family) == (1 if family in queens else CHECKS)] for found in (gains, slower, slightly)]
+        return (
+            table,
+            [family for family in both[0] if family not in queens],
+            [family for family in both[1] if family not in queens],
+            [family for family in both[1] if family in queens],
+            [family for family in both[2] if family not in both[1]],
+        )
 
     for interpreter in INTERPRETERS:
         decides = interpreter == "python"
         lines += ["", f"# {'CPython (decides)' if decides else 'PyPy (reported, decides nothing)'}"]
-        costs: dict[str, dict[str, float]] = {}  # setting -> the mean PAR-2 of each family
+        costs: dict[str, dict[str, float]] = {}  # setting -> the mean PAR-2 of each family, over the copies that ran with every setting
         for setting in ("off", *SIMPLIFY_SETTINGS):
             costs[setting] = {}
             for family, entries in simplify_families(solver).items():
-                keys = [_key(_simplify_run(solver, entry, seed, setting, interpreter).identity) for entry in entries for seeds in mark_seeds(family) for seed in seeds]
-                found = [_par2(by_run[key], limit) for key in keys if key in by_run]
+                copies = [(entry, seed) for entry in entries for seeds in mark_seeds(family) for seed in seeds]
+                turns = [{other: by_run.get(_key(_simplify_run(solver, *copy, other, interpreter).identity)) for other in ("off", *SIMPLIFY_SETTINGS)} for copy in copies]
+                found = [_par2(turn[setting], limit) for turn in turns if all(turn.values())]
                 costs[setting][family] = statistics.fmean(found) if found else math.nan
         # Each family counts the same, so the number of its shuffles cannot decide.
         overall = {setting: statistics.fmean(found.values()) for setting, found in costs.items()}
@@ -1166,16 +1254,18 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
             if queens:
                 text += f"; clearly slower on {', '.join(queens)}, which is no part of the marks"
             if slightly:
-                text += f"; slower by less than {CLEARLY_SLOWER_SECONDS} s per run on {', '.join(slightly)}, which does not count"
+                text += f"; slower by less than {CLEARLY_SLOWER_SECONDS} s per run in a check on {', '.join(slightly)}, which does not count"
             if setting in own_gains:
                 own = own_gains[setting]
                 text += f"; over Basic alone: {'gains on ' + ', '.join(own) if own else 'no gain'}"
             verdicts.append(f"- {names[setting]}: {text}.")
-        best = min(SIMPLIFY_SETTINGS, key=lambda setting: overall[setting])
-        gains, slower, queens, _ = marks[best]
+        # A setting that Off beats on average is no default either, whatever it gains on one family.
+        passing = [setting for setting, (gains, slower, *_) in marks.items() if gains and not slower and overall[setting] < overall["off"]]
+        best = min(passing or SIMPLIFY_SETTINGS, key=lambda setting: overall[setting])
+        queens = marks[best][2]
         switches = {name: "on" if on else "off" for name, on in simplify_switches(best).items()}
-        default = f"Simplify first {'on' if gains and not slower else 'off'}, with Probing {switches['simplify_probing']} and Elimination {switches['simplify_elimination']}"
-        if gains and not slower and queens:
+        default = f"Simplify first {'on' if passing else 'off'}, with Probing {switches['simplify_probing']} and Elimination {switches['simplify_elimination']}"
+        if passing and queens:
             default += f"; needs the owner's yes: clearly slower on {', '.join(queens)}"
 
     head = [f"Pass mark run of the simplify settings: {title}, limit {limit:g} s.", ""]
@@ -1404,7 +1494,13 @@ def main(argv: list[str] | None = None) -> None:
             limit = LIMIT_SECONDS if args.limit is None else args.limit
             path = RESULTS_FOLDER / "full.jsonl"
             copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
-            compare([run for copy in copies for run in (*(Run(*copy, "cdcl", interpreter=name) for name in INTERPRETERS), *reference_runs(*copy))], limit, path)
+            runs = [
+                replace(run, version=version)
+                for copy in copies
+                for version in (ORIGINAL, CADICAL)
+                for run in (*(Run(*copy, "cdcl", interpreter=name) for name in INTERPRETERS), *reference_runs(*copy))
+            ]
+            compare(runs, limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written
         sys.exit(str(error))

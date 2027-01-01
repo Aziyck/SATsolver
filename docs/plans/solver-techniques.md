@@ -276,6 +276,7 @@ python scripts/compare_solvers.py --option target_phases   # a pass mark: on aga
 python scripts/compare_solvers.py --option target_phases --progress  # report from rows done so far
 python scripts/compare_solvers.py --option target_phases --screen    # filter: conflicts only, minutes
 python scripts/compare_solvers.py --option target_phases --run-all   # no early stop of a pass mark
+python scripts/compare_solvers.py --simplify dpll          # a pass mark of the preprocessor plan: each simplify setting against Off
 python scripts/compare_solvers.py                          # the full run
 python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 ```

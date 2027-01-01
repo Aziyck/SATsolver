@@ -1,6 +1,9 @@
-"""Tests for scripts/run_tests.py: module discovery, part splitting, output parsing."""
+"""Tests for scripts/run_tests.py: module discovery, part splitting, output parsing,
+and the error cases of #961 (a failing test, an import error, a non-zero exit code,
+an unexpected success)."""
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,7 +22,7 @@ rt = load()
 
 class FindTestModulesTests(unittest.TestCase):
     def test_finds_test_modules(self):
-        modules = rt.find_test_modules()
+        modules = rt.find_test_modules(rt.TESTS_DIR)
         self.assertIn("test_answers", modules)
         self.assertIn("test_dpll", modules)
         self.assertTrue(all(m.startswith("test_") for m in modules))
@@ -114,6 +117,85 @@ FAILED (unexpected successes=1)
         parsed = rt.parse_output(output)
         self.assertEqual(parsed["test_count"], 0)
         self.assertFalse(parsed["has_summary"])
+
+
+class RunTestsIntegrationTests(unittest.TestCase):
+    """Run the script on a temporary tests/ folder and check the exit code."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.tests_dir = self.root / "tests"
+        self.tests_dir.mkdir()
+
+    def write_test(self, name, content):
+        (self.tests_dir / name).write_text(content, encoding="utf-8")
+
+    def test_all_pass_returns_zero(self):
+        self.write_test("test_ok.py", """
+import unittest
+
+class OkTests(unittest.TestCase):
+    def test_passes(self):
+        pass
+""")
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 0, output)
+        self.assertIn("OK", output)
+        self.assertIn("Ran 1 test", output)
+
+    def test_failing_test_returns_one(self):
+        self.write_test("test_fail.py", """
+import unittest
+
+class FailTests(unittest.TestCase):
+    def test_fails(self):
+        self.fail("boom")
+""")
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAILED", output)
+
+    def test_import_error_returns_one(self):
+        self.write_test("test_broken.py", "import nonexistent_module_xyz\n")
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAILED", output)
+
+    def test_nonzero_exit_code_after_summary_returns_one(self):
+        self.write_test("test_exit.py", """
+import unittest
+import atexit
+import os
+
+class ExitTests(unittest.TestCase):
+    def test_passes(self):
+        pass
+
+atexit.register(os._exit, 3)
+""")
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 1, output)
+        self.assertIn("exited with code 3", output)
+
+    def test_unexpected_success_returns_one(self):
+        self.write_test("test_unexpected.py", """
+import unittest
+
+class UnexpectedTests(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_should_fail_but_passes(self):
+        pass
+""")
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 1, output)
+        self.assertIn("FAILED", output)
+
+    def test_no_test_modules_returns_one(self):
+        code, output = rt.run_tests(self.tests_dir, self.root, workers=1)
+        self.assertEqual(code, 1, output)
+        self.assertIn("No test modules found", output)
 
 
 if __name__ == "__main__":

@@ -52,11 +52,11 @@ sys.exit(0 if result.wasSuccessful() else 1)
 """
 
 
-def find_test_modules():
-    """The test module names in `tests/`, as `discover -s tests` sees them."""
+def find_test_modules(tests_dir):
+    """The test module names in `tests_dir`, as `discover -s tests` sees them."""
     return sorted(
         path.stem
-        for path in TESTS_DIR.glob("test_*.py")
+        for path in tests_dir.glob("test_*.py")
         if path.is_file()
     )
 
@@ -69,13 +69,13 @@ def split_parts(modules, parts):
     return [group for group in groups if group]
 
 
-def run_part(modules):
+def run_part(modules, tests_dir, root):
     """Run one part of the test modules and return its combined output and exit code."""
-    runner_code = RUNNER.format(tests_dir=str(TESTS_DIR), root=str(ROOT))
+    runner_code = RUNNER.format(tests_dir=str(tests_dir), root=str(root))
     command = [sys.executable, "-c", runner_code, *modules]
     result = subprocess.run(
         command,
-        cwd=ROOT,
+        cwd=root,
         capture_output=True,
         text=True,
     )
@@ -103,27 +103,19 @@ def parse_output(output):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workers", type=int, default=None, metavar="N",
-                        help="run N parts at the same time (default: number of CPUs)")
-    args = parser.parse_args()
-
-    workers = args.workers or os.cpu_count() or 1
-    if workers < 1:
-        parser.error("--workers must be at least 1")
-
-    modules = find_test_modules()
+def run_tests(tests_dir, root, workers):
+    """Run the test suite in parallel parts. Return (exit_code, output_text)."""
+    modules = find_test_modules(tests_dir)
     if not modules:
-        sys.exit(f"No test modules found in {TESTS_DIR}")
+        return 1, f"No test modules found in {tests_dir}\n"
 
     parts = split_parts(modules, workers)
-    print(f"Running {len(modules)} test modules in {len(parts)} parts "
-          f"({len(parts)} workers, {os.cpu_count()} CPUs)", flush=True)
+    header = (f"Running {len(modules)} test modules in {len(parts)} parts "
+              f"({len(parts)} workers, {os.cpu_count()} CPUs)\n")
 
     results = []
     with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-        futures = {pool.submit(run_part, part): part for part in parts}
+        futures = {pool.submit(run_part, part, tests_dir, root): part for part in parts}
         for future in as_completed(futures):
             part = futures[future]
             code, output = future.result()
@@ -146,25 +138,39 @@ def main():
         if parsed["failed"] or result["code"] != 0 or not parsed["has_summary"]:
             failed_parts.append(result)
 
-    for line in all_skip_lines:
-        print(line)
-
-    print()
-    print(f"Ran {total_tests} tests ({len(all_skip_lines)} skipped)")
+    lines = [header]
+    lines.extend(line + "\n" for line in all_skip_lines)
+    lines.append(f"\nRan {total_tests} tests ({len(all_skip_lines)} skipped)\n")
 
     if failed_parts or errors:
-        print()
+        lines.append("\n")
         for error in errors:
-            print(f"ERROR: {error}")
+            lines.append(f"ERROR: {error}\n")
         for result in failed_parts:
-            print()
-            print(f"--- Part output (exit code {result['code']}) ---")
-            print(result["output"])
-        print()
-        print("FAILED")
-        sys.exit(1)
+            lines.append(f"\n--- Part output (exit code {result['code']}) ---\n")
+            lines.append(result["output"])
+            if not result["output"].endswith("\n"):
+                lines.append("\n")
+        lines.append("\nFAILED\n")
+        return 1, "".join(lines)
 
-    print("OK")
+    lines.append("OK\n")
+    return 0, "".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--workers", type=int, default=None, metavar="N",
+                        help="run N parts at the same time (default: number of CPUs)")
+    args = parser.parse_args()
+
+    workers = args.workers or os.cpu_count() or 1
+    if workers < 1:
+        parser.error("--workers must be at least 1")
+
+    exit_code, output = run_tests(TESTS_DIR, ROOT, workers)
+    sys.stdout.write(output)
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

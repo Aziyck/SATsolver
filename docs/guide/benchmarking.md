@@ -474,17 +474,17 @@ seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
 - **N-Queens, implied clauses.** The complete preset has the sizes of the
   preset above and n = 64. CDCL needs under 0.9 s up to n = 48. At n = 64 it
   needs 5.3 s with `sequential` and *Off*, and under 0.3 s otherwise. DPLL
-  reaches its cap from n = 32. Local search ends in about 1 s.
+  reaches its cap from n = 32. Local search ended in about 1 s.
 - **Sudoku, implied clauses.** At 16x16 with *Off*, DPLL reaches its cap on
   seed 2 at 30% and 40% givens. With *On*, every complete run takes under
-  0.5 s. Local search ends in under 3 s, often with UNKNOWN.
+  0.5 s. Local search ended in under 3 s, often with UNKNOWN.
 - **Graph Coloring, 3 colors.** At n = 50 and 100 every run takes under 0.2 s.
   At n = 200 and 300, DPLL reaches its cap on some pilot cases at d = 4.6 and
   4.9, and CDCL needs under 1.6 s. On other seeds, DPLL also reaches its cap at
   d = 4.3 (n = 300, seed 3). Degrees 4.3 to 4.9 give SAT and UNSAT cases.
 - **Graph Coloring, 5 colors.** At n = 60 and d = 12, CDCL needs up to 15 s and
   DPLL reaches its cap on some cases. Degrees 11 to 13 give SAT and UNSAT
-  cases. Local search ends in about 1 s.
+  cases. Local search ended in about 1 s.
 
 ### Simplify the formula presets (two presets, preset label `simplify`)
 

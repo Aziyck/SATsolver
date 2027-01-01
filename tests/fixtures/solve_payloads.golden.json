@@ -289,6 +289,8 @@
    "restart_interval": 100,
    "clause_deletion": true,
    "learned_limit": null,
+   "minimise_learned": true,
+   "bump_reasons": false,
    "random_seed": null
   },
   "options_summary": "defaults",

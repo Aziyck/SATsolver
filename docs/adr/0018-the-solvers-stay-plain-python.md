@@ -46,7 +46,8 @@ then tried MiniSat's own tricks in the pure Python solver
   write, a test in the loop. Three tasks of the plan built a MiniSat
   technique, measured it, and dropped it below its bar: blocker literals
   (OPT-1, OPT-12) and learned-clause minimisation (OPT-5). Their numbers
-  are in [Solver performance](../guide/performance.md).
+  are in [Solver performance](../guide/performance.md). Minimisation was
+  measured again on more formulas in 2027, and is on since then (SOLT-8).
 - The gains kept were cuts in objects and copies: slots on clause objects,
   two-literal clauses as partner lists, one copy of the formula, and the
   DPLL scan that skips satisfied clauses.

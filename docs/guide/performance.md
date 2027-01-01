@@ -982,7 +982,10 @@ Why it did not pay, from a count of the watch visits:
   without a bound. On 3-SAT n=250 at the last cleanup: 14,784 entries off,
   17,642 on, after a longer run.
 
-## Learned-clause minimisation (tried, dropped)
+## Learned-clause minimisation, the first try (OPT-5, #152, dropped)
+
+This first try measured three formulas. SOLT-8 measured the same technique on
+the comparison set and [kept it](#learned-clause-minimisation-solt-8-886).
 
 MiniSat removes the literals of a learned clause that its other literals
 imply. This was built as a CDCL option ([#152](https://github.com/Aziyck/SATsolver/issues/152),
@@ -1220,6 +1223,216 @@ are commit `024dc7b` with the two points above:
 - **Why it helped inside CaDiCaL is not known.** There it gave 36% fewer
   conflicts on Sudoku, on only 12 puzzles. The solver around it differs too,
   for example in its clause cleanup.
+
+## Learned-clause minimisation (SOLT-8, #886)
+
+With the CDCL option `minimise_learned`, a learned clause loses each literal
+that its other literals imply ([CDCL](../algorithms/cdcl.md#minimising-the-learned-clause)).
+The option is on by default: it passed its mark.
+
+Measured on 2027-01-01: Linux cloud container with 4 cores, CPython 3.13.18 and
+PyPy 7.3.19 (Python 3.10.16), nothing else running, limit 120 s, target phases
+on, commit `f033e8f`, `python scripts/compare_solvers.py --option minimise_learned`.
+The two checks use other shuffles of the same formulas. The brackets hold the
+95% interval. This is CPython, which decides:
+
+| Family | Time, check 1 | Time, check 2 | Conflicts, check 1 | Conflicts, check 2 | Time of both checks, off | Time, on |
+|---|---:|---:|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | +15% [-20, +65] | -23% [-45, +8] | +10% [-19, +49] | -22% [-41, +3] | 175 s | 159 s |
+| Random 3-SAT, 150 variables (UNSAT) | -6% [-10, -1] | -5% [-9, -2] | -8% [-11, -5] | -7% [-10, -4] | 45 s | 42 s |
+| Flat graph colouring | +1% [-22, +30] | -2% [-22, +24] | -4% [-23, +20] | -7% [-24, +14] | 30 s | 28 s |
+| Logistics planning | +2% [-3, +7] | +2% [-2, +7] | 0% [-9, +10] | -1% [-8, +6] | 10 s | 10 s |
+| Sudoku 25x25 | +49% [-4, +129] | -34% [-57, +2] | +36% [-16, +120] | -47% [-69, -8] | 510 s | 573 s |
+| 3-colouring, 250 nodes | 0% [-12, +12] | -7% [-17, +5] | -5% [-15, +6] | -10% [-20, 0] | 199 s | 181 s |
+| Clique of 6, 40 nodes | -25% [-36, -12] | -38% [-42, -33] | -16% [-25, -5] | -27% [-31, -22] | 996 s | 632 s |
+| Hamiltonian path, 25 nodes | -1% [-28, +36] | -1% [-29, +37] | -12% [-35, +19] | -10% [-34, +25] | 93 s | 81 s |
+| All | | | | | 2,057 s | 1,705 s |
+
+No run reached the limit.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 10% less time on at least one family, with the whole interval below zero, in both checks | Clique: 25% and 38% less | met |
+| no family clearly worse in both checks | none, in either check | met |
+
+**A third set of shuffles.** Sudoku changed sides between the two checks, so a
+screen (`--screen`) compared the conflicts on new shuffles. It has 60 pairs per
+family, also for Sudoku, where a check has 20. It decides nothing:
+
+| Family | Conflicts |
+|---|---:|
+| Random 3-SAT, 200 variables (SAT) | +14% [-17, +55] |
+| Random 3-SAT, 150 variables (UNSAT) | -8% [-11, -5] |
+| Flat graph colouring | -6% [-25, +18] |
+| Logistics planning | +3% [-5, +11] |
+| Sudoku 25x25 | +1% [-20, +27] |
+| 3-colouring, 250 nodes | -7% [-13, -1] |
+| Clique of 6, 40 nodes | -26% [-29, -22] |
+| Hamiltonian path, 25 nodes | -24% [-46, +8] |
+
+- **Nearly all of the gain in total time is Clique.** Without it, the total is
+  1,061 s with the option off and 1,073 s with it on. The gain of Clique comes
+  from its 108 UNSAT pairs (993 s off, 629 s on). Its 12 SAT pairs are short and
+  took 3 s in total, off and on.
+- **UNSAT random 3-SAT gains a little, each time.** Its conflicts went down by 7%
+  to 8% in both checks and in the screen. Inside CaDiCaL, the plan had measured
+  10% fewer there.
+- **Sudoku shows no clear change.** The same puzzles were 49% slower in one check
+  and 34% faster in the other. The solver stops at the first solution, so one
+  other decision can make a run much shorter or longer. These numbers do not
+  say that the option should be off for Sudoku.
+- **Why Clique.** Its learned clauses are long, so there is much to remove. In one
+  formula of each family, the average went from 93 to 79 literals on Clique, from
+  119 to 92 on Hamiltonian path, from 10.5 to 7.7 on UNSAT random 3-SAT, and from
+  40 to 39 on Sudoku. On Clique, a propagation also took 14% less time.
+- **The cost of the check** was 4% to 6% of the run time on most of these formulas,
+  1% on logistics planning and 11% on Hamiltonian path.
+- **The worst case is a long chain of implications.** The check forgets its
+  results after each conflict, and it has no limit. A made-up formula has a chain
+  of 20,000 two-literal clauses (x1 implies x2, x2 implies x3, ...) and 1,000
+  groups that each meet both ends of it. It took 9.4 s with the option on and
+  2.5 s with it off, with 1,000 conflicts in both. No family above shows this.
+
+**On PyPy the option gains nothing in total.** Each of the 1,760 runs made the
+same conflicts as on CPython, so only the speed differs:
+
+| Family | Time, off | Time, on |
+|---|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | 91 s | 92 s |
+| Random 3-SAT, 150 variables (UNSAT) | 47 s | 51 s |
+| Flat graph colouring | 34 s | 39 s |
+| Logistics planning | 33 s | 33 s |
+| Sudoku 25x25 | 149 s | 168 s |
+| 3-colouring, 250 nodes | 87 s | 94 s |
+| Clique of 6, 40 nodes | 226 s | 185 s |
+| Hamiltonian path, 25 nodes | 62 s | 65 s |
+| All | 728 s | 728 s |
+
+- **The time per conflict went up by 13% on PyPy, and down by 5% on CPython.** So
+  Clique still gains (18% less time), but the families with a small gain in
+  conflicts lose it. Three families got slower in both checks, with the whole
+  interval above zero. These are the two checks:
+  - flat graph colouring: +17% [+6, +29] and +16% [+5, +28];
+  - 3-colouring: +13% [+8, +18] and +12% [+7, +17];
+  - UNSAT random 3-SAT: +7% [+4, +10] and +9% [+5, +12].
+- **It is not only a start-up cost.** On 3-SAT with 250 variables, a conflict took
+  14% longer after 8,000 conflicts and after 30,000 (best of 3).
+- **The check takes a larger part of a run there:** 11% on the UNSAT random 3-SAT
+  formula, against 6% on CPython. A likely second reason, not measured, is that
+  PyPy reads a literal much faster, so a shorter clause saves less.
+
+## Reason bumping (SOLT-9, #887)
+
+With the CDCL option `bump_reasons`, VSIDS also raises the scores of the
+variables up to two steps behind the learned clause
+([CDCL](../algorithms/cdcl.md#reason-bumping)). The option is off by default. It
+took 22% less time in total on the comparison set, but N-Queens, which is not in
+that set, got many times slower.
+
+Measured on 2027-01-01: Linux cloud container with 4 cores, CPython 3.13.18 and
+PyPy 7.3.19 (Python 3.10.16), nothing else running, limit 120 s, target phases
+and `minimise_learned` on, commit `08cda90`,
+`python scripts/compare_solvers.py --option bump_reasons`. The two checks use
+other shuffles of the same formulas. The brackets hold the 95% interval. This is
+CPython, which decides:
+
+| Family | Conflicts, check 1 | Conflicts, check 2 | Time, check 1 | Time, check 2 | Time of both checks, off | Time, on |
+|---|---:|---:|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | -4% [-27, +28] | -6% [-32, +30] | -2% [-30, +37] | -5% [-35, +40] | 187 s | 173 s |
+| Random 3-SAT, 150 variables (UNSAT) | -7% [-10, -4] | -6% [-9, -3] | -6% [-10, -2] | -5% [-9, -1] | 47 s | 44 s |
+| Flat graph colouring | +15% [-13, +53] | -5% [-25, +20] | +30% [-4, +76] | +2% [-21, +33] | 33 s | 36 s |
+| Logistics planning | -6% [-16, +4] | -4% [-16, +9] | -4% [-10, +2] | 0% [-8, +7] | 12 s | 12 s |
+| Sudoku 25x25 | -7% [-45, +57] | +14% [-50, +160] | -1% [-38, +59] | +32% [-35, +165] | 840 s, 2 timeouts | 743 s |
+| 3-colouring, 250 nodes | -18% [-26, -8] | -15% [-27, -1] | -11% [-21, -1] | -9% [-21, +6] | 215 s | 172 s |
+| Clique of 6, 40 nodes | -38% [-43, -33] | -31% [-38, -23] | -41% [-47, -35] | -34% [-41, -26] | 830 s | 490 s |
+| Hamiltonian path, 25 nodes | -38% [-59, -6] | -59% [-72, -41] | -16% [-43, +25] | -38% [-56, -14] | 101 s | 94 s |
+| All | | | | | 2,265 s | 1,764 s |
+
+A timeout counts as 120 s in the times of both checks. The changes compare the
+pairs where both runs finished.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 20% fewer conflicts on at least one family, with the whole interval below zero, in both checks | Clique: 38% and 31% fewer; Hamiltonian path: 38% and 59% fewer | met |
+| no family clearly worse in both checks | none of the eight, in either check | met |
+| at most 5% more time per conflict | 6.0% more | missed |
+
+**N-Queens gets many times slower.** It is not in the comparison set, because its
+formula has no random part, so the marks above do not see it. These runs used the
+default pairwise encoding and the same commit. The conflicts are the lowest and
+the highest of five orders of each formula (the original one and four shuffles).
+A run stopped after 15,000 conflicts:
+
+| Size | Conflicts, off | Conflicts, on | Time on CPython, off | Time, on |
+|---|---:|---:|---:|---:|
+| 20 | 106 to 172 | 1,080 to 1,730 | 0.06 s | 0.87 s |
+| 30 | 111 to 236 | 1,762 to 4,865 | | |
+| 40 | 107 to 234 | 3,452 to 9,320 | 0.24 s | 22.1 s |
+| 50 | 107 to 547 | 4,266 to over 15,000 | | |
+| 60 | 219 to 510 | 4,709 to over 15,000 | 0.95 s | 47.3 s |
+
+All 25 pairs needed more conflicts with the option on. The times are one run each,
+of the original order. Four milder versions were tried on N-Queens, and two of
+them also on Clique. None was good at both:
+
+| Version | N-Queens | Clique |
+|---|---|---|
+| one step back instead of two | as bad, or worse | not tried |
+| only while a conflict takes at most 20 decisions on average | no change | not tried |
+| no step back through a two-literal clause | nearly as fast as off | most of the gain is gone |
+| only for learned clauses of at most 30 literals | nearly as fast as off | the gain is gone |
+
+**A third set of shuffles.** Before the run, a screen (`--screen`) compared the
+conflicts on other shuffles, with 60 pairs per family, also for Sudoku. It
+decides nothing:
+
+| Family | Conflicts |
+|---|---:|
+| Random 3-SAT, 200 variables (SAT) | -9% [-31, +20] |
+| Random 3-SAT, 150 variables (UNSAT) | -7% [-10, -3] |
+| Flat graph colouring | -5% [-26, +23] |
+| Logistics planning | -9% [-19, +1] |
+| Sudoku 25x25 | -40% [-53, -25] |
+| 3-colouring, 250 nodes | -5% [-19, +11] |
+| Clique of 6, 40 nodes | -35% [-39, -30] |
+| Hamiltonian path, 25 nodes | -44% [-61, -19] |
+
+- **How it was decided.** The mark says to remove the option. The owner first kept
+  it on by default on 2027-01-01, because the total time went down by 22%. Then
+  the review of the change found the loss on N-Queens, and the owner kept the
+  option but switched it off by default. So it stays a choice for each problem.
+- **The gain is not only Clique.** Without it, the total is 1,435 s with the
+  option off and 1,274 s with it on.
+- **Part of the extra time is the new code.** In a small test (three formulas of
+  each family, at most 6,000 conflicts each), it took 2% to 7% of the run time,
+  and 20% on Hamiltonian path. Nearly all of it is the raising of the scores: a
+  version that read the reasons with less work saved about 1 point or less.
+- **The worst case is long clauses with long reasons.** The work has no limit. A
+  made-up formula with 300 reasons of 301 literals each took 8.2 s with the
+  option on and 5.9 s with it off (one run each), with 1,000 conflicts in both.
+- **Sudoku needs more pairs.** The checks have 20 pairs there and disagree. The
+  screen has 60 and shows a gain. The luck of one run is large on most families
+  with a solution ([thesis plan](../report/thesis-plan.md#luck-on-formulas-with-a-solution)).
+
+**On PyPy the option saves 10% of the total time.** The searches are the same as
+on CPython, apart from two Sudoku runs that finish only there:
+
+| Family | Time, off | Time, on |
+|---|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | 125 s | 131 s |
+| Random 3-SAT, 150 variables (UNSAT) | 61 s | 65 s |
+| Flat graph colouring | 46 s | 54 s |
+| Logistics planning | 39 s | 39 s |
+| Sudoku 25x25 | 251 s | 226 s |
+| 3-colouring, 250 nodes | 123 s | 114 s |
+| Clique of 6, 40 nodes | 253 s | 180 s |
+| Hamiltonian path, 25 nodes | 82 s | 71 s |
+| All | 979 s | 880 s |
+
+The time per conflict went up by 18.7% there. So UNSAT random 3-SAT got slower
+in both checks, by 8% ([+5, +11] and [+4, +12]), although it needed fewer
+conflicts. Flat graph colouring took 22% and 11% more time there ([+7, +40] and
+[-1, +24]). On PyPy, the option pays where it saves many conflicts.
 
 ## The plan's total gain (solver-optimisations, OPT-8)
 

@@ -175,6 +175,8 @@ class CdclOptions:
     restart_interval: int
     learned_clause_limit: int | None
     auto_cleanup: bool
+    minimise_learned: bool
+    bump_reasons: bool
 
 
 def _read_options(settings):
@@ -198,6 +200,8 @@ def _read_options(settings):
         learned_clause_limit=learned_clause_limit,
         # A fixed limit replaces the automatic schedule.
         auto_cleanup=flag(settings.get("clause_deletion"), True) and learned_clause_limit is None,
+        minimise_learned=flag(settings.get("minimise_learned"), True),
+        bump_reasons=flag(settings.get("bump_reasons"), False),
     )
 
 
@@ -249,6 +253,10 @@ def cdcl(
     - clause_deletion: True (default) for the automatic learned-clause cleanup
     - learned_clause_limit: a fixed cap on learned clauses instead of the
       automatic schedule
+    - minimise_learned: True (default) or False: a learned clause loses each
+      literal that its other literals imply
+    - bump_reasons: True or False (default): after a conflict, VSIDS also
+      raises the variables up to two steps behind the learned clause
     - random_seed, mode (normal/periodic/debug), progress_interval
     - hand_over: True when the caller no longer reads `clauses`: the solver
       lets go of each clause as it reads it and leaves the list empty, so
@@ -289,6 +297,8 @@ def cdcl(
     restart_strategy = options.restart_strategy
     restart_interval = options.restart_interval
     learned_clause_limit = options.learned_clause_limit
+    minimise_learned = options.minimise_learned
+    bump_reasons = options.bump_reasons and branching_mode == "VSIDS"  # the other heuristics read no activity
     rng = make_rng(settings.get("random_seed"))
     last_progress_work = 0
 
@@ -391,7 +401,7 @@ def cdcl(
     target_shared = 0  # how many of them still start the trail: a longer assignment copies only what follows
     activity = [0.0] * (max_var + 1)      # VSIDS score
     preferred_phase = [True] * (max_var + 1)
-    seen = [False] * (max_var + 1)        # scratch marks for conflict analysis
+    seen: list[bool | None] = [False] * (max_var + 1)  # scratch marks for conflict analysis (None: see implied)
 
     # Per-literal arrays, indexed by offset + lit so that -max_var..max_var fit
     # in one list. val[offset + lit] is TRUE, FALSE or UNASSIGNED: checking a
@@ -801,6 +811,12 @@ def cdcl(
             clause = reasons[pivot_var]
             skip_var = pivot_var
 
+        raised = set(touched) if bump_reasons else None  # before minimise() adds to touched
+        if minimise_learned:
+            learnt = minimise(learnt, touched)
+        if raised is not None:
+            raise_reasons(learnt, raised)
+
         for var in touched:
             seen[var] = False
 
@@ -820,6 +836,95 @@ def cdcl(
             learnt[1], learnt[best] = learnt[best], learnt[1]
 
         return learnt, backjump_level
+
+    def minimise(learnt, touched):
+        """
+        Return the learned clause without the literals that its others imply.
+
+        On entry, seen[] marks the variables of learnt[1:]. The check marks
+        more, and adds them to touched, so that the caller clears them.
+        """
+        lit_levels = [levels[abs(lit)] for lit in learnt]
+        clause_levels = set()
+        shared_levels = set()
+        for level in lit_levels:
+            (shared_levels if level in clause_levels else clause_levels).add(level)
+        # The reason of a literal has another literal of the same level. So the only literal of
+        # its level, such as the asserting one, always stays, and the clause keeps its LBD.
+        if not shared_levels:
+            return learnt
+        return [
+            lit for lit, level in zip(learnt, lit_levels)
+            if level not in shared_levels or reasons[abs(lit)] is None or not implied(abs(lit), clause_levels, touched)
+        ]
+
+    def implied(var, clause_levels, touched):
+        """
+        Whether the other literals of the learned clause imply the one of var.
+
+        They do when each path back through the reasons ends in a literal of
+        the clause or of level 0. The walk is depth-first, without recursion:
+        a path can be longer than Python allows. seen[] keeps what it finds for
+        the rest of this conflict: True for a variable of the clause or one
+        that the clause implies, None for one that it does not imply.
+        """
+        path = [var]
+        unread = [iter(reason_lits(var))]
+        while path:
+            for lit in unread[-1]:
+                other = abs(lit)
+                mark = seen[other]
+                # Also true for the variable whose reason this is.
+                if mark:
+                    continue
+                level = levels[other]
+                if level == 0:
+                    continue
+                if mark is None or reasons[other] is None or level not in clause_levels:
+                    # var itself is in the clause, so its mark stays True.
+                    for failed in path[1:]:
+                        seen[failed] = None
+                    return False
+                seen[other] = True
+                touched.append(other)
+                path.append(other)
+                unread.append(iter(reason_lits(other)))
+                break
+            else:
+                path.pop()
+                unread.pop()
+        return True
+
+    def reason_lits(var):
+        """The literals of the clause that forced var; for a two-literal input clause, only the other one."""
+        reason = reasons[var]
+        return (reason,) if reason.__class__ is int else reason.lits
+
+    def raise_reasons(learnt, raised):
+        """
+        Raise the scores of the variables up to two steps behind the learned clause.
+
+        One step behind a literal are the other literals of its reason, two
+        steps behind it are those of their reasons. raised holds the variables
+        that the conflict analysis raised already: each goes up once.
+        shortcut: no limit on the work, add one if long reasons make conflicts slow.
+        """
+        step = [abs(lit) for lit in learnt]
+        met = set(step)
+        for _ in range(2):
+            behind = []
+            for var in step:
+                if reasons[var] is None:
+                    continue
+                for lit in reason_lits(var):
+                    other = abs(lit)
+                    if other in met or levels[other] == 0:
+                        continue
+                    met.add(other)
+                    behind.append(other)
+                    if other not in raised:
+                        bump_var(other)
+            step = behind
 
     def backtrack(level):
         """

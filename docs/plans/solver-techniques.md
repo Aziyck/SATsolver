@@ -234,6 +234,11 @@ gave 10% fewer conflicts on UNSAT random 3-SAT (interval -13% to -7%, 60 pairs).
 Together with rephasing and target phases, Sudoku 25x25 needed 40% fewer
 (interval -60% to -10%), on only 12 puzzles.
 
+**Result (2027-01-01):** kept, on by default. It passed its mark: Clique took 25%
+and 38% less time in the two checks, and no family was clearly worse. The total
+time went down by 17% on CPython and stayed the same on PyPy
+([numbers](../guide/performance.md#learned-clause-minimisation-solt-8-886)).
+
 ### Reason bumping
 
 After a conflict, VSIDS raises the score of each variable that took part in it.
@@ -250,6 +255,14 @@ Inside CaDiCaL, on top of the other three techniques, it gave 40% fewer conflict
 on Clique (interval -42% to -37%, 12 formulas) and 30% fewer on Sudoku 25x25
 (interval -50% to -3%, 24 puzzles). The other four families showed no clear
 change.
+
+**Result (2027-01-01):** kept as an option, **off** by default. In our CDCL it met
+its gain (Clique: 38% and 31% fewer conflicts, Hamiltonian path: 38% and 59%
+fewer), and none of the eight families was clearly worse. It missed the limit of
+5% more time per conflict (6.0%), and the total time went down by 22%. But
+N-Queens, which is not in the comparison set, got many times slower. The mark
+says to remove the option. The owner kept it as a choice for each problem (#867)
+([numbers](../guide/performance.md#reason-bumping-solt-9-887)).
 
 ### The script
 

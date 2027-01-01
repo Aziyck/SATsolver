@@ -124,11 +124,13 @@ Details: [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md).
 | implication graph | Literals linked to the reasons that forced them. Conflict analysis walks it backwards. |
 | learned clause | A clause CDCL derives from a conflict. It follows from the formula and blocks the same mistake. |
 | first UIP | The point where conflict analysis stops: the learned clause has exactly one literal from the current level. |
+| minimising (a learned clause) | Removing each literal of a learned clause that its other literals imply. No clause is deleted. |
 | asserting literal | That one literal. After the backjump the learned clause forces it. |
 | watched literals | Two literals per clause that propagation tracks; a clause is visited only when one of them becomes false. |
 | blocker | A literal of the clause kept in a watch-list entry; when it is true, propagation skips the clause without opening it. CDCL here has none (OPT-1 and OPT-12 dropped). |
 | branching heuristic | How the decision variable is chosen: VSIDS, most frequent, MOMS, DLIS, random. |
 | VSIDS / activity | A score per variable, raised when it takes part in a conflict; the highest unassigned score is decided next. |
+| reason bumping | After a conflict, VSIDS also raises the scores of the variables up to two steps behind the learned clause: those in the reasons of its literals, and in the reasons of those. |
 | phase | The value tried first for a decision variable. Phase saving reuses the value it had last. |
 | target phase | The value a variable had in the longest assignment without a conflict that the run has reached. With target phases on, a decision tries it before the saved phase. |
 | restart | Dropping every decision while keeping learned clauses, scores and saved phases. |

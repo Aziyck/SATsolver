@@ -533,6 +533,18 @@ Learned clause limit [learned_limit]
   Default blank | min 1 | advanced
   Visible when clause_deletion is True.
 
+Minimise learned clauses [minimise_learned]
+  Remove each literal of a learned clause that its other literals imply. Shorter
+  clauses are read faster and force values sooner.
+  Default true | advanced
+
+Reason bumping [bump_reasons]
+  After a conflict, VSIDS also raises the scores of the variables that led to the
+  learned clause, up to two steps back. It makes Clique faster and N-Queens much
+  slower.
+  Default false | advanced
+  Visible when branching is vsids.
+
 Random seed [random_seed]
   Makes Random branching and Random phase reproducible.
   Default blank | nonnegative integer | advanced

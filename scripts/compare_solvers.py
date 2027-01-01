@@ -3,8 +3,8 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
 
     python scripts/compare_solvers.py --download    # fetch the SATLIB files of the set
     python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
-    python scripts/compare_solvers.py --option rephase    # a pass mark run: one CDCL option on against off
-    python scripts/compare_solvers.py --option rephase --progress  # report from the rows done so far
+    python scripts/compare_solvers.py --option target_phases    # a pass mark run: one CDCL option on against off
+    python scripts/compare_solvers.py --option target_phases --progress  # report from the rows done so far
     python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
@@ -110,7 +110,6 @@ class Rule:
 
 MARK_RULES = {
     "target_phases": Rule("conflicts", 0.2, family="Random 3-SAT, 200 variables", whole_interval=False),
-    "rephase": Rule("conflicts", 0.2),
     "bump_reasons": Rule("conflicts", 0.2),
     "minimise_learned": Rule("time", 0.1, limits_time_per_conflict=False),
 }

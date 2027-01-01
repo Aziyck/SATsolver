@@ -337,6 +337,10 @@ time on Sudoku 25x25 and 35% less on satisfiable random 3-SAT. Clique took 14%
 more time, so switch the option off to compare there. The numbers are in
 [Solver performance](../guide/performance.md#target-phases-solt-6-884).
 
+CaDiCaL also replaces the saved phases now and then (**rephasing**). This was
+measured here and dropped, because the search needed more conflicts:
+[Solver performance](../guide/performance.md#rephasing-solt-7-885-tried-dropped).
+
 ## Restarts (Luby schedule)
 
 A restart undoes every decision (back to level 0) but keeps the learned

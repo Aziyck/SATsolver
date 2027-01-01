@@ -780,26 +780,26 @@ class MarkTests(unittest.TestCase):
     def test_the_interval_is_the_one_of_the_t_distribution(self):
         # 60 pairs, half with 2 times and half with 0.5 times the conflicts: the mean log is 0, its standard
         # deviation ln 2 x sqrt(60/59), and t(59) = 2.001, so the interval is exp(+-0.1807) - 1.
-        report = self.report("rephase", on=lambda family, check, number, _: (201 if number % 2 else 49.5, 1.0))
+        report = self.report("bump_reasons", on=lambda family, check, number, _: (201 if number % 2 else 49.5, 1.0))
         self.assertIn("+0.0% [-16.5%, +19.8%]", report)
 
     def test_a_gain_that_only_one_check_shows_does_not_count(self):
         report = self.report("target_phases", on=lambda family, check, *_: (70, 0.7) if "200" in family and check == 0 else (100, 1.0))
         self.assertIn("FAIL", self.verdict(report))
 
-    def test_target_phases_counts_only_satisfiable_random_3sat_and_rephase_any_family(self):
+    def test_target_phases_counts_only_satisfiable_random_3sat_and_bump_reasons_any_family(self):
         gain = lambda family, *_: (70, 0.7) if "150" in family else (100, 1.0)  # noqa: E731
         self.assertIn("FAIL", self.verdict(self.report("target_phases", on=gain)))
-        self.assertIn("PASS", self.verdict(self.report("rephase", on=gain)))
+        self.assertIn("PASS", self.verdict(self.report("bump_reasons", on=gain)))
 
-    def test_rephase_needs_the_whole_interval_below_zero_and_target_phases_does_not(self):
+    def test_bump_reasons_needs_the_whole_interval_below_zero_and_target_phases_does_not(self):
         # Half of the formulas need 2 conflicts and half 2001 against 101 before: a big gain that could be luck.
         def noisy(family, check, number, interpreter):
             conflicts = (1 if number < 5 else 2000) if "200" in family else 100
             return conflicts, (conflicts + 1) / 101  # the same time per conflict
 
         self.assertIn("PASS", self.verdict(self.report("target_phases", on=noisy)))
-        report = self.report("rephase", on=noisy)
+        report = self.report("bump_reasons", on=noisy)
         self.assertRegex(report, r"-3\d\.\d% \[-\d\d\.\d%, \+\d+\.\d%\]")
         self.assertIn("FAIL", self.verdict(report))
 
@@ -825,7 +825,7 @@ class MarkTests(unittest.TestCase):
 
     def test_a_gain_in_par_2_counts_on_a_family_with_unfinished_runs(self):
         # Off never finishes formula 0, so conflicts and time say nothing about it; PAR-2 counts it as 240 s against 1 s.
-        report = self.report("rephase", on=lambda *_: (100, 1.0), off=lambda family, number: (100, 240 if number < 5 and "200" in family else 1.0))
+        report = self.report("bump_reasons", on=lambda *_: (100, 1.0), off=lambda family, number: (100, 240 if number < 5 and "200" in family else 1.0))
         # The conflicts did not change, so the verdict must not say that they did.
         self.assertIn("less PAR-2", self.verdict(report))
         self.assertNotIn("fewer conflicts", self.verdict(report))
@@ -835,7 +835,7 @@ class MarkTests(unittest.TestCase):
         def seconds(conflicts, start):
             return conflicts, start + conflicts * 0.0004
 
-        report = self.report("rephase", on=lambda family, *_: seconds(15, 0.02) if "200" in family else seconds(5000, 0.02), off=lambda family, _: seconds(30, 0.02) if "200" in family else seconds(5000, 0.02))
+        report = self.report("bump_reasons", on=lambda family, *_: seconds(15, 0.02) if "200" in family else seconds(5000, 0.02), off=lambda family, _: seconds(30, 0.02) if "200" in family else seconds(5000, 0.02))
         self.assertIn("PASS", self.verdict(report))
 
     def test_a_run_that_died_counts_as_unfinished(self):
@@ -845,7 +845,7 @@ class MarkTests(unittest.TestCase):
                 return 100, None
             return (70, 0.7) if "200" in family else (100, 1.0)
 
-        report = self.report("rephase", on=on)
+        report = self.report("bump_reasons", on=on)
         self.assertIn("Random 3-SAT, 150 variables is clearly worse", self.verdict(report))
         self.assertIn("54/60", report)
         self.assertIn("12 runs ended as ERROR", report)
@@ -871,7 +871,7 @@ class MarkTests(unittest.TestCase):
 
     def test_a_technique_that_costs_more_than_5_percent_time_per_conflict_fails(self):
         slower = lambda family, *_: (70, 0.8) if "200" in family else (100, 1.1)  # noqa: E731
-        for option in ("target_phases", "rephase", "bump_reasons"):
+        for option in ("target_phases", "bump_reasons"):
             with self.subTest(option):
                 self.assertIn("FAIL", self.verdict(self.report(option, on=slower)))
 
@@ -903,7 +903,7 @@ class MarkTests(unittest.TestCase):
                 return 100, 1.2, 1000
             return 100, 1.5, 1500
 
-        report = self.report("rephase", on=on, off=off)
+        report = self.report("bump_reasons", on=on, off=off)
         self.assertNotIn("not final", report.lower())
         self.assertNotIn("missing", report.lower())
         # Family 200 check 1: 60/60 pairs, 54/60 off finished, 54/60 on finished, 6 off timeouts, 0 on timeouts (errors are not timeouts).
@@ -977,14 +977,14 @@ class MarkTests(unittest.TestCase):
         self.assertIn("480/960 runs done, 480 missing", decided)
 
     def test_zero_propagations_and_mixed_stats_render_cleanly(self):
-        report = self.report("rephase", on=lambda *_: (0, 1.0, 0), off=lambda *_: (0, 1.0, 0))
+        report = self.report("bump_reasons", on=lambda *_: (0, 1.0, 0), off=lambda *_: (0, 1.0, 0))
         cells = self.row_cells(report, "CPython", "Random 3-SAT, 200 variables", 1)
         self.assertEqual(cells[12:14], ["-", "-"])
         self.assertIn("Propagations per conflict: -; time per propagation: -.", report)
 
         # Mixed rows: first formula has propagations (20% slower per prop), others omit it.
         report_mixed = self.report(
-            "rephase",
+            "bump_reasons",
             on=lambda family, check, number, _: (100, 1.2, 1000) if "200" in family and number == 0 else (100, 1.0),
             off=lambda family, number: (100, 1.0, 1000) if "200" in family and number == 0 else (100, 1.0),
         )
@@ -1148,11 +1148,11 @@ class MarkTests(unittest.TestCase):
         sets = {"Sudoku": (Entry("sudoku-1", Encoded("n_queens", {"size": 4}), STATUS_SAT, "0" * 64),)}
         with (
             mock.patch.object(compare_solvers, "MAIN_SET", sets),
-            mock.patch.object(compare_solvers, "_option_fields", return_value={"rephase"}),
+            mock.patch.object(compare_solvers, "_option_fields", return_value={"bump_reasons"}),
             mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("ran")),
             self.assertRaisesRegex(SystemExit, "sudoku-1"),
         ):
-            compare_solvers.main(["--option", "rephase"])
+            compare_solvers.main(["--option", "bump_reasons"])
 
     def test_an_option_that_cdcl_does_not_have_is_refused_before_any_run(self):
         with mock.patch.object(compare_solvers, "compare", side_effect=AssertionError("ran")):

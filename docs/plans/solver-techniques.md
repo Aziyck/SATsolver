@@ -71,11 +71,12 @@ compares our solvers with MiniSat and CaDiCaL.
     it.
 11. CDCL has an advanced option `rephase`, measured with `target_phases` at its
     new default. "Rephasing" below defines it. Two runs with the same options
-    still give the same conflicts, also without a random seed.
+    still give the same conflicts, also without a random seed. (Measured and
+    removed on 2026-12-31.)
 12. CDCL has an advanced option `minimise_learned`, measured with
-    `target_phases` and `rephase` at their new defaults.
-13. CDCL has an advanced option `bump_reasons`, measured with the other three
-    options at their new defaults. "Reason bumping" below defines it.
+    `target_phases` at its new default (`rephase` was removed, see "Rephasing").
+13. CDCL has an advanced option `bump_reasons`, measured with the options
+    that stayed at their new defaults. "Reason bumping" below defines it.
 14. A technique that passes its mark ("Quality targets") stays as an option
     and is **on** by default. A technique that fails is removed from the code.
     The docs keep its numbers and the reason.
@@ -211,6 +212,13 @@ on Sudoku 25x25 (interval -50% to -17%, only 12 puzzles), and 5 puzzles stayed
 unfinished instead of 9. The other four families showed no gain. 3-colouring got
 slightly worse (5% more, interval 0% to 9%). That fits: it starts after 1,000
 conflicts, so only long runs meet it.
+
+**Result (2026-12-31):** removed. In our CDCL it failed its mark: no family
+needed at least 20% fewer conflicts in the first check, and Sudoku 25x25 needed
+111% more. Three versions closer to CaDiCaL did not meet the mark either
+([numbers](../guide/performance.md#rephasing-solt-7-885-tried-dropped)). The
+owner stopped the run in the second check, because the mark could no longer be
+met. The techniques after it are measured without rephasing.
 
 ### Learned-clause minimisation
 

@@ -1035,6 +1035,85 @@ conflicts, propagations and decisions.
   on 2026-12-31, because the total time went down. The owner said during the
   measurement, after the first numbers, that the 5% alone would not decide.
 
+## Rephasing (SOLT-7, #885, tried, dropped)
+
+With rephasing, CDCL now and then restarts and replaces the saved phase of
+every variable, and it forgets the target phases. The first time is after 1,000
+conflicts, and each wait is 1,000 conflicts longer than the one before. The
+steps are those of CaDiCaL 1.9.5 without its local search and its two search
+modes: opposite of the initial phase, best, opposite of the saved phase, best, random, best, initial
+phase, best. This was built as the CDCL option `rephase` (commit `024dc7b`) and
+dropped: the search needed more conflicts, not fewer.
+
+Measured on 2026-12-31: Linux cloud container with 4 cores, CPython 3.13.18,
+nothing else running, limit 120 s, target phases on, `rephase` on against off
+with `scripts/compare_solvers.py --option rephase`. This is the first of the
+two checks. The brackets hold the 95% interval:
+
+| Family | Conflicts | Time, off | Time, on |
+|---|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | +12.0% [-12.1, +42.8] | 76 s | 87 s |
+| Random 3-SAT, 150 variables (UNSAT) | +1.9% [0.0, +3.7] | 20 s | 20 s |
+| Flat graph colouring | -0.2% [-3.4, +3.0] | 11 s | 11 s |
+| Logistics planning | 0.0% [0.0, 0.0] | 4 s | 4 s |
+| Sudoku 25x25 | +111.3% [+25.9, +254.7] | 184 s | 377 s |
+| 3-colouring, 250 nodes | +2.6% [+0.9, +4.3] | 86 s | 95 s |
+| Clique of 6, 40 nodes | +6.6% [+3.9, +9.3] | 449 s | 489 s |
+| Hamiltonian path, 25 nodes | -0.7% [-10.1, +9.7] | 43 s | 35 s |
+| All | | 873 s | 1,118 s |
+
+No run reached the limit. The mark asks for at least 20% fewer conflicts on the
+same family in both checks. No family showed that in the first check, so the
+owner stopped the run in the second one, after 1,048 of its 3,520 runs. PyPy
+was not measured in this run.
+
+- **Four families were clearly worse in the first check:** unsatisfiable random
+  3-SAT, Sudoku, 3-colouring and Clique. The second check did not get far
+  enough to confirm them. It finished satisfiable random 3-SAT, with +9.0%
+  conflicts [-13.9, +37.9] and 93 s against 76 s.
+- **The extra code is not the reason.** The time per conflict stayed nearly the
+  same (+0.7% in the first check).
+- **Logistics planning says nothing here.** None of its runs reached 1,000
+  conflicts, so rephasing never started. On flat graph colouring, 10 of 60 did.
+
+**Closer to CaDiCaL.** The source of CaDiCaL 1.9.5 differs from this version in
+two points. Its best assignment is the longest one since the last "best" step,
+not of the whole run. It also remembers the last value of every variable, not
+only of those in the longest assignment, for the best and for the target phases.
+A screen compared these versions by their conflicts alone, on PyPy, with four
+runs at the same time. Conflicts do not depend on the interpreter or the load:
+25 of the recorded runs, repeated on PyPy, gave the same conflicts and
+propagations. The screen used the first ten formulas of each family with the
+shuffle seeds from 9000 on, which the mark run does not use: 60 pairs per
+family, all against `rephase` off. The code of these versions was not kept; they
+are commit `024dc7b` with the two points above:
+
+| Family | Best of the whole run | Best since the last "best" step | The same, every variable in best | As in CaDiCaL |
+|---|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | +26% [+1, +55] | +25% [+1, +55] | +22% [0, +48] | +34% [-5, +90] |
+| Random 3-SAT, 150 variables (UNSAT) | +6% [+4, +8] | +6% [+4, +8] | +6% [+4, +8] | +5% [+1, +10] |
+| Flat graph colouring | -1% [-8, +7] | -1% [-8, +7] | -1% [-8, +7] | -8% [-30, +20] |
+| Logistics planning | 0% [0, 0] | 0% [0, 0] | 0% [0, 0] | -4% [-13, +6] |
+| Sudoku 25x25 | +59% [+25, +103] | +51% [+21, +89] | +62% [+28, +105] | +26% [+0.4, +58] |
+| 3-colouring, 250 nodes | 0% [-1, +2] | 0% [-1, +2] | +1% [-1, +2] | +15% [-2, +34] |
+| Clique of 6, 40 nodes | +4% [+1, +8] | +4% [+1, +8] | +5% [+1, +8] | -3% [-14, +8] |
+| Hamiltonian path, 25 nodes | -17% [-28, -5] | -17% [-28, -5] | -17% [-28, -4] | -30% [-56, +13] |
+
+- **No version met the mark.** None has a family with at least 20% fewer
+  conflicts and the whole interval below zero. Hamiltonian path came closest,
+  with 17% fewer, but the first check above did not show that gain. On Sudoku
+  and on unsatisfiable random 3-SAT, every version has its whole interval above
+  zero.
+- **The last column mixes two changes.** There, the target phases cover every
+  variable too. That change alone, without rephasing, gave -17% [-32, +2] on
+  Sudoku, -28% [-54, +13] on Hamiltonian path and +21% [-8, +58] on satisfiable
+  random 3-SAT. Compared with it, rephasing as in CaDiCaL needed more
+  conflicts on Sudoku (+52% [+22, +89]), Clique (+6% [+4, +9]), unsatisfiable
+  random 3-SAT (+4% [+2, +6]) and 3-colouring (+2% [+1, +3]).
+- **Why it helped inside CaDiCaL is not known.** There it gave 36% fewer
+  conflicts on Sudoku, on only 12 puzzles. The solver around it differs too,
+  for example in its clause cleanup.
+
 ## The plan's total gain (solver-optimisations, OPT-8)
 
 The plan [solver-optimisations](../plans/done/solver-optimisations.md)

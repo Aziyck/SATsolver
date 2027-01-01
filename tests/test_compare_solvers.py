@@ -25,6 +25,8 @@ from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, R
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
+import subprocess
+
 FIRST = [[1, -2], [2, 3], [-1, -3]]
 SECOND = [[1, 2], [-1, 2]]
 
@@ -324,8 +326,24 @@ class RunnerTests(unittest.TestCase):
 
     def test_a_run_that_was_ended_at_the_limit_has_an_empty_peak_memory(self):
         # A margin this small ends the child at once, before it can report anything.
-        with mock.patch.object(solver_process, "KILL_MARGIN_SECONDS", -1000):
-            self.compare(RUNS[:1])
+        # The solver child sleeps instead of solving, so on a busy machine it cannot
+        # answer before the parent ends it (#949).
+        real_popen = subprocess.Popen
+        sleeping_script = (
+            "import sys, time\n"
+            "sys.stdin.reconfigure(encoding='utf-8')\n"
+            "sys.stdin.readline()\n"
+            "time.sleep(60)\n"
+        )
+
+        def popen(args, **kwargs):
+            if isinstance(args, list) and "sat_core.solver_process" in args:
+                args = [sys.executable, "-c", sleeping_script]
+            return real_popen(args, **kwargs)
+
+        with mock.patch("subprocess.Popen", side_effect=popen):
+            with mock.patch.object(solver_process, "KILL_MARGIN_SECONDS", -1000):
+                self.compare(RUNS[:1])
         self.assertEqual(self.rows()[0]["status"], STATUS_TIMEOUT)
         self.assertEqual(self.rows()[0]["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
 

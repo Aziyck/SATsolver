@@ -309,6 +309,8 @@ export default function BenchmarkBuilder() {
                     <Text size="sm" c="dimmed">
                       {formatCount(plan.data.cases)} cases x {debounced.solvers.length} solver{debounced.solvers.length === 1 ? "" : "s"}
                       {(debounced.simplify?.length ?? 1) > 1 ? ` x ${debounced.simplify?.length} simplify values` : ""}
+                      {/* "Best for each solver" can be another ticked value. */}
+                      {plan.data.solvers.length < debounced.solvers.length * (debounced.simplify?.length ?? 1) ? ", without repeats of an equal setting" : ""}
                       {plan.data.workers > 1 ? `, ${plan.data.workers} cases at a time` : ""}
                     </Text>
                     {plan.data.measure_memory ? (

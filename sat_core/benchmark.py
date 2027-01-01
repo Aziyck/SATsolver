@@ -207,21 +207,22 @@ def _parse_simplify(raw: Any) -> list[str] | None:
 def _with_simplify(entries: list[SolverRun], values: list[str]) -> list[SolverRun]:
     """
     One run per solver entry and value of `simplify`; the label names the value when there are several.
+    A solver whose "best" is another value of the list runs once for both, and the label names both.
 
     The labels stay distinct: those of the entries are, and no title holds the ", " before it.
     """
 
     titles = {choice.value: choice.label.lower() for choice in SIMPLIFY_VALUES_FIELD.choices}
-    return [
-        SolverRun(
-            entry.solver,
-            {**entry.options, **simplify_switches(value)},
-            entry.label if len(values) == 1 else f"{entry.label}, {titles[value]}",
-            from_simplify=True,
-        )
-        for entry in entries
-        for value in values
-    ]
+    runs = []
+    for entry in entries:
+        best = get_solver(entry.solver).best_simplify
+        for value in dict.fromkeys(best if value == "best" else value for value in values):
+            title = titles[value]
+            if value == best and "best" in values:
+                title = f"{title} ({titles['best']})" if value in values else titles["best"]
+            label = entry.label if len(values) == 1 else f"{entry.label}, {title}"
+            runs.append(SolverRun(entry.solver, {**entry.options, **simplify_switches(value)}, label, from_simplify=True))
+    return runs
 
 
 def _parse_solvers(raw_solvers: Any, has_simplify: bool) -> list[SolverRun]:

@@ -82,10 +82,13 @@ class SwitchTests(unittest.TestCase):
 
     def test_a_new_solver_gets_the_switch_and_can_have_its_own_default(self):
         with mock.patch.dict(solver_registry._SOLVERS):
-            for key, extra in (("plain", {}), ("eager", {"simplify": True})):
+            for key, extra in (("plain", {}), ("eager", {"simplify": True}), ("measured", {"simplify_setting": "probing"})):
                 register_solver(SolverSpec(key, key, True, "", "", (), lambda *args, **kwargs: (None, {}), **extra))
             self.assertEqual(get_solver("plain").default_options(), {"simplify": False, "simplify_probing": True, "simplify_elimination": True})
             self.assertEqual(get_solver("eager").default_options(), {"simplify": True, "simplify_probing": True, "simplify_elimination": True})
+            # Off, and the setting that Simplify first alone turns on.
+            self.assertEqual(get_solver("measured").default_options(), {"simplify": False, "simplify_probing": True, "simplify_elimination": False})
+            self.assertEqual([get_solver(key).best_simplify for key in ("plain", "eager", "measured")], ["off", "all", "off"])
             self.assertEqual(get_solver("cdcl").default_options()["simplify"], False)
 
 

@@ -238,8 +238,31 @@ class SimplifyTests(unittest.TestCase):
         [run] = parse_request(request(solvers=[{"solver": "cdcl", "options": {"simplify": True}}])).solvers
         self.assertEqual(self.switches(run.options), (True, True, True))
 
+    def test_best_is_the_measured_default_of_each_solver_and_an_equal_value_runs_once(self):
+        specs = {key: dataclasses.replace(get_solver(key), simplify=on, simplify_setting=setting) for key, on, setting in (("cdcl", True, "probing"), ("dpll", False, "elimination"))}
+        with mock.patch.dict(solver_registry._SOLVERS, specs):
+            def runs(*values):
+                return [(run.label, self.switches(run.options)) for run in parse_request(request(simplify=list(values), solvers=["cdcl", "dpll"])).solvers]
+
+            self.assertEqual(runs("best"), [("CDCL", self.SWITCHES["probing"]), ("DPLL", self.SWITCHES["off"])])
+            self.assertEqual(
+                runs("off", "basic", "best"),
+                [
+                    ("CDCL, off", self.SWITCHES["off"]),
+                    ("CDCL, basic", self.SWITCHES["basic"]),
+                    ("CDCL, best for each solver", self.SWITCHES["probing"]),
+                    ("DPLL, off (best for each solver)", self.SWITCHES["off"]),
+                    ("DPLL, basic", self.SWITCHES["basic"]),
+                ],
+            )
+            # The order of the ticks does not matter for the label.
+            self.assertEqual(runs("best", "probing")[0][0], "CDCL, basic + probing (best for each solver)")
+            plan = parse_request(request(simplify=["off", "best"], solvers=["dpll"]))
+            self.assertEqual((len(plan.solvers), plan.normalized["simplify"]), (1, ["off", "best"]))
+            self.assertEqual({row.solver_label for row in run_benchmark(plan)}, {"DPLL, off (best for each solver)"})
+
     def test_wrong_values_are_refused(self):
-        for value in ([], ",", ["best"], ["off", "turbo"], [["off"]], {"off": True}, "", 3):
+        for value in ([], ",", ["off", "turbo"], [["off"]], {"off": True}, "", 3):
             with self.subTest(value=value), self.assertRaises(ParamError) as caught:
                 parse_request(request(simplify=value))
             self.assertEqual(list(caught.exception.errors), ["simplify"])

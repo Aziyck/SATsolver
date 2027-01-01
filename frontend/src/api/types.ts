@@ -30,7 +30,7 @@ export interface Field {
   short: string;
 }
 
-/** The values that a benchmark offers for `simplify`, and the switches among a solver's options that each stands for. */
+/** The values that a benchmark offers for `simplify`, and the switches among a solver's options that each stands for. "best" has none: it means the defaults of each solver. */
 export type SimplifyValues = Field & { switches: Record<string, Record<string, boolean>> };
 
 export type ResultView = "sudoku" | "queens" | "graph" | "assignment";

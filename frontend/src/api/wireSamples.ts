@@ -994,6 +994,11 @@ export const benchmarkSimplify = {
       "value": "all",
       "label": "Basic + Probing + Elimination",
       "help": "All three steps. Usually removes the most, and takes the longest."
+    },
+    {
+      "value": "best",
+      "label": "Best for each solver",
+      "help": "The setting that was measured best for the solver, which is also its default on the Solve page. Off for a solver that gains too little. When you tick the same setting too, the solver runs once for both."
     }
   ],
   "optional": false,

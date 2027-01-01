@@ -66,6 +66,14 @@ class SolverSpec:
     runner: Runner
     progress_interval: int = 1000
     simplify: bool = False  # the solver's own default of the switch Simplify first
+    # The value of SIMPLIFY_VALUES_FIELD that this switch alone gives: the defaults of the other two.
+    simplify_setting: str = "all"
+
+    @property
+    def best_simplify(self) -> str:
+        """What "best" in SIMPLIFY_VALUES_FIELD means for this solver: its measured default (PRE-8)."""
+
+        return self.simplify_setting if self.simplify else "off"
 
     def parse_options(self, options: dict[str, Any] | None) -> dict[str, Any]:
         return parse_params(self.fields, options)
@@ -88,7 +96,7 @@ class SolverSpec:
 # Option schemas
 # ---------------------------------------------------------------------------
 
-# register_solver puts it before the fields of every solver, with the solver's own default.
+# register_solver puts these three before the fields of every solver, with the solver's own defaults.
 SIMPLIFY_FIELD = ParamField(
     "simplify",
     "Simplify first",
@@ -101,7 +109,6 @@ SIMPLIFY_FIELD = ParamField(
         "such as Sudoku. Its time counts in the run."
     ),
 )
-# These two follow it for every solver. On until the steps are measured (PRE-8).
 PROBING_FIELD = ParamField(
     "simplify_probing",
     "Probing",
@@ -143,10 +150,16 @@ SIMPLIFY_VALUES_FIELD = ParamField(
         Choice("probing", "Basic + Probing", f"Basic, then Probing. {PROBING_FIELD.help}"),
         Choice("elimination", "Basic + Elimination", f"Basic, then Elimination. {ELIMINATION_FIELD.help}"),
         Choice("all", "Basic + Probing + Elimination", "All three steps. Usually removes the most, and takes the longest."),
+        Choice(
+            "best",
+            "Best for each solver",
+            "The setting that was measured best for the solver, which is also its default on the Solve page. Off for a solver "
+            "that gains too little. When you tick the same setting too, the solver runs once for both.",
+        ),
     ),
     help="Every solver runs once for each value you tick, on the same formula.",
 )
-# The switches of each value, in the order of SIMPLIFY_FIELDS.
+# The switches of each value, in the order of SIMPLIFY_FIELDS. "best" stands for another one: SolverSpec.best_simplify.
 _SIMPLIFY_VALUES = {
     "off": (False, False, False),
     "basic": (True, False, False),
@@ -157,7 +170,7 @@ _SIMPLIFY_VALUES = {
 
 
 def simplify_switches(value: str) -> dict[str, bool]:
-    """The solver options that a value of SIMPLIFY_VALUES_FIELD stands for."""
+    """The solver options that a value of SIMPLIFY_VALUES_FIELD stands for; not "best", which each solver has its own for."""
 
     return {field.name: on for field, on in zip(SIMPLIFY_FIELDS, _SIMPLIFY_VALUES[value], strict=True)}
 
@@ -450,7 +463,8 @@ _SOLVERS: dict[str, SolverSpec] = {}
 def register_solver(spec: SolverSpec) -> SolverSpec:
     if spec.key in _SOLVERS:
         raise ValueError(f"Solver {spec.key} is already registered")
-    switches = (replace(SIMPLIFY_FIELD, default=spec.simplify), *SIMPLIFY_FIELDS[1:])
+    _, *steps = _SIMPLIFY_VALUES[spec.simplify_setting]
+    switches = [replace(field, default=on) for field, on in zip(SIMPLIFY_FIELDS, (spec.simplify, *steps), strict=True)]
     spec = replace(spec, fields=(*switches, *spec.fields))
     check_field_order(spec.fields)
     _SOLVERS[spec.key] = spec

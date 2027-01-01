@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useLive } from "../api/live";
-import { jobSummary } from "../api/wireSamples";
+import { benchmarkSimplify, jobSummary } from "../api/wireSamples";
 import type { Catalog } from "../api/types";
-import { catalog, SWITCHES } from "../test/catalog";
+import { catalog, SIMPLIFY, SWITCHES } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
 import { emptyDraft } from "../lib/benchmark";
@@ -68,6 +68,24 @@ it("ticks the simplify values before the solvers, explains each, and leaves the 
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0].request.simplify).toEqual(["off", "basic", "all"]);
   expect(await screen.findByText("is refused")).toBeTruthy();
+});
+
+it("offers Best for each solver, and says when a solver runs once because it equals another tick", async () => {
+  // Best equals Basic here, so a third tick adds no run.
+  const solvers = ["CDCL, off", "CDCL, basic (best for each solver)"];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url !== "/api/benchmarks/plan") return new Promise<Response>(() => {});
+    return new Response(JSON.stringify({ cases: 3, runs: 3 * solvers.length, solvers, rules: [], largest: null, total_clauses: null, sample: [], seed: 1, workers: 1, measure_memory: false }));
+  });
+  const withBest = catalog({
+    solvers: [{ ...testCatalog.solvers[0], fields: SWITCHES }],
+    benchmark_simplify: { ...benchmarkSimplify, switches: SIMPLIFY.switches },
+  });
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], withBest]] });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Best for each solver" }));
+  expect(await screen.findByText(/3 cases x 1 solver x 2 simplify values$/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Basic" }));
+  expect(await screen.findByText(/3 simplify values, without repeats of an equal setting/)).toBeTruthy();
 });
 
 it("keeps the ticks of a form saved before them when a solver is added (its entries hold the switches)", async () => {

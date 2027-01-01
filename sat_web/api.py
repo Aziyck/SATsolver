@@ -743,7 +743,8 @@ def catalog() -> dict[str, Any]:
         "solvers": [spec.to_dict() for spec in all_solvers()],
         "benchmark_simplify": {
             **SIMPLIFY_VALUES_FIELD.to_dict(),
-            "switches": {value: simplify_switches(value) for value in SIMPLIFY_VALUES_FIELD.choice_values()},
+            # Not for "best", which means other switches for each solver: its defaults.
+            "switches": {value: simplify_switches(value) for value in SIMPLIFY_VALUES_FIELD.choice_values() if value != "best"},
         },
         "stats": [spec.to_dict() for spec in STAT_SPECS],
         "cnf_features": [asdict(spec) for spec in CNF_FEATURE_SPECS],

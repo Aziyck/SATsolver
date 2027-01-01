@@ -355,7 +355,6 @@ WALKSAT_FIELDS = _BUDGET_FIELDS + (
             "Tune the noise during the run, starting from the noise above. It rises when the number of "
             "false clauses stops falling, and goes down when it falls again. Turn it off to keep the noise fixed."
         ),
-        advanced=True,
     ),
     _LOCAL_SEARCH_SEED,
 )
@@ -374,7 +373,7 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         help=(
             "How strongly low-break variables are preferred. Blank chooses from the formula: (0.9 + break)^-2.06 "
             "when the longest clause has up to 3 literals, else cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, "
-            "cb is 10 when a variable is in 50 or more clauses on average, as with the pairwise encoding."
+            "cb is 10 when a variable is in 50 or more short clauses on average, as with a large pairwise encoding."
         ),
         advanced=True,
     ),
@@ -522,7 +521,7 @@ register_solver(
         ),
         fields=WALKSAT_FIELDS,
         runner=_local_search_runner("walksat"),
-        progress_interval=5000,
+        progress_interval=25_000,
     )
 )
 register_solver(
@@ -538,7 +537,7 @@ register_solver(
         ),
         fields=PROBSAT_FIELDS,
         runner=_local_search_runner("probsat"),
-        progress_interval=5000,
+        progress_interval=25_000,
     )
 )
 

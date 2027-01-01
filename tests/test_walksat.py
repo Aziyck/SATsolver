@@ -66,18 +66,32 @@ class LocalSearchStateTests(unittest.TestCase):
 
     def test_probsat_is_greedier_when_each_variable_is_in_many_clauses(self):
         # #969: only for a longest clause of 7 literals or more, and never against a cb that the user set.
-        cases = ((7, 49.9, None, 5.4), (7, 50, None, 10.0), (25, 97, None, 10.0), (6, 97, None, 5.1), (3, 97, None, 2.06), (25, 97, 3.0, 3.0))
-        for length, occurrences, cb, expected in cases:
-            with self.subTest(length=length, occurrences=occurrences, cb=cb):
-                self.assertEqual(probsat_weights(length, 4, cb, occurrences)[2], expected)
+        cases = ((7, False, None, 5.4), (7, True, None, 10.0), (25, True, None, 10.0), (6, True, None, 5.1), (3, True, None, 2.06), (25, True, 3.0, 3.0))
+        for length, dense, cb, expected in cases:
+            with self.subTest(length=length, dense=dense, cb=cb):
+                self.assertEqual(probsat_weights(length, 4, cb, dense)[2], expected)
+
+    def chosen_cb(self, clauses):
+        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
+        return walksat(clauses, return_stats=True, options=options)[1]["cb"]
+
+    def test_the_cutoff_is_50_clauses_for_each_variable(self):
+        # One clause of 20 literals, and two-literal clauses that bring the mean to just below 50 and to 50.
+        pairs = [[-a, -b] for a in range(1, 21) for b in range(1, a)] * 3
+        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:489]]), 5.4)  # 998 literals
+        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:490]]), 10.0)  # 1,000 literals
+
+    def test_random_7_sat_keeps_the_published_cb(self):
+        # Each variable is in many clauses there too, but the clauses are long: 10 solved 31 of 40 runs and 5.4 all.
+        rng = random.Random(3)
+        self.assertEqual(self.chosen_cb([[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 21), 7)] for _ in range(600)]), 5.4)
 
     def test_the_encoding_of_a_board_decides_the_cb(self):
         # 20-Queens: 64 clauses for each variable with pairwise, 5 with sequential.
         for encoding, expected in (("pairwise", 10.0), ("sequential", 5.4)):
             with self.subTest(encoding=encoding):
                 clauses = build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses
-                options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
-                self.assertEqual(walksat(clauses, return_stats=True, options=options)[1]["cb"], expected)
+                self.assertEqual(self.chosen_cb(clauses), expected)
 
 
 class WalkSATTests(unittest.TestCase):
@@ -289,15 +303,13 @@ class WalkSATTests(unittest.TestCase):
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
 
     def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
-        # The numbers of the code before #969, where 5.4 was the default for every formula.
+        # The numbers of the code before #969, where 5.4 was the default for every long clause.
         rng = random.Random(8)
         formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
         options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
         _solution, stats = walksat(formula, return_stats=True, options={**options, "cb": 5.4})
         self.assertEqual([stats["flips"], stats["flip_break_total"], stats["best_unsatisfied"]], [3000, 5408, 3])
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [916, 122])
-        _solution, now = walksat(formula, return_stats=True, options=options)
-        self.assertNotEqual(now["flip_break_total"], 5408)
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()

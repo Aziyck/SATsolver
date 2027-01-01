@@ -501,6 +501,10 @@ Both presets use a 30 s time limit, benchmark seed 1 and the DPLL cap.
 
 Each case runs 10 solver entries (2 solvers x 5 simplify values).
 
+On the 16x16 puzzles, ProbSAT with a blank `cb` uses 10 with *Off* and 5.4 with the
+other values, because it chooses `cb` from the formula that it gets
+([ProbSAT](../algorithms/walksat.md#probsat)). To measure simplifying alone, set `cb`.
+
 ## Reading results
 
 - **Status first, time second.** A fast `UNKNOWN` is not a fast answer.
@@ -937,8 +941,9 @@ then reads and builds only the row's own case (`_rebuild_case` in
    can be regenerated.
 3. Record solver options: for CDCL the branching heuristic, phase, target
    phases, restart schedule, learned-clause clean-up, minimising of learned
-   clauses and reason bumping; for WalkSAT the tries, flips, noise and seed; for
-   ProbSAT the tries, flips, cb and seed. Solver labels (named after the options
+   clauses and reason bumping; for WalkSAT the tries, flips, noise, adaptive
+   noise and seed; for ProbSAT the tries, flips, cb and seed (for a blank cb, the value
+   in the statistics of each run: it depends on the formula). Solver labels (named after the options
    unless you set one) carry them into the CSV, and the results page's **Setup**
    tab lists every option of every solver.
 4. Keep **Parallel cases** at 1 for the runs whose timings you report.

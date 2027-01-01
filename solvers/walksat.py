@@ -69,25 +69,26 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-# Ours, from k = 7 on (#969): where a variable is in many clauses, as with the
-# pairwise encoding, a flip breaks more of them and a greedier search solves more.
-# On the compact encodings (at most 42 clauses a variable) 5.4 stays better.
-PROBSAT_DENSE_OCCURRENCES = 50
+# Ours, from k = 7 on (#969): a large pairwise encoding puts each variable into very
+# many short clauses. A flip then breaks more of them, and a greedier search solves
+# more. On the compact encodings and on random 7-SAT, 5.4 stays better.
 PROBSAT_EXP_CB_DENSE = 10.0
+PROBSAT_DENSE_OCCURRENCES = 50  # at least so many clauses for each variable, on average
+PROBSAT_DENSE_LENGTH = 3  # and fewer literals in a clause, on average
 
 
-def probsat_weights(max_clause_length, max_break, cb=None, mean_occurrences=0):
+def probsat_weights(max_clause_length, max_break, cb=None, dense=False):
     """
     ProbSAT's f(break) for break = 0 .. max_break, as a lookup table.
 
     3-SAT (and shorter clauses) uses the polynomial (0.9 + b) ** -cb; longer
     clauses use the exponential cb ** -b. cb=None picks the default for the
-    clause length and the mean number of clauses that a variable is in.
+    clause length; `dense` says that each variable is in many short clauses.
     """
     if max_clause_length <= 3:
         exponent = PROBSAT_POLY_CB if cb is None else cb
         return [(PROBSAT_EPS + b) ** -exponent for b in range(max_break + 1)], "poly", exponent
-    long_cb = PROBSAT_EXP_CB_DENSE if mean_occurrences >= PROBSAT_DENSE_OCCURRENCES else PROBSAT_EXP_CB_LONG
+    long_cb = PROBSAT_EXP_CB_DENSE if dense else PROBSAT_EXP_CB_LONG
     base = cb if cb is not None else PROBSAT_EXP_CB.get(max_clause_length, long_cb)
     return [base ** -b for b in range(max_break + 1)], "exp", base
 
@@ -388,7 +389,9 @@ def walksat(
 
     if probsat:
         max_break = max(len(occ) for occ in state.occurs)
-        weights, family, parameter = probsat_weights(max(len(c) for c in formula), max_break, cb_option, stats["peak_stored_literals"] / len(variables))
+        literals = stats["peak_stored_literals"]
+        dense = literals >= PROBSAT_DENSE_OCCURRENCES * len(variables) and literals < PROBSAT_DENSE_LENGTH * len(formula)
+        weights, family, parameter = probsat_weights(max(len(c) for c in formula), max_break, cb_option, dense)
         stats["cb"] = parameter
         stats["weight_function"] = "(0.9 + break)^-cb" if family == "poly" else "cb^-break"
 

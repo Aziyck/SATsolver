@@ -574,7 +574,7 @@ Adaptive noise [adaptive_noise]
   Tune the noise during the run, starting from the noise above. It rises when the
   number of false clauses stops falling, and goes down when it falls again. Turn it
   off to keep the noise fixed.
-  Default true | advanced
+  Default true
 
 Random seed [random_seed]
   Makes the local search reproducible.
@@ -595,7 +595,8 @@ Break exponent cb [cb]
   How strongly low-break variables are preferred. Blank chooses from the formula:
   (0.9 + break)^-2.06 when the longest clause has up to 3 literals, else
   cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, cb is 10 when
-  a variable is in 50 or more clauses on average, as with the pairwise encoding.
+  a variable is in 50 or more short clauses on average, as with a large pairwise
+  encoding.
   Default blank | min 0.1 | max 20.0 | advanced
 
 Random seed [random_seed]

@@ -558,7 +558,8 @@ Noise [noise]
   Default 0.567 | min 0.0 | max 1.0
 
 Adaptive noise [adaptive_noise]
-  Raise noise after stagnation, lower it again after a new best assignment.
+  Tune the noise during the run, starting from the noise above. It rises when the
+  number of false clauses stops falling, and goes down when it falls again.
   Default false | advanced
 
 Random seed [random_seed]

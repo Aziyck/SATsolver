@@ -330,7 +330,10 @@ WALKSAT_FIELDS = _BUDGET_FIELDS + (
         "Adaptive noise",
         "bool",
         default=False,
-        help="Raise noise after stagnation, lower it again after a new best assignment.",
+        help=(
+            "Tune the noise during the run, starting from the noise above. It rises when the number of "
+            "false clauses stops falling, and goes down when it falls again."
+        ),
         advanced=True,
     ),
     _LOCAL_SEARCH_SEED,

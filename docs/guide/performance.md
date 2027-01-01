@@ -348,6 +348,47 @@ What this shows:
   It cannot do better. Use a limit rule in benchmarks that mix SAT and UNSAT
   cases.
 
+## Adaptive noise in WalkSAT (#921)
+
+The option `adaptive_noise` made WalkSAT worse: its noise climbed to 0.9 and
+stayed there. It now follows the rule of Hoos (2002) with two changes
+([how it works](../algorithms/walksat.md#adaptive-noise-optional)).
+
+Measured on 2027-01-01 with PyPy on satisfiable formulas, with the default
+10 tries of 100,000 flips. Each cell is solved runs of all runs: five solver
+seeds for each formula, two for Sudoku and the large formulas.
+
+| Family | Formulas | Noise 0.567 (default) | Adaptive, old rule | Adaptive, new rule |
+|---|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables (`uf200`) | 20 | 98 of 100 | 88 of 100 | 97 of 100 |
+| Logistics planning | 4 | 10 of 20 | 0 of 20 | 16 of 20 |
+| 3-colouring, 250 nodes, degree 4.6 | 15 | 28 of 75 | 3 of 75 | 32 of 75 |
+| Hamiltonian path, 25 nodes, degree 4.5 | 15 | 21 of 75 | 2 of 75 | 75 of 75 |
+| Sudoku 25x25, 40% givens | 5 | 0 of 10 | 0 of 10 | 0 of 10 |
+| **These five** | 59 | 157 of 280 | 93 of 280 | 220 of 280 |
+| Planted 3-SAT, 5,000 to 20,000 variables | 32 | 64 of 64 | 62 of 64 | 63 of 64 |
+| 3-SAT, 2,000 variables, ratio 4.0, not planted | 8 | 16 of 16 | 1 of 16 | 14 of 16 |
+| 3-SAT, 10,000 variables, ratio 3.8, not planted | 8 | 13 of 16 | 2 of 16 | 5 of 16 |
+
+- The constants and the two changes were chosen on other formulas of the same
+  kinds, except logistics, which has no others. Before the first change was
+  added, seven variants of the constants solved about as many of them as the
+  published ones, which stayed.
+- Most of the gain is on Hamiltonian path. On 3-colouring the two are about
+  equal: on the other formulas, the default noise solved 12 and the new rule 8 of
+  24 runs.
+- On large 3-SAT that is not planted, the fixed noise stays the better choice
+  (last two rows).
+- No setting solves Sudoku 25x25 with this budget, but the best assignment is
+  closer: on average 11 false clauses, against 53 with the default noise.
+- Without the first change, which keeps the noise in the first descent of a
+  try, adaptive noise solved none of four runs on planted 3-SAT with 10,000 and
+  20,000 variables. Starting each try again from the configured noise matters too: when the
+  noise stayed from try to try, a try could inherit almost no noise.
+- With the option off, this change keeps the flips of each seeded run. #956, in the
+  same pull request, ends a run earlier when the last flip of a try finds
+  the model.
+
 ## Benchmarks: running cases in parallel
 
 A benchmark normally solves its cases one after another on one CPU core. The

@@ -513,21 +513,104 @@ class RunnerTests(unittest.TestCase):
             self.compare(runs)
         self.assertEqual(self.calls, ["cdcl", "cdcl"])
 
-    def test_the_command_runs_cdcl_and_the_reference_solvers_on_the_main_set_and_ends_with_the_error(self):
-        with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")) as runner:
-            with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
-                compare_solvers.main(["--limit", "30"])
-            self.assertEqual(runner.call_args.args[1], 30)
-            with self.assertRaises(SystemExit):
-                compare_solvers.main([])
-        runs, limit, path = runner.call_args.args
+    def full_run(self, *argv):
+        """The runs, the limit and the path that the command hands to compare()."""
+        with mock.patch.object(compare_solvers, "compare", return_value=[]) as runner, contextlib.redirect_stdout(io.StringIO()):
+            compare_solvers.main(list(argv))
+        return runner.call_args.args
+
+    def test_the_full_run_has_all_rows_on_both_versions_three_times(self):
+        runs, limit, path = self.full_run()
         copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, 13 if family == "Logistics planning" else 2)]
-        rows = [("cdcl", "python"), ("cdcl", "pypy"), ("minisat22", "c++"), ("cadical195", "c++"), ("cadical195", "c++")]
-        expected = [(*copy, *row, version) for copy in copies for version in ("original", "cadical") for row in rows]  # the same rows on both versions
-        self.assertEqual([(run.entry, run.shuffle_seed, run.solver, run.interpreter, run.version) for run in runs], expected)
-        self.assertEqual([bool(run.options) for run in runs[:10]], [False, False, False, False, True] * 2)  # the last row is CaDiCaL set up like CDCL
-        self.assertEqual(limit, LIMIT_SECONDS)
-        self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
+        before = {"target_phases": False, "minimise_learned": False}
+        expected = []
+        for number in (1, 2, 3):  # a whole pass before the next one, so that the first night gives a whole table
+            for entry, seed in copies:
+                rows = [("cdcl", before, "python"), ("cdcl", before, "pypy"), ("cdcl", {}, "python"), ("cdcl", {}, "pypy")]
+                if entry.status == STATUS_SAT:
+                    rows += [(solver, {"random_seed": number}, name) for solver in ("walksat", "probsat") for name in ("python", "pypy")]
+                rows += [("minisat22", {}, "c++"), ("cadical195", {}, "c++"), ("cadical195", compare_solvers.cadical_like_cdcl(), "c++")]
+                expected += [(entry.name, seed, *row, version, number) for version in ("original", "cadical") for row in rows]
+        self.assertEqual([(run.entry.name, run.shuffle_seed, run.solver, run.options, run.interpreter, run.version, run.repeat) for run in runs], expected)
+        self.assertEqual((limit, path), (LIMIT_SECONDS, compare_solvers.ROOT / "output" / "comparison" / "full.jsonl"))
+        self.assertEqual(self.full_run("--limit", "30")[1], 30)
+
+    def test_without_a_technique_that_is_on_there_is_one_cdcl_row(self):
+        with mock.patch.object(compare_solvers, "MARK_RULES", {"bump_reasons": MARK_RULES["bump_reasons"]}):  # off by default
+            runs = self.full_run("--one-each")[0]
+        first = [run for run in runs if run.entry == runs[0].entry and run.version == "original" and run.repeat == 1 and run.solver == "cdcl"]
+        self.assertEqual([(run.interpreter, run.options) for run in first], [("python", {}), ("pypy", {})])
+
+    def test_the_run_with_one_formula_of_each_family_is_the_full_run_in_another_file(self):
+        runs, limit, path = self.full_run("--one-each")
+        self.assertEqual(path.name, "one-each.jsonl")
+        names = {run.entry.name for run in runs}
+        self.assertEqual(len(names), len(MAIN_SET))
+        for family, entries in MAIN_SET.items():
+            entry = next(entry for entry in entries if entry.name in names)
+            # A family with a satisfiable formula gives one, so that WalkSAT and ProbSAT have their cells too.
+            solvable = any(entry.status == STATUS_SAT for entry in entries)
+            self.assertEqual(entry.status == STATUS_SAT, solvable, family)
+            self.assertEqual(any(run.solver == "probsat" and run.entry.name == entry.name for run in runs), solvable, family)
+        self.assertEqual(runs, [run for run in self.full_run()[0] if run.shuffle_seed == 1 and run.entry.name in names])
+        for argv in (["--one-each", "--pilot"], ["--one-each", "--option", "target_phases"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                compare_solvers.main(argv)
+
+    def test_the_command_ends_with_the_error_of_the_run(self):
+        with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")):
+            with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
+                compare_solvers.main([])
+
+    def test_a_run_is_measured_again_only_when_its_first_pass_finished(self):
+        statuses = {"dpll": STATUS_TIMEOUT, "walksat": STATUS_ERROR, "probsat": STATUS_UNKNOWN}
+
+        def solver(clauses, name, *args, **kwargs):
+            if name == "cdcl":
+                return run_solver(clauses, name, *args, **kwargs)
+            return SolveResult(solver=name, status=statuses[name], elapsed=1.0, solution=None, clauses=len(clauses))
+
+        runs = [Run(QUEENS4, 1, name, repeat=number) for number in (1, 2, 3) for name in ("cdcl", "dpll", "walksat", "probsat")]
+        self.compare(runs, solver=solver)
+        # A local search that gave up (UNKNOWN) finished, so another seed tries again.
+        self.assertEqual(self.calls, ["cdcl", "dpll", "walksat", "probsat", "cdcl", "probsat", "cdcl", "probsat"])
+        self.assertEqual([row["run"].get("pass") for row in self.rows()], [None] * 4 + [2, 2, 3, 3])
+        self.assertIn("queens4 probsat on python pass 3 UNKNOWN", self.output.getvalue())
+        self.path.unlink()
+        self.compare([Run(QUEENS4, 1, "cdcl", {"target_phases": False})])  # "CDCL before" does not look like "after"
+        self.assertIn("queens4 cdcl target_phases=False on python SAT", self.output.getvalue())
+        self.path.unlink()
+        self.compare(runs, solver=solver)
+        self.compare(runs, solver=solver)  # also from the file alone
+        self.assertEqual(self.calls, [])
+
+    def test_a_later_pass_that_did_not_finish_does_not_end_the_measuring(self):
+        def solver(*args, **kwargs):
+            result = run_solver(*args, **kwargs)
+            if len(self.calls) == 2:
+                result.status, result.solution = STATUS_TIMEOUT, None
+            return result
+
+        self.compare([Run(QUEENS4, 1, "cdcl", repeat=number) for number in (1, 2, 3)], solver=solver)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_the_kept_row_of_a_run_is_the_one_with_the_median_time(self):
+        def row(number, elapsed, status=STATUS_SAT, solver="walksat", **run):
+            options = {"random_seed": number} if solver == "walksat" else {}
+            identity = {"formula": "f", "shuffle_seed": 1, "solver": solver, "options": options, "interpreter": "python", **run}
+            return {"run": {**identity, "pass": number} if number > 1 else identity, "status": status, "elapsed": elapsed}
+
+        rows = [
+            row(1, 5.0), row(1, 9.0, solver="cdcl"), row(1, 4.0, interpreter="pypy"), row(1, None, solver="minisat22", version="cadical"),
+            row(2, 2.0, STATUS_UNKNOWN), row(2, 3.0, solver="cdcl"),
+            row(3, 7.0), row(3, 4.0, solver="cdcl"),
+        ]
+        kept = compare_solvers.median_rows(rows)
+        # A run that gave up is slower than each one with an answer: 5, 7, then UNKNOWN.
+        self.assertEqual(kept, [rows[6], rows[7], rows[2], rows[3]])
+        # Without an answer in any pass, the times still decide.
+        gave_up = [row(number, elapsed, STATUS_UNKNOWN) for number, elapsed in ((1, 9.0), (2, 1.0), (3, 5.0))]
+        self.assertEqual(compare_solvers.median_rows(gave_up), [gave_up[2]])
 
     def test_a_second_copy_of_the_script_is_refused(self):
         folder = self.folder / "comparison"
@@ -1611,6 +1694,9 @@ class SimplifiedTests(unittest.TestCase):
             self.assertEqual(row["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
             self.assertGreater(row["simplify_seconds"], 0)
         self.assertIn("queens4 simplified cdcl on python SAT by simplifying", self.output.getvalue())
+        # A run without a solver has no time, so nothing is measured again.
+        again = [Run(entry.entry, 1, entry.solver, {}, entry.interpreter, "cadical", 2) for entry in runs]
+        self.assertEqual(len(self.compare([*runs, *again])), len(rows))
 
     def test_a_wrong_answer_on_the_simplified_formula_stops_the_script(self):
         from pysat.process import Processor

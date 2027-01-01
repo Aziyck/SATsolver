@@ -7,7 +7,8 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
     python scripts/compare_solvers.py --option target_phases --progress  # report from the rows done so far
     python scripts/compare_solvers.py --option target_phases --screen    # a fast filter by conflicts alone
     python scripts/compare_solvers.py --simplify dpll             # a pass mark run: each simplify setting against Off, for one solver
-    python scripts/compare_solvers.py              # run CDCL and the reference solvers on the main set, 120 s for each run
+    python scripts/compare_solvers.py              # the full run: all rows on the main set, 120 s for each run, three times
+    python scripts/compare_solvers.py --one-each   # the full run on one formula of each family: can the whole table be made?
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
 output/comparison/satlib, which git ignores: no licence was found for them, so
@@ -46,6 +47,17 @@ original formula. The rows of that version have "version": "cadical" in "run".
 Each row has "simplify_seconds", which is a part of no other time and is null on
 the original, and "solved_by_simplifying". When simplifying alone solves the
 formula, no solver starts, and "elapsed" of such a row is null.
+
+The full run has two CDCL rows: "before", with the techniques that passed their mark switched off, and "after",
+with the defaults. WalkSAT and ProbSAT run on the formulas with a solution. The three reference rows follow.
+
+It does three whole passes, one after the other, so the first one already gives a whole table. A later pass does
+only the runs that finished in the first one: not a timeout, not an ERROR, and not a formula that simplifying
+solved. Local search gets the number of the pass as its seed. The rows of a later pass have "pass" in "run";
+median_rows keeps one row for each run.
+
+--one-each does the same on one formula of each family, into output/comparison/one-each.jsonl. It takes the first
+formula with a solution, so that local search runs too, and else the first formula.
 
 Ctrl+C also ends the solver. After a kill of the script, a reference solver can
 run on for the limit and one minute more, because nothing can interrupt it. Wait
@@ -206,14 +218,19 @@ class Run:
     options: dict[str, Any] = field(default_factory=dict)
     interpreter: str = "python"  # one of INTERPRETERS, as in the app: "python" is the CPython that starts this script; or CPP
     version: str = ORIGINAL  # or CADICAL
+    repeat: int = 1  # the pass of the full run, up to PASSES
 
     @property
     def identity(self) -> dict[str, Any]:
         """What tells this run from the others in a result file."""
 
         identity = {"formula": self.entry.name, "shuffle_seed": self.shuffle_seed, "solver": self.solver, "options": self.options, "interpreter": self.interpreter}
-        # Only another version is named, so that --progress still finds the rows of an older result file.
-        return identity if self.version == ORIGINAL else {**identity, "version": self.version}
+        # Only another version and a later pass are named, so that --progress still finds the rows of an older result file.
+        if self.version != ORIGINAL:
+            identity["version"] = self.version
+        if self.repeat > 1:
+            identity["pass"] = self.repeat
+        return identity
 
 
 def cadical_like_cdcl() -> dict[str, int]:
@@ -468,6 +485,19 @@ def _key(identity: dict[str, Any]) -> str:
     return json.dumps(identity, sort_keys=True)
 
 
+def _same_run(identity: dict[str, Any]) -> str:
+    """What the passes of one run share: all but the pass, and the seed that a local search gets from it."""
+
+    options = {name: value for name, value in identity["options"].items() if name != "random_seed"}
+    return _key({**identity, "options": options, "pass": None})
+
+
+def _measured_again(row: dict[str, Any], limit: float) -> bool:
+    """A later pass repeats a run that finished. Where simplifying solved the formula, there is no time to repeat."""
+
+    return not row.get("solved_by_simplifying") and _finished(row, limit)
+
+
 def _wrong(run: Run, result: SolveResult, clauses: list[list[int]], renamed: dict[int, int], simplified: Simplified | None = None) -> str | None:
     """Why the answer of a run on the shuffled copy is wrong for `clauses`, the original formula; None when it is not."""
 
@@ -645,11 +675,12 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
         for row in rows:
             _check_answer(row)
         done = {_key(row["run"]) for row in rows}
+        once = {_same_run(row["run"]) for row in rows if "pass" not in row["run"] and not _measured_again(row, limit)}  # no later pass
         last: tuple[str, Simplified] | None = None  # the formula that was simplified last, for its other runs
         for number, run in enumerate(runs, 1):
             if stop and stop(number - 1, rows):
                 break
-            if _key(run.identity) in done or run.entry.name in missing:
+            if _key(run.identity) in done or run.entry.name in missing or (run.repeat > 1 and _same_run(run.identity) in once):
                 continue
             started = time.perf_counter()
             try:
@@ -675,10 +706,16 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
                 raise ComparisonError(f"The code changed during the run of {run.solver} on {run.entry.name}, so that run is not in {path}.")
             _append(file, row)
             rows.append(row)
-            solver = f"{run.solver} like CDCL" if run.interpreter == CPP and run.options else run.solver
+            if run.repeat == 1 and not _measured_again(row, limit):
+                once.add(_same_run(row["run"]))
+            if run.interpreter == CPP:
+                solver = f"{run.solver} like CDCL" if run.options else run.solver
+            else:
+                solver = " ".join([run.solver, *(f"{option}={value}" for option, value in run.options.items())])
+            again = f" pass {run.repeat}" if run.repeat > 1 else ""
             name = run.entry.name if run.version == ORIGINAL else f"{run.entry.name} simplified"
             took = "by simplifying" if row["elapsed"] is None else f"{row['elapsed']:.2f} s"
-            print(f"[{number}/{len(runs)}] {name} {solver} on {run.interpreter} {row['status']} {took} {row['error'] or ''}".rstrip(), flush=True)
+            print(f"[{number}/{len(runs)}] {name} {solver} on {run.interpreter}{again} {row['status']} {took} {row['error'] or ''}".rstrip(), flush=True)
             _check_answer(row)
     errors = sum(row["status"] == STATUS_ERROR for row in rows)
     if errors:
@@ -686,6 +723,38 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
     if missing:
         raise ComparisonError("Not all formulas could be run:\n" + "\n".join(missing.values()))
     return rows
+
+
+def full_runs(copies: list[tuple[Entry, int]]) -> list[Run]:
+    """The full run on these shuffled formulas: every row on both versions, one whole pass after the other."""
+
+    defaults = get_solver("cdcl").default_options()
+    before = {name: False for name in MARK_RULES if defaults[name]}  # the techniques that passed their mark
+    cdcl_options = [before, {}] if before else [{}]
+    runs = []
+    for number in range(1, PASSES + 1):
+        for entry, seed in copies:
+            local = ("walksat", "probsat") if entry.status == STATUS_SAT else ()
+            rows = [("cdcl", options) for options in cdcl_options] + [(solver, {"random_seed": number}) for solver in local]
+            own = [Run(entry, seed, solver, options, name) for solver, options in rows for name in INTERPRETERS]
+            runs += [replace(run, version=version, repeat=number) for version in (ORIGINAL, CADICAL) for run in (*own, *reference_runs(entry, seed))]
+    return runs
+
+
+def median_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    One row for each run of the full run: that of the pass with the median time, where a run without an answer is
+    the slowest. With two passes, as after a stop, it is the faster one.
+    """
+
+    def time_to_answer(row: dict[str, Any]) -> tuple[bool, float]:
+        # Without an answer after each one with an answer. elapsed is None only when simplifying solved the formula.
+        return row["status"] not in (STATUS_SAT, STATUS_UNSAT), row["elapsed"] or 0.0
+
+    passes: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        passes.setdefault(_same_run(row["run"]), []).append(row)
+    return [sorted(same, key=time_to_answer)[(len(same) - 1) // 2] for same in passes.values()]
 
 
 def _table_runs(entry: Entry, main: bool) -> list[Run]:
@@ -1411,6 +1480,7 @@ def _header_limit(path: Path, header: dict[str, Any]) -> float:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Compare WizSAT's solvers on a fixed set of formulas.")
     parser.add_argument("--download", action="store_true", help="fetch the SATLIB files of the comparison set, and run nothing")
+    parser.add_argument("--one-each", action="store_true", help="the full run on one formula of each family, into output/comparison/one-each.jsonl: can the whole table be made?")
     parser.add_argument("--pilot", action="store_true", help="time the formulas of the list and of the other sizes (limit 10 minutes), estimate the full run and propose the numbers of formulas")
     parser.add_argument("--option", choices=sorted(MARK_RULES), help="pass mark run: CDCL with this option on against off, and pass or fail (hours)")
     parser.add_argument("--simplify", choices=[spec.key for spec in all_solvers()], help="pass mark run: each simplify setting against Off for this solver, and the defaults that the marks give it (hours)")
@@ -1420,6 +1490,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--run-all", action="store_true", help="do all runs of the mark run of --option, also after a check that already decides FAIL")
     parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
     args = parser.parse_args(argv)
+    if args.one_each and (args.download or args.pilot or args.option or args.simplify):
+        parser.error("--one-each takes only --limit")
     if args.pilot and (args.download or args.limit is not None):
         parser.error("--pilot has its own limit and runs alone")
     if args.option and (args.pilot or args.download):
@@ -1492,14 +1564,13 @@ def main(argv: list[str] | None = None) -> None:
                 print("\n" + report)
         else:
             limit = LIMIT_SECONDS if args.limit is None else args.limit
-            path = RESULTS_FOLDER / "full.jsonl"
-            copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
-            runs = [
-                replace(run, version=version)
-                for copy in copies
-                for version in (ORIGINAL, CADICAL)
-                for run in (*(Run(*copy, "cdcl", interpreter=name) for name in INTERPRETERS), *reference_runs(*copy))
-            ]
+            if args.one_each:
+                path = RESULTS_FOLDER / "one-each.jsonl"
+                copies = [(next((entry for entry in entries if entry.status == STATUS_SAT), entries[0]), 1) for entries in MAIN_SET.values()]
+            else:
+                path = RESULTS_FOLDER / "full.jsonl"
+                copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
+            runs = full_runs(copies)
             compare(runs, limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written

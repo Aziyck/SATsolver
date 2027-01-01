@@ -98,7 +98,8 @@ default, and are used only when `simplify` is `true`. `benchmark_simplify` is th
 field `simplify` of a [benchmark request](#post-apijobs---201): a field as below,
 whose `choices` are the values with an explanation each, and `switches`, which gives
 the three solver options of each value: `{"basic": {"simplify": true,
-"simplify_probing": false, "simplify_elimination": false}, ...}`. A `StatSpec` declares one
+"simplify_probing": false, "simplify_elimination": false}, ...}`. The value `best`
+is not in `switches`, because it means the defaults of each solver. A `StatSpec` declares one
 statistic of a run: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
 benchmark CSV) and `chart` (a chart measure). The list is in the order of the
@@ -478,16 +479,17 @@ ranges (see [Benchmarking](benchmarking.md#writing-parameter-values)).
 the number of CPU cores) is how many cases are solved at the same time; see
 [Benchmarking](benchmarking.md#parallel-runs).
 
-`simplify` is optional: a list of `off`, `basic`, `probing`, `elimination` and
-`all` ([what they mean](benchmarking.md#comparing-with-and-without-simplifying)).
+`simplify` is optional: a list of `off`, `basic`, `probing`, `elimination`,
+`all` and `best` ([what they mean](benchmarking.md#comparing-with-and-without-simplifying)).
 Every entry of `solvers` runs once per value, so the example makes four runs per
-case, and the limit on runs counts them. The values set the three switches, so an
+case, and the limit on runs counts them. An entry for which `best` equals another
+value of the list runs once for both. The values set the three switches, so an
 entry that names `simplify`, `simplify_probing` or `simplify_elimination` itself is
 then a 422 on that option. The stored request keeps `simplify`,
 each value once, and one entry per line of `solvers`. Without the field, or with
 `null`, a run simplifies only when its entry says `"simplify": true`. An empty list
 or an unknown value is a 422 with `{"errors": {"simplify": "..."}}`. The plan reply
-lists one label per solver and value.
+lists one label per solver and value, and one label for two equal values.
 
 `measure_memory` (default `false`; a JSON boolean, anything else is a 422 with
 `{"errors": {"measure_memory": "..."}}`) runs every solver run in its own

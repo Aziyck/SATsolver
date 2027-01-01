@@ -8,7 +8,7 @@ Benchmark request format, limit rules, presets and CSV:
   (`"workers" > 1`, `sat_core/parallel.py`) and sequential runs give identical
   rows. The frontend relies on the same formula:
   `entryForRow` in `frontend/src/lib/benchmark.ts`. With `simplify` in the
-  request, `plan.solvers` has one entry per solver and value, but the saved
+  request, `plan.solvers` has one entry per solver and different value, but the saved
   request keeps one per solver: the rows then store their own `solver_options`.
 - Code inside `run_case` must work in a worker process (no globals set by the
   job process).

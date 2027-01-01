@@ -433,7 +433,8 @@ ignore it, as `_run_my_solver` does.
 
 Do not declare the switches **Simplify first**, **Probing** and **Elimination**: `register_solver`
 puts them before the fields of every solver. Simplify first is off, unless the
-`SolverSpec` has `simplify=True`. When it is on, `run_solver()` gives the runner the simplified
+`SolverSpec` has `simplify=True`. Its `simplify_setting` names the steps that Simplify first
+then starts with: `"basic"`, `"probing"`, `"elimination"` or `"all"`, which is the default. When it is on, `run_solver()` gives the runner the simplified
 formula and turns the runner's model back into one of the original. The solver
 needs no code for it, and `options` holds only the fields that the solver
 declares.

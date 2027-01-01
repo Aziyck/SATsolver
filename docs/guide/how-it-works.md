@@ -267,12 +267,13 @@ A field can name a `group`, the fields that belong together. There are two:
   (`SIMPLIFY_FIELD`, `PROBING_FIELD` and `ELIMINATION_FIELD` in
   `sat_core/solver_registry.py`). The last two show only when Simplify first is
   on. No solver declares them: `register_solver` puts them
-  before the fields of every solver, Simplify first with that solver's own default. The
+  before the fields of every solver, with that solver's own defaults (`simplify` and `simplify_setting` of its `SolverSpec`). The
   Solve page draws the group as a card of its own above the solver, and the
   settings tables as a section of their own (`lib/simplify.ts`). A benchmark has
   its own form of them: the field `simplify` of the request
   (`SIMPLIFY_VALUES_FIELD`), whose values each stand for a setting of the three
-  switches. `parse_request` makes one solver entry per solver and value, and the
+  switches; `best` stands for the defaults of each solver. `parse_request` makes one solver entry
+  per solver and value, or one for two values that are equal for that solver, and the
   rows of such a benchmark store their options (`solver_options`).
 
 [Frontend](#frontend) describes the frontend half. The backend half is
@@ -1002,7 +1003,7 @@ server, a parallel benchmark looks like a sequential benchmark.
 - `run_case()` is the same function that the sequential loop uses.
 - Row indices are `case index x number of solver entries + position of the
   entry`. With several values of `simplify`, each solver counts as one entry per
-  value. With three solver entries, the second entry of case 5 is row
+  different setting. With three solver entries, the second entry of case 5 is row
   5 x 3 + 1 = 16, whenever it finishes. So the rows equal the rows of a
   sequential benchmark, in whatever order the cases finish.
 

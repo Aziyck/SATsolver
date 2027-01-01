@@ -107,6 +107,7 @@ three ticks make six runs per case.
 | Basic + Probing | `probing` | Basic, then Probing |
 | Basic + Elimination | `elimination` | Basic, then Elimination |
 | Basic + Probing + Elimination | `all` | all three steps |
+| Best for each solver | `best` | the default of each solver, which was [measured](performance.md#simplifying-the-formula-pre-8-907) |
 
 The [user guide](user-guide.md#simplify-the-formula) says what the steps do. In a
 request to the API, write `"simplify": ["off", "basic", "all"]`. A request without
@@ -116,6 +117,10 @@ request to the API, write `"simplify": ["off", "basic", "all"]`. A request witho
 - **Off is a value too.** Tick it with the others to see what simplifying saves.
 - **Labels.** With several ticks, the label of a run names its value: "CDCL, basic
   + probing". With one tick, the label stays as it is.
+- **Best for each solver** is the same as another tick for some solvers. Such a
+  solver runs once for both ticks, and the label names both: "DPLL, off (best for
+  each solver)". A benchmark that is started again takes the defaults of today. Each row stores the
+  switches that it ran with.
 - **The case is the original formula.** Its hash, its size and its CNF features are
   on every row, whatever the value. A [limit rule](#limit-rules) compares the
   original size too.

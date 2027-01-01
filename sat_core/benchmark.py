@@ -27,6 +27,7 @@ grid, and which solvers to run on every generated instance:
   compare heuristics); each entry gets its own label.
 - "simplify": ["off", "basic", "all"] runs every solver entry once per value,
   each with other switches of "Simplify the formula" (SIMPLIFY_VALUES_FIELD).
+  "best" is the solver's own default; equal to another value, it adds no run.
 - rules cap the timeout of, or skip, a solver once the formula has at least
   min_variables variables (see ProblemInstance.size_variables).
 """

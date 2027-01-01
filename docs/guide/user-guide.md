@@ -538,10 +538,12 @@ these differences:
    grid** adds a second, independent grid (for example small n with many
    seeds and large n with few); the plan is the union of the grids.
 3. **Simplify the formula**: tick one or more values, from *Off* to *Basic +
-   Probing + Elimination*. Each has an explanation, and
+   Probing + Elimination*, and *Best for each solver*, which takes the default of
+   each solver. Each has an explanation, and
    [Simplify the formula](#simplify-the-formula) describes the steps. Every solver
    runs once for each ticked value, so the Plan panel counts more runs, and lists
-   labels such as "CDCL, basic + probing". Only *Off* is ticked at first, and one
+   labels such as "CDCL, basic + probing". When *Best for each solver* equals another
+   ticked value, that solver runs once for both. Only *Off* is ticked at first, and one
    value always stays ticked. The solvers below do not show these switches again.
    A benchmark from before this section can have other switches for each solver.
    Opened here, it ticks every value that one of its solvers had, so check the

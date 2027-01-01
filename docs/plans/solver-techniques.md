@@ -256,6 +256,12 @@ on Clique (interval -42% to -37%, 12 formulas) and 30% fewer on Sudoku 25x25
 (interval -50% to -3%, 24 puzzles). The other four families showed no clear
 change.
 
+**Result (2027-01-01):** kept, on by default. In our CDCL it met its gain (Clique:
+38% and 31% fewer conflicts, Hamiltonian path: 38% and 59% fewer), and no family
+was clearly worse. It missed the limit of 5% more time per conflict (6.0%). The
+owner accepted that, because the total time went down by 22% on CPython and by
+10% on PyPy ([numbers](../guide/performance.md#reason-bumping-solt-9-887)).
+
 ### The script
 
 `scripts/compare_solvers.py`, with the comparison set in its own file next to

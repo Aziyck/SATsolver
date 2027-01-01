@@ -345,7 +345,9 @@ are. The next decisions then go closer to the cause of the conflict.
   and the app hides the option there.
 
 On CPython, the option took 41% less time in total on Clique, 20% less on
-3-colouring, and 22% less on the whole comparison set.
+3-colouring, and 22% less on the whole comparison set. On PyPy, it took 10% less
+in total, but UNSAT random 3-SAT got 8% slower. The numbers are in
+[Solver performance](../guide/performance.md#reason-bumping-solt-9-887).
 
 Other branching options (for comparisons):
 

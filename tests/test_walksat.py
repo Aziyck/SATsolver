@@ -130,6 +130,15 @@ class WalkSATTests(unittest.TestCase):
                     self.assertEqual(stats["best_unsatisfied"], min(row["best_unsatisfied"] for row in stats["restart_stats"]))
                     self.assertEqual(unsatisfied_count(clauses, stats["best_assignment"]), stats["best_unsatisfied"])
 
+    def test_a_progress_line_counts_its_own_flip_in_the_best(self):
+        events = []
+        options = {"random_seed": 6, "max_tries": 1, "max_flips": 300, "mode": "periodic", "progress_interval": 1}
+        walksat(adaptive_formula(), event_callback=events.append, options=options)
+        counts = [re.search(r" unsatisfied=(\d+), best_unsatisfied=(\d+),", event.message) for event in events if "progress" in event.message]
+        self.assertEqual(len(counts), 301)  # one for each flip, and the last line of the run
+        for count in counts:
+            self.assertLessEqual(int(count[2]), int(count[1]))
+
     def test_seeded_runs_are_reproducible(self):
         rng = random.Random(4)
         formula = [[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 31), 3)] for _ in range(120)]

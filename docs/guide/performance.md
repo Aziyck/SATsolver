@@ -374,15 +374,20 @@ seeds for each formula, two for Sudoku and the large formulas.
   kinds, except logistics, which has no others. Before the first change was
   added, seven variants of the constants solved about as many of them as the
   published ones, which stayed.
+- Most of the gain is on Hamiltonian path. On 3-colouring the two are about
+  equal: on the other formulas, the default noise solved 12 and the new rule 8 of
+  24 runs.
 - On large 3-SAT that is not planted, the fixed noise stays the better choice
   (last two rows).
 - No setting solves Sudoku 25x25 with this budget, but the best assignment is
   closer: on average 11 false clauses, against 53 with the default noise.
 - Without the first change, which keeps the noise in the first descent of a
-  try, adaptive noise solved no planted 3-SAT formula of 10,000 variables or
-  more. Starting each try again from the configured noise matters too: when the
+  try, adaptive noise solved none of four runs on planted 3-SAT with 10,000 and
+  20,000 variables. Starting each try again from the configured noise matters too: when the
   noise stayed from try to try, a try could inherit almost no noise.
-- With the option off, each seeded run makes the same flips as before.
+- With the option off, this change keeps the flips of each seeded run. #956, in the
+  same pull request, ends a run earlier when the last flip of a try finds
+  the model.
 
 ## Benchmarks: running cases in parallel
 

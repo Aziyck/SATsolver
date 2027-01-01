@@ -101,8 +101,9 @@ The two changes:
   number of clauses, as in the paper, but at most `max_flips / 20`, and at least
   1. With the default flips, the second number decides from 30,000 clauses. A
   Sudoku 25x25 has 750,875: a sixth of them is more flips than a whole try
-  has, so its noise would never rise. A smaller `max_flips` can also
-  lower the limit of a small formula.
+  has, so its noise would never rise. A small `max_flips` also lowers the
+  limit of a small formula: with 1,000 flips it is at most 50, and the noise
+  then rises sooner than the paper says.
 
 The constants are those of the original code. The paper prints the decrease as
 `0.4 * noise`, but UBCSAT, a later solver of the same group, notes that this is
@@ -110,8 +111,9 @@ a misprint. `final_noise` reports where the noise ended. It is the value of
 one moment, not the average of the run.
 
 Use this option when you do not know a good noise for a structured formula, which
-often needs less noise than 0.567. On random 3-SAT the fixed 0.567 is already
-good, and on large formulas without a planted solution it is better
+often needs less noise than 0.567 (on 3-colouring it makes little difference).
+On random 3-SAT the fixed 0.567 is already good, and on large formulas without
+a planted solution it is better
 ([measurements](../guide/performance.md#adaptive-noise-in-walksat-921)).
 
 ## ProbSAT

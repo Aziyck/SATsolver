@@ -49,10 +49,10 @@ CHECK_EVERY = 1024
 # WalkSAT/SKC noise that works best on random 3-SAT in the literature.
 DEFAULT_NOISE = 0.567
 
-# Adaptive noise, with the constants of Hoos (2002): seven variants solved no
-# more (docs/guide/performance.md). The paper prints the decrease as 2 * 0.2.
-# UBCSAT, a later solver of the same group, notes that the original code had
-# 0.2 / 2 (src/adaptnovelty.c).
+# Adaptive noise, with the constants of Hoos (2002): seven variants solved
+# about as many formulas (docs/guide/performance.md). The paper prints the
+# decrease as 2 * 0.2. UBCSAT, a later solver of the same group, notes that the
+# original code had 0.2 / 2 (src/adaptnovelty.c).
 NOISE_UP = 0.2  # share of the way to 1 that a rise takes
 NOISE_DOWN = NOISE_UP / 2  # share of itself that the noise loses after progress
 STAGNATION_CLAUSES = 6  # flips without progress before a rise: clauses / 6
@@ -331,7 +331,7 @@ def walksat(
                 "      WalkSAT progress: "
                 f"tries={stats['tries']}, flips={stats['flips']}, "
                 f"unsatisfied={len(state.unsat)}, "
-                f"best_unsatisfied={stats['best_unsatisfied']}, "
+                f"best_unsatisfied={min(best_unsatisfied, len(state.unsat))}, "
                 f"{strategy_text()}, last_break={stats['last_break']}"
             ),
         )

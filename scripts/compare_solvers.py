@@ -1087,6 +1087,9 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
     verdicts: list[str] = []
     default = ""
 
+    def cell(seconds: float) -> str:
+        return "-" if math.isnan(seconds) else f"{seconds:.2f}"
+
     def compared(before: str, after: str, interpreter: str) -> tuple[list[str], list[str], list[str], list[str]]:
         """The table of one setting against another; the families that gain and are clearly slower in both checks; the slower N-Queens."""
 
@@ -1134,8 +1137,8 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
         # Each family counts the same, so the number of its shuffles cannot decide.
         overall = {setting: statistics.fmean(found.values()) for setting, found in costs.items()}
         lines += ["", "Mean PAR-2 in seconds:", "", f"| Family | {' | '.join(names[setting] for setting in costs)} |", "|" + "---|" * (len(costs) + 1)]
-        lines += [f"| {family} | {' | '.join(f'{costs[setting][family]:.2f}' for setting in costs)} |" for family in simplify_families(solver)]
-        lines.append(f"| All families | {' | '.join(f'{seconds:.2f}' for seconds in overall.values())} |")
+        lines += [f"| {family} | {' | '.join(cell(costs[setting][family]) for setting in costs)} |" for family in simplify_families(solver)]
+        lines.append(f"| All families | {' | '.join(map(cell, overall.values()))} |")
 
         marks = {}
         for setting in SIMPLIFY_SETTINGS:

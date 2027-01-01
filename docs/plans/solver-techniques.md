@@ -234,6 +234,11 @@ gave 10% fewer conflicts on UNSAT random 3-SAT (interval -13% to -7%, 60 pairs).
 Together with rephasing and target phases, Sudoku 25x25 needed 40% fewer
 (interval -60% to -10%), on only 12 puzzles.
 
+**Result (2027-01-01):** kept, on by default. It passed its mark: Clique took 25%
+and 38% less time in the two checks, and no family was clearly worse. The total
+time went down by 17% on CPython and stayed the same on PyPy
+([numbers](../guide/performance.md#learned-clause-minimisation-solt-8-886)).
+
 ### Reason bumping
 
 After a conflict, VSIDS raises the score of each variable that took part in it.

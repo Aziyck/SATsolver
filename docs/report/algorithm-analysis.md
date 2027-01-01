@@ -180,9 +180,10 @@ Notes:
   5. learned clauses scored by LBD;
   6. controlled deletion of learned clauses;
   7. several branching heuristics;
-  8. phase selection and phase saving;
-  9. Luby restarts (on by default).
-  10. a binary heap that keeps the decision order (VSIDS).
+  8. phase selection, phase saving and target phases;
+  9. Luby restarts (on by default);
+  10. a binary heap that keeps the decision order (VSIDS);
+  11. minimising of learned clauses.
 - **Complexity**: still exponential in the worst case; in practice far more
   efficient than plain DPLL thanks to learning and cheap propagation.
 - **Input / output**: CNF and solver options; a model, `None` for `UNSAT`, or
@@ -418,6 +419,9 @@ givens.
 | Random branching | `cdcl`, `pick_random_var` | a baseline for comparisons | stochastic heuristic |
 | Initial phase | `cdcl`, `choose_phase` | positive first, negative first, polarity based, random | heuristic |
 | Phase saving | `cdcl`, `saved_phase` | retry the last value a variable had | search-continuity heuristic |
+| Target phases | `cdcl`, `target_phase` | try the value from the longest assignment without a conflict first | search-continuity heuristic |
+| Learned-clause minimising | `cdcl`, `minimise` | remove each literal that the others of the clause imply | logical simplification |
+| Reason bumping (off by default) | `cdcl`, `raise_reasons` | also raise the scores of the variables just behind the learned clause | heuristic |
 | Restarts | `cdcl`, `luby` | return to level 0 after a Luby-sequence number of conflicts, keeping learned clauses | heuristic |
 | Noise | `walksat` | with probability `noise` flip at random, otherwise greedily | exploration vs exploitation |
 | Adaptive noise | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
@@ -599,17 +603,15 @@ stochastic methods, and logical deduction and heuristic exploration.
 
 These are extensions, not existing behaviour. (Several suggestions of the
 original document are now implemented: formal checks of decoded answers,
-visual explanations of CDCL's implication graph in the Learn section, and
-phase-transition experiments for random 3-SAT.)
+visual explanations of CDCL's implication graph in the Learn section,
+phase-transition experiments for random 3-SAT, compact at-most-one encodings,
+memory measurements in benchmarks, and a preprocessor in
+`solvers/preprocess.py`.)
 
 1. An explicit `3-SAT -> Clique` or `3-SAT -> Independent Set` reduction, to
    connect the code with NP-completeness proofs.
-2. Additional preprocessing: pure literal elimination, subsumption, clause
-   strengthening.
-3. Compact cardinality encodings (sequential counters) as an alternative to
-   pairwise at-most-one.
-4. Memory measurements in benchmarks, not just time.
-5. DPLL heuristic options, for a fairer comparison with CDCL's heuristics.
+2. More preprocessing steps, such as clause strengthening (self-subsumption).
+3. DPLL heuristic options, for a fairer comparison with CDCL's heuristics.
 
 ---
 

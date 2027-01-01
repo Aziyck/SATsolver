@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -24,8 +25,6 @@ from scripts import compare_solvers
 from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, shuffled
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
-
-import subprocess
 
 FIRST = [[1, -2], [2, 3], [-1, -3]]
 SECOND = [[1, 2], [-1, 2]]
@@ -329,16 +328,9 @@ class RunnerTests(unittest.TestCase):
         # The solver child sleeps instead of solving, so on a busy machine it cannot
         # answer before the parent ends it (#949).
         real_popen = subprocess.Popen
-        sleeping_script = (
-            "import sys, time\n"
-            "sys.stdin.reconfigure(encoding='utf-8')\n"
-            "sys.stdin.readline()\n"
-            "time.sleep(60)\n"
-        )
-
         def popen(args, **kwargs):
             if isinstance(args, list) and "sat_core.solver_process" in args:
-                args = [sys.executable, "-c", sleeping_script]
+                args = [sys.executable, "-c", "import time; time.sleep(60)"]
             return real_popen(args, **kwargs)
 
         with mock.patch("subprocess.Popen", side_effect=popen):

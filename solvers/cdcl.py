@@ -170,6 +170,7 @@ class CdclOptions:
     branching: str
     initial_phase: str
     target_phases: bool
+    target_all: bool
     restarts: bool
     restart_strategy: str
     restart_interval: int
@@ -192,6 +193,7 @@ def _read_options(settings):
             "Positive first",
         ),
         target_phases=flag(settings.get("target_phases"), True),
+        target_all=flag(settings.get("target_all"), False),
         restarts=flag(settings.get("restarts"), True),
         restart_strategy=_choice(settings.get("restart_strategy"), ("luby", "fixed"), "luby"),
         restart_interval=positive_int(settings.get("restart_interval"), 100),
@@ -284,6 +286,7 @@ def cdcl(
     branching_mode = options.branching
     initial_phase_mode = options.initial_phase
     target_phases = options.target_phases
+    target_all = target_phases and options.target_all  # temporary, for the mark run of #951
     restarts_enabled = options.restarts
     auto_cleanup = options.auto_cleanup
     restart_strategy = options.restart_strategy
@@ -388,6 +391,10 @@ def cdcl(
     # variable outside it, and for all of them when the option is off.
     target_phase = [None] * (max_var + 1)
     target_trail = []  # its literals, in the order of the trail
+    target_size = 0  # length of the longest assignment, for target_all
+    # Literals unassigned since the last copy: only their variables, and those on the trail, can have
+    # a new saved phase. None: too many (or no copy yet), so the next copy takes every variable.
+    unassigned = None
     target_shared = 0  # how many of them still start the trail: a longer assignment copies only what follows
     activity = [0.0] * (max_var + 1)      # VSIDS score
     preferred_phase = [True] * (max_var + 1)
@@ -460,6 +467,9 @@ def cdcl(
         # Draw the bits in variable order, as before, so seeded runs repeat.
         for var in variables:
             preferred_phase[var] = bool(rng.getrandbits(1))
+    if target_all:
+        saved_phase[:] = preferred_phase
+        target_phase = saved_phase  # the same list until the first copy
 
     # -- Decision order heap --------------------------------------------------
     # VSIDS (and the static "most frequent" order) need "the unassigned
@@ -828,7 +838,7 @@ def cdcl(
         This is the "non-chronological" part of CDCL: after learning, we jump
         directly to the useful level instead of undoing one decision at a time.
         """
-        nonlocal qhead, target_shared
+        nonlocal qhead, target_shared, unassigned
 
         if current_level() <= level:
             return
@@ -836,7 +846,12 @@ def cdcl(
         del trail_lim[level:]
         target_shared = min(target_shared, start)
 
-        for lit in trail[start:]:
+        removed = trail[start:]
+        if unassigned is not None:
+            unassigned += removed
+            if len(unassigned) > max_var:
+                unassigned = None
+        for lit in removed:
             var = abs(lit)
             val[offset + lit] = UNASSIGNED
             val[offset - lit] = UNASSIGNED
@@ -1017,7 +1032,7 @@ def cdcl(
         it uses (analyse_conflict, backtrack, enqueue) stay closures.
         """
         nonlocal conflicts_since_restart, luby_index, restart_limit, reduce_interval, next_reduce
-        nonlocal target_shared
+        nonlocal target_phase, target_shared, target_size, unassigned
         stats["conflicts"] += 1
         conflicts_since_restart += 1
         if log_mode == "debug" and log_debug.emitted < log_debug.limit:
@@ -1034,7 +1049,18 @@ def cdcl(
 
         # The levels below this one were propagated without a conflict.
         size = trail_lim[-1]
-        if target_phases and size > len(target_trail):
+        if target_all:
+            if size > target_size:
+                if unassigned is None:
+                    target_phase = saved_phase.copy()
+                else:
+                    for lit in unassigned + trail[target_shared:]:
+                        var = abs(lit)
+                        target_phase[var] = saved_phase[var]
+                unassigned = []
+                target_shared = len(trail)
+                target_size = size
+        elif target_phases and size > len(target_trail):
             for lit in target_trail[target_shared:]:
                 target_phase[abs(lit)] = None
             target_trail[target_shared:] = trail[target_shared:size]

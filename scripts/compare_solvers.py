@@ -133,6 +133,9 @@ class Rule:
 MARK_RULES = {
     "target_phases": Rule("conflicts", 0.2, family="Random 3-SAT, 200 variables", whole_interval=False),
     "bump_reasons": Rule("conflicts", 0.2),
+    # Temporary (#951). Its bar is the total time of all families, which no Rule can express:
+    # run it with --run-all and add up the seconds of each check.
+    "target_all": Rule("time", 0.1, limits_time_per_conflict=False),
     "minimise_learned": Rule("time", 0.1, limits_time_per_conflict=False),
 }
 

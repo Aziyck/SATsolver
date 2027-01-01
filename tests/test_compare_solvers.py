@@ -1,12 +1,14 @@
 """scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
-the two interpreters with the peak memory (SOLT-3, #881), the pilot (SOLT-4, #882), and the pass mark run
-(SOLT-5, #883)."""
+the two interpreters with the peak memory (SOLT-3, #881), the pilot (SOLT-4, #882), the pass mark run
+(SOLT-5, #883), and the reference solvers (SOLT-10, #888)."""
 
 import contextlib
 import io
 import json
+import multiprocessing
 import os
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -19,7 +21,7 @@ from unittest import mock
 from problems import build_problem
 from sat_core import solver_process
 from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT
-from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver
+from sat_core.solver_registry import SOLVER_PYTHON_ENV, all_solvers, run_solver
 from sat_web.data_lock import holding
 from scripts import compare_solvers
 from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, screen, screen_runs, screen_seeds, shuffled
@@ -276,7 +278,7 @@ class RunnerTests(unittest.TestCase):
         self.compare()
         header, *rows = self.lines()
         self.assertEqual(header["limit_seconds"], 20)
-        self.assertEqual(header["reference_solvers"], {})
+        self.assertEqual(header["reference_solvers"], {})  # none of them runs here
         # The options of a row hold only what it changes, so the header names the setting of each other option.
         self.assertEqual(sorted(header["solver_defaults"]), ["cdcl", "dpll", "probsat", "walksat"])
         # Not the whole dict: a new option must not break this test.
@@ -506,7 +508,7 @@ class RunnerTests(unittest.TestCase):
             self.compare(runs)
         self.assertEqual(self.calls, ["cdcl", "cdcl"])
 
-    def test_the_command_runs_cdcl_on_the_main_set_on_both_interpreters_and_ends_with_the_error(self):
+    def test_the_command_runs_cdcl_and_the_reference_solvers_on_the_main_set_and_ends_with_the_error(self):
         with mock.patch.object(compare_solvers, "compare", side_effect=ComparisonError("queens4 is wrong")) as runner:
             with self.assertRaisesRegex(SystemExit, "queens4 is wrong"):
                 compare_solvers.main(["--limit", "30"])
@@ -515,8 +517,9 @@ class RunnerTests(unittest.TestCase):
                 compare_solvers.main([])
         runs, limit, path = runner.call_args.args
         copies = [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, 13 if family == "Logistics planning" else 2)]
-        self.assertEqual([(run.entry, run.shuffle_seed, run.interpreter) for run in runs], [(*copy, name) for copy in copies for name in ("python", "pypy")])
-        self.assertEqual({run.solver for run in runs}, {"cdcl"})
+        rows = [("cdcl", "python"), ("cdcl", "pypy"), ("minisat22", "c++"), ("cadical195", "c++"), ("cadical195", "c++")]
+        self.assertEqual([(run.entry, run.shuffle_seed, run.solver, run.interpreter) for run in runs], [(*copy, *row) for copy in copies for row in rows])
+        self.assertEqual([bool(run.options) for run in runs[:5]], [False, False, False, False, True])  # the last row is CaDiCaL set up like CDCL
         self.assertEqual(limit, LIMIT_SECONDS)
         self.assertEqual(path.parent, compare_solvers.ROOT / "output" / "comparison")
 
@@ -1171,6 +1174,162 @@ class MarkTests(unittest.TestCase):
             for argv in (["--option", "restarts"], ["--option", "target_phases", "--pilot"]):
                 with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     compare_solvers.main(argv)
+
+
+def crash_or_solve(connection, solver, options, give_up_after):
+    """A reference child that crashes, as C++ code does, in the MiniSat run alone."""
+    if solver == "minisat22":
+        connection.recv()
+        connection.send(None)  # the solving starts
+        os._exit(139)
+    compare_solvers._reference_child(connection, solver, options, give_up_after)
+
+
+def crash_at_once(*args):
+    """A reference child that dies before it has read its clauses, as when the memory is full."""
+    os._exit(139)
+
+
+def crash_in_the_answer(connection, *args):
+    """A reference child that dies after the first bytes of a message."""
+    connection.recv()
+    connection.send(None)
+    os.write(connection.fileno(), struct.pack("!i", 1000) + b"half")
+    os._exit(139)
+
+
+class ReferenceTests(unittest.TestCase):
+    """MiniSat and CaDiCaL, each run in a process of its own (SOLT-10, #888)."""
+
+    HARD = {"variables": 550, "ratio": 4.3, "mode": "random", "seed": 1}  # CaDiCaL needs far more than a minute
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "full.jsonl"
+        pypy = mock.patch.object(compare_solvers, "find_pypy", return_value={"path": sys.executable, "version": "3.10.14"})
+        pypy.start()
+        self.addCleanup(pypy.stop)
+
+    def compare(self, runs, limit=60):
+        self.output = io.StringIO()
+        with contextlib.redirect_stdout(self.output):
+            return compare(runs, limit, self.path)
+
+    def test_the_app_does_not_know_the_reference_solvers(self):
+        root = compare_solvers.ROOT
+        self.assertRegex((root / "requirements-dev.txt").read_text(encoding="utf-8"), r"(?m)^python-sat==\S+$")
+        self.assertNotIn("python-sat", (root / "requirements.txt").read_text(encoding="utf-8"))
+        self.assertFalse(set(compare_solvers.REFERENCE_SOLVERS) & {spec.key for spec in all_solvers()})
+        for package in ("sat_core", "sat_web", "problems", "solvers"):
+            for path in (root / package).rglob("*.py"):
+                self.assertNotIn("pysat", path.read_text(encoding="utf-8"), path)
+
+    def test_each_reference_row_answers_sat_and_unsat_with_its_counts_and_memory(self):
+        rows = self.compare([run for entry in (QUEENS4, QUEENS3) for run in compare_solvers.reference_runs(entry, 1)])
+        header = json.loads(self.path.read_text(encoding="ascii").splitlines()[0])
+        self.assertEqual(header["reference_solvers"], {"minisat22": "2.2", "cadical195": "1.9.5", "python-sat": "1.9.dev28"})
+        self.assertIn("queens4 cadical195 on c++ SAT", self.output.getvalue())
+        self.assertIn("queens4 cadical195 like CDCL on c++ SAT", self.output.getvalue())
+        self.assertEqual([row["status"] for row in rows], [STATUS_SAT] * 3 + [STATUS_UNSAT] * 3)
+        self.assertEqual([row["run"]["solver"] for row in rows], ["minisat22", "cadical195", "cadical195"] * 2)
+        for row in rows:
+            self.assertEqual((row["run"]["interpreter"], row["error"], row["wrong"]), ("c++", None, None))
+            self.assertLess(0, row["stats"]["load_seconds"])
+            self.assertLess(row["stats"]["load_seconds"], row["elapsed"])
+            self.assertLess(row["elapsed"], row["wall"])
+            self.assertLessEqual({"conflicts", "decisions", "propagations", "restarts"}, row["stats"].keys())
+            self.assertLess(0, row["stats"]["baseline_memory_mb"])
+            self.assertLessEqual(row["stats"]["baseline_memory_mb"], row["stats"]["peak_memory_mb"])
+
+    def test_the_peak_memory_is_read_before_and_after_the_solving_in_the_process_of_the_run(self):
+        clauses = build_problem("random_3sat", {**self.HARD, "variables": 60_000, "ratio": 3.0}).clauses
+        here = compare_solvers.peak_memory_mb()  # with the formula
+        small = compare_solvers._run_reference(FIRST, "minisat22", {}, 60).stats
+        large = compare_solvers._run_reference(clauses, "minisat22", {}, 60).stats
+        self.assertLess(small["peak_memory_mb"] - small["baseline_memory_mb"], 5)
+        self.assertGreater(large["peak_memory_mb"] - large["baseline_memory_mb"], 5)  # what the solver added to the formula
+        self.assertGreater(large["baseline_memory_mb"], small["baseline_memory_mb"])  # the formula is in the first reading
+        self.assertLess(small["peak_memory_mb"], here)  # a process of its own, without the formula of this one
+
+    def test_a_wrong_answer_of_a_reference_solver_stops_the_script(self):
+        wrong = Entry("queens4", QUEENS4.source, STATUS_UNSAT, QUEENS4.cnf_sha256)
+        with self.assertRaisesRegex(ComparisonError, "the answer is SAT, but the known status is UNSAT"):
+            self.compare([Run(wrong, 1, "cadical195", {}, "c++")])
+
+    def test_cadical_set_up_like_cdcl_follows_the_defaults_of_cdcl(self):
+        options = compare_solvers.cadical_like_cdcl()
+        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (100, 1, 0, 0))
+        later = mock.Mock(key="cdcl", default_options=lambda: {"restart_interval": 50, "target_phases": False, "minimise_learned": True, "bump_reasons": True})
+        with mock.patch.object(compare_solvers, "all_solvers", return_value=[later]):
+            options = compare_solvers.cadical_like_cdcl()
+        self.assertEqual((options["reluctant"], options["target"], options["minimize"], options["bumpreason"]), (50, 0, 1, 1))
+
+    def test_each_setting_of_cadical_set_up_like_cdcl_changes_its_search(self):
+        # PySAT ignores an option name that CaDiCaL does not know, so a typo would change nothing without an error.
+        clauses = build_problem("random_3sat", {**self.HARD, "variables": 200, "seed": 1}).clauses
+
+        def counts(options):
+            stats = compare_solvers._run_reference(clauses, "cadical195", options, 60).stats
+            return [stats[name] for name in ("conflicts", "decisions", "propagations", "restarts")]
+
+        options = compare_solvers.cadical_like_cdcl()
+        alike = counts(options)
+        self.assertEqual(counts({**options, "no such option": 1}), alike)  # the same search twice, so a difference below is the setting's
+        for name, value in options.items():
+            with self.subTest(name):
+                self.assertNotEqual(counts({**options, name: 1 - value if value in (0, 1) else 2 * value}), alike)
+
+    def test_a_run_that_reaches_the_limit_is_ended_and_has_empty_counts(self):
+        hard = Entry("hard", Encoded("random_3sat", self.HARD), STATUS_UNSAT, cnf_sha256(build_problem("random_3sat", self.HARD).clauses))
+        rows = self.compare(compare_solvers.reference_runs(hard, 1), limit=0.2)
+        for row in rows:
+            self.assertEqual((row["status"], row["error"], row["stats"]), (STATUS_TIMEOUT, None, {"baseline_memory_mb": None, "peak_memory_mb": None}))
+            self.assertGreater(row["elapsed"], 0.1)
+            self.assertLess(row["elapsed"], 5)
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_a_crash_or_an_error_of_a_reference_solver_gives_one_error_row_and_the_other_runs_go_on(self):
+        unknown = Run(QUEENS4, 1, "no such solver", {}, "c++")  # PySAT raises for it, as Python does when the memory is full
+        with mock.patch.object(compare_solvers, "_reference_child", crash_or_solve):
+            rows = self.compare([*compare_solvers.reference_runs(QUEENS4, 1)[:2], unknown, Run(QUEENS4, 1, "cdcl")])
+        self.assertEqual([row["status"] for row in rows], [STATUS_ERROR, STATUS_SAT, STATUS_ERROR, STATUS_SAT])
+        self.assertIn("exit code 139", rows[0]["error"])
+        self.assertIn("NoSuchSolverError", rows[2]["error"])
+        for row in (rows[0], rows[2]):
+            self.assertEqual(row["stats"], {"baseline_memory_mb": None, "peak_memory_mb": None})
+        self.assertIn("2 runs ended as ERROR", self.output.getvalue())
+
+    def test_a_crash_at_any_moment_gives_an_error_and_not_an_exception(self):
+        large = [[1, 2, 3]] * 300_000  # more than a pipe holds
+        for child in (crash_at_once, *([] if os.name == "nt" else [crash_in_the_answer])):  # Windows sends whole messages
+            with self.subTest(child.__name__), mock.patch.object(compare_solvers, "_reference_child", child):
+                result = compare_solvers._run_reference(large, "minisat22", {}, 20)
+                self.assertEqual((result.status, result.solution, result.stats), (STATUS_ERROR, None, {}))
+                self.assertIn("exit code 139", result.error)
+
+    def test_a_child_that_nobody_ends_stops_by_itself(self):
+        # As after a kill of the script. CaDiCaL never lets another Python thread run, so no thread can watch for that.
+        clauses = build_problem("random_3sat", self.HARD).clauses
+        connection, other_end = multiprocessing.Pipe()
+        child = multiprocessing.get_context("spawn").Process(target=compare_solvers._reference_child, args=(other_end, "cadical195", {}, 3))
+        child.start()
+        self.addCleanup(child.kill)
+        other_end.close()
+        connection.send(clauses)
+        self.assertIsNone(connection.recv())  # the solving starts
+        child.join(30)
+        self.assertEqual(child.exitcode, 1)
+
+    def test_without_python_sat_only_the_reference_solvers_are_missing(self):
+        for module in ("pysat", "pysolvers"):  # not installed, and a C++ part that cannot be loaded
+            with self.subTest(module), mock.patch.dict(sys.modules, {module: None}):
+                sys.modules.pop("pysat.solvers", None)
+                with self.assertRaisesRegex(ComparisonError, f"{module}.*requirements-dev.txt"):
+                    self.compare(compare_solvers.reference_runs(QUEENS4, 1))
+                self.assertFalse(self.path.exists())
+        with mock.patch.dict(sys.modules, {"pysat": None}):
+            self.assertEqual(self.compare([Run(QUEENS4, 1, "cdcl")])[0]["status"], STATUS_SAT)
 
 
 def dying_screen_run(task):

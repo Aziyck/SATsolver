@@ -20,7 +20,7 @@ add_bashrc_line() {
   grep -qxF "$line" "$HOME/.bashrc" || echo "$line" >> "$HOME/.bashrc"
 }
 
-# Python: FastAPI, httpx, mypy and ruff.
+# Python: FastAPI, httpx, mypy, ruff and python-sat.
 python -m pip install --quiet --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt
 add_bashrc_line 'export WIZSAT_REQUIRE_API_TESTS=1'
 

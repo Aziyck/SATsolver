@@ -31,4 +31,5 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | select(.status != "removed") | .filename' > "$RUNNER_TEMP/files.txt"
-          python scripts/check_pull_request.py "$RUNNER_TEMP/files.txt"
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/commits?per_page=100" --jq '.[].commit.message' > "$RUNNER_TEMP/commits.txt"
+          python scripts/check_pull_request.py "$RUNNER_TEMP/files.txt" "$RUNNER_TEMP/commits.txt"

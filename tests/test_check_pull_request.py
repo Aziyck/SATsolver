@@ -2,7 +2,8 @@
 
 A pull request that changes what a user sees needs before and after
 screenshots, its title must carry the issue's ID, and a closing word
-before an issue number is allowed only at the start of a `Fixes #N` line.
+before an issue number is allowed only at the start of a `Fixes #N` line,
+in the body and in the commit messages.
 """
 
 import importlib.util
@@ -29,8 +30,8 @@ WITHOUT_SHOTS = "Fixes #5\n\nText.\n\n## Evidence\n\nOk.\n"
 TITLES = {5: "A4. Something", 6: "Plain title", 272: "PLP-3. Another", 7: "MEM-4. Memory"}
 
 
-def run(title="#6: fix", body=WITHOUT_SHOTS, files=()):
-    return check(title, body, list(files), TITLES.__getitem__)
+def run(title="#6: fix", body=WITHOUT_SHOTS, files=(), commits=""):
+    return check(title, body, list(files), TITLES.__getitem__, commits)
 
 
 class ScreenshotRuleTests(unittest.TestCase):
@@ -198,6 +199,26 @@ class ClosingWordTests(unittest.TestCase):
 
     def test_a_second_closing_word_on_a_fixes_line_fails(self):
         self.assertTrue(run("#6: x", "Fixes #6 and fixes #5\n"))
+
+
+class CommitMessageTests(unittest.TestCase):
+    """GitHub also closes an issue from a closing word in a commit message
+    that reaches the default branch (#967)."""
+
+    def test_a_commit_message_line_fails_and_names_the_line(self):
+        problems = run("#6: x", "Fixes #6\n", commits="To fix: #891 builds the table\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("To fix: #891 builds the table", problems[0])
+        self.assertIn("commit message", problems[0])
+
+    def test_a_closing_word_inside_a_commit_sentence_fails(self):
+        self.assertTrue(run("#6: x", "Fixes #6\n", commits="This fixes #5 when merged.\n"))
+
+    def test_commit_fixes_lines_pass(self):
+        self.assertEqual(run("#6: x", "Fixes #6\n", commits="Fixes #6\nFixes #5\n"), [])
+
+    def test_a_body_without_commit_messages_is_unchanged(self):
+        self.assertEqual(run("#6: x", "Fixes #6\nFixes #5\n"), [])
 
 
 if __name__ == "__main__":

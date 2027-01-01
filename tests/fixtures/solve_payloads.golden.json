@@ -290,6 +290,7 @@
    "clause_deletion": true,
    "learned_limit": null,
    "minimise_learned": true,
+   "bump_reasons": true,
    "random_seed": null
   },
   "options_summary": "defaults",

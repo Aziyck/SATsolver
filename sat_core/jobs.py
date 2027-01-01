@@ -484,7 +484,7 @@ def recorded_interpreter(kind: str, request: dict[str, Any], environment: dict[s
 
 
 # Options that a solver got after jobs with it were saved, and the value that matches what it did before.
-OPTIONS_ADDED_LATER: dict[str, dict[str, Any]] = {"cdcl": {"target_phases": False, "minimise_learned": False}}
+OPTIONS_ADDED_LATER: dict[str, dict[str, Any]] = {"cdcl": {"target_phases": False, "minimise_learned": False, "bump_reasons": False}}
 
 
 def with_recorded_options(kind: str, request: dict[str, Any]) -> dict[str, Any]:

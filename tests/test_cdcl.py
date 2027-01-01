@@ -402,7 +402,7 @@ class TargetPhaseTests(unittest.TestCase):
             return clause_lbd(lits, levels)
 
         with mock.patch.object(cdcl_module, "clause_lbd", note_learned):
-            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, "minimise_learned": False, **options})
+            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, "minimise_learned": False, "bump_reasons": False, **options})
 
         clauses = [list(clause) for clause in clauses]
         variables = {abs(lit) for clause in clauses for lit in clause}
@@ -486,11 +486,11 @@ class TargetPhaseTests(unittest.TestCase):
             (("n_queens", {"size": 40}), {}, (220, 14821)),
         ):
             with self.subTest(problem=problem, **params):
-                self.assertEqual(self.search(problem, params, target_phases=False, minimise_learned=False, **options), before)
+                self.assertEqual(self.search(problem, params, target_phases=False, minimise_learned=False, bump_reasons=False, **options), before)
 
     def test_each_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
         params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
-        for option in ("target_phases", "minimise_learned"):
+        for option in ("target_phases", "minimise_learned", "bump_reasons"):
             with self.subTest(option):
                 on, off = (self.search("random_3sat", params, **{option: value}) for value in (True, False))
                 self.assertNotEqual(on, off)
@@ -605,6 +605,77 @@ class MinimiseLearnedTests(unittest.TestCase):
                     self.assertTrue(conflict_follows(known, lits), lits)
                     known.append(lits)
         self.assertGreater(shorter, 5)
+
+
+class BumpReasonsTests(unittest.TestCase):
+    """After a conflict, VSIDS also raises the variables up to two steps behind the learned clause (SOLT-9)."""
+
+    # The decision 50 forces 9, and 9 forces 3, 4, 6 and 8. 7 and 8 force 5, 5 and 6 force 1 and 2, and 1 and 2
+    # force 20. 20 forces 21, and the last clause forbids it: the solver learns (-20). One step behind 20 are 1 and 2,
+    # two steps behind it are 5 and 6, and three steps behind it are 7, 8 and 9.
+    CHAIN = [
+        [-50, 9], [-9, 6], [-9, 7], [-9, 8], [-7, -8, 5], [-5, -6, 1], [-5, -6, 2], [-1, -2, 20], [-20, 21], [-20, -21],
+    ]
+
+    @staticmethod
+    def first_decision_after_a_restart(clauses, counts, **options):
+        """
+        The decision after the first conflict and a restart. counts says how often a variable occurs, which is its first score.
+
+        The first conflict raises a score by 1. On a tie, the smaller variable goes first.
+        """
+        extra = itertools.count(101)
+        pads = [
+            [var, next(extra), next(extra)]
+            for var, count in counts.items() for _ in range(count - sum(var == abs(lit) for clause in clauses for lit in clause))
+        ]
+        events = []
+        cdcl(
+            clauses + pads,
+            max_conflicts=2,
+            event_callback=lambda event: events.append(event.message),
+            options={"mode": "debug", "restart_strategy": "fixed", "restart_interval": 1, **options},
+        )
+        conflict = next(index for index, event in enumerate(events) if "conflict 1 " in event)
+        return int(re.search(r": (\d+)=", next(event for event in events[conflict:] if "decision" in event))[1])
+
+    def test_the_variables_up_to_two_steps_behind_the_clause_go_up_and_no_others(self):
+        for var, steps in ((1, 1), (2, 1), (5, 2), (6, 2), (7, 3), (8, 3), (9, 3)):
+            with self.subTest(var=var, steps=steps):
+                counts = {50: 21, var: 20}
+                self.assertEqual(self.first_decision_after_a_restart(self.CHAIN, counts), var if steps <= 2 else 50)
+                self.assertEqual(self.first_decision_after_a_restart(self.CHAIN, counts, bump_reasons=False), 50)
+
+    def test_a_variable_goes_up_once_for_each_conflict(self):
+        # 5 and 6 are in the reasons of 1 and 2. Raised twice, they would reach 50.
+        for var in (5, 6):
+            with self.subTest(var=var):
+                self.assertEqual(self.first_decision_after_a_restart(self.CHAIN, {50: 22, var: 20}), 50)
+
+    def test_every_literal_of_the_minimised_clause_counts_and_a_removed_literal_is_followed_when_it_is_behind_one(self):
+        # Level 1: 90 forces 61, 62, 40, 10 and 11 in a row. Level 2: 50 forces 1, and 1, 11 and 40 force 20. The
+        # solver finds (-20 or -40 or -11), and 40 implies 11, so it learns (-20 or -40). 62 and 61 are behind 40.
+        # 11 is behind 20, and 10 is behind 11. 90 is three steps behind 40.
+        clauses = [
+            [-90, 61], [-61, 62], [-62, 40], [-40, 10], [-10, 11],
+            [-50, 1], [-1, -11, -40, 20], [-20, 21], [-20, -40, -11, -21],
+        ]
+        for var, without in ((62, 90), (61, 90), (10, 90), (40, 40), (11, 11)):
+            with self.subTest(var=var):
+                self.assertEqual(self.first_decision_after_a_restart(clauses, {90: 21, 50: 15, var: 20}), var)
+                self.assertEqual(self.first_decision_after_a_restart(clauses, {90: 21, 50: 15, var: 20}, bump_reasons=False), without)
+                # Once, also when the conflict analysis raised it already.
+                self.assertEqual(self.first_decision_after_a_restart(clauses, {90: 22, 50: 15, var: 20}), 90)
+
+    def test_the_option_does_nothing_without_vsids(self):
+        formula = {"variables": 60, "ratio": 4.26, "mode": "random", "seed": 2}
+        for branching in ("frequent", "moms", "dlis", "random"):
+            with self.subTest(branching):
+                on, off = (
+                    TargetPhaseTests.search("random_3sat", formula, bump_reasons=value, branching=branching, random_seed=5)
+                    for value in (True, False)
+                )
+                self.assertEqual(on, off)
 
 
 class HandOverTests(unittest.TestCase):

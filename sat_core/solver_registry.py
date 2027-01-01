@@ -275,6 +275,18 @@ CDCL_FIELDS = (
         advanced=True,
     ),
     ParamField(
+        "bump_reasons",
+        "Reason bumping",
+        "bool",
+        default=True,
+        help=(
+            "After a conflict, VSIDS also raises the scores of the variables that led to the learned clause, up to two steps back. "
+            "The next decisions then go deeper into the cause of the conflict."
+        ),
+        show_if=(("branching", ("vsids",)),),
+        advanced=True,
+    ),
+    ParamField(
         "random_seed",
         "Random seed",
         "seed",
@@ -389,6 +401,7 @@ def _run_cdcl(clauses, options, log_options, event_callback, token, hand_over=Fa
             "clause_deletion": options["clause_deletion"],
             "learned_clause_limit": options["learned_limit"] if options["clause_deletion"] else None,
             "minimise_learned": options["minimise_learned"],
+            "bump_reasons": options["bump_reasons"],
             "random_seed": options["random_seed"],
         }
     )

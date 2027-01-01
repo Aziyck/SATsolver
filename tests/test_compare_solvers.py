@@ -1,6 +1,6 @@
 """scripts/compare_solvers.py: the comparison set, its download and the shuffle (SOLT-1, #879), the runner (SOLT-2, #880),
 the two interpreters with the peak memory (SOLT-3, #881), the pilot (SOLT-4, #882), the pass mark run
-(SOLT-5, #883), and the reference solvers (SOLT-10, #888)."""
+(SOLT-5, #883), the reference solvers (SOLT-10, #888), and the pass mark run of the simplify settings (PRE-8, #907)."""
 
 import contextlib
 import io
@@ -21,11 +21,11 @@ from unittest import mock
 from problems import build_problem
 from sat_core import solver_process
 from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT
-from sat_core.solver_registry import SOLVER_PYTHON_ENV, all_solvers, run_solver
+from sat_core.solver_registry import SOLVER_PYTHON_ENV, all_solvers, run_solver, simplify_switches
 from sat_web.data_lock import holding
 from scripts import compare_solvers
-from scripts.compare_solvers import MARK_RULES, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, screen, screen_runs, screen_seeds, shuffled
-from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib
+from scripts.compare_solvers import MARK_RULES, SIMPLIFY_SETTINGS, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, screen, screen_runs, screen_seeds, shuffled, simplify_report, simplify_runs
+from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, QUEENS_SET, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
 FIRST = [[1, -2], [2, 3], [-1, -3]]
@@ -1174,6 +1174,142 @@ class MarkTests(unittest.TestCase):
             for argv in (["--option", "restarts"], ["--option", "target_phases", "--pilot"]):
                 with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     compare_solvers.main(argv)
+
+
+class SimplifyMarkTests(unittest.TestCase):
+    """The pass mark run of the simplify settings for one solver (PRE-8, #907)."""
+
+    SETS = {name: tuple(Entry(f"{name}-{i}", Encoded("n_queens", {}), STATUS_SAT if name == "Easy" else STATUS_UNSAT, "") for i in range(12)) for name in ("Easy", "Hard")}
+    QUEENS = {"cdcl": {"N-Queens 40": (Entry("Queens-40", Encoded("n_queens", {}), STATUS_SAT, ""),)}}
+
+    def setting(self, run):
+        switches = {name: run.options[name] for name in simplify_switches("off")}
+        return next(value for value in ("off", *SIMPLIFY_SETTINGS) if simplify_switches(value) == switches)
+
+    def report(self, seconds, solver="cdcl", keep=lambda run: True):
+        """The report of made-up rows: `seconds(family, setting, check, number, interpreter)` of a run; "gave up" is an UNKNOWN after 1 s."""
+
+        def row(run):
+            family, number = run.entry.name.rsplit("-", 1)
+            check = next((check for check, seeds in enumerate(mark_seeds(family)) if run.shuffle_seed in seeds), 0)
+            found = seconds(family, self.setting(run), check, int(number), run.interpreter)
+            status, elapsed = (STATUS_UNKNOWN, 1.0) if found == "gave up" else (STATUS_TIMEOUT if found >= 120 else run.entry.status, found)
+            return {"run": run.identity, "status": status, "elapsed": elapsed, "wall": elapsed, "stats": {}, "error": None, "wrong": None}
+
+        with mock.patch.multiple(compare_solvers, MAIN_SET=self.SETS, QUEENS_SET=self.QUEENS):
+            return simplify_report(solver, [row(run) for run in simplify_runs(solver) if keep(run)], 120)
+
+    def line(self, report, start):
+        return next(line for line in report.splitlines() if line.startswith(start))
+
+    def test_each_copy_runs_with_every_setting_in_turn_and_queens_has_its_original_order(self):
+        for solver in ("cdcl", "dpll", "walksat", "probsat"):
+            runs = simplify_runs(solver)
+            turns = [runs[index : index + 5] for index in range(0, len(runs), 5)]
+            with self.subTest(solver):
+                for turn in turns:
+                    self.assertEqual([self.setting(run) for run in turn], ["off", *SIMPLIFY_SETTINGS])
+                    self.assertEqual(len({(run.entry.name, run.shuffle_seed, run.solver, run.interpreter) for run in turn}), 1)
+                self.assertEqual([run.interpreter for run in runs], ["python"] * (len(runs) // 2) + ["pypy"] * (len(runs) // 2))
+                self.assertEqual(len({json.dumps(run.identity, sort_keys=True) for run in runs}), len(runs))
+                copies = [(turn[0].entry.name, turn[0].shuffle_seed) for turn in turns if turn[0].interpreter == "python"]
+                families = SMALL_SET if solver == "dpll" else MAIN_SET
+                for family, entries in families.items():
+                    names = {entry.name for entry in entries}
+                    found = [(name, seed) for name, seed in copies if name in names]
+                    wanted = [entry.name for entry in entries if solver in ("cdcl", "dpll") or entry.status == STATUS_SAT][:10]
+                    self.assertEqual(set(found), {(name, seed) for name in wanted for seeds in mark_seeds(family) for seed in seeds})
+                queens = {entry.name: {seed for name, seed in copies if name == entry.name} for entries in QUEENS_SET[solver].values() for entry in entries}
+                self.assertEqual(len(queens), 2)
+                self.assertEqual(set(map(frozenset, queens.values())), {frozenset(range(5))})
+
+    def test_seed_0_is_the_original_formula(self):
+        copy, renamed = shuffled(FIRST, 0)
+        self.assertEqual((copy, renamed), (FIRST, {1: 1, 2: 2, 3: 3}))
+
+    def test_the_listed_queens_are_the_formulas_of_our_encoder(self):
+        for entry in {entry.name: entry for families in QUEENS_SET.values() for entries in families.values() for entry in entries}.values():
+            with self.subTest(entry.name):
+                load_formula(entry)
+
+    def test_a_setting_that_gains_without_a_slower_family_becomes_the_default(self):
+        times = {"off": 10.0, "basic": 8.0, "probing": 5.0, "elimination": 9.5, "all": 6.0}
+        report = self.report(lambda family, setting, *_: times[setting] if family == "Hard" else 1.0)
+        self.assertEqual(self.line(report, "Default"), "Default for CDCL: Simplify first on, with Probing on and Elimination off.")
+        for start, text in (("- Basic:", "gains on Hard"), ("- Basic + Probing:", "gains on Hard"), ("- Basic + Elimination:", "no gain")):
+            self.assertIn(text, self.line(report, start))
+
+    def test_a_gain_needs_10_percent_in_both_checks_with_the_whole_interval_below_zero(self):
+        for seconds in (
+            lambda family, setting, check, number, _: 10.0 if setting == "off" else 9.1,
+            lambda family, setting, check, number, _: 10.0 if setting == "off" or check == 1 else 5.0,
+            lambda family, setting, check, number, _: 10.0 if setting == "off" else 1.0 if number < 3 else 20.0,
+            lambda family, setting, check, number, interpreter: 10.0 if setting == "off" or interpreter == "python" else 5.0,
+        ):
+            self.assertIn("Simplify first off", self.line(self.report(seconds), "Default"))
+
+    def test_a_family_that_is_clearly_slower_in_both_checks_keeps_it_off(self):
+        def seconds(slower, checks):
+            return lambda family, setting, check, *_: 10.0 if setting == "off" else 5.0 if family == "Hard" else slower if check in checks else 10.0
+
+        self.assertIn("Simplify first off", self.line(self.report(seconds(10.6, (0, 1))), "Default"))
+        self.assertIn("clearly slower on Easy", self.line(self.report(seconds(10.6, (0, 1))), "- Basic:"))
+        for slower, checks in ((10.4, (0, 1)), (20.0, (0,))):  # below 5%, and in one check only
+            self.assertIn("Simplify first on", self.line(self.report(seconds(slower, checks)), "Default"))
+
+    def test_fewer_solved_runs_are_clearly_slower_also_when_local_search_gives_up_early(self):
+        for lost in (120, "gave up"):
+            report = self.report(lambda family, setting, check, number, _, lost=lost: 10.0 if setting == "off" else lost if number == 0 else 5.0)
+            with self.subTest(lost):
+                self.assertIn("54/60", report)
+                self.assertIn("clearly slower on Easy, Hard", self.line(report, "- Basic:"))
+
+    def test_an_unsolved_run_costs_twice_the_limit_and_each_family_counts_the_same(self):
+        # Basic wins the one family and loses the other: 240 s for one formula of ten, and 5 s for the others.
+        report = self.report(lambda family, setting, check, number, _: "gave up" if setting == "basic" and number == 0 and family == "Hard" else 5.0)
+        self.assertIn("| Hard | 5.00 | 28.50 | 5.00 | 5.00 | 5.00 |", report)
+        self.assertIn("| All families | 5.00 | 16.75 | 5.00 | 5.00 | 5.00 |", report)
+
+    def test_queens_is_reported_apart_and_asks_for_the_owner(self):
+        report = self.report(lambda family, setting, *_: 10.0 if setting == "off" else 30.0 if "Queens" in family else 5.0)
+        default = self.line(report, "Default")
+        self.assertIn("Simplify first on", default)
+        self.assertIn("needs the owner's yes: clearly slower on N-Queens 40", default)
+
+    def test_the_gain_of_a_step_over_basic_is_reported_too(self):
+        report = self.report(lambda family, setting, *_: 10.0 if setting == "off" else 5.0)
+        self.assertIn("| Hard | 1 | 60/60 | 60/60 | 60/60 | 600.0 | 300.0 | -50.0% [-50.0%, -50.0%] |", report)
+        self.assertIn("gains on Easy, Hard", self.line(report, "- Basic + Probing:"))
+        self.assertIn("over Basic alone: no gain", self.line(report, "- Basic + Probing:"))
+
+    def test_local_search_has_no_family_without_a_solution(self):
+        with mock.patch.multiple(compare_solvers, MAIN_SET=self.SETS, QUEENS_SET={"walksat": {}}):
+            runs = simplify_runs("walksat")
+        self.assertEqual({run.entry.name.split("-")[0] for run in runs}, {"Easy"})
+        self.assertEqual({run.options["random_seed"] for run in runs}, {1})
+
+    def test_a_partial_report_gives_no_default(self):
+        report = self.report(lambda family, setting, *_: 10.0 if setting == "off" else 5.0, keep=lambda run: run.shuffle_seed < 7)
+        self.assertIn("Not final", report)
+        self.assertIn("not yet", self.line(report, "Default"))
+
+    def test_the_command_writes_a_file_for_each_solver_and_progress_reads_it(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(compare_solvers, "RESULTS_FOLDER", Path(folder)), contextlib.redirect_stdout(io.StringIO()) as output:
+            with (
+                mock.patch.object(compare_solvers, "compare", return_value=[]) as runner,
+                mock.patch.object(compare_solvers, "load_formula"),
+            ):
+                compare_solvers.main(["--simplify", "dpll"])
+            runs, limit, path = runner.call_args.args
+            self.assertEqual((runs, limit, path.name), (simplify_runs("dpll"), LIMIT_SECONDS, "simplify-dpll.jsonl"))
+            self.assertIn("Default for DPLL", (Path(folder) / "simplify-dpll.md").read_text())
+            output.truncate(0)
+            path.write_text('{"limit_seconds": 7}\n')
+            compare_solvers.main(["--simplify", "dpll", "--progress"])
+            self.assertIn("limit 7 s", output.getvalue())
+        for argv in (["--simplify", "dpll", "--option", "bump_reasons"], ["--simplify", "dpll", "--screen"], ["--simplify", "dpll", "--run-all"], ["--simplify", "dpll", "--pilot"]):
+            with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                compare_solvers.main(argv)
 
 
 def crash_or_solve(connection, solver, options, give_up_after):

@@ -564,3 +564,24 @@ OTHER_SIZES: dict[str, dict[str, tuple[Entry, ...]]] = {
         ),
     },
 }
+
+
+def _queens(size: int, sha256: str) -> dict[str, tuple[Entry, ...]]:
+    return {f"N-Queens {size}": (Entry(f"queens{size}", Encoded("n_queens", {"size": size}), SAT, sha256),)}
+
+
+_QUEENS_40_60 = {
+    **_queens(40, "a580649af0ebc27ddf5dd5f98aae4fa72b2e77aa5fd5d613b2e5ae81d564f748"),
+    **_queens(60, "ec02668b71d39023b8325519b5638446003fb2854c86800f2f355abe4da20b3d"),
+}
+# Beside the families, for the mark run of the simplify settings: sizes that the solver finishes. The formula has no
+# random part, and a technique can pass on the families and be many times slower here (SOLT-9).
+QUEENS_SET: dict[str, dict[str, tuple[Entry, ...]]] = {
+    "cdcl": _QUEENS_40_60,
+    "dpll": {
+        **_queens(16, "90de15904ef7aaed046c4fd88d8a6d9a72dff090c6ff353a7263ed2252d8703d"),
+        **_queens(20, "b0005b0392f589fdfcb1289b4d3b56f04ba7af23e1ce4316deabb2da08bd3e4e"),
+    },
+    "walksat": _QUEENS_40_60,
+    "probsat": _QUEENS_40_60,
+}

@@ -1231,8 +1231,8 @@ family, also for Sudoku, where a check has 20. It decides nothing:
 
 - **Nearly all of the gain in total time is Clique.** Without it, the total is
   1,061 s with the option off and 1,073 s with it on. The gain of Clique comes
-  from its 108 UNSAT pairs (35% less time). Its 12 SAT pairs, all of them short,
-  took 11% more.
+  from its 108 UNSAT pairs (993 s off, 629 s on). Its 12 SAT pairs are short and
+  took 3 s in total, off and on.
 - **UNSAT random 3-SAT gains a little, each time.** Its conflicts went down by 7%
   to 8% in both checks and in the screen. Inside CaDiCaL, the plan had measured
   10% fewer there.
@@ -1246,6 +1246,11 @@ family, also for Sudoku, where a check has 20. It decides nothing:
   40 to 39 on Sudoku. On Clique, a propagation also took 14% less time.
 - **The cost of the check** was 4% to 6% of the run time on most of these formulas,
   1% on logistics planning and 11% on Hamiltonian path.
+- **The worst case is a long chain of implications.** The check forgets its
+  results after each conflict, and it has no limit. A made-up formula has a chain
+  of 20,000 two-literal clauses (x1 implies x2, x2 implies x3, ...) and 1,000
+  groups that each meet both ends of it. It took 9.4 s with the option on and
+  2.5 s with it off, with 1,000 conflicts in both. No family above shows this.
 
 **On PyPy the option gains nothing in total.** Each of the 1,760 runs made the
 same conflicts as on CPython, so only the speed differs:
@@ -1264,7 +1269,11 @@ same conflicts as on CPython, so only the speed differs:
 
 - **The time per conflict went up by 13% on PyPy, and down by 5% on CPython.** So
   Clique still gains (18% less time), but the families with a small gain in
-  conflicts lose it: UNSAT random 3-SAT took 7% and 9% more time in the two checks.
+  conflicts lose it. Three families got slower in both checks, with the whole
+  interval above zero. These are the two checks:
+  - flat graph colouring: +17% [+6, +29] and +16% [+5, +28];
+  - 3-colouring: +13% [+8, +18] and +12% [+7, +17];
+  - UNSAT random 3-SAT: +7% [+4, +10] and +9% [+5, +12].
 - **It is not only a start-up cost.** On 3-SAT with 250 variables, a conflict took
   14% longer after 8,000 conflicts and after 30,000 (best of 3).
 - **The check takes a larger part of a run there:** 11% on the UNSAT random 3-SAT

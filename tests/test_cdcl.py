@@ -7,6 +7,7 @@ from unittest import mock
 import solvers.cdcl as cdcl_module
 from solvers.cdcl import Clause, cdcl, clause_lbd, learned_clause_delete_key, learned_clauses_to_delete
 from solvers.dpll import dpll
+from solvers.formula import array_numbering
 from problems import build_problem
 from problems.encoding import color_var, readable_pair_var, sudoku_var
 from problems.hamiltonian_path import hamiltonian_var
@@ -506,7 +507,8 @@ class MinimiseLearnedTests(unittest.TestCase):
     def learned(clauses, minimise):
         """The learned clauses in order, each as its literals and its LBD, and the status."""
         found = []
-        original = sorted({abs(lit) for clause in clauses for lit in clause})  # the solver renumbers them 1..n
+        # The solver can renumber the variables 1..n.
+        original = array_numbering([list(clause) for clause in clauses], sorted({abs(lit) for clause in clauses for lit in clause}), None)[2]
 
         def note_learned(lits, levels):
             found.append(([original[abs(lit) - 1] * (1 if lit > 0 else -1) for lit in lits], clause_lbd(lits, levels)))

@@ -270,9 +270,10 @@ assignments. Still, the run is not always shorter:
   formula, the solver stops at the first solution, so luck can outweigh the
   saved work.
 
-In CPython, the option took 37% less time on Clique, 5% less on UNSAT random
-3-SAT, and 17% less on the whole comparison set. On PyPy, it gained nothing in
-total, because the check costs more there. The numbers are in
+In CPython, the option took 37% less time in total on Clique, 6% less on UNSAT
+random 3-SAT, and 17% less on the whole comparison set. On PyPy, it gained
+nothing in total: Clique got faster, and most other families got slower. The
+numbers are in
 [Solver performance](../guide/performance.md#learned-clause-minimisation-solt-8-886).
 
 ## Backjumping
@@ -508,6 +509,6 @@ To see a solver work step by step in the app, solve a small formula with
 implication graph on a small example.
 
 Checks: `python -m unittest tests.test_cdcl tests.test_solver_agreement`
-(the second compares ten CDCL configurations and DPLL with brute force on
+(the second compares eleven CDCL configurations and DPLL with brute force on
 400 random formulas), and `python scripts/benchmark_cdcl.py` for a quick run
 of every solver.

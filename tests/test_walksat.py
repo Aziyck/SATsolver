@@ -1,4 +1,5 @@
 import random
+import re
 import unittest
 
 from sat_core.runtime import EVENT_LOG, RunToken
@@ -24,6 +25,12 @@ def brute_force_breaks(clauses, values, variable):
         if true_vars == [variable]:
             count += 1
     return count
+
+
+def adaptive_formula():
+    """182 clauses that no assignment satisfies: [1], [-1] and 180 random 3-clauses."""
+    rng = random.Random(8)
+    return [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 3)] for _ in range(180)]
 
 
 class LocalSearchStateTests(unittest.TestCase):
@@ -134,14 +141,104 @@ class WalkSATTests(unittest.TestCase):
         messages = [event.message for event in events if event.type == EVENT_LOG]
         self.assertTrue(any("probsat flip variable" in m and "weight=" in m for m in messages))
 
-    def test_adaptive_noise_records_final_noise(self):
-        _solution, stats = walksat(
-            [[1], [-1]],
-            return_stats=True,
-            logging_options={"random_seed": 4, "max_tries": 1, "max_flips": 120, "noise": 0.1, "adaptive_noise": True},
+    def test_adaptive_noise_follows_the_rule_of_hoos(self):
+        # Replays the rule from the log of each flip. [1] and [-1] make the
+        # formula UNSAT, so every try spends its flips.
+        clauses = adaptive_formula()
+        for max_flips, limit, start_noise in ((1500, 30, 0.5), (400, 20, 0.9)):  # 182 clauses // 6, then max_flips // 20
+            with self.subTest(max_flips=max_flips):
+                events = []
+                _solution, stats = walksat(
+                    clauses,
+                    return_stats=True,
+                    event_callback=events.append,
+                    options={
+                        "random_seed": 6, "max_tries": 3, "max_flips": max_flips, "noise": start_noise, "adaptive_noise": True,
+                        "mode": "debug", "verbose_limit": 10**6, "progress_interval": 1,
+                    },
+                )
+                self.assertEqual(stats["stagnation_limit"], limit)
+                noise, reference, waited, best, descending = start_noise, None, 0, len(clauses), True
+                lowest, raised, lowered_without_a_new_best, flips = noise, 0, 0, 0
+                for message in (event.message for event in events):
+                    start = re.search(r"try \d+: random assignment with (\d+) unsatisfied", message)
+                    if start:
+                        noise, reference, waited, descending = start_noise, int(start[1]), 0, True
+                        best = min(best, reference)
+                    flip = re.search(r"progress: .* unsatisfied=(\d+), .* noise=([\d.e-]+),", message)
+                    if flip is None or flips == stats["flips"]:  # the last line repeats the last flip
+                        continue
+                    flips += 1
+                    waited += 1
+                    unsatisfied = int(flip[1])
+                    if unsatisfied < reference:
+                        reference, waited = unsatisfied, 0
+                        if not descending:
+                            noise -= noise * 0.1
+                            lowered_without_a_new_best += unsatisfied >= best
+                    elif waited == limit:
+                        noise += (1 - noise) * 0.2
+                        reference, waited, descending = unsatisfied, 0, False
+                        raised += 1
+                    best = min(best, unsatisfied)
+                    lowest = min(lowest, noise)
+                    self.assertEqual(flip[2], f"{noise:.3g}", f"flip {flips}")
+                self.assertEqual(flips, 3 * max_flips)
+                self.assertAlmostEqual(stats["final_noise"], noise)
+                self.assertLess(lowest, start_noise)
+                self.assertGreater(raised, 0)
+                self.assertGreater(lowered_without_a_new_best, 0)
+
+    def test_adaptive_noise_logs_its_changes(self):
+        events = []
+        options = {"random_seed": 6, "max_tries": 1, "max_flips": 400, "noise": 0.5, "adaptive_noise": True, "mode": "debug"}
+        walksat(adaptive_formula(), event_callback=events.append, options=options)
+        messages = [event.message for event in events]
+        changes = [m.split("adaptive noise ")[1] for m in messages if "adaptive noise " in m]
+        # The first descent of a try keeps the noise, so the first change is a rise.
+        self.assertEqual(changes[0], "increased to 0.6 after stagnation")
+        self.assertTrue(any(c.startswith("reduced to ") and c.endswith(" after progress") for c in changes))
+
+    def test_adaptive_noise_solves_a_large_random_formula_like_the_fixed_noise(self):
+        # Its first descent is long. A noise that fell at each step of it left
+        # the search greedy: UNKNOWN after all these flips.
+        rng = random.Random(3001)
+        planted = [rng.random() < 0.5 for _ in range(5001)]
+        clauses = []
+        while len(clauses) < 20_000:
+            clause = [v * rng.choice((-1, 1)) for v in rng.sample(range(1, 5001), 3)]
+            if any(planted[abs(lit)] == (lit > 0) for lit in clause):
+                clauses.append(clause)
+        options = {"random_seed": 1, "max_tries": 1, "max_flips": 40_000}
+        for adaptive in (False, True):
+            with self.subTest(adaptive=adaptive):
+                model, _stats = walksat(clauses, return_stats=True, options={**options, "adaptive_noise": adaptive})
+                self.assertTrue(satisfies(clauses, model))
+
+    def test_a_tiny_formula_has_a_stagnation_limit_of_one_flip(self):
+        options = {"random_seed": 4, "max_tries": 1, "max_flips": 3, "noise": 0.5, "adaptive_noise": True}
+        _solution, stats = walksat([[1], [-1]], return_stats=True, options=options)
+        self.assertEqual(stats["stagnation_limit"], 1)
+        self.assertAlmostEqual(stats["final_noise"], 1 - 0.5 * 0.8**3)
+
+    def test_each_try_starts_again_from_the_configured_noise(self):
+        # Each pair [v], [-v] always has one false clause, so nothing is
+        # progress: one rise every 2 flips, 20 in each try of 41 flips.
+        clauses = [[sign * v] for v in range(1, 7) for sign in (1, -1)]
+        options = {"random_seed": 4, "max_tries": 2, "max_flips": 41, "noise": 0.5, "adaptive_noise": True}
+        _solution, stats = walksat(clauses, return_stats=True, options=options)
+        self.assertEqual(stats["stagnation_limit"], 2)
+        self.assertAlmostEqual(stats["final_noise"], 1 - 0.5 * 0.8**20, places=9)
+
+    def test_without_adaptive_noise_a_seed_keeps_its_flips(self):
+        # The numbers of the code before #921.
+        options = {"random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        _solution, stats = walksat(adaptive_formula(), return_stats=True, options=options)
+        self.assertEqual(
+            [stats[key] for key in ("flips", "free_flips", "noise_flips", "greedy_flips", "flip_break_total", "final_noise")],
+            [3000, 42, 1628, 1330, 3054, 0.567],
         )
-        self.assertGreaterEqual(stats["final_noise"], 0.1)
-        self.assertLessEqual(stats["final_noise"], 0.9)
+        self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()

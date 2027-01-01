@@ -209,7 +209,7 @@ npm run dev                              # UI on http://localhost:5173, proxies 
 
 ```bash
 # Python: lint, type check, then core, encoders, solvers, and the web API
-python -m pip install -r requirements-dev.txt   # FastAPI, httpx, mypy and ruff
+python -m pip install -r requirements-dev.txt   # FastAPI, httpx, mypy, ruff and python-sat
 python -m ruff check .
 python -m mypy
 python -m unittest discover -s tests

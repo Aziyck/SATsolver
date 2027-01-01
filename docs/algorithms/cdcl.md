@@ -314,6 +314,41 @@ unassigned variables back. The heap is lazy, as in MiniSat: assigned
 variables may stay inside and are skipped when popped. When scores grow past
 1e100 they are all scaled down by the same factor, which keeps the order.
 
+### Reason bumping
+
+The conflict analysis stops at the first UIP, so the variables that led to the
+learned clause get nothing. With the option *Reason bumping* on (it is off by
+default), `raise_reasons()` raises their scores too, as CaDiCaL does. It goes up to two
+steps back from the learned clause, after the clause is minimised:
+
+1. for each literal of the clause, the other literals of its reason;
+2. the other literals of the reasons of those.
+
+Example. The solver decides `x50 = True`, and each value forces the next one:
+
+```text
+x50 (decision) -> x9 -> x7 -> x5 -> x1 -> x20 -> conflict
+```
+
+The analysis learns `(-20)`. Without the option, only the variables from `x20`
+to the conflict go up. With it, `x1` (one step behind `x20`) and `x5` (two
+steps) go up as well. `x7`, `x9` and `x50` are further back and stay as they
+are. The next decisions then go closer to the cause of the conflict.
+
+- Each variable goes up once for each conflict, also when the analysis raised it
+  already or several reasons contain it.
+- A decision has no reason, so nothing is behind it. Values of level 0 are left
+  out, because they never change.
+- The work is done once per conflict, never in propagation.
+- The option works only with VSIDS. The other heuristics do not read this score,
+  and the app hides the option there.
+
+**Switch it on for Clique, and leave it off for N-Queens.** On CPython, the option
+took 41% less time in total on Clique, 20% less on 3-colouring, and 22% less on
+the whole comparison set. But 40-Queens needed 22 seconds instead of 0.2. That is
+why it is off by default. The numbers are in
+[Solver performance](../guide/performance.md#reason-bumping-solt-9-887).
+
 Other branching options (for comparisons):
 
 | Option | Rule | Cost per decision |
@@ -484,6 +519,7 @@ WalkSAT report for the formula.
 | Clean up learned clauses (advanced) | `clause_deletion` | on |
 | Learned clause limit (advanced) | `learned_clause_limit` | automatic |
 | Minimise learned clauses (advanced) | `minimise_learned` | on |
+| Reason bumping (advanced) | `bump_reasons` | off |
 | Random seed (advanced) | `random_seed` | random |
 
 The registry (`sat_core/solver_registry.py`) turns the app's options into
@@ -509,6 +545,6 @@ To see a solver work step by step in the app, solve a small formula with
 implication graph on a small example.
 
 Checks: `python -m unittest tests.test_cdcl tests.test_solver_agreement`
-(the second compares eleven CDCL configurations and DPLL with brute force on
+(the second compares twelve CDCL configurations and DPLL with brute force on
 400 random formulas), and `python scripts/benchmark_cdcl.py` for a quick run
 of every solver.

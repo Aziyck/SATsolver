@@ -130,6 +130,7 @@ Details: [DPLL](docs/algorithms/dpll.md), [CDCL](docs/algorithms/cdcl.md).
 | blocker | A literal of the clause kept in a watch-list entry; when it is true, propagation skips the clause without opening it. CDCL here has none (OPT-1 and OPT-12 dropped). |
 | branching heuristic | How the decision variable is chosen: VSIDS, most frequent, MOMS, DLIS, random. |
 | VSIDS / activity | A score per variable, raised when it takes part in a conflict; the highest unassigned score is decided next. |
+| reason bumping | After a conflict, VSIDS also raises the scores of the variables up to two steps behind the learned clause: those in the reasons of its literals, and in the reasons of those. |
 | phase | The value tried first for a decision variable. Phase saving reuses the value it had last. |
 | target phase | The value a variable had in the longest assignment without a conflict that the run has reached. With target phases on, a decision tries it before the saved phase. |
 | restart | Dropping every decision while keeping learned clauses, scores and saved phases. |

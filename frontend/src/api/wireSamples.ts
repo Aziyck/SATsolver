@@ -185,6 +185,7 @@ export const jobDetail = {
       "clause_deletion": true,
       "learned_limit": null,
       "minimise_learned": true,
+      "bump_reasons": false,
       "random_seed": null
     },
     "timeout": 60.0,
@@ -444,6 +445,7 @@ export const jobDetail = {
       "clause_deletion": true,
       "learned_limit": null,
       "minimise_learned": true,
+      "bump_reasons": false,
       "random_seed": null
     },
     "options_summary": "defaults",
@@ -706,6 +708,7 @@ export const benchmarkJobDetail = {
           "clause_deletion": true,
           "learned_limit": null,
           "minimise_learned": true,
+          "bump_reasons": false,
           "random_seed": null
         },
         "label": "CDCL"
@@ -949,6 +952,7 @@ export const simplifiedBenchmarkRow = {
     "clause_deletion": true,
     "learned_limit": null,
     "minimise_learned": true,
+    "bump_reasons": false,
     "random_seed": null,
     "simplify": true,
     "simplify_probing": true,

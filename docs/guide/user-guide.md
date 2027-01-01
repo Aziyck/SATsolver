@@ -250,8 +250,9 @@ Each solver shows its own options:
 
 - random seeds;
 - for CDCL, target phases (on by default), the restart schedule (Luby or
-  fixed) and interval, the learned-clause clean-up, and the minimising of
-  learned clauses (on by default);
+  fixed) and interval, the learned-clause clean-up, the minimising of
+  learned clauses (on by default), and reason bumping (off by default, only
+  with VSIDS; it makes Clique faster and N-Queens much slower);
 - for WalkSAT, adaptive noise;
 - for ProbSAT, the break exponent `cb`.
 

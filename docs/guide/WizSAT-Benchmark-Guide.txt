@@ -538,6 +538,13 @@ Minimise learned clauses [minimise_learned]
   clauses are read faster and force values sooner.
   Default true | advanced
 
+Reason bumping [bump_reasons]
+  After a conflict, VSIDS also raises the scores of the variables that led to the
+  learned clause, up to two steps back. The next decisions then go deeper into the
+  cause of the conflict.
+  Default true | advanced
+  Visible when branching is vsids.
+
 Random seed [random_seed]
   Makes Random branching and Random phase reproducible.
   Default blank | nonnegative integer | advanced

@@ -429,7 +429,8 @@ def walksat(
         try_flips_until_best = 0
         log_debug(f"try {try_index}: random assignment with {len(unsat)} unsatisfied clauses")
 
-        for flip_index in range(max_flips):
+        # One pass more than flips: the last one only checks what the last flip did.
+        for flip_index in range(max_flips + 1):
             unsatisfied = len(unsat)
             if unsatisfied < try_best:
                 try_best = unsatisfied
@@ -447,6 +448,8 @@ def walksat(
                 export(values)
                 log_progress(force=True)
                 return finish(dict(stats["best_assignment"]), "SAT")
+            if flip_index == max_flips:
+                break
 
             countdown -= 1
             if countdown <= 0:

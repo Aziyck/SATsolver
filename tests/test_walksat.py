@@ -107,6 +107,29 @@ class WalkSATTests(unittest.TestCase):
         for restart in stats["restart_stats"]:
             self.assertEqual(set(restart), {"try", "best_unsatisfied", "flips_until_best", "final_unsatisfied"})
 
+    def test_the_last_flip_of_a_try_can_find_the_model(self):
+        # Seed 2 starts at x1 = false, so the only flip of the try solves [1].
+        for mode in ("walksat", "probsat"):
+            with self.subTest(mode=mode):
+                options = {"random_seed": 2, "max_tries": 1, "max_flips": 1, "selection_mode": mode}
+                model, stats = walksat([[1]], return_stats=True, options=options)
+                self.assertEqual(model, {1: True})
+                self.assertEqual([stats[key] for key in ("status", "flips", "best_unsatisfied")], ["SAT", 1, 0])
+                self.assertEqual(stats["restart_stats"], [{"try": 1, "best_unsatisfied": 0, "flips_until_best": 1, "final_unsatisfied": 0}])
+
+    def test_the_best_assignment_counts_the_last_flip_of_a_try(self):
+        clauses = adaptive_formula()  # UNSAT, so each try spends its flips
+        for mode in ("walksat", "probsat"):
+            for seed in range(20):
+                with self.subTest(mode=mode, seed=seed):
+                    options = {"random_seed": seed, "max_tries": 3, "max_flips": 5, "selection_mode": mode}
+                    _model, stats = walksat(clauses, return_stats=True, options=options)
+                    self.assertEqual(stats["flips"], 15)
+                    for row in stats["restart_stats"]:
+                        self.assertLessEqual(row["best_unsatisfied"], row["final_unsatisfied"])
+                    self.assertEqual(stats["best_unsatisfied"], min(row["best_unsatisfied"] for row in stats["restart_stats"]))
+                    self.assertEqual(unsatisfied_count(clauses, stats["best_assignment"]), stats["best_unsatisfied"])
+
     def test_seeded_runs_are_reproducible(self):
         rng = random.Random(4)
         formula = [[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 31), 3)] for _ in range(120)]

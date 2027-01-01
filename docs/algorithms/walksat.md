@@ -34,6 +34,7 @@ for try in 1 .. max_tries:
         pick a false clause C at random
         pick a variable x of C          <- WalkSAT and ProbSAT differ here
         flip x
+    if no clause is false: return SAT    (the last flip can find the model too)
 return UNKNOWN
 ```
 

@@ -550,6 +550,12 @@ class MinimiseLearnedTests(unittest.TestCase):
         ]
         self.check_first(clauses, [-2, -11, -12, -20, -21], [-2, -11, -12, -20])
 
+    def test_a_literal_stays_when_only_a_part_of_its_reason_is_implied(self):
+        # 14 comes from 12 and 13. 10, which is in the clause, implies 12. But 13 comes from the decision 1, which is not.
+        for reason in ([-12, -13, 14], [-13, -12, 14]):  # whichever of the two the check reads first
+            clauses = [[-1, 10], [-10, 12], [-1, 13], reason, [-2, -10, 15], [-2, -15, -14], *self.pad(30, 20)]
+            self.check_first(clauses, [-2, -10, -14], [-2, -10, -14])
+
     def test_a_literal_stays_when_it_needs_a_level_that_the_clause_does_not_have(self):
         # 12 comes from 2 and from 11, which level 1 forced. The clause has 2 and 12, but nothing of level 1.
         clauses = [[-1, 11], [-2, -11, 12], [-3, -2, 13], [-3, -12, -13], *self.pad(30, 20, 10)]

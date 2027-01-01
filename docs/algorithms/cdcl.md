@@ -304,7 +304,10 @@ backjump or restart, instead of starting over.
 Phase saving remembers the *last* value of each variable. Target phases
 remember the values of the *longest* assignment that the run reached without
 a conflict, which is where it came closest to a solution. The option is on by
-default (*Target phases*, advanced), and CaDiCaL has the same technique.
+default (*Target phases*, advanced). CaDiCaL has the same technique, but it
+remembers the last value of the other variables too. That rule was tried here
+and dropped
+([numbers](../guide/performance.md#every-variable-as-in-cadical-951-tried-dropped)).
 
 Example. A formula has 50 variables:
 

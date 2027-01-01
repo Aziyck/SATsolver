@@ -1035,6 +1035,70 @@ conflicts, propagations and decisions.
   on 2026-12-31, because the total time went down. The owner said during the
   measurement, after the first numbers, that the 5% alone would not decide.
 
+### Every variable, as in CaDiCaL (#951, tried, dropped)
+
+Our target phases hold the values of the variables in the longest assignment
+only. For any other variable, a decision takes its last value, which keeps
+changing. CaDiCaL saves the last value of every variable when the longest
+assignment grows, and a variable that never had a value keeps its initial phase.
+This was built as the temporary CDCL option `target_all` (commit `76183f0`) and
+dropped: the total time went up, not down.
+
+Measured on 2027-01-01: Linux cloud container with 4 cores, CPython 3.13.18,
+nothing else running, limit 120 s, target phases on, `target_all` on against off
+with `scripts/compare_solvers.py --option target_all --run-all`. This is the
+first of the two checks. The script's own verdict uses another mark, so the
+total of the check was added up from its rows. The brackets hold the 95%
+interval:
+
+| Family | Conflicts | Time, off | Time, on |
+|---|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | -10.6% [-35.0, +23.0] | 86 s | 79 s |
+| Random 3-SAT, 150 variables (UNSAT) | -0.1% [-3.8, +3.7] | 22 s | 22 s |
+| Flat graph colouring | +8.5% [-18.5, +44.4] | 13 s | 14 s |
+| Logistics planning | -2.1% [-10.7, +7.3] | 5 s | 5 s |
+| Sudoku 25x25 | +56.8% [+4.9, +134.2] | 191 s | 237 s |
+| 3-colouring, 250 nodes | -0.3% [-7.6, +7.5] | 105 s | 103 s |
+| Clique of 6, 40 nodes | +0.8% [-8.0, +10.5] | 530 s | 529 s |
+| Hamiltonian path, 25 nodes | -4.2% [-30.1, +31.5] | 45 s | 59 s |
+| All | | 995 s | 1,049 s |
+
+No run reached the limit.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 10% less total time, in both checks | 5.4% more in the first check | missed |
+| no family clearly worse in both checks | Sudoku was clearly worse in the first check | not decided |
+| at most 10% more time on a large, easy formula | 1.91 s off and on (best of 5) | met, on a rebuilt formula (below) |
+
+The first mark could no longer be met, so the run was stopped early in the
+second check, after 915 of its 3,520 runs. By then, 17 of the 60 pairs of
+satisfiable random 3-SAT were done: -24% conflicts [-61, +48], and 12 s against
+15 s. PyPy was not measured in this run.
+
+- **Sudoku is the main reason.** Its extra conflicts cost 47 of the 54 seconds.
+  Without Sudoku, the total is 805 s off and 812 s on (+0.9%), so the other
+  families show no gain either.
+- **Hamiltonian path cost 15 more seconds**, and satisfiable random 3-SAT won 6
+  back. On Hamiltonian path, the solver needed 16% more conflicts in total, and
+  each took 15% longer. The -4.2% in the table is the mean of the pairs, where a
+  short run counts as much as a long one.
+- **The extra code is not the reason.** Over all families, the time per conflict
+  stayed the same (+0.0%). The new version copied only the variables assigned
+  since the last copy, or all of them when that was less work.
+- **A screen on other shuffles was mixed.** It compares the conflicts alone, on
+  PyPy, with 60 pairs per family and the shuffle seeds from 9000 on. It gave
+  -28% [-54, +13] on Hamiltonian path, -17% [-32, +2] on Sudoku, -9% [-18, +1]
+  on Clique, -9% [-31, +20] on flat graph colouring, -4% [-13, +6] on logistics
+  planning, +1% [-3, +5] on unsatisfiable random 3-SAT, +12% [-4, +31] on
+  3-colouring and +21% [-8, +58] on satisfiable random 3-SAT. Each interval
+  includes zero. The first check did not confirm the gain on Sudoku: its
+  interval there lies wholly above zero.
+- **The large, easy formula** has 8,000 separate groups of three variables, each
+  with the clauses (-a or -b or c) and (-a or -b or -c). Its longest assignment
+  grows at each of its 8,000 conflicts. The formula of SOLT-6 above was not kept
+  and took 3.6 s, so the two may differ.
+
 ## Rephasing (SOLT-7, #885, tried, dropped)
 
 With rephasing, CDCL now and then restarts and replaces the saved phase of
@@ -1105,7 +1169,9 @@ are commit `024dc7b` with the two points above:
   and on unsatisfiable random 3-SAT, every version has its whole interval above
   zero.
 - **The last column mixes two changes.** There, the target phases cover every
-  variable too. That change alone, without rephasing, gave -17% [-32, +2] on
+  variable too. That change later failed
+  [its own mark run](#every-variable-as-in-cadical-951-tried-dropped). In this
+  screen, that change alone, without rephasing, gave -17% [-32, +2] on
   Sudoku, -28% [-54, +13] on Hamiltonian path and +21% [-8, +58] on satisfiable
   random 3-SAT. Compared with it, rephasing as in CaDiCaL needed more
   conflicts on Sudoku (+52% [+22, +89]), Clique (+6% [+4, +9]), unsatisfiable

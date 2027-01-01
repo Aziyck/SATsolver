@@ -264,7 +264,10 @@ best settings on the measured families, not in general. Chapter 7 must say so.
 | CPython decides | PyPy is measured too, but does not decide. The timings of the thesis use PyPy (rule 2), where another setting can be the best. |
 
 **What limits the risk.** The formulas and the marks were fixed before the
-results. Each family is measured twice, with other shuffles, and a gain counts
+results. The thesis must name two exceptions. Target phases and reason bumping
+missed a mark and stayed as options (above). And the owner changed a mark of PRE-8
+after the first CDCL runs: a slowdown below 0.1 seconds per run does not count.
+Each family is measured twice, with other shuffles, and a gain counts
 only when both checks show it. A setting that is clearly slower on one family in
 both checks misses its mark, also when its average is better.
 

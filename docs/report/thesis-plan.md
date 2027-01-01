@@ -78,12 +78,22 @@ automatically. The dates are estimates, without exams and coursework.
 | 2 | Extended clauses (#388, part B) | implied clauses and symmetry breaking | done: an option of each problem, off by default, with presets |
 | 3 | Check against other solvers | MiniSat and CaDiCaL in a separate script (SOLT-10, #888) | no answer differs on the comparison set |
 | 4 | **Freeze, about 17 January** | stop changing solvers, encodings and their defaults. Note the commit and the PyPy version | all later data comes from one version |
-| 5 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings | the best 2 or 3 encodings for each problem and solver are known |
-| 6 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
+| 5 | Pilot: local search settings (#957) | a few values of `cb` and of the noise, and fewer but longer tries, on each problem | it is known with which settings WalkSAT and ProbSAT run in Round A |
+| 6 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings, and local search also with the settings of the pilot where these are better | the best 2 or 3 encodings for each problem and solver are known |
+| 7 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
 - **Before the freeze** comes only PRE-8 (#907), which sets the defaults of
   *Simplify first*. After SOLT-9, CDCL gets no new technique. After the freeze, a
   solver changes only when it gives a wrong result.
+- **Why a pilot before Round A.** With its defaults, ProbSAT solved none of three
+  Sudokus 25x25, and all three with a higher `cb`. A solver that fails with every
+  encoding cannot show which encoding is best for it. The pilot changes options
+  only, not the code or the defaults, so it can run after the freeze. Three rules:
+  - `cb` is another function when no clause has more than 3 literals, so choose its
+    value apart for those formulas.
+  - Give both solvers the same number of settings to try.
+  - Use other seeds than Rounds A, B and C, so that no setting is chosen on the
+    formulas that measure it.
 - **Round B starts with the options that already showed an effect:** target
   phases, clause minimising, reason bumping and *Simplify first*. For local search
   these are `cb`, the noise and the flips of each try (#957).
@@ -94,10 +104,10 @@ automatically. The dates are estimates, without exams and coursework.
 
 | # | Step | What to do | Done when |
 |---|---|---|---|
-| 7 | Round C: final data | the best combinations, more sizes, and enough seeds (below). Run it overnight | the dataset for chapter 4 and for the automatic choice exists |
-| 8 | Comparisons | CaDiCaL on the formulas of Round C; CPython against PyPy on a small set; the full run of the solver comparison (SOLT-15, #893) | one table or chart for each |
-| 9 | Hybrid (the colleague) | add it as a normal solver, and run it on the instances of Round C | its results are in the dataset by the end of March |
-| 10 | Writing | chapters 2 and 3, the screenshots, a draft of chapter 4 | the drafts are ready for the supervisor |
+| 8 | Round C: final data | the best combinations, more sizes, and enough seeds (below). Run it overnight | the dataset for chapter 4 and for the automatic choice exists |
+| 9 | Comparisons | CaDiCaL on the formulas of Round C; CPython against PyPy on a small set; the full run of the solver comparison (SOLT-15, #893) | one table or chart for each |
+| 10 | Hybrid (the colleague) | add it as a normal solver, and run it on the instances of Round C | its results are in the dataset by the end of March |
+| 11 | Writing | chapters 2 and 3, the screenshots, a draft of chapter 4 | the drafts are ready for the supervisor |
 
 - **Seeds in Round C:** about 60 for a family whose formulas mostly have a
   solution, and 20 where they have none ("Luck on formulas with a solution" says
@@ -110,9 +120,9 @@ automatically. The dates are estimates, without exams and coursework.
 
 | # | Step | What to do | Done when |
 |---|---|---|---|
-| 11 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
-| 12 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
-| 13 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
+| 12 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
+| 13 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
+| 14 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
 
 ### Notes for the hybrid (chapter 5)
 

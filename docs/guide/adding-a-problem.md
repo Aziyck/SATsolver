@@ -324,7 +324,7 @@ Good tests for any encoder:
 - for a graph problem: CDCL agrees with an answer found without SAT, on small
   random graphs. Add the problem to `tests/test_graph_encodings.py`.
 
-Then run `python -m unittest discover -s tests`.
+Then run `python scripts/run_tests.py` (or `python -m unittest discover -s tests`).
 
 ### 5. Document it
 

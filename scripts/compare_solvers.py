@@ -5,6 +5,7 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
     python scripts/compare_solvers.py --pilot       # how long the runs take, before the owner fixes the list
     python scripts/compare_solvers.py --option target_phases    # a pass mark run: one CDCL option on against off
     python scripts/compare_solvers.py --option target_phases --progress  # report from the rows done so far
+    python scripts/compare_solvers.py --option target_phases --screen    # a fast filter by conflicts alone
     python scripts/compare_solvers.py              # run CDCL on the main set, 120 s for each run
 
 The formulas are listed in scripts/comparison_set.py. The SATLIB files go into
@@ -37,26 +38,40 @@ other on the same shuffled formula: the first ten formulas of each family, in
 two checks with other shuffles. It writes output/comparison/<option>.jsonl and
 prints the verdict, which also goes into <option>.md there. CPython decides.
 With --progress, it prints the report from the rows already in <option>.jsonl
-without taking the lock, starting a solver or changing any file.
+without taking the lock, starting a solver or changing any file. A gain counts
+only when both checks show it, so the run stops after the first CPython check
+that leaves no family with it; --run-all runs the rest anyway.
+
+A screen (--option and --screen) is a filter before a mark run, and no verdict.
+It compares the option off and on by conflicts alone, which depend on neither
+the interpreter nor the load: on PyPy, several runs at the same time, with the
+solver in the worker process. It uses the formulas of a mark run with other
+shuffles, stops a run after SCREEN_CONFLICT_LIMIT conflicts, prints a table and
+writes no file.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import http.client
 import io
 import json
 import math
+import multiprocessing
 import os
 import statistics
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.request
 import zlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -66,13 +81,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from problems import build_problem  # noqa: E402
+from sat_core import solver_registry  # noqa: E402
 from sat_core.dimacs import canonical_dimacs, parse_dimacs_text  # noqa: E402
 from sat_core.environment import INTERPRETER_TIMEOUT_SECONDS, find_pypy, run_environment  # noqa: E402
-from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNSAT  # noqa: E402
+from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT, SolveResult  # noqa: E402
 from sat_core.seeds import rng_for  # noqa: E402
 from sat_core.solver_registry import INTERPRETERS, SOLVER_PYTHON_ENV, all_solvers, run_solver  # noqa: E402
 from sat_core.verify import check_assignment  # noqa: E402
 from sat_web.data_lock import DataFolderBusy, holding  # noqa: E402
+from solvers.cdcl import cdcl  # noqa: E402
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, SMALL_SET, Encoded, Entry, Satlib  # noqa: E402
 
 SATLIB_URL = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/"
@@ -93,6 +110,11 @@ MARK_SHUFFLES = {"Logistics planning": 15, "Sudoku 25x25, 40% givens": 2}
 USUAL_MARK_SHUFFLES = 6
 CHECKS = 2  # a gain counts, and a family is clearly worse, only when each check shows it
 TIME_PER_CONFLICT_LIMIT = 0.05
+
+SCREEN_SEED = 9000  # the first shuffle seed of a screen: no check of a mark run reaches it
+SCREEN_CONFLICT_LIMIT = 300_000
+SCREEN_WORKERS = 4
+_system = os.name  # a name of its own, so a test can try both ways to start PyPy
 # Student's t for a 95% interval with 1 to 4 degrees of freedom; the series in _t95 is too narrow there.
 SMALL_T95 = (12.706, 4.303, 3.182, 2.776)
 
@@ -302,6 +324,20 @@ def _key(identity: dict[str, Any]) -> str:
     return json.dumps(identity, sort_keys=True)
 
 
+def _wrong(run: Run, result: SolveResult, clauses: list[list[int]], renamed: dict[int, int]) -> str | None:
+    """Why the answer of a run on the shuffled copy is wrong for `clauses`, the original formula; None when it is not."""
+
+    if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
+        return f"the answer is {result.status}, but the known status is {run.entry.status}"
+    if result.status == STATUS_SAT:
+        names = result.solution
+        # A variable without a value stays out, as check_assignment expects.
+        solution = None if names is None else {old: names[new] for old, new in renamed.items() if new in names}
+        if not check_assignment(clauses, solution):
+            return "the answer SAT does not satisfy the original formula"
+    return None
+
+
 def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> dict[str, Any]:
     """Do one run in a child process of `python` and check its answer against `clauses`, the original formula."""
 
@@ -315,17 +351,8 @@ def _run_row(run: Run, clauses: list[list[int]], limit: float, python: str) -> d
             del os.environ[SOLVER_PYTHON_ENV]
         else:
             os.environ[SOLVER_PYTHON_ENV] = setting
-    wrong = None
-    if result.status in (STATUS_SAT, STATUS_UNSAT) and result.status != run.entry.status:
-        wrong = f"the answer is {result.status}, but the known status is {run.entry.status}"
-    elif result.status == STATUS_SAT:
-        names = result.solution
-        # A variable without a value stays out, as check_assignment expects.
-        solution = None if names is None else {old: names[new] for old, new in renamed.items() if new in names}
-        if not check_assignment(clauses, solution):
-            wrong = "the answer SAT does not satisfy the original formula"
     stats = {"baseline_memory_mb": None, "peak_memory_mb": None, **result.stats}
-    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": stats, "error": result.error, "wrong": wrong}
+    return {"run": run.identity, "status": result.status, "elapsed": result.elapsed, "stats": stats, "error": result.error, "wrong": _wrong(run, result, clauses, renamed)}
 
 
 def _check_answer(row: dict[str, Any]) -> None:
@@ -350,13 +377,14 @@ def read_results(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return lines[0], rows
 
 
-def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
+def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list[dict[str, Any]]], bool] | None = None) -> list[dict[str, Any]]:
     """
     Do the runs that the result file `path` does not hold yet, one at a time. Returns all rows of the file.
 
     ComparisonError at the first wrong answer: it is a bug, and it matters more than any time. The row of
     that run stays in the file, so the same command ends with the same error until the code is changed.
     A formula that cannot be loaded does not hold up the others: the error comes after the last run.
+    `stop` gets the number of runs before the next one and the rows so far; when it says yes, the rest is left.
     """
 
     pypy = find_pypy()
@@ -385,6 +413,8 @@ def compare(runs: list[Run], limit: float, path: Path) -> list[dict[str, Any]]:
             _check_answer(row)
         done = {_key(row["run"]) for row in rows}
         for number, run in enumerate(runs, 1):
+            if stop and stop(number - 1, rows):
+                break
             if _key(run.identity) in done or run.entry.name in missing:
                 continue
             started = time.perf_counter()
@@ -636,6 +666,50 @@ def _propagation_changes(both: list[tuple[dict[str, Any], dict[str, Any]]]) -> t
     return ppc, tpp
 
 
+def _gain(rule: Rule, pairs: list[tuple[dict[str, Any], dict[str, Any]]], limit: float) -> tuple[list[str], dict[str, Change | None], Change | None]:
+    """What shows the gain of `rule` in the pairs of one family and check, the changes, and the change in PAR-2."""
+
+    finished = [(off, on) for off, on in pairs if _finished(off, limit) and _finished(on, limit)]
+    changes = {
+        "conflicts": _change([_conflicts(on) / _conflicts(off) for off, on in finished]),
+        "time": _change([on["elapsed"] / off["elapsed"] for off, on in finished]),
+    }
+    par2 = None
+    if len(finished) < len(pairs):
+        cost = [[row["elapsed"] if _finished(row, limit) else 2 * limit for row in pair] for pair in pairs]
+        par2 = _change([on / off for off, on in cost])
+    shown = []
+    main_change = changes[rule.measure]
+    if main_change is not None and main_change[0] <= -rule.gain and (main_change[2] < 0 or not rule.whole_interval):
+        shown.append(rule.measure)
+    if par2 is not None and par2[0] <= -rule.gain and par2[2] < 0:
+        shown.append("PAR-2")
+    return shown, changes, par2
+
+
+def _lost_check(option: str, rows: list[dict[str, Any]], limit: float) -> int:
+    """
+    The first CPython check after which no family can show the gain in both checks; 0 while one still can.
+
+    Only a check with all its rows counts.
+    """
+
+    rule = MARK_RULES[option]
+    by_run = {_key(row["run"]): row for row in rows}
+    runs = [run for run in mark_runs(option) if run.interpreter == "python"]
+    size = len(runs) // CHECKS
+    able = [rule.family] if rule.family else list(MAIN_SET)
+    for check in range(CHECKS):
+        part = runs[check * size : (check + 1) * size]
+        if any(_key(run.identity) not in by_run for run in part):
+            return 0
+        found = {family: [by_run[_key(run.identity)] for run in part if run.entry in MAIN_SET.get(family, ())] for family in able}
+        able = [family for family in able if _gain(rule, list(zip(found[family][::2], found[family][1::2])), limit)[0]]
+        if not able:
+            return check + 1
+    return 0
+
+
 def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
     """The change of each family on each interpreter, and whether the technique passes its mark on CPython."""
 
@@ -694,14 +768,7 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
                     total_seconds[side] += seconds[side]
                     total_timeouts[side] += timeouts[side]
                 both = [(off, on) for off, on in pairs if _finished(off, limit) and _finished(on, limit)]
-                changes = {
-                    "conflicts": _change([_conflicts(on) / _conflicts(off) for off, on in both]),
-                    "time": _change([on["elapsed"] / off["elapsed"] for off, on in both]),
-                }
-                par2 = None
-                if min(finished) < len(pairs):
-                    cost = [[row["elapsed"] if _finished(row, limit) else 2 * limit for row in pair] for pair in pairs]
-                    par2 = _change([on / off for off, on in cost])
+                shown, changes, par2 = _gain(rule, pairs, limit)
                 ppc, tpp = _propagation_changes(both)
                 for pair in both:
                     has_props = all(row["stats"].get("propagations") is not None for row in pair)
@@ -713,12 +780,6 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
                             prop_sums[side][1] += _conflicts(row)
                             prop_sums[side][2] += row["stats"]["propagations"]
 
-                shown = []
-                main_change = changes[rule.measure]
-                if main_change is not None and main_change[0] <= -rule.gain and (main_change[2] < 0 or not rule.whole_interval):
-                    shown.append(rule.measure)
-                if par2 is not None and par2[0] <= -rule.gain and par2[2] < 0:
-                    shown.append("PAR-2")
                 gained += bool(shown)
                 measures += shown
                 conflicts = changes["conflicts"]
@@ -768,15 +829,23 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
         if decides and rule.limits_time_per_conflict and time_per_conflict is not None and time_per_conflict > TIME_PER_CONFLICT_LIMIT:
             reasons.append(f"the time per conflict is {time_per_conflict:+.1%}, more than {TIME_PER_CONFLICT_LIMIT:.0%}")
 
+    lost = _lost_check(option, rows, limit) if missing else 0
     if not gains:
-        reasons.insert(0, f"{rule.family or 'no family'} {'does not show' if rule.family else 'shows'} at least {wanted[rule.measure]} in both checks")
+        where = "in check 1, and a gain counts only in both checks" if lost == 1 else "in both checks"
+        reasons.insert(0, f"{rule.family or 'no family'} {'does not show' if rule.family else 'shows'} at least {wanted[rule.measure]} {where}")
+    if lost and cpython_missing:
+        del reasons[1:]  # the other reasons would come from a check that is not done
     verdict = f"FAIL: {'; '.join(reasons)}." if reasons else f"PASS: {'; '.join(gains)}."
     head = [f"Pass mark run of {option}: CDCL with the option on against off, limit {limit:g} s.", ""]
-    if missing:
+    if lost:
+        # "Decided", not "stopped": with --run-all the run goes on, and --progress prints this too.
+        kept = "" if limit == LIMIT_SECONDS else f" --limit {limit:g}"
+        head.append(f"The verdict is already decided after check {lost}; {len(present)}/{len(runs)} runs done. To run the rest: python scripts/compare_solvers.py --option {option} --run-all{kept}")
+    elif missing:
         unpaired = len(present) - 2 * completed_pairs
         extra = f" ({unpaired} unpaired run{'s' if unpaired > 1 else ''}, not in the tables)" if unpaired else ""
         head.append(f"Not final: {len(present)}/{len(runs)} runs done, {missing} missing{extra}.")
-    if cpython_missing:
+    if cpython_missing and not lost:
         noun = "run is" if cpython_missing == 1 else "runs are"
         head.append(f"Verdict: not yet, {cpython_missing} of {len(cpython_runs)} CPython {noun} missing.")
     else:
@@ -785,6 +854,113 @@ def mark_report(option: str, rows: list[dict[str, Any]], limit: float) -> str:
     if errors:
         head.append(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. Such a run counts as unfinished.")
     return "\n".join(head + lines)
+
+
+def screen_seeds(family: str) -> range:
+    """The shuffle seeds of a screen. Sudoku gets as many as the others, because its conflicts vary the most."""
+
+    return range(SCREEN_SEED, SCREEN_SEED + max(USUAL_MARK_SHUFFLES, MARK_SHUFFLES.get(family, 0)))
+
+
+def screen_runs(option: str) -> list[Run]:
+    return [
+        Run(entry, seed, "cdcl", {option: on})
+        for family, entries in MAIN_SET.items()
+        for entry in entries[:MARK_FORMULAS]
+        for seed in screen_seeds(family)
+        for on in (False, True)
+    ]
+
+
+def _exit_with_parent() -> None:
+    parent = multiprocessing.parent_process()
+    if parent is not None:
+        parent.join()
+        os._exit(1)
+
+
+def _screen_worker(conflict_limit: int) -> None:
+    """Set up a worker process: the solver runs in it, and stops after `conflict_limit` conflicts."""
+
+    os.environ.pop(SOLVER_PYTHON_ENV, None)
+    # A screen that is killed must not leave workers behind: they hold the lock of the result folder.
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
+    # No option of run_solver limits the conflicts, and only this worker process sees the change.
+    solver_registry.cdcl = functools.partial(cdcl, max_conflicts=conflict_limit)
+
+
+def _screen_row(task: tuple[Run, Path]) -> dict[str, Any]:
+    run, folder = task
+    clauses = load_formula(run.entry, folder)
+    copy, renamed = shuffled(clauses, run.shuffle_seed)
+    result = run_solver(copy, run.solver, run.options)
+    return {"run": run.identity, "status": result.status, "stats": result.stats, "error": result.error, "wrong": _wrong(run, result, clauses, renamed)}
+
+
+def screen(option: str, workers: int, conflict_limit: int = SCREEN_CONFLICT_LIMIT) -> str:
+    """Do the runs of a screen, `workers` at a time, and return its report. ComparisonError at the first wrong answer."""
+
+    runs = screen_runs(option)
+    _check_files(runs)
+    rows = []
+    RESULTS_FOLDER.mkdir(parents=True, exist_ok=True)
+    # The lock of a mark run: the workers would disturb its times.
+    with holding(RESULTS_FOLDER, ""):
+        # Not multiprocessing.Pool: it waits for ever for the run of a worker that died.
+        pool = ProcessPoolExecutor(workers, initializer=_screen_worker, initargs=(conflict_limit,))
+        try:
+            # map keeps the order of the runs, so the number of workers cannot change the table.
+            for number, row in enumerate(pool.map(_screen_row, [(run, SATLIB_FOLDER) for run in runs]), 1):
+                _check_answer(row)
+                rows.append(row)
+                if row["status"] == STATUS_ERROR:  # a screen writes no file, so this is the only place that shows it
+                    print(f"{row['run']['formula']}, shuffle {row['run']['shuffle_seed']}: {row['error']}", flush=True)
+                if number % 100 == 0 or number == len(runs):
+                    print(f"[{number}/{len(runs)}] runs done", flush=True)
+        except BrokenProcessPool:
+            raise ComparisonError("A worker process of the screen died, perhaps for lack of memory: try a smaller --workers.") from None
+        finally:
+            pool.shutdown(cancel_futures=True)
+    return screen_report(option, rows, conflict_limit)
+
+
+def screen_report(option: str, rows: list[dict[str, Any]], conflict_limit: int) -> str:
+    """The change in conflicts of each family. It gives no verdict."""
+
+    by_run = {_key(row["run"]): row for row in rows}
+    lines = [
+        f"Screen of {option}: CDCL with the option on against off, by conflicts alone; a run stops after {conflict_limit} conflicts.",
+        f"It is a filter, not a verdict: it may only reject a clear failure. For anything close: python scripts/compare_solvers.py --option {option}",
+    ]
+    if MARK_RULES[option].measure == "time":
+        lines.append(f"Conflicts cannot decide {option}: its mark is in time.")
+    lines += ["", "| Family | Pairs | Cut off, off | Cut off, on | Conflicts |", "|---|---|---|---|---|"]
+    for family, entries in MAIN_SET.items():
+        names = {entry.name for entry in entries}
+        found = [by_run[key] for run in screen_runs(option) if run.entry.name in names and (key := _key(run.identity)) in by_run]
+        pairs = list(zip(found[::2], found[1::2]))
+        both = [(off, on) for off, on in pairs if {off["status"], on["status"]} <= {STATUS_SAT, STATUS_UNSAT}]
+        cut = [sum(pair[side]["status"] == STATUS_UNKNOWN for pair in pairs) for side in (0, 1)]
+        change = _change([_conflicts(on) / _conflicts(off) for off, on in both])
+        lines.append(f"| {family} | {len(both)} | {cut[0]} | {cut[1]} | {_shown(change)} |")
+    if any(row["status"] == STATUS_UNKNOWN for row in rows):
+        lines += ["", "A pair with a cut-off run is left out of the change of its family. Read the change beside the cut-off counts."]
+    errors = sum(row["status"] == STATUS_ERROR for row in rows)
+    if errors:
+        lines += ["", f"{errors} run{'s' if errors > 1 else ''} ended as ERROR and {'are' if errors > 1 else 'is'} not in a pair."]
+    return "\n".join(lines)
+
+
+def _screen_on_pypy(option: str, workers: int) -> None:
+    """Start the screen again on PyPy, which runs CDCL several times faster."""
+
+    pypy = find_pypy()
+    if pypy is None:
+        raise ComparisonError(f"No PyPy with Python 3.10 or newer was found. Set {SOLVER_PYTHON_ENV} to its path.")
+    command = [pypy["path"], __file__, "--option", option, "--screen", "--workers", str(workers)]
+    if _system == "posix":
+        os.execv(pypy["path"], command)  # one process: who stops the command stops the screen
+    sys.exit(subprocess.run(command, check=False).returncode)
 
 
 def _option_fields() -> set[str]:
@@ -813,14 +989,24 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--pilot", action="store_true", help="time the formulas of the list and of the other sizes (limit 10 minutes), estimate the full run and propose the numbers of formulas")
     parser.add_argument("--option", choices=sorted(MARK_RULES), help="pass mark run: CDCL with this option on against off, and pass or fail (hours)")
     parser.add_argument("--progress", action="store_true", help="print the report from the rows done so far for --option, without running any solver or taking the lock")
+    parser.add_argument("--screen", action="store_true", help="a fast filter before a mark run of --option: the change in conflicts of each family on PyPy (minutes); no verdict and no file")
+    parser.add_argument("--workers", type=int, help=f"runs of --screen at the same time (default {SCREEN_WORKERS})")
+    parser.add_argument("--run-all", action="store_true", help="do all runs of the mark run of --option, also after a check that already decides FAIL")
     parser.add_argument("--limit", type=float, help=f"time limit of each run in seconds (default {LIMIT_SECONDS:.0f}, the choice of the owner)")
     args = parser.parse_args(argv)
     if args.pilot and (args.download or args.limit is not None):
         parser.error("--pilot has its own limit and runs alone")
     if args.option and (args.pilot or args.download):
         parser.error("--option runs alone")
-    if args.progress and not args.option:
-        parser.error("--progress needs --option")
+    for flag, given in (("--progress", args.progress), ("--screen", args.screen), ("--run-all", args.run_all)):
+        if given and not args.option:
+            parser.error(f"{flag} needs --option")
+    if args.screen and (args.progress or args.run_all or args.limit is not None):
+        parser.error("--screen takes only --option and --workers")
+    if args.progress and args.run_all:
+        parser.error("--progress runs nothing, so it does not take --run-all")
+    if args.workers is not None and (not args.screen or args.workers < 1):
+        parser.error("--workers is a positive number for --screen")
     if args.limit is not None and not 0 < args.limit < math.inf:
         parser.error("--limit must be a positive number")
     try:
@@ -834,6 +1020,13 @@ def main(argv: list[str] | None = None) -> None:
             report = pilot_report(compare(runs, PILOT_LIMIT_SECONDS, RESULTS_FOLDER / "pilot.jsonl"))
             (RESULTS_FOLDER / "pilot.md").write_text(report + "\n", encoding="ascii")
             print("\n" + report)
+        elif args.screen:
+            if args.option not in _option_fields():
+                sys.exit(f"CDCL has no option {args.option} yet, so there is nothing to compare.")
+            workers = SCREEN_WORKERS if args.workers is None else args.workers
+            if sys.implementation.name != "pypy":
+                _screen_on_pypy(args.option, workers)
+            print("\n" + screen(args.option, workers))
         elif args.option:
             path = RESULTS_FOLDER / f"{args.option}.jsonl"
             if args.progress:
@@ -846,7 +1039,13 @@ def main(argv: list[str] | None = None) -> None:
                 limit = LIMIT_SECONDS if args.limit is None else args.limit
                 runs = mark_runs(args.option)
                 _check_files(runs)
-                report = mark_report(args.option, compare(runs, limit, path), limit)
+                check_size = len(runs) // (len(INTERPRETERS) * CHECKS)  # the runs of one check on one interpreter
+
+                def decided(done: int, rows: list[dict[str, Any]]) -> bool:
+                    # Looked at only between two CPython checks, and before PyPy.
+                    return done in [check_size * (check + 1) for check in range(CHECKS)] and _lost_check(args.option, rows, limit) > 0
+
+                report = mark_report(args.option, compare(runs, limit, path, stop=None if args.run_all else decided), limit)
                 (RESULTS_FOLDER / f"{args.option}.md").write_text(report + "\n", encoding="ascii")
                 print("\n" + report)
         else:
@@ -860,7 +1059,7 @@ def main(argv: list[str] | None = None) -> None:
     except DataFolderBusy:
         sys.exit("Another copy of this script is running, and two solvers at the same time disturb each other's times.")
     except KeyboardInterrupt:
-        sys.exit("Stopped. The same command continues with what is missing.")
+        sys.exit("Stopped. A screen keeps nothing, so the same command starts again." if args.screen else "Stopped. The same command continues with what is missing.")
 
 
 if __name__ == "__main__":

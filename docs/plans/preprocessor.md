@@ -292,12 +292,25 @@ only its satisfiable formulas. DPLL uses its small set.
 | Is Simplify first on by default for a solver? | it passes the first mark for that solver, and no family is clearly slower |
 | Which extra switches are on by default for a solver? | the setting with the lowest PAR-2 over all families |
 
-**Clearly slower** means at least 5% more time with the whole interval above zero,
-or more than 5% fewer runs finished.
+**Clearly slower** means at least 5% more time with the whole interval above zero
+and at least 0.1 seconds more per run on average, or more than 5% fewer runs finished.
+The 0.1 seconds are a change by the owner on 2027-01-01: a win on a hard formula is
+worth more than some milliseconds on an easy one. It was made after the first 1,237
+of the 8,900 CDCL runs, and before any other solver was measured. The report also
+names what the 5% alone would count.
 
 | Measure | Target | Condition |
 |---|---|---|
 | Time of Basic | at most 2 seconds | Sudoku 25x25 with 40% givens (750,875 clauses), CPython, on the machine of the mark run |
+
+**N-Queens is measured too**, for each solver, in two sizes that it finishes: the
+original formula and four shuffles of each. It is not in the comparison set and no
+part of the marks. A setting that is clearly slower there does not become a default
+without the owner's yes (owner, 2027-01-01, after SOLT-9).
+
+**When settings differ.** The default of a solver is the setting with the lowest
+PAR-2 of those that pass the marks and have a lower PAR-2 than Off. Each family
+counts the same in it. When none passes, Simplify first is off.
 
 A step that fails goes out of the code. The docs keep its numbers and the reason. If
 Basic is the only step that passes, the two extra switches go.

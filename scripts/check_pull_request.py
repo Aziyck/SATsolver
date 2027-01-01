@@ -1,6 +1,6 @@
 """Check a pull request's title and body (.github/workflows/pr-check.yml).
 
-Two rules. This is their one description; the skills and GLOSSARY.md point here:
+Three rules. This is their one description; the skills and GLOSSARY.md point here:
 
 1. A pull request that changes what a user sees needs a `## Screenshots`
    section with a Before image and an After image. A change is visible when
@@ -11,11 +11,17 @@ Two rules. This is their one description; the skills and GLOSSARY.md point here:
    for the images; the check prints the reason.
 2. When the issue in the first `Fixes #N` line has a title that starts with
    an ID (`A4.`, `PLP-3.`), the pull request title starts with `<ID> (#N):`.
+3. GitHub closes an issue when a closing word (`close`, `fix`, `resolve` and
+   their forms, with or without a colon) precedes its number, also inside a
+   sentence. This holds for the pull request body and for the commit messages
+   that reach the default branch. The check rejects such a line unless it
+   starts with `Fixes #N`, and its message names the line.
 
-    PR_TITLE=... PR_BODY=... python scripts/check_pull_request.py <changed-files.txt>
+    PR_TITLE=... PR_BODY=... python scripts/check_pull_request.py <changed-files.txt> [commit-messages.txt]
 
 The file holds one changed path per line; the workflow leaves out deleted
-files, because a deletion that changes a page also edits the file that used it. The script asks `gh api` for the
+files, because a deletion that changes a page also edits the file that used it. The optional second file holds the
+commit messages of the pull request one after another; only rule 3 applies to them. The script asks `gh api` for the
 issue title, so it needs GH_TOKEN.
 """
 
@@ -29,6 +35,11 @@ import sys
 from typing import Callable
 
 FIXES = re.compile(r"^\s*fixes\s+#(\d+)", re.IGNORECASE | re.MULTILINE)
+# GitHub treats these words as closing keywords, also inside a sentence and
+# with a colon between the word and the number (#966).
+CLOSING_WORD = re.compile(r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[ \t]*:?[ \t]*#\d+", re.IGNORECASE)
+# The one allowed form: a line that starts with `Fixes #N`.
+LINE_FIXES = re.compile(r"[ \t]*fixes[ \t]+#\d+", re.IGNORECASE)
 ISSUE_ID = re.compile(r"([A-Z]+-?\d+)\. ")
 IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
 # A line that starts with the words (after an optional list marker); the reason is the rest of the line.
@@ -67,9 +78,23 @@ def no_visible_change_reason(section: str) -> str | None:
     return found.group(1) if found and not re.fullmatch(r"<[^>]*>", found.group(1)) else None
 
 
-def check(title: str, body: str | None, files: list[str], issue_title: Callable[[int], str]) -> list[str]:
+def closing_word_lines(body: str) -> list[str]:
+    """The lines where a closing word precedes `#N` outside a leading `Fixes #N`."""
+    lines = []
+    for line in body.splitlines():
+        allowed = LINE_FIXES.match(line)
+        for match in CLOSING_WORD.finditer(line):
+            if allowed and match.end() <= allowed.end():
+                continue
+            lines.append(line)
+            break
+    return lines
+
+
+def check(title: str, body: str | None, files: list[str], issue_title: Callable[[int], str], commits: str = "") -> list[str]:
     """Return one message per broken rule; an empty list means the pull request passes."""
     body = body or ""
+    commits = commits or ""
     problems = []
     if any(changes_what_a_user_sees(path) for path in files):
         section = screenshots_section(body)
@@ -86,7 +111,19 @@ def check(title: str, body: str | None, files: list[str], issue_title: Callable[
         found = ISSUE_ID.match(issue_title(number))
         if found and not title.startswith(f"{found.group(1)} (#{number}):"):
             problems.append(f"Issue #{number} starts with the ID {found.group(1)}. Start the title with `{found.group(1)} (#{number}):`.")
+    for line in closing_word_lines(body):
+        problems.append(closing_word_problem(line, "the pull request body", "when the pull request merges"))
+    for line in closing_word_lines(commits):
+        problems.append(closing_word_problem(line, "a commit message", "when the commit reaches the default branch"))
     return problems
+
+
+def closing_word_problem(line: str, where: str, when: str) -> str:
+    return (
+        f"A closing word (close, fix, resolve and their forms) before `#N` in {where} closes that issue {when}, "
+        "also inside a sentence and with a colon. Put `Fixes #N` alone at the start of a line, or another word "
+        f"between the closing word and the number. Line: `{line.strip()}`"
+    )
 
 
 class IssueLookupError(Exception):
@@ -105,8 +142,9 @@ def gh_issue_title(number: int) -> str:
 
 def main(argv: list[str]) -> int:
     files = Path(argv[1]).read_text(encoding="utf-8").splitlines()
+    commits = Path(argv[2]).read_text(encoding="utf-8") if len(argv) > 2 else ""
     try:
-        problems = check(os.environ["PR_TITLE"], os.environ.get("PR_BODY"), files, gh_issue_title)
+        problems = check(os.environ["PR_TITLE"], os.environ.get("PR_BODY"), files, gh_issue_title, commits)
     except IssueLookupError as error:
         problems = [str(error)]
     section = screenshots_section(os.environ.get("PR_BODY") or "")

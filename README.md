@@ -269,7 +269,9 @@ python scripts/benchmark_cdcl.py
 
 The "Pull request check" workflow fails a pull request that changes the UI
 without before and after screenshots (or a line `No visible change: <reason>`
-in the `## Screenshots` section), or whose title leaves out the issue's ID.
+in the `## Screenshots` section), whose title leaves out the issue's ID, or
+that holds a closing word before an issue number outside a `Fixes #N` line,
+in its body or in a commit message: GitHub closes that issue on merge.
 The top of `scripts/check_pull_request.py` gives the rules. The "Pull request conflicts" workflow comments
 on an open pull request that a push to `main` made unmergeable, so a session
 that watches it wakes. The "Expire claims" workflow frees an item whose session

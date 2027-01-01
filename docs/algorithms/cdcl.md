@@ -272,8 +272,7 @@ assignments. Still, the run is not always shorter:
 
 In CPython, the option took 37% less time on Clique, 5% less on UNSAT random
 3-SAT, and 17% less on the whole comparison set. On PyPy, it gained nothing in
-total. On Sudoku 25x25 it can go either way, so compare with the option off
-there. The numbers are in
+total, because the check costs more there. The numbers are in
 [Solver performance](../guide/performance.md#learned-clause-minimisation-solt-8-886).
 
 ## Backjumping

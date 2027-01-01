@@ -128,15 +128,21 @@ P(x) = f(break(x)) / sum of f(break(y)) over the variables y of C
 
 f(b) = (0.9 + b) ^ -cb     for clauses of length <= 3, cb = 2.06
 f(b) = cb ^ -b             for longer clauses, cb = 3.0 (k=4), 3.7 (k=5),
-                           5.1 (k=6), 10 (k>=7)
+                           5.1 (k=6), 5.4 or 10 (k>=7)
 ```
 
-`k` is the length of the longest clause in the formula. The constants up to
-k = 6 are the published defaults that the authors tuned on random k-SAT. For
-k >= 7 they published 5.4. WizSAT uses 10 there: the encodings of Sudoku,
-Hamiltonian path and planning need a greedier search, and random 7-SAT is still
-solved ([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
-The best value differs between problems, so 10 is a compromise.
+`k` is the length of the longest clause in the formula. The constants are the
+published defaults that the authors tuned on random k-SAT, except the 10.
+
+For k >= 7, WizSAT looks at one more number: in how many clauses a variable is,
+on average. From 50 on, `cb` is 10, else the published 5.4. The `pairwise`
+encoding writes very many two-literal clauses: a variable of a Sudoku 25x25 is in
+97 clauses, and one of 20-Queens in 64. A flip then breaks more clauses, and a
+greedier search solves more. The compact encodings, such as `sequential` and
+`product`, have 5 to 42 clauses for each variable, and there 5.4 is better
+([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
+**Simplify first** removes many of these clauses, so the same Sudoku can get 5.4
+with it.
 
 | break | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
@@ -161,10 +167,10 @@ clauses. So check the `weight_function` in the stats when you set `cb` there.
 ### WalkSAT or ProbSAT?
 
 On random 3-SAT the two are close; ProbSAT tends to win on very large random
-instances near the threshold. On the structured encodings in this app
-(Sudoku, N-Queens, graph problems) WalkSAT is usually a little faster and
-more robust. Its free moves and greedy steps suit their many short "at most
-one" clauses. See the numbers in `docs/guide/performance.md`.
+instances near the threshold. On most structured encodings in this app
+(Hamiltonian path, N-Queens) WalkSAT is more robust. Its free moves and greedy
+steps suit their many short "at most one" clauses. Sudoku 25x25 is an exception:
+there ProbSAT solved 30 of 50 runs, and WalkSAT 5. See the numbers in `docs/guide/performance.md`.
 
 ## How a flip stays cheap
 
@@ -272,7 +278,7 @@ avoids that wait.
 | Max flips per try | both | 1,000,000 | flips before a try gives up |
 | Noise | WalkSAT | 0.567 | probability of a random move when there is no free move |
 | Adaptive noise (advanced) | WalkSAT | on | tune the noise during the run |
-| Break exponent cb (advanced) | ProbSAT | automatic | override the cb chosen by clause length |
+| Break exponent cb (advanced) | ProbSAT | automatic | override the cb chosen from the formula |
 | Random seed (advanced) | both | random | makes the run reproducible |
 
 Every option has a reset button in the form once you change it. A job's

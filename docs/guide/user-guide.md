@@ -258,8 +258,8 @@ Each solver shows its own options:
 - for ProbSAT, the break exponent `cb`.
 
 Most defaults are what the published solvers use. Some were measured on the
-problems of this app, such as the tries and flips, and ProbSAT's `cb` for clauses of
-7 literals or more. [CDCL](../algorithms/cdcl.md)
+problems of this app, such as the tries and flips, and the choice of
+ProbSAT's `cb` for the `pairwise` encoding. [CDCL](../algorithms/cdcl.md)
 and [WalkSAT and ProbSAT](../algorithms/walksat.md) explain each option.
 
 Once you change an option, a small **back-arrow** appears next to it. Its
@@ -396,7 +396,9 @@ version drops solver options that no longer exist), the bin deletes it.
 A CDCL job from before *Target phases* or *Minimise learned clauses* existed
 shows that option as off, and Edit and Rerun keep it off, because the job ran
 without it. The import of an older manifest does not know this: there a missing
-option gets its default.
+option gets its default. A ProbSAT job from before #969 with a blank `cb` can also
+make another search on Rerun: a blank `cb` is now 10 on formulas such as a
+`pairwise` Sudoku, where it was 5.4. Set `cb` to 5.4 to repeat the old search.
 **Download the model** saves the assignment as DIMACS `v` lines. A pasted or
 dropped formula is kept in the job's folder (`output/jobs/<id>/inputs/`), so
 Edit and Rerun give it back exactly; if that folder is deleted by hand, they

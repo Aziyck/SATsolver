@@ -2,6 +2,7 @@ import random
 import re
 import unittest
 
+from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
 from sat_core.solver_registry import get_solver, run_solver
 from solvers.walksat import LocalSearchState, probsat_weights, walksat
@@ -62,9 +63,21 @@ class LocalSearchStateTests(unittest.TestCase):
         self.assertTrue(all(a > b for a, b in zip(poly, poly[1:])))
         _exp, family, cb = probsat_weights(5, 4)
         self.assertEqual((family, cb), ("exp", 3.7))
-        # Our own value from 7 literals on (#969); the published one is 5.4.
-        self.assertEqual([probsat_weights(length, 4)[2] for length in (6, 7, 25)], [5.1, 10.0, 10.0])
-        self.assertEqual(probsat_weights(25, 4, cb=5.4)[2], 5.4)
+
+    def test_probsat_is_greedier_when_each_variable_is_in_many_clauses(self):
+        # #969: only for a longest clause of 7 literals or more, and never against a cb that the user set.
+        cases = ((7, 49.9, None, 5.4), (7, 50, None, 10.0), (25, 97, None, 10.0), (6, 97, None, 5.1), (3, 97, None, 2.06), (25, 97, 3.0, 3.0))
+        for length, occurrences, cb, expected in cases:
+            with self.subTest(length=length, occurrences=occurrences, cb=cb):
+                self.assertEqual(probsat_weights(length, 4, cb, occurrences)[2], expected)
+
+    def test_the_encoding_of_a_board_decides_the_cb(self):
+        # 20-Queens: 64 clauses for each variable with pairwise, 5 with sequential.
+        for encoding, expected in (("pairwise", 10.0), ("sequential", 5.4)):
+            with self.subTest(encoding=encoding):
+                clauses = build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses
+                options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
+                self.assertEqual(walksat(clauses, return_stats=True, options=options)[1]["cb"], expected)
 
 
 class WalkSATTests(unittest.TestCase):
@@ -276,7 +289,7 @@ class WalkSATTests(unittest.TestCase):
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
 
     def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
-        # The numbers of the code before #969, where 5.4 was the default.
+        # The numbers of the code before #969, where 5.4 was the default for every formula.
         rng = random.Random(8)
         formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
         options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}

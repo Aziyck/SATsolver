@@ -399,7 +399,7 @@ The defaults are now:
 |---|---|---|
 | tries x flips, both solvers | 10 x 100,000 | 5 x 1,000,000 |
 | adaptive noise, WalkSAT | off | on |
-| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 |
+| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses on average, else 5.4 |
 
 The values were chosen on one set of formulas and measured on another one.
 
@@ -407,36 +407,66 @@ The values were chosen on one set of formulas and measured on another one.
 
 Measured on 2027-01-01 with PyPy. Each cell is solved runs of all runs. The first
 seven families are the satisfiable formulas of the comparison set, each with one
-shuffle and five solver seeds (20 for logistics and Clique). The column "1 try" shows
-the new settings with the old total of 1,000,000 flips, so it shows the gain
-without the larger budget.
+shuffle and five solver seeds (20 for logistics and Clique). They use the default
+encoding, `pairwise`. The column "1 try" shows the new settings with the old total
+of 1,000,000 flips, so it shows the gain without the larger budget.
 
 | Family | Runs | WalkSAT, old | 1 try | **New** | ProbSAT, old | 1 try | **New** |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Random 3-SAT, 200 variables | 250 | 244 | 243 | 247 | 242 | 242 | 246 |
 | Flat graph colouring | 250 | 193 | 186 | 239 | 182 | 181 | 230 |
-| Logistics planning | 80 | 45 | 76 | 80 | 50 | 59 | 72 |
+| Logistics planning | 80 | 45 | 76 | 80 | 50 | 70 | 80 |
 | Sudoku 25x25, 40% givens | 50 | 0 | 2 | 5 | 0 | 12 | 30 |
 | 3-colouring, 250 nodes, degree 4.6 | 95 | 43 | 49 | 83 | 45 | 56 | 83 |
 | Clique of 6, 40 nodes | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | Hamiltonian path, 25 nodes, degree 4.5 | 205 | 53 | 191 | 201 | 26 | 136 | 179 |
-| **Comparison set** | 970 | **618** | 787 | **895** | **585** | 726 | **880** |
+| **Comparison set** | 970 | **618** | 787 | **895** | **585** | 737 | **888** |
 | N-Queens, 20, 40 and 60 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
 | 3-SAT, 2,000 variables, ratio 4.0, not planted | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | 3-SAT, 10,000 variables, ratio 3.8, not planted | 40 | 34 | 40 | 40 | 27 | 40 | 40 |
 | Random 7-SAT, 120 variables, ratio 75 | 40 | 0 | 40 | 40 | 40 | 38 | 40 |
 
 - The mark was at least 10% more solved runs over all families, and no family that
-  loses more than 5% of its solved runs. WalkSAT solves 45% more and ProbSAT 50%
-  more. With the old total of flips they still solve 27% and 24% more, and the largest
-  loss is 4% (WalkSAT on flat colouring).
+  loses more than 5% of its solved runs. WalkSAT solves 45% more and ProbSAT 52%
+  more, and no family loses a run. With the old total of flips they still solve 27%
+  and 26% more. There the largest losses are 4% (WalkSAT on flat colouring) and 5%
+  (ProbSAT on random 7-SAT).
 - Long tries remove the weak spot of adaptive noise: with 100,000 flips, it was the
   worse choice on 3-SAT with 10,000 variables
   ([#921](#adaptive-noise-in-walksat-921)).
-- The published `cb` of 5.4 was tuned on random formulas. On the random 7-SAT here, 10
-  solves as many with the new budget, and 2 fewer of 40 with one try.
 - Sudoku 25x25 stays hard for WalkSAT. Simplify first is off here. On the
-  formulas for choosing, Basic simplifying made it easier for both solvers.
+  formulas for choosing, Basic simplifying made it easier for WalkSAT.
+
+### The other encodings
+
+The first choice was `cb` 10 for every formula with a clause of 7 literals or more. The
+review of #969 found that this loses runs on the encodings that are not `pairwise`. So
+the five `amo_encoding` choices were measured apart, with new formulas: N-Queens with 12,
+16, 20 and 24 queens, and 17 Hamiltonian paths with 16 to 25 nodes, five solver seeds
+each.
+
+| Encoding | Runs | WalkSAT, old | **New** | ProbSAT, old | New budget, `cb` 5.4 | New budget, `cb` 10 | **New** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hamiltonian path, `pairwise` | 85 | 67 | 85 | 62 | 70 | 77 | 77 |
+| Hamiltonian path, `sequential` | 85 | 63 | 72 | 65 | 75 | 73 | 75 |
+| Hamiltonian path, `commander` | 85 | 69 | 79 | 74 | 80 | 80 | 80 |
+| Hamiltonian path, `product` | 85 | 56 | 71 | 64 | 74 | 65 | 74 |
+| Hamiltonian path, `binary` | 85 | 19 | 59 | 56 | 70 | 56 | 70 |
+| N-Queens, `pairwise` | 20 | 20 | 20 | 20 | 20 | 20 | 20 |
+| N-Queens, `sequential` | 20 | 3 | 12 | 12 | 20 | 14 | 20 |
+| N-Queens, `commander` | 20 | 9 | 19 | 18 | 20 | 20 | 20 |
+| N-Queens, `product` | 20 | 9 | 19 | 3 | 15 | 3 | 15 |
+| N-Queens, `binary` | 20 | 18 | 20 | 0 | 5 | 1 | 5 |
+| **All** | 525 | **333** | **456** | **374** | 449 | 409 | **456** |
+
+- On the comparison set, 5.4 with the new budget solves 764 of 970 runs, 10 solves
+  880, and the rule 888.
+- In each family, the rule is as good as the better of the two values.
+- **Limits.** The cutoff of 50 comes from the formulas for choosing: there, a variable is
+  in at most 42 clauses where 5.4 was better, and in at least 58 where 10 was clearly
+  better. But it was set after part of the table above was known. After Basic
+  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses. So it gets 5.4,
+  although 10 is better there: 27 of 40 runs with one try, against 0 of 15.
 
 ### What a run without a solution costs
 
@@ -480,8 +510,14 @@ tries.
 
 - **Long tries win.** A new try starts from a random assignment and throws the progress
   away.
-- **`cb`.** With one try, the values 8, 10, 12, 15 and 20 scored 41% to 47%. New seeds
-  for three of them gave 51% for 10, 46% for 12 and 43% for 15.
+- **`cb`.** These formulas use the `pairwise` encoding. With one try, the values 8, 10,
+  12, 15 and 20 scored 41% to 47%. New seeds for three of them gave 51% for 10, 46%
+  for 12 and 43% for 15. On 50 more formulas with all five encodings, 5.4, 6, 7, 8 and
+  10 scored 65%, 64%, 62%, 58% and 52%. There 10 was clearly better only on
+  Hamiltonian path with `pairwise`.
+- **More settings for ProbSAT.** ProbSAT had more settings to choose from than WalkSAT:
+  eight values of `cb`, against adaptive noise on or off. So these tables do not
+  show which solver is better with equal tuning.
 - **No `cb` is best everywhere.** With the new seeds, `cb` 10 solved 2 of 40 runs on
   Hamiltonian path with 35 nodes, and `cb` 15 solved 25. On Sudoku 25x25, `cb` 10 solved
   9 of 25, and `cb` 15 solved 2. A `cb` that adapts during the run is #970.

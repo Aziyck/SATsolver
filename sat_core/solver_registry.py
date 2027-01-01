@@ -372,8 +372,9 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         step=0.1,
         placeholder="automatic",
         help=(
-            "How strongly low-break variables are preferred. Blank chooses by the longest clause: "
-            "(0.9 + break)^-2.06 up to 3 literals, cb^-break with cb = 3.0 to 5.1 for 4 to 6 literals, and cb = 10 for more."
+            "How strongly low-break variables are preferred. Blank chooses from the formula: (0.9 + break)^-2.06 "
+            "when the longest clause has up to 3 literals, else cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, "
+            "cb is 10 when a variable is in 50 or more clauses on average, as with the pairwise encoding."
         ),
         advanced=True,
     ),

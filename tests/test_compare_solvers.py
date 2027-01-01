@@ -25,8 +25,9 @@ from sat_core import solver_process
 from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_TIMEOUT, STATUS_UNKNOWN, STATUS_UNSAT, SolveResult
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, all_solvers, run_solver, simplify_switches
 from sat_web.data_lock import holding
-from scripts import compare_solvers
-from scripts.compare_solvers import MARK_RULES, SIMPLIFY_SETTINGS, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_report, mark_runs, mark_seeds, pilot_report, pilot_runs, screen, screen_runs, screen_seeds, shuffled, simplify_report, simplify_runs
+from scripts import compare_solvers, mark_reports
+from scripts.compare_solvers import MARK_RULES, SIMPLIFY_SETTINGS, ComparisonError, FormulaError, Run, cnf_sha256, compare, download, load_formula, mark_runs, mark_seeds, pilot_runs, screen, screen_runs, screen_seeds, shuffled, simplify_runs
+from scripts.mark_reports import mark_report, pilot_report, simplify_report
 from scripts.comparison_set import LIMIT_SECONDS, MAIN_SET, OTHER_SIZES, SHUFFLES, QUEENS_SET, SMALL_SET, Encoded, Entry, Satlib
 from tests.fake_python import write_fake_python
 
@@ -432,6 +433,37 @@ class RunnerTests(unittest.TestCase):
             (self.folder / "problems" / "n_queens.py").write_text("a")
             self.assertNotEqual(compare_solvers.code_sha256(), second)
 
+    def test_the_reports_live_outside_the_hashed_code(self):
+        # #971: code_sha256() hashes scripts/compar*.py, and _check_header refuses to continue a result
+        # file when the hash changes. A report only formats rows that are already written, so its functions
+        # and its thresholds live in scripts/mark_reports.py, which the hash does not take.
+        names = (
+            "pilot_report", "mark_report", "simplify_report", "screen_report",
+            "_shown", "_shown_pct", "_timed_out", "_weighted_change", "_propagation_changes",
+            "ESTIMATE_LIMITS", "FORMULA_VERSIONS", "PASSES", "MOST_FORMULAS", "TRIVIAL_SECONDS",
+            "TIME_PER_CONFLICT_LIMIT", "CLEARLY_SLOWER", "CLEARLY_SLOWER_SECONDS", "SIMPLIFY_RULE",
+        )
+        for name in names:
+            with self.subTest(name):
+                self.assertFalse(hasattr(compare_solvers, name), f"{name} stays in the hashed scripts/compare_solvers.py (#971)")
+        from scripts import mark_reports
+        for name in names:
+            with self.subTest(name):
+                self.assertTrue(hasattr(mark_reports, name), name)
+
+    def test_the_code_hash_ignores_a_report_edit_and_takes_a_runner_edit(self):
+        # #971: a change of a report function or of a report threshold leaves code_sha256() unchanged,
+        # and a change of the code that runs a solver still changes it.
+        (self.folder / "scripts").mkdir()
+        (self.folder / "scripts" / "compare_solvers.py").write_text("a")
+        (self.folder / "scripts" / "mark_reports.py").write_text("a")
+        with mock.patch.object(compare_solvers, "ROOT", self.folder):
+            first = compare_solvers.code_sha256()
+            (self.folder / "scripts" / "mark_reports.py").write_text("b")  # a report function or a report threshold
+            self.assertEqual(compare_solvers.code_sha256(), first)
+            (self.folder / "scripts" / "compare_solvers.py").write_text("b")  # the code that runs a solver
+            self.assertNotEqual(compare_solvers.code_sha256(), first)
+
     def test_a_solver_edited_during_a_run_stops_the_script_without_a_row(self):
         with (
             mock.patch.object(compare_solvers, "code_sha256", side_effect=["a", "a", "b"]),
@@ -548,7 +580,7 @@ class RunnerTests(unittest.TestCase):
     def test_the_pilot_has_a_limit_of_ten_minutes_and_a_file_of_its_own(self):
         with (
             mock.patch.object(compare_solvers, "compare", return_value=[]) as runner,
-            mock.patch.object(compare_solvers, "pilot_report", return_value="the report") as report,
+            mock.patch.object(mark_reports, "pilot_report", return_value="the report") as report,
             mock.patch.object(compare_solvers, "load_formula") as load,
             mock.patch.object(compare_solvers, "RESULTS_FOLDER", self.folder),
             contextlib.redirect_stdout(io.StringIO()) as output,
@@ -1150,7 +1182,7 @@ class MarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with (
                 mock.patch.object(compare_solvers, "compare", return_value=[]) as runner,
-                mock.patch.object(compare_solvers, "mark_report", return_value="the verdict") as report,
+                mock.patch.object(mark_reports, "mark_report", return_value="the verdict") as report,
                 mock.patch.object(compare_solvers, "load_formula"),
                 mock.patch.object(compare_solvers, "_option_fields", return_value={"target_phases"}),
                 mock.patch.object(compare_solvers, "RESULTS_FOLDER", Path(folder)),

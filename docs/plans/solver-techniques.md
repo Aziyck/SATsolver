@@ -266,8 +266,8 @@ says to remove the option. The owner kept it as a choice for each problem (#867)
 
 ### The script
 
-`scripts/compare_solvers.py`, with the comparison set in its own file next to
-it:
+`scripts/compare_solvers.py`, with the comparison set in `scripts/comparison_set.py` and the reports in
+`scripts/mark_reports.py`, both next to it:
 
 ```bash
 python scripts/compare_solvers.py --download               # the SATLIB files

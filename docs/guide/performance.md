@@ -1035,6 +1035,55 @@ conflicts, propagations and decisions.
   on 2026-12-31, because the total time went down. The owner said during the
   measurement, after the first numbers, that the 5% alone would not decide.
 
+### Every variable, as in CaDiCaL (#951, tried, dropped)
+
+Our target phases hold the values of the variables in the longest assignment
+only. For any other variable, a decision takes its last value, which keeps
+changing. CaDiCaL saves the last value of every variable when the longest
+assignment grows, and a variable without a value keeps its initial phase. This
+was built as the temporary CDCL option `target_all` (commit `76183f0`) and
+dropped: the total time went up, not down.
+
+Measured on 2027-01-01: Linux cloud container with 4 cores, CPython 3.13.18,
+nothing else running, limit 120 s, target phases on, `target_all` on against off
+with `scripts/compare_solvers.py --option target_all --run-all`. This is the
+first of the two checks. The brackets hold the 95% interval:
+
+| Family | Conflicts | Time, off | Time, on |
+|---|---:|---:|---:|
+| Random 3-SAT, 200 variables (SAT) | -10.6% [-35.0, +23.0] | 86 s | 79 s |
+| Random 3-SAT, 150 variables (UNSAT) | -0.1% [-3.8, +3.7] | 22 s | 22 s |
+| Flat graph colouring | +8.5% [-18.5, +44.4] | 13 s | 14 s |
+| Logistics planning | -2.1% [-10.7, +7.3] | 5 s | 5 s |
+| Sudoku 25x25 | +56.8% [+4.9, +134.2] | 191 s | 237 s |
+| 3-colouring, 250 nodes | -0.3% [-7.6, +7.5] | 105 s | 103 s |
+| Clique of 6, 40 nodes | +0.8% [-8.0, +10.5] | 530 s | 529 s |
+| Hamiltonian path, 25 nodes | -4.2% [-30.1, +31.5] | 45 s | 59 s |
+| All | | 995 s | 1,049 s |
+
+No run reached the limit.
+
+| Mark, set before the measurement | Result | |
+|---|---|---|
+| at least 10% less total time, in both checks | 5.4% more in the first check | missed |
+| no family clearly worse in both checks | Sudoku was clearly worse in the first check | not decided |
+| at most 10% more time on a large, easy formula | 1.91 s off and on (best of 5) | met |
+
+The first mark could no longer be met, so the run was stopped early in the
+second check. PyPy was not measured in this run.
+
+- **A screen on other shuffles had looked better.** It compares the conflicts
+  alone, on PyPy, with 60 pairs per family and the shuffle seeds from 9000 on.
+  It gave -17% [-32, +2] on Sudoku, -28% [-54, +13] on Hamiltonian path, -9%
+  [-18, +1] on Clique and +21% [-8, +58] on satisfiable random 3-SAT. The first
+  check showed none of these changes, and its interval on Sudoku lies wholly
+  above zero.
+- **The extra code is not the reason.** The time per conflict stayed the same
+  (+0.0%). The new version copied only the variables assigned since the last
+  copy.
+- **The large, easy formula** has 8,000 separate groups of three variables, and
+  its longest assignment grows at each of its 8,000 conflicts.
+
 ## Rephasing (SOLT-7, #885, tried, dropped)
 
 With rephasing, CDCL now and then restarts and replaces the saved phase of

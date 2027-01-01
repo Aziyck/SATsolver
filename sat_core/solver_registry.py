@@ -216,7 +216,6 @@ CDCL_FIELDS = (
         show_if=(("branching", ("vsids", "frequent", "moms", "random")), ("phase", ("positive", "negative", "polarity"))),
         advanced=True,
     ),
-    ParamField("target_all", "Target phases of every variable", "bool", default=False, help="Temporary, for the mark run of #951.", advanced=True),
     ParamField(
         "restarts",
         "Restarts",
@@ -373,7 +372,6 @@ def _run_cdcl(clauses, options, log_options, event_callback, token, hand_over=Fa
             "branching": CDCL_BRANCHING[options["branching"]],
             "initial_phase": CDCL_PHASES[options["phase"]],
             "target_phases": options["target_phases"],
-            "target_all": options["target_all"],
             "restarts": options["restarts"],
             "restart_strategy": options["restart_strategy"],
             "restart_interval": options["restart_interval"],

@@ -180,10 +180,13 @@ uses several shuffles of each file.
 - The longest assignment is compared and copied once per conflict, never in
   propagation.
 
-This is the simplest form in CaDiCaL (`target` on, `rephase` off), and the one
-that was measured. Inside CaDiCaL it gave 36% fewer conflicts on satisfiable
-random 3-SAT (interval -46% to -24%, 200 pairs), and no clear change on the four
-other families measured.
+This is close to the simplest form in CaDiCaL (`target` on, `rephase` off), the
+one that was measured. CaDiCaL saves the last value of every variable, and that
+rule failed its mark in our CDCL
+([numbers](../guide/performance.md#every-variable-as-in-cadical-951-tried-dropped)).
+Inside CaDiCaL, its form gave 36% fewer conflicts on satisfiable random 3-SAT
+(interval -46% to -24%, 200 pairs), and no clear change on the four other
+families measured.
 
 **Result (2026-12-31):** kept, on by default. In our CDCL it met its gain (42%
 and 26% fewer conflicts on satisfiable random 3-SAT), and no family was clearly

@@ -292,8 +292,12 @@ only its satisfiable formulas. DPLL uses its small set.
 | Is Simplify first on by default for a solver? | it passes the first mark for that solver, and no family is clearly slower |
 | Which extra switches are on by default for a solver? | the setting with the lowest PAR-2 over all families |
 
-**Clearly slower** means at least 5% more time with the whole interval above zero,
-or more than 5% fewer runs finished.
+**Clearly slower** means at least 5% more time with the whole interval above zero
+and at least 0.1 seconds more per run on average, or more than 5% fewer runs finished.
+The 0.1 seconds are a change by the owner on 2027-01-01: a win on a hard formula is
+worth more than some milliseconds on an easy one. It was made after the first 1,237
+of the 8,900 CDCL runs, and before any other solver was measured. The report also
+names what the 5% alone would count.
 
 | Measure | Target | Condition |
 |---|---|---|

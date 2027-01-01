@@ -144,6 +144,7 @@ TIME_PER_CONFLICT_LIMIT = 0.05
 # The pass mark run of the simplify settings.
 SIMPLIFY_SETTINGS = ("basic", "probing", "elimination", "all")  # each is compared with "off"
 CLEARLY_SLOWER = 0.05
+CLEARLY_SLOWER_SECONDS = 0.1  # and by this much per run on average: a win on a hard formula is worth some milliseconds on an easy one (owner, 2027-01-01)
 QUEENS_ORDERS = range(5)  # shuffle seeds; 0 is the original order
 
 SCREEN_SEED = 9000  # the first shuffle seed of a screen: no check of a mark run reaches it
@@ -1090,8 +1091,11 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
     def cell(seconds: float) -> str:
         return "-" if math.isnan(seconds) else f"{seconds:.2f}"
 
-    def compared(before: str, after: str, interpreter: str) -> tuple[list[str], list[str], list[str], list[str]]:
-        """The table of one setting against another; the families that gain and are clearly slower in both checks; the slower N-Queens."""
+    def compared(before: str, after: str, interpreter: str) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+        """
+        The table of one setting against another; the families that gain and are clearly slower in both checks; the
+        N-Queens that are clearly slower; and what is slower by less than CLEARLY_SLOWER_SECONDS, which does not count.
+        """
 
         table = [
             "",
@@ -1102,6 +1106,7 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
         ]
         gains: list[str] = []
         slower: list[str] = []
+        slightly: list[str] = []
         for family, check, entries, seeds in _simplify_checks(solver):
             copies = [(entry, seed) for entry in entries for seed in seeds]
             found = [tuple(by_run.get(_key(_simplify_run(solver, *copy, setting, interpreter).identity)) for setting in (before, after)) for copy in copies]
@@ -1110,19 +1115,23 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
             seconds = [sum(_seconds(pair[side]) for pair in pairs) for side in (0, 1)]
             shown, changes, par2 = _gain(SIMPLIFY_RULE, pairs, limit)
             change = changes["time"]
-            worse = (change is not None and change[0] >= CLEARLY_SLOWER and change[1] > 0) or 20 * (solved[0] - solved[1]) > len(pairs)
+            extra = [on["elapsed"] - off["elapsed"] for off, on in pairs if _solved(off, limit) and _solved(on, limit)]
+            by_part = change is not None and change[0] >= CLEARLY_SLOWER and change[1] > 0
+            worse = (by_part and statistics.fmean(extra) >= CLEARLY_SLOWER_SECONDS) or 20 * (solved[0] - solved[1]) > len(pairs)
             if shown:
                 gains.append(family)
             if worse:
                 slower.append(family)
+            elif by_part:
+                slightly.append(family)
             simplifying = sum(on["stats"].get("simplify_seconds") or 0 for _, on in pairs)
             table.append(
                 f"| {family} | {check or ''} | {len(pairs)}/{len(copies)} | {solved[0]}/{len(pairs)} | {solved[1]}/{len(pairs)} | {seconds[0]:.1f} | {seconds[1]:.1f} | "
-                f"{_shown(change)} | {_shown(par2) if par2 else ''} | {simplifying:.1f} | {'yes' if shown else 'no'} | {'yes' if worse else 'no'} |"
+                f"{_shown(change)} | {_shown(par2) if par2 else ''} | {simplifying:.1f} | {'yes' if shown else 'no'} | {'yes' if worse else f'below {CLEARLY_SLOWER_SECONDS} s' if by_part else 'no'} |"
             )
         queens = QUEENS_SET[solver]
-        both = [[family for family in dict.fromkeys(found) if found.count(family) == CHECKS] for found in (gains, slower)]
-        return table, both[0], both[1], [family for family in slower if family in queens]
+        both = [[family for family in dict.fromkeys(found) if found.count(family) == CHECKS] for found in (gains, slower, slightly)]
+        return table, both[0], both[1], [family for family in slower if family in queens], both[2] + [family for family in slightly if family in queens]
 
     for interpreter in INTERPRETERS:
         decides = interpreter == "python"
@@ -1146,22 +1155,24 @@ def simplify_report(solver: str, rows: list[dict[str, Any]], limit: float) -> st
             lines += table
         own_gains = {}
         for setting in ("probing", "elimination"):
-            table, own_gains[setting], _, _ = compared("basic", setting, interpreter)
+            table, own_gains[setting], *_ = compared("basic", setting, interpreter)
             lines += table
         if not decides:
             continue
-        for setting, (gains, slower, queens) in marks.items():
+        for setting, (gains, slower, queens, slightly) in marks.items():
             text = f"gains on {', '.join(gains)}" if gains else "no gain"
             if slower:
                 text += f"; clearly slower on {', '.join(slower)}"
             if queens:
                 text += f"; clearly slower on {', '.join(queens)}, which is no part of the marks"
+            if slightly:
+                text += f"; slower by less than {CLEARLY_SLOWER_SECONDS} s per run on {', '.join(slightly)}, which does not count"
             if setting in own_gains:
                 own = own_gains[setting]
                 text += f"; over Basic alone: {'gains on ' + ', '.join(own) if own else 'no gain'}"
             verdicts.append(f"- {names[setting]}: {text}.")
         best = min(SIMPLIFY_SETTINGS, key=lambda setting: overall[setting])
-        gains, slower, queens = marks[best]
+        gains, slower, queens, _ = marks[best]
         switches = {name: "on" if on else "off" for name, on in simplify_switches(best).items()}
         default = f"Simplify first {'on' if gains and not slower else 'off'}, with Probing {switches['simplify_probing']} and Elimination {switches['simplify_elimination']}"
         if gains and not slower and queens:

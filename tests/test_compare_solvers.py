@@ -1257,6 +1257,19 @@ class SimplifyMarkTests(unittest.TestCase):
         for slower, checks in ((10.4, (0, 1)), (20.0, (0,))):  # below 5%, and in one check only
             self.assertIn("Simplify first on", self.line(self.report(seconds(slower, checks)), "Default"))
 
+    def test_a_slowdown_below_a_tenth_of_a_second_is_reported_and_does_not_count(self):
+        def seconds(easy, queens=0.2):
+            return lambda family, setting, *_: (0.2 if setting == "off" else easy) if family == "Easy" else (0.2 if setting == "off" else queens) if family == "Queens" else 10.0 if setting == "off" else 5.0
+
+        report = self.report(seconds(0.29, queens=0.29))  # 45% slower, but 0.09 s
+        self.assertEqual(self.line(report, "Default"), "Default for CDCL: Simplify first on, with Probing off and Elimination off.")
+        self.assertNotIn("clearly slower", self.line(report, "- Basic:"))
+        self.assertIn("slower by less than 0.1 s per run on Easy, N-Queens 40", self.line(report, "- Basic:"))
+        self.assertIn("Simplify first off", self.line(self.report(seconds(0.31)), "Default"))
+        # Lost runs count whatever the time of the others.
+        lost = self.report(lambda family, setting, check, number, _: 0.2 if setting == "off" else 120 if number == 0 and family == "Easy" else 0.1)
+        self.assertIn("clearly slower on Easy", self.line(lost, "- Basic:"))
+
     def test_fewer_solved_runs_are_clearly_slower_also_when_local_search_gives_up_early(self):
         for lost in (120, "gave up"):
             report = self.report(lambda family, setting, check, number, _, lost=lost: 10.0 if setting == "off" else lost if number == 0 else 5.0)

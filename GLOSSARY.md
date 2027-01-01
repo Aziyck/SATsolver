@@ -153,7 +153,7 @@ Details: [WalkSAT and ProbSAT](docs/algorithms/walksat.md).
 | critical variable | The one variable that keeps a clause true. Its flip breaks that clause. |
 | free move | Flipping a variable with break 0. WalkSAT always takes one when it exists. |
 | noise | WalkSAT's probability of flipping a random variable of the clause when there is no free move. |
-| adaptive noise | Raising the noise when the search stagnates and lowering it after progress. |
+| adaptive noise | WalkSAT's option that tunes the noise during the run. Too many flips without progress raise it. After that, progress (fewer false clauses than at the last progress or rise) lowers it. |
 | cb | The constant in ProbSAT's weight function; a higher value avoids breaks more strongly. |
 
 ## Workflow

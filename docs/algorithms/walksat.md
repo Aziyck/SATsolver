@@ -34,6 +34,7 @@ for try in 1 .. max_tries:
         pick a false clause C at random
         pick a variable x of C          <- WalkSAT and ProbSAT differ here
         flip x
+    if no clause is false: return SAT    (the last flip can find the model too)
 return UNKNOWN
 ```
 
@@ -77,14 +78,43 @@ The stats count the three kinds of move: `free_flips`, `noise_flips` and
 ### Adaptive noise (optional)
 
 With `adaptive_noise` on, WalkSAT starts from the configured noise and adjusts
-it during the run:
+it during the run. The rule is the one of Hoos (2002), with two changes. It
+compares the number of false clauses with a stored number:
 
-- After `stagnation_limit` flips without a new best assignment (`max_flips / 20`,
-  at least 100), it raises the noise by 0.05, up to 0.9.
-- After each new best, it lowers the noise by 0.02, back toward the setting.
+- **Progress:** as soon as fewer clauses are false, it lowers the noise by a
+  tenth of its value: `noise = noise - 0.1 * noise`.
+- **Stagnation:** after `stagnation_limit` flips without progress, it raises the
+  noise by a fifth of the way to 1: `noise = noise + 0.2 * (1 - noise)`.
 
-`final_noise` reports where the noise ended. This helps when you don't know a
-good noise for a formula. On random 3-SAT, the fixed 0.567 is already good.
+Progress and a rise both store the present number of false clauses as the new
+number to compare with. So progress is not a new best of the run, which soon
+becomes rare, and the noise can go below the configured value. Each try starts
+again from the configured noise and compares with its own first assignment.
+
+The two changes:
+
+- **The first descent keeps the noise.** Until the first stagnation of a try,
+  progress does not lower the noise. A large random formula makes thousands of
+  steps of progress at the start of a try. They would take the noise to
+  almost 0, and the try would end before it came back.
+- **The limit also depends on the flips.** `stagnation_limit` is a sixth of the
+  number of clauses, as in the paper, but at most `max_flips / 20`, and at least
+  1. With the default flips, the second number decides from 30,000 clauses. A
+  Sudoku 25x25 has 750,875: a sixth of them is more flips than a whole try
+  has, so its noise would never rise. A small `max_flips` also lowers the
+  limit of a small formula: with 1,000 flips it is at most 50, and the noise
+  then rises sooner than the paper says.
+
+The constants are those of the original code. The paper prints the decrease as
+`0.4 * noise`, but UBCSAT, a later solver of the same group, notes that this is
+a misprint. `final_noise` reports where the noise ended. It is the value of
+one moment, not the average of the run.
+
+Use this option when you do not know a good noise for a structured formula, which
+often needs less noise than 0.567 (on 3-colouring it makes little difference).
+On random 3-SAT the fixed 0.567 is already good, and on large formulas without
+a planted solution it is better
+([measurements](../guide/performance.md#adaptive-noise-in-walksat-921)).
 
 ## ProbSAT
 
@@ -267,8 +297,9 @@ its first try has `best_assignment` None and no hits.
 - **Progress**: every `progress_interval` flips, a line with the try, the
   flips, the false clauses now and at best, the noise and the last break.
 - **Debug**: every flip with its kind (`free`, `noise`, `greedy`, or the
-  ProbSAT weight and its share of the clause total), capped at a few hundred
-  lines. Debug output slows the solver down a lot.
+  ProbSAT weight and its share of the clause total), and every change of the
+  adaptive noise, capped at a few hundred lines in all. Debug output slows the
+  solver down a lot.
 
 ## Python usage
 
@@ -304,5 +335,6 @@ ProbSAT.
 
 - B. Selman, H. Kautz, B. Cohen. *Noise strategies for improving local
   search.* AAAI 1994.
+- H. H. Hoos. *An adaptive noise mechanism for WalkSAT.* AAAI 2002.
 - A. Balint, U. Schoening. *Choosing probability distributions for stochastic
   local search and the role of make versus break.* SAT 2012.

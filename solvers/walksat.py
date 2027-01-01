@@ -49,6 +49,14 @@ CHECK_EVERY = 1024
 # WalkSAT/SKC noise that works best on random 3-SAT in the literature.
 DEFAULT_NOISE = 0.567
 
+# Adaptive noise, with the constants of Hoos (2002): seven variants solved
+# about as many formulas (docs/guide/performance.md). The paper prints the
+# decrease as 2 * 0.2. UBCSAT, a later solver of the same group, notes that the
+# original code had 0.2 / 2 (src/adaptnovelty.c).
+NOISE_UP = 0.2  # share of the way to 1 that a rise takes
+NOISE_DOWN = NOISE_UP / 2  # share of itself that the noise loses after progress
+STAGNATION_CLAUSES = 6  # flips without progress before a rise: clauses / 6
+
 # ProbSAT's published defaults: for 3-SAT f(b) = (EPS + b) ** -cb with
 # cb = 2.06; for longer clauses f(b) = cb ** -b with cb growing with the
 # clause length k.
@@ -204,7 +212,7 @@ def walksat(
     - max_tries: random restarts (default 10)
     - max_flips: flips per try (default 100,000)
     - noise: WalkSAT's random-move probability (default 0.567)
-    - adaptive_noise: WalkSAT only; raise noise when stuck (default off)
+    - adaptive_noise: WalkSAT only; tune the noise during the run, starting from `noise` (default off)
     - cb: ProbSAT's break exponent/base (default: by clause length)
     - random_seed, mode (normal/periodic/debug), progress_interval
 
@@ -243,8 +251,6 @@ def walksat(
     log_mode, progress_interval, verbose_limit = log_settings(settings, 10_000)
     log_debug = DebugLog("WalkSAT", log_mode, verbose_limit, event_callback)
     current_noise = noise
-    stagnation_limit = max(100, max_flips // 20)
-    flips_since_global_best = 0
 
     stats = {
         "status": "UNKNOWN",
@@ -266,7 +272,6 @@ def walksat(
         stats.update(
             {
                 "adaptive_noise": adaptive_noise,
-                "stagnation_limit": stagnation_limit,
                 "free_flips": 0,
                 "noise_flips": 0,
                 "greedy_flips": 0,
@@ -326,7 +331,7 @@ def walksat(
                 "      WalkSAT progress: "
                 f"tries={stats['tries']}, flips={stats['flips']}, "
                 f"unsatisfied={len(state.unsat)}, "
-                f"best_unsatisfied={stats['best_unsatisfied']}, "
+                f"best_unsatisfied={min(best_unsatisfied, len(state.unsat))}, "
                 f"{strategy_text()}, last_break={stats['last_break']}"
             ),
         )
@@ -341,6 +346,12 @@ def walksat(
     # Local search learns nothing, so its stored literals are the formula's,
     # the same count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)
+    if not probsat:
+        # The second bound is ours: a sixth of the clauses of a huge formula is
+        # more flips than a try has, so its noise could never rise. It decides
+        # from 0.3 * max_flips clauses (30,000 at the default).
+        stagnation_limit = max(1, min(len(formula) // STAGNATION_CLAUSES, max_flips // 20))
+        stats["stagnation_limit"] = stagnation_limit
     if has_empty_clause:
         stats["best_unsatisfied"] = 1
         stats["termination_reason"] = "empty_clause"
@@ -409,10 +420,17 @@ def walksat(
             return finish(None, cancellation_status(cancel_token))
         stats["tries"] = try_index
         try_best = len(unsat)
+        # Adaptive noise starts again too: a try that ends with almost no noise
+        # would else keep the whole first descent of the next one greedy.
+        current_noise = noise
+        noise_reference = len(unsat)
+        flips_without_progress = 0
+        has_stalled = False
         try_flips_until_best = 0
         log_debug(f"try {try_index}: random assignment with {len(unsat)} unsatisfied clauses")
 
-        for flip_index in range(max_flips):
+        # One pass more than flips: the last one only checks what the last flip did.
+        for flip_index in range(max_flips + 1):
             unsatisfied = len(unsat)
             if unsatisfied < try_best:
                 try_best = unsatisfied
@@ -421,10 +439,6 @@ def walksat(
                 best_unsatisfied = unsatisfied
                 stats["best_unsatisfied"] = unsatisfied
                 best_values = values[:]  # n + 1 entries thanks to compact numbering
-                flips_since_global_best = 0
-                if adaptive_noise and current_noise > noise:
-                    current_noise = max(noise, current_noise - 0.02)
-                    log_debug(f"adaptive noise reduced to {current_noise:.3g} after a new best")
 
             if unsatisfied == 0:
                 # A complete assignment satisfying every clause is a
@@ -434,6 +448,8 @@ def walksat(
                 export(values)
                 log_progress(force=True)
                 return finish(dict(stats["best_assignment"]), "SAT")
+            if flip_index == max_flips:
+                break
 
             countdown -= 1
             if countdown <= 0:
@@ -495,14 +511,21 @@ def walksat(
             flips += 1
 
             if adaptive_noise:
-                flips_since_global_best += 1
-                if flips_since_global_best >= stagnation_limit:
-                    # No new global best for a while: more randomness to
-                    # escape the current local minimum.
-                    flips_since_global_best = 0
-                    if current_noise < 0.9:
-                        current_noise = min(0.9, current_noise + 0.05)
-                        log_debug(f"adaptive noise increased to {current_noise:.3g} after stagnation")
+                # Progress is fewer unsatisfied clauses than at the last progress
+                # or rise, not a new best of the run: those soon stop.
+                flips_without_progress += 1
+                progress = len(unsat) < noise_reference
+                if progress or flips_without_progress >= stagnation_limit:
+                    noise_reference = len(unsat)
+                    flips_without_progress = 0
+                    # Unlike Hoos, keep the noise in the first descent of a try:
+                    # on a large random formula, its thousands of steps would
+                    # take the noise to 0 for the rest of the try.
+                    if has_stalled or not progress:
+                        has_stalled = True
+                        current_noise += -current_noise * NOISE_DOWN if progress else (1 - current_noise) * NOISE_UP
+                        if log_mode == "debug" and log_debug.emitted < log_debug.limit:
+                            log_debug(f"adaptive noise {'reduced' if progress else 'increased'} to {current_noise:.3g} after {'progress' if progress else 'stagnation'}")
             if log_mode != "normal":
                 log_progress()
 

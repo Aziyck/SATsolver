@@ -676,7 +676,7 @@ const STEPS = [
       ["UNKNOWN (nu UNSAT)","Bugetul de flip-uri s-a terminat cu 3 clauze încă false."],
       ["Formula este SAT","Ramurile 1 și 2 au arătat două modele valide."]
     ],
-    loop:["for flip_index in range(max_flips) se termină", "unsat = 3 (C3, C4, C6 false)", "return UNKNOWN (budget_exhausted)"],
+    loop:["după ultimul flip: o ultimă verificare", "unsat = 3 (C3, C4, C6 false)", "return UNKNOWN (budget_exhausted)"],
     concept:["WalkSAT și ProbSAT sunt algoritmi incompleți: pot dovedi SAT, dar nu pot dovedi UNSAT.", "UNKNOWN înseamnă doar că bugetul de încercări/flip-uri a fost epuizat."]
   }
 ];

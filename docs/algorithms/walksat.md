@@ -75,9 +75,9 @@ random 3-SAT is about `0.567`, which is the default.
 The stats count the three kinds of move: `free_flips`, `noise_flips` and
 `greedy_flips`.
 
-### Adaptive noise (optional)
+### Adaptive noise
 
-With `adaptive_noise` on, WalkSAT starts from the configured noise and adjusts
+With `adaptive_noise` on (the default since #969), WalkSAT starts from the configured noise and adjusts
 it during the run. The rule is the one of Hoos (2002), with two changes. It
 compares the number of false clauses with a stored number:
 
@@ -99,9 +99,9 @@ The two changes:
   almost 0, and the try would end before it came back.
 - **The limit also depends on the flips.** `stagnation_limit` is a sixth of the
   number of clauses, as in the paper, but at most `max_flips / 20`, and at least
-  1. With the default flips, the second number decides from 30,000 clauses. A
-  Sudoku 25x25 has 750,875: a sixth of them is more flips than a whole try
-  has, so its noise would never rise. A small `max_flips` also lowers the
+  1. With the default flips, the second number decides from 300,000 clauses. A
+  Sudoku 25x25 has 750,875: after a sixth of them, an eighth of the try would
+  be gone before the first rise. A small `max_flips` also lowers the
   limit of a small formula: with 1,000 flips it is at most 50, and the noise
   then rises sooner than the paper says.
 
@@ -110,11 +110,12 @@ The constants are those of the original code. The paper prints the decrease as
 a misprint. `final_noise` reports where the noise ended. It is the value of
 one moment, not the average of the run.
 
-Use this option when you do not know a good noise for a structured formula, which
-often needs less noise than 0.567 (on 3-colouring it makes little difference).
-On random 3-SAT the fixed 0.567 is already good, and on large formulas without
-a planted solution it is better
-([measurements](../guide/performance.md#adaptive-noise-in-walksat-921)).
+A structured formula often needs less noise than 0.567, and the option finds it
+without a setting for each formula. With short tries of 100,000 flips, the fixed
+noise was better on large random 3-SAT without a planted solution. With tries of
+1,000,000 flips, adaptive noise solves those too
+([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
+Turn the option off to run with one fixed noise.
 
 ## ProbSAT
 
@@ -127,11 +128,15 @@ P(x) = f(break(x)) / sum of f(break(y)) over the variables y of C
 
 f(b) = (0.9 + b) ^ -cb     for clauses of length <= 3, cb = 2.06
 f(b) = cb ^ -b             for longer clauses, cb = 3.0 (k=4), 3.7 (k=5),
-                           5.1 (k=6), 5.4 (k>=7)
+                           5.1 (k=6), 10 (k>=7)
 ```
 
-`k` is the length of the longest clause in the formula. The constants are the
-published defaults that the authors tuned on random k-SAT.
+`k` is the length of the longest clause in the formula. The constants up to
+k = 6 are the published defaults that the authors tuned on random k-SAT. For
+k >= 7 they published 5.4. WizSAT uses 10 there: the encodings of Sudoku,
+Hamiltonian path and planning need a greedier search, and random 7-SAT is still
+solved ([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
+The best value differs between problems, so 10 is a compromise.
 
 | break | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
@@ -251,9 +256,9 @@ were touched.
 
 `UNKNOWN` is never `UNSAT`. A run can still end as `UNSAT`: with **Simplify
 first** on, simplifying can prove it before the search starts, and the log says
-so. The default budget is 10 tries x 100,000 flips.
+so. The default budget is 5 tries x 1,000,000 flips.
 On an unsatisfiable formula, the solver spends the whole budget before it
-says `UNKNOWN`: about 1 to 10 seconds, depending on the formula. In
+says `UNKNOWN`: @@TIME@@. In
 benchmarks with UNSAT cases, a limit rule such as "cap WalkSAT at 1 s"
 avoids that wait.
 
@@ -261,11 +266,11 @@ avoids that wait.
 
 | Option | Solver | Default | Meaning |
 |---|---|---|---|
-| Max tries | both | 10 | random restarts |
-| Max flips per try | both | 100,000 | flips before a try gives up |
+| Max tries | both | 5 | random restarts |
+| Max flips per try | both | 1,000,000 | flips before a try gives up |
 | Noise | WalkSAT | 0.567 | probability of a random move when there is no free move |
-| Adaptive noise (advanced) | WalkSAT | off | tune the noise during the run |
-| Break exponent cb (advanced) | ProbSAT | automatic | override the published cb |
+| Adaptive noise (advanced) | WalkSAT | on | tune the noise during the run |
+| Break exponent cb (advanced) | ProbSAT | automatic | override the cb chosen by clause length |
 | Random seed (advanced) | both | random | makes the run reproducible |
 
 Every option has a reset button in the form once you change it. A job's

@@ -436,6 +436,11 @@ seeds 1 to 3 (Hamiltonian Path) or 1 to 2 (Sudoku, graphs). The rule: the
 slowest solver reaches the limit on some cases but not on all, and not every
 run ends in milliseconds, because then overhead decides the times. Two pilots
 ran at the same time on a 4-core machine, so the times are only a rough guide.
+Both pilots of this section ran WalkSAT and ProbSAT with their old budget of
+10 x 100,000 flips. Since #969 the default is 5 x 1,000,000 flips. So local search
+solves more cases than these pilots say, and a run that ends with UNKNOWN takes
+longer ([times](performance.md#the-defaults-of-local-search-969)). A big formula on
+CPython can reach the 30 s limit first and ends with TIMEOUT.
 
 - **N-Queens, complete.** CDCL needs 0.1 to 0.9 s up to n = 32 and 0.3 to
   3.3 s at n = 48. DPLL needs 2 to 3 s at n = 24 and reaches its 10 s cap

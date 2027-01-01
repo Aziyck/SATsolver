@@ -243,8 +243,9 @@ Each solver shows its own options:
 
 - CDCL: branching heuristic (VSIDS, most frequent, MOMS, DLIS, random),
   initial phase and restarts.
-- WalkSAT and ProbSAT: tries and flips per try (10 x 100,000).
-- WalkSAT also has noise (0.567).
+- WalkSAT and ProbSAT: tries and flips per try (5 x 1,000,000).
+- WalkSAT also has noise (0.567). With adaptive noise on, this is only the value
+  at the start of each try.
 
 **Advanced options** holds the rest:
 
@@ -253,10 +254,12 @@ Each solver shows its own options:
   fixed) and interval, the learned-clause clean-up, the minimising of
   learned clauses (on by default), and reason bumping (off by default, only
   with VSIDS; it makes Clique faster and N-Queens much slower);
-- for WalkSAT, adaptive noise;
+- for WalkSAT, adaptive noise (on by default);
 - for ProbSAT, the break exponent `cb`.
 
-The defaults are what the published solvers use. [CDCL](../algorithms/cdcl.md)
+Most defaults are what the published solvers use. Some were measured on the
+problems of this app, such as the tries and flips, and ProbSAT's `cb` for clauses of
+7 literals or more. [CDCL](../algorithms/cdcl.md)
 and [WalkSAT and ProbSAT](../algorithms/walksat.md) explain each option.
 
 Once you change an option, a small **back-arrow** appears next to it. Its

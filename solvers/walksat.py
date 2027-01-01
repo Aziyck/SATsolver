@@ -46,6 +46,11 @@ from solvers.formula import (
 # Cancel/timeout checks happen every CHECK_EVERY flips (see cdcl.py).
 CHECK_EVERY = 1024
 
+# One long try solves more than many short ones with the same flips: a new try
+# throws the progress away (docs/guide/performance.md, "The defaults of local search").
+DEFAULT_MAX_TRIES = 5
+DEFAULT_MAX_FLIPS = 1_000_000
+
 # WalkSAT/SKC noise that works best on random 3-SAT in the literature.
 DEFAULT_NOISE = 0.567
 
@@ -59,11 +64,13 @@ STAGNATION_CLAUSES = 6  # flips without progress before a rise: clauses / 6
 
 # ProbSAT's published defaults: for 3-SAT f(b) = (EPS + b) ** -cb with
 # cb = 2.06; for longer clauses f(b) = cb ** -b with cb growing with the
-# clause length k.
+# clause length k. From k = 7 on, the published value is 5.4. It was tuned on
+# random formulas and is too low for our encodings; 10 solves more of them and
+# keeps random 7-SAT (#969).
 PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
-PROBSAT_EXP_CB_LONG = 5.4
+PROBSAT_EXP_CB_LONG = 10.0
 
 
 def probsat_weights(max_clause_length, max_break, cb=None):
@@ -71,8 +78,8 @@ def probsat_weights(max_clause_length, max_break, cb=None):
     ProbSAT's f(break) for break = 0 .. max_break, as a lookup table.
 
     3-SAT (and shorter clauses) uses the polynomial (0.9 + b) ** -cb; longer
-    clauses use the exponential cb ** -b. cb=None picks the published default
-    for the clause length.
+    clauses use the exponential cb ** -b. cb=None picks the default for the
+    clause length.
     """
     if max_clause_length <= 3:
         exponent = PROBSAT_POLY_CB if cb is None else cb
@@ -209,10 +216,10 @@ def walksat(
     Options (keyword arguments or `options` keys; the old name
     `logging_options` still works):
     - selection_mode: "walksat" (default) or "probsat"
-    - max_tries: random restarts (default 10)
-    - max_flips: flips per try (default 100,000)
+    - max_tries: tries, each from a new random assignment (default 5)
+    - max_flips: flips per try (default 1,000,000)
     - noise: WalkSAT's random-move probability (default 0.567)
-    - adaptive_noise: WalkSAT only; tune the noise during the run, starting from `noise` (default off)
+    - adaptive_noise: WalkSAT only; tune the noise during the run, starting from `noise` (default on)
     - cb: ProbSAT's break exponent/base (default: by clause length)
     - random_seed, mode (normal/periodic/debug), progress_interval
 
@@ -239,12 +246,12 @@ def walksat(
             return None
         return parsed if parsed > 0 else None
 
-    max_tries = positive_int(settings.get("max_tries", max_tries), 10)
-    max_flips = positive_int(settings.get("max_flips", max_flips), 100_000)
+    max_tries = positive_int(settings.get("max_tries", max_tries), DEFAULT_MAX_TRIES)
+    max_flips = positive_int(settings.get("max_flips", max_flips), DEFAULT_MAX_FLIPS)
     noise = probability(settings.get("noise", noise), DEFAULT_NOISE)
     selection_mode = "probsat" if settings.get("selection_mode") == "probsat" else "walksat"
     probsat = selection_mode == "probsat"
-    adaptive_noise = flag(settings.get("adaptive_noise"), False) and not probsat
+    adaptive_noise = flag(settings.get("adaptive_noise"), True) and not probsat
     cb_option = positive_float_or_none(settings.get("cb"))
     random_seed = settings.get("random_seed")
     rng = make_rng(random_seed)
@@ -349,7 +356,7 @@ def walksat(
     if not probsat:
         # The second bound is ours: a sixth of the clauses of a huge formula is
         # more flips than a try has, so its noise could never rise. It decides
-        # from 0.3 * max_flips clauses (30,000 at the default).
+        # from 0.3 * max_flips clauses (300,000 at the default).
         stagnation_limit = max(1, min(len(formula) // STAGNATION_CLAUSES, max_flips // 20))
         stats["stagnation_limit"] = stagnation_limit
     if has_empty_clause:

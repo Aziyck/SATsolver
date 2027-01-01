@@ -3,7 +3,7 @@ import re
 import unittest
 
 from sat_core.runtime import EVENT_LOG, RunToken
-from sat_core.solver_registry import run_solver
+from sat_core.solver_registry import get_solver, run_solver
 from solvers.walksat import LocalSearchState, probsat_weights, walksat
 
 
@@ -62,6 +62,9 @@ class LocalSearchStateTests(unittest.TestCase):
         self.assertTrue(all(a > b for a, b in zip(poly, poly[1:])))
         _exp, family, cb = probsat_weights(5, 4)
         self.assertEqual((family, cb), ("exp", 3.7))
+        # Our own value from 7 literals on (#969); the published one is 5.4.
+        self.assertEqual([probsat_weights(length, 4)[2] for length in (6, 7, 25)], [5.1, 10.0, 10.0])
+        self.assertEqual(probsat_weights(25, 4, cb=5.4)[2], 5.4)
 
 
 class WalkSATTests(unittest.TestCase):
@@ -264,13 +267,24 @@ class WalkSATTests(unittest.TestCase):
 
     def test_without_adaptive_noise_a_seed_keeps_its_flips(self):
         # The numbers of the code before #921.
-        options = {"random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        options = {"random_seed": 6, "max_tries": 2, "max_flips": 1500, "adaptive_noise": False}
         _solution, stats = walksat(adaptive_formula(), return_stats=True, options=options)
         self.assertEqual(
             [stats[key] for key in ("flips", "free_flips", "noise_flips", "greedy_flips", "flip_break_total", "final_noise")],
             [3000, 42, 1628, 1330, 3054, 0.567],
         )
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
+
+    def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
+        # The numbers of the code before #969, where 5.4 was the default.
+        rng = random.Random(8)
+        formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        _solution, stats = walksat(formula, return_stats=True, options={**options, "cb": 5.4})
+        self.assertEqual([stats["flips"], stats["flip_break_total"], stats["best_unsatisfied"]], [3000, 5408, 3])
+        self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [916, 122])
+        _solution, now = walksat(formula, return_stats=True, options=options)
+        self.assertNotEqual(now["flip_break_total"], 5408)
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()
@@ -361,10 +375,21 @@ class RegistryTests(unittest.TestCase):
                 _, stats = walksat([[1, 2]], return_stats=True, logging_options={"selection_mode": value})
                 self.assertEqual(stats["selection_mode"], expected)
 
-    def test_defaults_follow_the_literature(self):
-        result = run_solver([[1]], "walksat", {"random_seed": 3})
-        self.assertEqual(result.status, "SAT")
-        self.assertEqual(result.stats["final_noise"], 0.567)
+    def test_defaults_follow_the_measurements(self):
+        # #969: docs/guide/performance.md, "The defaults of local search".
+        budget = {"max_tries": 5, "max_flips": 1_000_000}
+        walksat_defaults, probsat_defaults = (get_solver(name).default_options() for name in ("walksat", "probsat"))
+        self.assertLessEqual({**budget, "noise": 0.567, "adaptive_noise": True}.items(), walksat_defaults.items())
+        self.assertLessEqual({**budget, "cb": None}.items(), probsat_defaults.items())
+
+    def test_walksat_called_without_options_runs_with_the_defaults_of_the_form(self):
+        # A third of a million unit clauses on one variable: the stagnation limit is then a twentieth of max_flips.
+        _solution, stats = walksat([[1], [-1]] * 170_000 + [[]], return_stats=True)
+        self.assertEqual(stats["stagnation_limit"], 50_000)
+        self.assertTrue(stats["adaptive_noise"])
+        tries = []
+        walksat([[1], [-1]], event_callback=lambda event: tries.append(event.message), options={"max_flips": 1, "mode": "debug"})
+        self.assertEqual(sum(": random assignment" in message for message in tries), 5)
 
     def test_run_solver_rejects_invalid_options(self):
         with self.assertRaises(ValueError):

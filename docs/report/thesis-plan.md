@@ -216,6 +216,36 @@ limit of 120 s and count with the conflicts they had then, so the real factor of
 Sudoku is a little higher. The numbers come from `python scripts/compare_solvers.py
 --option bump_reasons` on 2027-01-01.
 
+## Threats to validity: the defaults of the solvers
+
+The defaults of the CDCL options (SOLT-6 to SOLT-9) and of **Simplify first**
+(PRE-8, #907) come from measurements on a fixed set of formulas. They are the
+best settings on the measured families, not in general. Chapter 7 must say so.
+
+| Limit | What it means |
+|---|---|
+| Few families | CDCL is measured on eight: two of random 3-SAT, two of graph colouring, and logistics planning, Sudoku, Clique and Hamiltonian path. Independent Set is not covered. N-Queens is no part of the marks; PRE-8 measures it apart, as a safety check. |
+| Mostly one size for each family | A setting can help at one size and hurt at another. |
+| One encoding for each problem | Another encoding gives another formula, so the same setting can behave differently. |
+| Each family counts the same | PRE-8 chooses the setting with the lowest mean PAR-2 over the families. The equal weight is a choice: a user who solves only Sudoku can have another best setting. |
+| Another set for some solvers | DPLL runs on a small set. WalkSAT and ProbSAT run only on formulas with a solution, and Clique has two of those. So the numbers of PRE-8 do not compare the solvers with each other. |
+| CPython decides | PyPy is measured too, but does not decide. The timings of the thesis use PyPy (rule 2), where another setting can be the best. |
+
+**What limits the risk.** The formulas and the marks were fixed before the
+results. Each family is measured twice, with other shuffles, and a gain counts
+only when both checks show it. A setting that is clearly slower on one family in
+both checks misses its mark, also when its average is better.
+
+**An example of the risk.** `bump_reasons` (SOLT-9) took 22% less time in total on
+the eight families, and no family was clearly worse. Then 40-Queens, which is not
+one of them, took 22.1 s in place of 0.24 s (one run each). So the option is off
+by default.
+
+**Future work.** More families, sizes and encodings, and a choice for each problem
+in place of one default for each solver (#867, and the selector of chapter 6). The
+selector holds out whole families and sizes, which tests if its choice also works
+on a family that it has not seen.
+
 ## Work with the colleague
 
 TODO, to agree with the colleague and the supervisor:
@@ -244,7 +274,8 @@ TODO, to agree with the colleague and the supervisor:
 - [ ] Bibliography (BibTeX or the university's format), started now.
 - [ ] Chapter 2: background and related work, from the literature review.
 - [ ] Chapters 4 to 6, from the runs.
-- [ ] Threats to validity, in chapter 7.
+- [ ] Threats to validity, in chapter 7. The points about the defaults are
+      [above](#threats-to-validity-the-defaults-of-the-solvers).
 - [ ] Appendix: how to repeat each experiment from its manifest.
 - [ ] A statement on how the software was developed, AI agents included, in
       the form the university asks for (chapter 3, section 3.10).

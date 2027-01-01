@@ -899,8 +899,8 @@ class RecordedOptionsTests(unittest.TestCase):
 
     def test_an_option_that_the_solver_got_later_is_filled_in_as_the_solver_ran_then(self):
         old, dpll = {"solver": "cdcl", "options": {"branching": "moms"}}, {"solver": "dpll", "options": {}}
-        filled = {"solver": "cdcl", "options": {"target_phases": False, "minimise_learned": False, "bump_reasons": False, "branching": "moms"}}
-        new = {"solver": "cdcl", "options": {"target_phases": True, "minimise_learned": True, "bump_reasons": True}}
+        filled = {"solver": "cdcl", "options": {"target_phases": False, "minimise_learned": False, "branching": "moms"}}
+        new = {"solver": "cdcl", "options": {"target_phases": True, "minimise_learned": True}}
         self.assertEqual(with_recorded_options("solve", {**old, "timeout": 5}), {**filled, "timeout": 5})
         self.assertEqual(with_recorded_options("solve", new), new)
         self.assertEqual(with_recorded_options("benchmark", {"seed": 1, "solvers": [dpll, old, new]}), {"seed": 1, "solvers": [dpll, filled, new]})

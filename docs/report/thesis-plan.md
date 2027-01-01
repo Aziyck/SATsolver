@@ -199,19 +199,19 @@ of one standard deviation of the conflicts, on a log scale:
 | 3-colouring, 250 nodes | yes | 3 | 3.55 |
 | Hamiltonian path, 25 nodes | yes | 8 | 3.74 |
 
-- **With a solution**, the solver stops at the first one that it finds. So one
-  other decision can make a run much shorter or longer. Every puzzle in this
-  Sudoku family has a solution.
+- **With a solution**, the luck is large, except on logistics planning. The solver
+  stops at the first solution that it finds, so one other decision can make a run
+  much shorter or longer. Every puzzle in this Sudoku family has a solution.
 - **Without a solution**, the solver must rule out everything, so the luck mostly
-  evens out.
+  evens out. Hamiltonian path has only 2 such formulas, so its 1.48 says little.
 - **Within one family the difference is the same.** The 3-colouring formulas
   without a solution have a factor of 1.06, and those with one have 3.55.
 - **Sudoku looks worse than it is.** A check has 20 pairs of Sudoku runs, and 60
   of the other families. A comparison with 60 pairs gave a clear answer: 40%
   fewer conflicts with `bump_reasons`, with an interval from -53% to -25%.
 
-The table is measured. The reasons in the first two points are the usual explanation, and
-this measurement fits them but does not prove them. Two Sudoku runs reached the
+The table is measured. The reasons in the first two points are the usual
+explanation, and this measurement fits them but does not prove them. Two Sudoku runs reached the
 limit of 120 s and count with the conflicts they had then, so the real factor of
 Sudoku is a little higher. The numbers come from `python scripts/compare_solvers.py
 --option bump_reasons` on 2027-01-01.

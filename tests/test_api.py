@@ -3162,7 +3162,7 @@ class PersistenceTests(unittest.TestCase):
 
             from sat_web.store import Store
 
-            for option in ("target_phases", "minimise_learned", "bump_reasons"):
+            for option in ("target_phases", "minimise_learned"):
                 self.assertIs(stored["solve"]["options"].pop(option), True)
                 self.assertIs(result["options"].pop(option), True)
                 self.assertIs(stored["benchmark"]["solvers"][1]["options"].pop(option), True)
@@ -3184,7 +3184,7 @@ class PersistenceTests(unittest.TestCase):
                             if name == "details":
                                 found = {kind: detail["request"] for kind, detail in found.items()}
                             dpll, cdcl_entry = found["benchmark"]["solvers"]
-                            for option in ("target_phases", "minimise_learned", "bump_reasons"):
+                            for option in ("target_phases", "minimise_learned"):
                                 self.assertIs(found["solve"]["options"][option], False)
                                 self.assertNotIn(option, dpll["options"])
                                 self.assertIs(cdcl_entry["options"][option], False)

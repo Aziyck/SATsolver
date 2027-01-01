@@ -540,9 +540,9 @@ Minimise learned clauses [minimise_learned]
 
 Reason bumping [bump_reasons]
   After a conflict, VSIDS also raises the scores of the variables that led to the
-  learned clause, up to two steps back. The next decisions then go deeper into the
-  cause of the conflict.
-  Default true | advanced
+  learned clause, up to two steps back. It makes Clique faster and N-Queens much
+  slower.
+  Default false | advanced
   Visible when branching is vsids.
 
 Random seed [random_seed]

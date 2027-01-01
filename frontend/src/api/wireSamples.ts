@@ -185,7 +185,7 @@ export const jobDetail = {
       "clause_deletion": true,
       "learned_limit": null,
       "minimise_learned": true,
-      "bump_reasons": true,
+      "bump_reasons": false,
       "random_seed": null
     },
     "timeout": 60.0,
@@ -445,7 +445,7 @@ export const jobDetail = {
       "clause_deletion": true,
       "learned_limit": null,
       "minimise_learned": true,
-      "bump_reasons": true,
+      "bump_reasons": false,
       "random_seed": null
     },
     "options_summary": "defaults",
@@ -708,7 +708,7 @@ export const benchmarkJobDetail = {
           "clause_deletion": true,
           "learned_limit": null,
           "minimise_learned": true,
-          "bump_reasons": true,
+          "bump_reasons": false,
           "random_seed": null
         },
         "label": "CDCL"
@@ -840,8 +840,8 @@ export const benchmarkRow = {
   "verified": true,
   "check_errors": [],
   "stats": {
-    "decisions": 9,
-    "propagations": 31,
+    "decisions": 8,
+    "propagations": 32,
     "conflicts": 2,
     "learned_clauses": 2,
     "active_learned_clauses": 2,
@@ -859,19 +859,19 @@ export const benchmarkRow = {
     "queens": [
       [
         1,
-        3
+        2
       ],
       [
         2,
-        1
-      ],
-      [
-        3,
         4
       ],
       [
+        3,
+        1
+      ],
+      [
         4,
-        2
+        3
       ]
     ]
   },
@@ -952,7 +952,7 @@ export const simplifiedBenchmarkRow = {
     "clause_deletion": true,
     "learned_limit": null,
     "minimise_learned": true,
-    "bump_reasons": true,
+    "bump_reasons": false,
     "random_seed": null,
     "simplify": true,
     "simplify_probing": true,

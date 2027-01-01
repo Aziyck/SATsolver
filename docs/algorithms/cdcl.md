@@ -55,7 +55,7 @@ loop:
     conflict = propagate()                      # unit propagation
     if conflict:
         if no decision is open:  return UNSAT
-        learned, level = analyse(conflict)      # First UIP, minimised; scores go up
+        learned, level = analyse(conflict)      # First UIP, then minimised
         add learned clause
         backjump to level; assign learned[0]    # the clause is unit there
         maybe clean up learned clauses
@@ -300,8 +300,7 @@ particular mistake is never made again in any part of the search.
 ## Choosing decisions: VSIDS and the heap
 
 Every variable has an **activity** score, starting at its number of
-occurrences. Each variable that takes part in a conflict analysis, or is
-just behind the learned clause ([below](#reason-bumping)), gets
+occurrences. Each variable that takes part in a conflict analysis gets
 `activity += increment`, and after every conflict the increment grows by
 5% (`var_decay = 0.95`). Recent conflicts therefore weigh more than old ones
 (this is VSIDS, from the Chaff solver). The next decision is the unassigned
@@ -318,8 +317,8 @@ variables may stay inside and are skipped when popped. When scores grow past
 ### Reason bumping
 
 The conflict analysis stops at the first UIP, so the variables that led to the
-learned clause get nothing. With the option *Reason bumping* on (the default),
-`raise_reasons()` raises their scores too, as CaDiCaL does. It goes up to two
+learned clause get nothing. With the option *Reason bumping* on (it is off by
+default), `raise_reasons()` raises their scores too, as CaDiCaL does. It goes up to two
 steps back from the learned clause, after the clause is minimised:
 
 1. for each literal of the clause, the other literals of its reason;
@@ -344,9 +343,10 @@ are. The next decisions then go closer to the cause of the conflict.
 - The option works only with VSIDS. The other heuristics do not read this score,
   and the app hides the option there.
 
-On CPython, the option took 41% less time in total on Clique, 20% less on
-3-colouring, and 22% less on the whole comparison set. On PyPy, it took 10% less
-in total, but UNSAT random 3-SAT got 8% slower. The numbers are in
+**Switch it on for Clique, and leave it off for N-Queens.** On CPython, the option
+took 41% less time in total on Clique, 20% less on 3-colouring, and 22% less on
+the whole comparison set. But 40-Queens needed 22 seconds instead of 0.2. That is
+why it is off by default. The numbers are in
 [Solver performance](../guide/performance.md#reason-bumping-solt-9-887).
 
 Other branching options (for comparisons):
@@ -519,7 +519,7 @@ WalkSAT report for the formula.
 | Clean up learned clauses (advanced) | `clause_deletion` | on |
 | Learned clause limit (advanced) | `learned_clause_limit` | automatic |
 | Minimise learned clauses (advanced) | `minimise_learned` | on |
-| Reason bumping (advanced) | `bump_reasons` | on |
+| Reason bumping (advanced) | `bump_reasons` | off |
 | Random seed (advanced) | `random_seed` | random |
 
 The registry (`sat_core/solver_registry.py`) turns the app's options into

@@ -402,7 +402,7 @@ class TargetPhaseTests(unittest.TestCase):
             return clause_lbd(lits, levels)
 
         with mock.patch.object(cdcl_module, "clause_lbd", note_learned):
-            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, "minimise_learned": False, "bump_reasons": False, **options})
+            cdcl(clauses, event_callback=lambda event: events.append(event.message), options={"mode": "debug", "verbose_limit": 10**6, "minimise_learned": False, **options})
 
         clauses = [list(clause) for clause in clauses]
         variables = {abs(lit) for clause in clauses for lit in clause}
@@ -486,17 +486,17 @@ class TargetPhaseTests(unittest.TestCase):
             (("n_queens", {"size": 40}), {}, (220, 14821)),
         ):
             with self.subTest(problem=problem, **params):
-                self.assertEqual(self.search(problem, params, target_phases=False, minimise_learned=False, bump_reasons=False, **options), before)
+                self.assertEqual(self.search(problem, params, target_phases=False, minimise_learned=False, **options), before)
 
-    def test_each_option_is_advanced_and_on_by_default_in_the_app_and_in_the_solver(self):
+    def test_each_option_is_advanced_and_has_the_same_default_in_the_app_and_in_the_solver(self):
         params = {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}
-        for option in ("target_phases", "minimise_learned", "bump_reasons"):
+        for option, default in (("target_phases", True), ("minimise_learned", True), ("bump_reasons", False)):
             with self.subTest(option):
-                on, off = (self.search("random_3sat", params, **{option: value}) for value in (True, False))
-                self.assertNotEqual(on, off)
-                self.assertEqual(self.search("random_3sat", params), on)
+                same, other = (self.search("random_3sat", params, **{option: value}) for value in (default, not default))
+                self.assertNotEqual(same, other)
+                self.assertEqual(self.search("random_3sat", params), same)
                 _, stats = cdcl(build_problem("random_3sat", params).clauses, return_stats=True)
-                self.assertEqual((stats["conflicts"], stats["propagations"]), on)
+                self.assertEqual((stats["conflicts"], stats["propagations"]), same)
                 self.assertTrue(next(field.advanced for field in get_solver("cdcl").fields if field.name == option))
 
 
@@ -610,7 +610,7 @@ class MinimiseLearnedTests(unittest.TestCase):
 class BumpReasonsTests(unittest.TestCase):
     """After a conflict, VSIDS also raises the variables up to two steps behind the learned clause (SOLT-9)."""
 
-    # The decision 50 forces 9, and 9 forces 3, 4, 6 and 8. 7 and 8 force 5, 5 and 6 force 1 and 2, and 1 and 2
+    # The decision 50 forces 9, and 9 forces 6, 7 and 8. 7 and 8 force 5, 5 and 6 force 1 and 2, and 1 and 2
     # force 20. 20 forces 21, and the last clause forbids it: the solver learns (-20). One step behind 20 are 1 and 2,
     # two steps behind it are 5 and 6, and three steps behind it are 7, 8 and 9.
     CHAIN = [
@@ -618,7 +618,7 @@ class BumpReasonsTests(unittest.TestCase):
     ]
 
     @staticmethod
-    def first_decision_after_a_restart(clauses, counts, **options):
+    def first_decision_after_a_restart(clauses, counts, bump_reasons=True):
         """
         The decision after the first conflict and a restart. counts says how often a variable occurs, which is its first score.
 
@@ -634,7 +634,7 @@ class BumpReasonsTests(unittest.TestCase):
             clauses + pads,
             max_conflicts=2,
             event_callback=lambda event: events.append(event.message),
-            options={"mode": "debug", "restart_strategy": "fixed", "restart_interval": 1, **options},
+            options={"mode": "debug", "restart_strategy": "fixed", "restart_interval": 1, "bump_reasons": bump_reasons},
         )
         conflict = next(index for index, event in enumerate(events) if "conflict 1 " in event)
         return int(re.search(r": (\d+)=", next(event for event in events[conflict:] if "decision" in event))[1])

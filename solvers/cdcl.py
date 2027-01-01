@@ -201,7 +201,7 @@ def _read_options(settings):
         # A fixed limit replaces the automatic schedule.
         auto_cleanup=flag(settings.get("clause_deletion"), True) and learned_clause_limit is None,
         minimise_learned=flag(settings.get("minimise_learned"), True),
-        bump_reasons=flag(settings.get("bump_reasons"), True),
+        bump_reasons=flag(settings.get("bump_reasons"), False),
     )
 
 
@@ -255,7 +255,7 @@ def cdcl(
       automatic schedule
     - minimise_learned: True (default) or False: a learned clause loses each
       literal that its other literals imply
-    - bump_reasons: True (default) or False: after a conflict, VSIDS also
+    - bump_reasons: True or False (default): after a conflict, VSIDS also
       raises the variables up to two steps behind the learned clause
     - random_seed, mode (normal/periodic/debug), progress_interval
     - hand_over: True when the caller no longer reads `clauses`: the solver
@@ -907,6 +907,7 @@ def cdcl(
         One step behind a literal are the other literals of its reason, two
         steps behind it are those of their reasons. raised holds the variables
         that the conflict analysis raised already: each goes up once.
+        shortcut: no limit on the work, add one if long reasons make conflicts slow.
         """
         step = [abs(lit) for lit in learnt]
         met = set(step)

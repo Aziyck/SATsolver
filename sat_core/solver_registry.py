@@ -278,10 +278,10 @@ CDCL_FIELDS = (
         "bump_reasons",
         "Reason bumping",
         "bool",
-        default=True,
+        default=False,
         help=(
             "After a conflict, VSIDS also raises the scores of the variables that led to the learned clause, up to two steps back. "
-            "The next decisions then go deeper into the cause of the conflict."
+            "It makes Clique faster and N-Queens much slower."
         ),
         show_if=(("branching", ("vsids",)),),
         advanced=True,

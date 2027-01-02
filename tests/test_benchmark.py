@@ -1180,6 +1180,7 @@ class CsvTests(unittest.TestCase):
         # PRE-6 added the three simplify columns after peak_stored_literals; no entry here simplifies, so they are empty.
         # RPT-3 added solver_seed after repeat; the benchmark seed is fixed, because the seed of CDCL comes from it.
         # #669 changed the rule that derives that seed, and so the two seeds of CDCL.
+        # #983 added final_noise, cb and final_cb after best_unsatisfied; the adaptive noise depends on the flips.
         # The elapsed column varies between runs, so it is blanked. The counts of the seeded local searches
         # depend on the Python version's random module, so only whether they are filled is kept ("x").
         raw = request(
@@ -1198,7 +1199,7 @@ class CsvTests(unittest.TestCase):
         for row in table[1:]:
             row[column["elapsed"]] = ""
             if row[column["solver"]] in ("walksat", "probsat"):
-                for name in ("tries", "flips", "best_unsatisfied"):
+                for name in ("tries", "flips", "best_unsatisfied", "final_noise"):
                     row[column[name]] = "x" if row[column[name]] != "" else ""
         buffer = io.StringIO()
         csv.writer(buffer, lineterminator="\n").writerows(table)

@@ -672,8 +672,9 @@ change it until the benchmark ends.
     position for each case label, so the repeats of an instance share one position;
   - **Split into panels by**: a second parameter, one small chart per value;
   - **Measure**: time, or any statistic the catalog marks for charts
-    (decisions, conflicts, propagations, learned clauses, flips, stored literals,
-    simplifying time and peak memory today; simplifying time has values only for
+    (decisions, conflicts, propagations, learned clauses, flips, final noise, cb,
+    stored literals, simplifying time and peak memory today; final noise has values only for
+    WalkSAT, and cb only for ProbSAT; simplifying time has values only for
     runs that simplified the formula; peak memory is in MiB and has values only for a
     benchmark run with **Measure memory**, so in the others its points are
     empty and its table view says "not measured");

@@ -299,7 +299,7 @@ describe("Saving the builder form as a manifest", () => {
     });
     const file = JSON.parse(text);
     expect(Object.keys(file).sort()).toEqual(["benchmarks", "format_version"]);
-    expect(file.format_version).toBe(3);
+    expect(file.format_version).toBe(4);
     expect(file.benchmarks).toHaveLength(1);
     expect(file.benchmarks[0].label).toBe("My sweep");
     expect(file.benchmarks[0].request.repeats).toBe(4);

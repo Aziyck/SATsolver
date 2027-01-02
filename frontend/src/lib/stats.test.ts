@@ -92,6 +92,15 @@ describe("stats", () => {
     expect(formatMetric(stats, "peak_memory_mb", 0)).toBe("0.0 MiB");
   });
 
+  it("keeps the decimals of a setting, and only as many as the catalog says", () => {
+    const stats = [statSpec({ key: "cb", label: "cb", chart: true, decimals: 2 }), statSpec({ key: "flips", label: "Flips", chart: true })];
+    expect(formatMetric(stats, "cb", 14.7)).toBe("14.7");
+    expect(formatMetric(stats, "cb", 20)).toBe("20");
+    expect(formatMetric(stats, "cb", 6.2345)).toBe("6.23");
+    expect(formatMetric(stats, "cb", null)).toBe("-");
+    expect(formatMetric(stats, "flips", 1234.56)).toBe("1,235");
+  });
+
   it("writes a time like the run time, and a run that did not simplify as -", () => {
     const stats = [statSpec({ key: "simplify_seconds", label: "Simplifying time", unit: "s", chart: true })];
     expect(formatMetric(stats, "simplify_seconds", 0.0123)).toBe("12.3 ms");

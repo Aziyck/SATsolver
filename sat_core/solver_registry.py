@@ -568,6 +568,7 @@ class StatSpec:
     unit: str = ""
     csv: bool = False  # a column in the benchmark CSV
     chart: bool = False  # a measure in the charts and a sortable column
+    decimals: int = 0  # the most decimals to show when there is no unit; 0 is a count
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -578,6 +579,7 @@ class StatSpec:
             "unit": self.unit,
             "csv": self.csv,
             "chart": self.chart,
+            "decimals": self.decimals,
         }
 
 
@@ -665,6 +667,9 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Final noise",
         "final noise",
         "Noise at the end of the run (differs from the setting only with adaptive noise).",
+        csv=True,
+        chart=True,
+        decimals=3,
     ),
     StatSpec(
         "stagnation_limit",
@@ -695,6 +700,9 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "cb",
         "",
         "Base of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly. With adaptive cb, the value at the start of each try.",
+        csv=True,
+        chart=True,
+        decimals=2,
     ),
     StatSpec(
         "adaptive_cb",
@@ -707,6 +715,8 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Final cb",
         "final cb",
         "cb at the end of the run (differs from cb only with adaptive cb).",
+        csv=True,
+        decimals=2,
     ),
     StatSpec(
         "weight_function",

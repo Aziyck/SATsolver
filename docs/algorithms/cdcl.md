@@ -270,7 +270,7 @@ assignments. Still, the run is not always shorter:
   formula, the solver stops at the first solution, so luck can outweigh the
   saved work.
 
-In CPython, the option took 37% less time in total on Clique, 6% less on UNSAT
+On CPython, the option took 37% less time in total on Clique, 6% less on UNSAT
 random 3-SAT, and 17% less on the whole comparison set. On PyPy, it gained
 nothing in total: Clique got faster, and most other families got slower. The
 numbers are in
@@ -345,8 +345,9 @@ are. The next decisions then go closer to the cause of the conflict.
 
 **Switch it on for Clique, and leave it off for N-Queens.** On CPython, the option
 took 41% less time in total on Clique, 20% less on 3-colouring, and 22% less on
-the whole comparison set. But 40-Queens needed 22 seconds instead of 0.2. That is
-why it is off by default. The numbers are in
+the whole comparison set. On PyPy, it took 10% less time in total, and UNSAT
+random 3-SAT got 8% slower. On CPython, 40-Queens needed 22 seconds instead of
+0.2. That is why the option is off by default. The numbers are in
 [Solver performance](../guide/performance.md#reason-bumping-solt-9-887).
 
 Other branching options (for comparisons):
@@ -417,9 +418,11 @@ on a large formula. Propagation does no extra work.
 The option has no effect with *Random* as the initial phase or with DLIS,
 because there the value is chosen in another way. The app hides it then.
 
-Target phases help most where a solution exists but is hard to reach: 65% less
-time on Sudoku 25x25 and 35% less on satisfiable random 3-SAT. Clique took 14%
-more time, so switch the option off to compare there. The numbers are in
+Target phases help most where a solution exists but is hard to reach. On
+CPython, the option took 65% less time on Sudoku 25x25, 35% less on satisfiable
+random 3-SAT, and 36% less in total. Clique took 14% more time. On PyPy, the
+option took 45% less time in total, and Clique took 7% more time. Switch the
+option off to compare on Clique. The numbers are in
 [Solver performance](../guide/performance.md#target-phases-solt-6-884).
 
 CaDiCaL also replaces the saved phases now and then (**rephasing**). This was

@@ -857,7 +857,7 @@ short ones. In a benchmark that mixes both, PyPy can change the ranking of
 the solvers on the small instances. Use PyPy for long runs and big formulas,
 and CPython for sweeps of many small cases.
 
-What to report, and why a PyPy result must say so:
+Measure on both CPython and PyPy, and name the interpreter of each number:
 [Benchmarking](benchmarking.md#checklist-for-report-quality-experiments).
 
 ## The solver child process
@@ -1397,6 +1397,33 @@ with a 120 s limit, nothing else running:
 The learned clauses of the n=250 run became 28% shorter (12.9 against 17.9
 literals), but the run was only about 3% faster. On the satisfiable
 instances the search took a different, longer path.
+
+## The defaults of CDCL (solver-techniques)
+
+The plan [solver-techniques](../plans/solver-techniques.md) measured four CDCL
+techniques in turn on the comparison set, on CPython and PyPy. Each technique
+ran on top of the options kept before it. Two are now on by default, one stays
+off by default, and one was removed:
+
+| Option (`CDCL_FIELDS`) | Old | New | Result |
+|---|---|---|---|
+| Target phases (`target_phases`) | off (new) | **on** | [kept](#target-phases-solt-6-884): 36% less total time on CPython, 45% on PyPy; Clique 14% slower on CPython |
+| Rephasing (`rephase`) | off (new) | removed | [dropped](#rephasing-solt-7-885-tried-dropped): needed more conflicts |
+| Minimise learned clauses (`minimise_learned`) | off (new) | **on** | [kept](#learned-clause-minimisation-solt-8-886): 17% less total time on CPython (Clique 37% less), flat on PyPy |
+| Reason bumping (`bump_reasons`) | off (new) | **off** | [kept off](#reason-bumping-solt-9-887): 22% less total time on CPython, 10% on PyPy; N-Queens got many times slower |
+
+- **Earlier tables on this page.** Every CDCL table above this section, and the
+  `solver-optimisations` tables below, ran before `target_phases` and
+  `minimise_learned` became on by default. To repeat those searches with
+  `scripts/solver_timings.py`, pass `target_phases=false minimise_learned=false`.
+- **Saved jobs and manifests.** On **Rerun** and **Edit**, an older CDCL job
+  keeps `target_phases` and `minimise_learned` off (`with_recorded_options` in
+  `sat_core/jobs.py`). Its search stays the same. An older manifest opened with
+  **Import manifest** gets the new defaults for options it leaves out.
+- **Combined before-and-after numbers.** The four sections below measure each
+  option on top of the ones kept before it. The full run
+  (`scripts/compare_solvers.py`) compares CDCL with the old and new defaults
+  together against MiniSat and CaDiCaL.
 
 ## Target phases (SOLT-6, #884)
 

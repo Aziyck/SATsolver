@@ -17,7 +17,7 @@ from sat_core.models import STATUS_ERROR, STATUS_SAT, STATUS_UNKNOWN, STATUS_UNS
 from sat_core.solver_registry import INTERPRETERS, SIMPLIFY_VALUES_FIELD, get_solver, simplify_switches
 from scripts import compare_solvers
 from scripts.compare_solvers import (
-    CHECKS, LEAST_FORMULAS, MARK_RULES, PILOT_LIMIT_SECONDS, SIMPLIFY_SETTINGS, Change, Rule,
+    CHECKS, LEAST_FORMULAS, MARK_RULES, PASSES, PILOT_LIMIT_SECONDS, SIMPLIFY_SETTINGS, Change, Rule,
     _change, _conflicts, _finished, _gain, _key, _lost_check, _par2, _pilot_sizes, _seconds, _solved, _simplify_checks, _simplify_run, _table_runs,
     mark_runs, mark_seeds, pilot_runs, simplify_families, simplify_runs,
 )
@@ -27,7 +27,6 @@ from scripts.comparison_set import LIMIT_SECONDS, Entry
 ESTIMATE_LIMITS = (30, 60, 120)
 # The full run, as docs/plans/solver-techniques.md describes it.
 FORMULA_VERSIONS = 3  # the original, simplified by CaDiCaL, simplified by WizSAT
-PASSES = 3
 MOST_FORMULAS = 50
 TRIVIAL_SECONDS = 0.1  # a family solved faster than this gets another size: such a time says little
 TIME_PER_CONFLICT_LIMIT = 0.05

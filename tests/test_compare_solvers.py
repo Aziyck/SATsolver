@@ -440,7 +440,7 @@ class RunnerTests(unittest.TestCase):
         names = (
             "pilot_report", "mark_report", "simplify_report", "screen_report",
             "_shown", "_shown_pct", "_timed_out", "_weighted_change", "_propagation_changes",
-            "ESTIMATE_LIMITS", "FORMULA_VERSIONS", "PASSES", "MOST_FORMULAS", "TRIVIAL_SECONDS",
+            "ESTIMATE_LIMITS", "FORMULA_VERSIONS", "MOST_FORMULAS", "TRIVIAL_SECONDS",
             "TIME_PER_CONFLICT_LIMIT", "CLEARLY_SLOWER", "CLEARLY_SLOWER_SECONDS", "SIMPLIFY_RULE",
         )
         for name in names:

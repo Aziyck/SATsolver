@@ -136,6 +136,7 @@ SATLIB_FOLDER = RESULTS_FOLDER / "satlib"
 
 PILOT_LIMIT_SECONDS = 600.0
 LEAST_FORMULAS = 10
+PASSES = 3  # of the full run
 
 # The pass mark run: the first formulas of each family, and the shuffles of each formula in one check.
 MARK_FORMULAS = 10

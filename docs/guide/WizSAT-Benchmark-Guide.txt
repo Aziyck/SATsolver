@@ -600,10 +600,10 @@ Break exponent cb [cb]
   Default blank | min 0.1 | max 20.0 | advanced
 
 Adaptive cb [adaptive_cb]
-  Tune cb during the run, between a quarter and 4 times its start value. It goes
-  down (more random) when the number of false clauses stops falling, and up
-  (greedier) when it falls again. Does nothing when no clause has more than 3
-  literals.
+  Tune cb during the run, between a quarter and 4 times its start value, but not
+  below 1. It goes down (more random) when the number of false clauses stops
+  falling, and up (greedier) when it falls again. Does nothing when no clause has
+  more than 3 literals.
   Default false
 
 Random seed [random_seed]
@@ -1033,7 +1033,8 @@ Greedy flips [greedy_flips] | row detail when reported
 
 cb [cb] | row detail when reported
   Actual ProbSAT parameter used in the formula named by weight_function. Larger
-  values penalize moves that break clauses more heavily.
+  values penalize moves that break clauses more heavily. With adaptive cb, the
+  value at the start of each try.
 
 Adaptive cb [adaptive_cb] | row detail when reported
   Whether ProbSAT tuned cb during the run instead of keeping it fixed. It never

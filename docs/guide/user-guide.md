@@ -246,8 +246,8 @@ Each solver shows its own options:
 - WalkSAT and ProbSAT: tries and flips per try (5 x 1,000,000).
 - WalkSAT also has noise (0.567) and adaptive noise (on by default). With adaptive
   noise on, the noise is only the value at the start of each try.
-- ProbSAT also has adaptive cb (off by default). It tunes `cb` during the run.
-  ([When it helps](performance.md#adaptive-cb-in-probsat-970)).
+- ProbSAT also has adaptive cb (off by default). It tunes `cb` during the run
+  ([when it helps](performance.md#adaptive-cb-in-probsat-970)).
 
 **Advanced options** holds the rest:
 

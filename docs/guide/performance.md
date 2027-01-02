@@ -535,8 +535,8 @@ tries.
 The option `adaptive_cb` tunes the `cb` of ProbSAT during the run
 ([how it works](../algorithms/walksat.md#adaptive-cb)). It solves more runs in total,
 but fewer on Sudoku 25x25, so it is **off by default**. Turn it on when ProbSAT finds
-nothing on a formula with long clauses, above all Hamiltonian path, or N-Queens with the
-encodings `binary` and `product`.
+nothing on a formula with long clauses, above all on Hamiltonian path with `pairwise`, the
+default encoding, or on N-Queens with `binary` or `product`.
 
 ### The result
 
@@ -582,14 +582,30 @@ could gain 10%.
   path, Sudoku 16x16, random 7-SAT and N-Queens with `binary`), a flip took 3% to 10% less.
 
 The option stays, although it missed the first mark: on N-Queens with `binary` and `product`, the
-fixed `cb` solves 7 of 40 runs with one try and the adaptive one 35.
+fixed `cb` solves 7 of 40 runs with one try and the adaptive one 35. A lower fixed `cb`
+gets a large part of that gain, but each value loses on another family. On the formulas for
+choosing, with one try:
+
+| Family | Runs | Fixed 5.4 (default) | Fixed 4 | Fixed 3 | Adaptive |
+|---|---:|---:|---:|---:|---:|
+| N-Queens, `binary` | 9 | 1 | 1 | 6 | 9 |
+| N-Queens, `product` | 9 | 1 | 5 | 9 | 9 |
+| N-Queens, `sequential` | 9 | 6 | 7 | 3 | 7 |
+| Hamiltonian path, `product` | 21 | 15 | 18 | 12 | 18 |
+| Hamiltonian path, `binary` | 21 | 14 | 13 | 14 | 12 |
+
+A default that follows the formula better than 5.4 and 10 is #980.
 
 ### Why Sudoku 25x25 loses
 
 On this Sudoku the best `cb` is in a narrow range: of the fixed values, 10 solved
 9 of 25 runs, 12 solved 3 and 15 solved 2. The rule sees much progress there and raises `cb`, and most runs
-ended between 10 and 15. A lower limit for the largest `cb` helped this Sudoku,
-but took most of the gain from Hamiltonian path with 35 nodes.
+ended between 10 and 15. With a ceiling of 2 times the start value, this Sudoku solved
+10 of 40 runs instead of 7 (the fixed `cb`: 13). But Hamiltonian path with 35 nodes then solved 8 of 15 runs
+instead of 12.
+
+After Basic simplifying, the same Sudokus are the opposite case. They start from 5.4, and the
+fixed `cb` solved 0 of 15 runs and the adaptive one 13 (formulas for choosing).
 
 ### How the rule was chosen
 
@@ -597,9 +613,10 @@ We found no published rule for a `cb` that changes during the run. So the start 
 rule of the [adaptive noise](#adaptive-noise-in-walksat-921). The choice used the formulas for choosing of
 #969 and six new ones of random 7-SAT, with one try of 1,000,000 flips and three solver
 seeds. The next table has the 15 families whose longest clause has 4 literals or more and that are not
-solved by every setting, without Sudoku 25x25. That one was measured apart, with eight seeds.
+solved by every setting. They include the simplified Sudoku 25x25. The Sudoku 25x25 that is not simplified was
+measured apart, with eight seeds.
 
-| Setting | `cb` range | Steps up and down | Limit | Solved of 249 | Sudoku 25x25, of 40 |
+| Setting | `cb` range | Step after stagnation, after progress | Limit | Solved of 249 | Sudoku 25x25, of 40 |
 |---|---|---|---|---:|---:|
 | Fixed `cb` | | | | 151 | 13 |
 | The rule of the noise | 2.5 | 0.2, 0.1 | clauses / 6 | 185 | |

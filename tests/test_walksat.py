@@ -2,11 +2,12 @@ import random
 import re
 import unittest
 from itertools import product
+from unittest import mock
 
 from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
 from sat_core.solver_registry import get_solver, run_solver
-from solvers.walksat import LocalSearchState, probsat_weights, walksat
+from solvers.walksat import LocalSearchState, adaptive_cb_table, probsat_weights, walksat
 
 
 def satisfies(clauses, model):
@@ -346,10 +347,15 @@ class WalkSATTests(unittest.TestCase):
                 self.assertEqual((stats["cb"], stats["stagnation_limit"], stats["adaptive_cb"]), (start, limit, True))
                 # 0 is 4 times the start value, 1 is a quarter of it, in 20 equal steps of the exponent.
                 randomness, reference, waited, descending, flips, seen = 0.5, None, 0, True, 0, []
+                cb = start
                 for message in (event.message for event in events):
                     first = re.search(r"try \d+: random assignment with (\d+) unsatisfied", message)
                     if first:
                         randomness, reference, waited, descending = 0.5, int(first[1]), 0, True
+                        cb = start
+                    choice = re.search(r"probsat flip .* break=(\d+) weight=(\S+) of", message)
+                    if choice:  # the search uses the weights of this cb, not only reports it
+                        self.assertEqual(choice[2], f"{cb ** -int(choice[1]):.4g}", f"flip {flips + 1}")
                     flip = re.search(r"progress: .* unsatisfied=(\d+), .* cb=([\d.e-]+),", message)
                     if flip is None or flips == stats["flips"]:  # the last line repeats the last flip
                         continue
@@ -385,12 +391,12 @@ class WalkSATTests(unittest.TestCase):
     def test_the_first_log_line_shows_the_stagnation_limit_only_when_cb_adapts(self):
         for mode, adaptive, expected in (
             ("probsat", True, "cb=5.4, adaptive_cb=on, stagnation_limit=5"),
-            ("probsat", False, "cb=5.4, adaptive_cb=off"),
+            ("probsat", False, "cb=5.4321, adaptive_cb=off"),  # not rounded
             ("walksat", False, "adaptive_noise=on, stagnation_limit=5"),
         ):
             with self.subTest(mode=mode, adaptive=adaptive):
                 events = []
-                options = {"selection_mode": mode, "random_seed": 6, "max_tries": 1, "max_flips": 100, "adaptive_cb": adaptive, "mode": "periodic"}
+                options = {"selection_mode": mode, "random_seed": 6, "max_tries": 1, "max_flips": 100, "cb": None if adaptive else 5.4321, "adaptive_cb": adaptive, "mode": "periodic"}
                 walksat(long_clause_formula(), event_callback=events.append, options=options)
                 self.assertTrue(events[0].message.endswith(expected), events[0].message)
 
@@ -408,6 +414,21 @@ class WalkSATTests(unittest.TestCase):
         self.assertEqual(walksat(constant_formula(), return_stats=True, options=options)[1]["final_cb"], 1.0)
         _solution, stats = walksat(constant_formula(), return_stats=True, options={**options, "cb": 0.5})  # a cb that the user set there stays
         self.assertEqual((stats["cb"], stats["final_cb"]), (0.5, 0.5))
+
+    def test_the_greediest_adaptive_weights_stay_above_0(self):
+        # With only zeros, ProbSAT would always flip the first literal. 40 ** -b is 0.0 from b = 202 on.
+        cb, weights = adaptive_cb_table(0.0, 7, 1000, 10.0)
+        self.assertEqual(cb, 40.0)
+        self.assertGreater(min(weights), 0)
+        self.assertEqual(weights[:3], [1.0, 40.0**-1, 40.0**-2])
+
+    def test_adaptive_cb_makes_a_table_only_when_it_is_needed(self):
+        # A table has one weight for each clause of the busiest variable, so 21 of them can take hundreds of MB.
+        with mock.patch("solvers.walksat.adaptive_cb_table", wraps=adaptive_cb_table) as make:
+            options = {"selection_mode": "probsat", "random_seed": 4, "max_tries": 3, "max_flips": 41, "adaptive_cb": True}
+            walksat(constant_formula(), options=options)
+        steps = [round(call.args[0] * 20) for call in make.call_args_list]
+        self.assertEqual(steps, [10, 11, 12, 13, 14, 15, 16])
 
     def test_adaptive_cb_does_nothing_for_clauses_of_at_most_3_literals(self):
         options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}

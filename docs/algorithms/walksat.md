@@ -158,8 +158,8 @@ is how ProbSAT escapes local minima without a separate noise parameter.
 
 The advanced option **`cb`** overrides the constant. A higher cb is greedier,
 because it punishes breaks harder. A lower cb is more random. Leave it blank
-to use the defaults above. The stats report the `cb` actually used and the
-`weight_function`.
+to use the defaults above. The stats report the `cb` and the `weight_function` at the
+start of each try; only [adaptive cb](#adaptive-cb) changes the `cb` after that.
 
 ProbSAT looks at the formula that it gets. With **Simplify first** and
 **Elimination** on, that formula can have clauses that are longer than those of the
@@ -189,8 +189,8 @@ cb           = start value * 4 ^ (1 - 2r)      from 4 times to a quarter of it
 ```
 
 - **21 tables.** The weights of ProbSAT are a table for one `cb`. So `r` is rounded to
-  one of 21 steps, and each step has its table before the search starts. A change of
-  `cb` then costs no more than a look into a list.
+  one of 21 steps. The table of a step is made when the search first needs it, and
+  kept: a table has one weight for each clause of the busiest variable.
 - **The limit** is a 24th of the number of clauses, at most `max_flips / 20`, and at least 1.
 - **Never below 1.** There `cb ^ -b` would prefer the flips that break most clauses. Only a
   `cb` that you set below 1 goes lower, to its own value.

@@ -384,7 +384,7 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         "bool",
         default=DEFAULT_ADAPTIVE_CB,
         help=(
-            "Tune cb during the run, between a quarter and 4 times its start value. It goes down (more random) when the number of "
+            "Tune cb during the run, between a quarter and 4 times its start value, but not below 1. It goes down (more random) when the number of "
             "false clauses stops falling, and up (greedier) when it falls again. Does nothing when no clause has more than 3 literals."
         ),
     ),
@@ -694,7 +694,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "cb",
         "cb",
         "",
-        "Base of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly.",
+        "Base of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly. With adaptive cb, the value at the start of each try.",
     ),
     StatSpec(
         "adaptive_cb",

@@ -505,6 +505,12 @@ on, when a variable is in 50 or more clauses and a clause has fewer than 3
 literals, both on average, as in a large formula with the `pairwise` encoding. An
 advanced option overrides `cb`.
 
+The option `adaptive_cb` (off by default) tunes `cb` during the run. We found no published
+rule for this, so it is our own, made from the rule of the adaptive noise: flips without progress
+lower `cb`, which makes the search more random, and progress raises it. Each try starts again from
+the configured `cb`. The option does nothing when no clause has more than 3 literals.
+It solves many more runs on Hamiltonian path, but fewer on Sudoku 25x25, so it is not the default.
+
 ### 3.6.5 Where a solver runs: CPython or PyPy
 
 A job can run its solvers on CPython, in the job's own process, or on PyPy,

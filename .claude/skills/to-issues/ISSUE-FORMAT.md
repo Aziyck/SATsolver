@@ -79,7 +79,7 @@ make the earlier reviews good (#554).
 
 Every issue has one `difficulty:`, one `area:` and one `type:` label. A parent
 issue has the `plan` label instead (see "Dependencies and parents"). An idea
-issue has only the `idea` label (see "Idea issues"). The `Retro log` issue has
+issue has the `idea` label, and at most one that says when (see "Idea issues"). The `Retro log` issue has
 only `area: workflow`: `/retro` writes its notes there, and nobody works on it.
 
 | Label | Means |
@@ -99,6 +99,8 @@ only `area: workflow`: `/retro` writes its notes there, and nobody works on it.
 | `needs-decision` | an owner question is open; work stops |
 | `in progress` | a session works on this item; its comment names the session and the branch; other sessions skip it (`docs/plans/README.md`, "Claims") |
 | `idea` | context for a future plan, not an item: `/do-item` skips it, and `/write-plan` turns it into a plan |
+| `if time` | beside `idea`: a plus for the thesis, only when the thesis is on time |
+| `future work` | beside `idea`: not for the thesis; look at it again after June 2027 |
 | `plan` | a parent issue (`Plan: <name>` or `Audit: <date>`) that groups the issues of one plan or audit; for sorting in the issues list |
 
 The area is the folder the fix touches most; when two tie, the one that holds
@@ -150,8 +152,9 @@ a guide.
   plan exists.
 - Then `From plan <name>, section <heading>` (or the doc it came from), and
   the source text copied unchanged, with what the plan must settle.
-- It carries only the `idea` label. Without a `type:` label, the queue of
-  `/do-item` never picks it.
+- It carries the `idea` label. Without a `type:` label, the queue of
+  `/do-item` never picks it. The owner adds `if time` or `future work`; an idea
+  with neither has a place in the steps of `docs/report/thesis-plan.md`.
 
 ## The `gh` calls
 

@@ -85,19 +85,31 @@ with its issue, when it has one. An issue marked "idea" has no tasks yet: start 
 |---|---|
 | [#867], the large benchmark group | It **is** the plan for Rounds A, B and C, and its data feeds the automatic choice. Its other part, new default benchmarks, starts with the missing presets. Close it when the plan exists |
 | [#957], local search settings | Mostly built: the budget and adaptive noise ([#969]), and a `cb` that follows the formula ([#980]). The pilot (step 5) checks what is left: whether some problem needs other settings, or longer tries |
-| [#924], self-subsumption | Future work (owner, 2 January). With it, CDCL is 66% faster on Clique and 35% faster on 3-colouring than with *Simplify first* off, but much slower on N-Queens and Independent Set. An example for the automatic choice |
+| [#924], self-subsumption (`future work`) | Future work (owner, 2 January). With it, CDCL is 66% faster on Clique and 35% faster on 3-colouring than with *Simplify first* off, but much slower on N-Queens and Independent Set. An example for the automatic choice |
 | [#934], refresh `docs/report/` | The start of the writing (step 11), when both plans are closed |
 | [#408], more CNF features | Step 13, only when the cheap features choose badly |
 | [#414], clause weighting | An option for the hybrid (step 10) |
 | [#865], graphs that are sure to have a coloring | Optional. It gives local search fairer graph colouring formulas, so it is useful only before Round A |
-| [#413], other counters for `set_encoding` | Future work, unless Round A shows that the counter is the limit |
-| The look of the app ([#411], [#943] to [#946]), explanations ([#587], [#590]), more problems ([#427]), all solutions ([#592]), proofs ([#591]) | After the thesis data, or future work. None of them changes a result |
 
-When time runs short, cut in [this order](#when-time-runs-short). Until the end of March, fix only the bugs that block a
-run or make a result wrong.
+An idea without another label has its place in the table above. Two labels mark the others:
 
+- **`future work`:** not for the thesis. [#388] (the pattern library), [#412], [#413], [#591], [#592] and [#924].
+  Round A can move [#413] up, when it shows that the counter of `set_encoding` is the limit.
+- **`if time`:** a plus, only when the thesis is on time. None of them changes a result, except [#427]. They can be
+  built after the freeze and until the end of May, for example in cloud sessions while the computer runs a round. In this order:
+  1. [#411], the benchmark charts: they help to read the rounds, and chapter 4 can use them.
+  2. [#946], the look of the app, before the screenshots of step 11. Then [#944] and [#945], which follow it.
+  3. [#590] and [#587], the replay of a solve and the explanation of an encoding: good for the defence.
+  4. [#943], English and Romanian: last, because it touches every text of the app.
+  5. [#427], more problems: after the freeze a new problem is in the app only, not in the data of the thesis.
+
+When time runs short, cut in [this order](#when-time-runs-short). From the freeze until the end of March,
+change a solver, an encoding or the benchmark engine only for a bug that blocks a run or makes a result wrong.
+
+[#388]: https://github.com/Aziyck/SATsolver/issues/388
 [#408]: https://github.com/Aziyck/SATsolver/issues/408
 [#411]: https://github.com/Aziyck/SATsolver/issues/411
+[#412]: https://github.com/Aziyck/SATsolver/issues/412
 [#413]: https://github.com/Aziyck/SATsolver/issues/413
 [#414]: https://github.com/Aziyck/SATsolver/issues/414
 [#427]: https://github.com/Aziyck/SATsolver/issues/427
@@ -117,6 +129,8 @@ run or make a result wrong.
 [#924]: https://github.com/Aziyck/SATsolver/issues/924
 [#934]: https://github.com/Aziyck/SATsolver/issues/934
 [#943]: https://github.com/Aziyck/SATsolver/issues/943
+[#944]: https://github.com/Aziyck/SATsolver/issues/944
+[#945]: https://github.com/Aziyck/SATsolver/issues/945
 [#946]: https://github.com/Aziyck/SATsolver/issues/946
 [#957]: https://github.com/Aziyck/SATsolver/issues/957
 [#969]: https://github.com/Aziyck/SATsolver/issues/969
@@ -246,7 +260,7 @@ automatically. The dates are estimates, without exams and coursework.
 | # | Step | What to do | Done when |
 |---|---|---|---|
 | 12 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
-| 13 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
+| 13 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408, and the ideas with the label `if time` | only when the writing is on time |
 | 14 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
 
 ### Notes for the hybrid (chapter 5)
@@ -285,9 +299,7 @@ Cut in this order: the Rust or C port, the "Auto" button, the extended clauses o
 graph colouring, a part of Round B. Protect Round C, the analysis of the
 automatic choice, and the writing.
 
-Future work, not for this thesis: the pattern library (#388, part C), checked
-UNSAT proofs (#591), more problems (#427), new charts (#411), and self-subsumption
-after Elimination (#924).
+Future work, not for this thesis: the open issues with the label `future work`.
 
 ## What the solver measurements already show
 

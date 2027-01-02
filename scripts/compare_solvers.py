@@ -7,7 +7,7 @@ Compare WizSAT's solvers on a fixed set of formulas (docs/plans/solver-technique
     python scripts/compare_solvers.py --option target_phases --progress  # report from the rows done so far
     python scripts/compare_solvers.py --option target_phases --screen    # a fast filter by conflicts alone
     python scripts/compare_solvers.py --simplify dpll             # a pass mark run: each simplify setting against Off, for one solver
-    python scripts/compare_solvers.py              # the full run: all rows on the main set, 120 s for each run, three times
+    python scripts/compare_solvers.py              # the full run: all rows on the main set, and DPLL on the small set, three times
     python scripts/compare_solvers.py --one-each   # the full run on one formula of each family: can the whole table be made?
     python scripts/compare_solvers.py --tables <result file>   # Markdown tables of a full run
 
@@ -51,6 +51,8 @@ formula, no solver starts, and "elapsed" of such a row is null.
 
 The full run has two CDCL rows: "before", with the techniques that passed their mark switched off, and "after",
 with the defaults. WalkSAT and ProbSAT run on the formulas with a solution. The three reference rows follow.
+DPLL mostly reaches the limit on these families, so it runs on the small set, with CDCL (the defaults) on the same
+formulas. The small set takes its Clique formulas from the main set, so one CDCL run of each serves both tables.
 
 It does three whole passes, one after the other, so the first one already gives a whole table. A later pass does
 only the runs that finished in the first one: not a timeout, not an ERROR, and not a formula that simplifying
@@ -61,7 +63,8 @@ median_rows keeps one row for each run.
 formula with a solution, so that local search runs too, and else the first formula.
 
 --tables prints the result tables of such a file (tables_report of scripts/mark_reports.py): the main table and the
-memory table of each family of the main set, and the time to simplify. It starts no solver and changes no file.
+memory table of each family of the main set, the time to simplify, and DPLL apart, with CDCL on the small set. It
+starts no solver and changes no file.
 
 Ctrl+C also ends the solver. After a kill of the script, a reference solver can
 run on for the limit and one minute more, because nothing can interrupt it. Wait
@@ -722,28 +725,35 @@ def compare(runs: list[Run], limit: float, path: Path, stop: Callable[[int, list
     return rows
 
 
-def full_runs(copies: list[tuple[Entry, int]]) -> list[Run]:
-    """The full run on these shuffled formulas: every row on both versions, one whole pass after the other."""
+def full_runs(one_each: bool) -> list[Run]:
+    """
+    The full run, or --one-each: every row of the main table and of the table of DPLL, on both versions,
+    one whole pass after the other.
+    """
 
     defaults = get_solver("cdcl").default_options()
     before = {name: False for name in MARK_RULES if defaults[name]}  # the techniques that passed their mark
     cdcl_options = [before, {}] if before else [{}]
     runs = []
     for number in range(1, PASSES + 1):
-        for entry, seed in copies:
+        for entry, seed in full_copies(MAIN_SET, one_each):
             local = ("walksat", "probsat") if entry.status == STATUS_SAT else ()
             rows = [("cdcl", options) for options in cdcl_options] + [(solver, {"random_seed": number}) for solver in local]
             own = [Run(entry, seed, solver, options, name) for solver, options in rows for name in INTERPRETERS]
             runs += [replace(run, version=version, repeat=number) for version in (ORIGINAL, CADICAL) for run in (*own, *reference_runs(entry, seed))]
-    return runs
+        # The table of DPLL: DPLL, with CDCL on the same formulas.
+        for entry, seed in full_copies(SMALL_SET, one_each):
+            own = [Run(entry, seed, solver, {}, name) for solver in ("dpll", "cdcl") for name in INTERPRETERS]
+            runs += [replace(run, version=version, repeat=number) for version in (ORIGINAL, CADICAL) for run in own]
+    return list({_key(run.identity): run for run in runs}.values())  # the sets share Clique formulas
 
 
-def full_copies(one_each: bool) -> list[tuple[Entry, int]]:
-    """The shuffled formulas of the full run, or of --one-each: one of each family, with a solution where it has one."""
+def full_copies(families: dict[str, tuple[Entry, ...]], one_each: bool) -> list[tuple[Entry, int]]:
+    """The shuffled formulas of a set in the full run, or in --one-each: one of each family, with a solution where it has one."""
 
     if one_each:
-        return [(next((entry for entry in entries if entry.status == STATUS_SAT), entries[0]), 1) for entries in MAIN_SET.values()]
-    return [(entry, seed) for family, entries in MAIN_SET.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
+        return [(next((entry for entry in entries if entry.status == STATUS_SAT), entries[0]), 1) for entries in families.values()]
+    return [(entry, seed) for family, entries in families.items() for entry in entries for seed in range(1, SHUFFLES.get(family, 1) + 1)]
 
 
 def median_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1136,7 +1146,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             limit = LIMIT_SECONDS if args.limit is None else args.limit
             path = RESULTS_FOLDER / ("one-each.jsonl" if args.one_each else "full.jsonl")
-            runs = full_runs(full_copies(args.one_each))
+            runs = full_runs(args.one_each)
             compare(runs, limit, path)
             print(f"All runs are in {path}")
     except (FormulaError, ComparisonError, OSError) as error:  # OSError: a file or a folder cannot be read or written

@@ -20,7 +20,7 @@ from scripts import compare_solvers
 from scripts.compare_solvers import (
     CADICAL, CHECKS, CPP, LEAST_FORMULAS, MARK_RULES, ORIGINAL, PASSES, PILOT_LIMIT_SECONDS, REFERENCE_SOLVERS, SIMPLIFY_SETTINGS, Change, Rule,
     _change, _conflicts, _finished, _gain, _key, _lost_check, _measured_again, _par2, _pilot_sizes, _same_run, _seconds, _solved, _simplify_checks,
-    _simplify_run, _table_runs, full_copies, full_runs, mark_runs, mark_seeds, median_rows, pilot_runs, simplify_families, simplify_runs,
+    _simplify_run, _table_runs, full_runs, mark_runs, mark_seeds, median_rows, pilot_runs, simplify_families, simplify_runs,
 )
 from scripts.comparison_set import LIMIT_SECONDS, Entry
 
@@ -35,7 +35,7 @@ CLEARLY_SLOWER = 0.05
 CLEARLY_SLOWER_SECONDS = 0.1  # and by this much per run on average: a win on a hard formula is worth some milliseconds on an easy one (owner, 2027-01-01)
 SIMPLIFY_RULE = Rule("time", 0.1, limits_time_per_conflict=False)
 # The result tables.
-TABLE_SOLVERS = ("cdcl", "walksat", "probsat", "minisat22", "cadical195")  # their order; DPLL is not in the main table
+TABLE_SOLVERS = ("dpll", "cdcl", "walksat", "probsat", "minisat22", "cadical195")  # their order in a table
 REFERENCE_NAMES = {"minisat22": "MiniSat", "cadical195": "CaDiCaL"}
 VERSION_NAMES = {ORIGINAL: "original", CADICAL: "simplified by CaDiCaL"}
 CPP_WORDS = "written in C or C++"  # in every table with a time of a reference solver (the plan, "MUST NOT" 3)
@@ -531,33 +531,28 @@ def _not_final(rows: list[dict[str, Any]], limit: float) -> list[str]:
     done = {_key(row["run"]) for row in rows}
     # As compare(): a run that did not finish in the first pass has no later pass.
     once = {_same_run(row["run"]) for row in rows if "pass" not in row["run"] and not _measured_again(row, limit)}
-    one_each = done <= {_key(run.identity) for run in full_runs(full_copies(True))}
-    missing = sum(_key(run.identity) not in done and not (run.repeat > 1 and _same_run(run.identity) in once) for run in full_runs(full_copies(one_each)))
+    one_each = done <= {_key(run.identity) for run in full_runs(True)}
+    missing = sum(_key(run.identity) not in done and not (run.repeat > 1 and _same_run(run.identity) in once) for run in full_runs(one_each))
     if not missing:
         return []
     name = "one-each run" if one_each else "full run"
     return [f"Not final: {missing} run{'s' if missing > 1 else ''} of the {name} {'are' if missing > 1 else 'is'} missing."]
 
 
-def tables_report(rows: list[dict[str, Any]], limit: float, versions: dict[str, str]) -> str:
+def _family_tables(
+    families: dict[str, tuple[Entry, ...]], kept: list[dict[str, Any]], limit: float, versions: dict[str, str], title: str = ""
+) -> tuple[list[str], list[str], list[str]]:
     """
-    The main table and the memory table of each family of the main set, and the table of the time to simplify.
-
-    Each run counts once, with the pass of the median time (median_rows). DPLL has a table of its own (SOLT-14).
-    `versions` are the reference solvers that made the rows, as the header of the file names them.
+    For each family that has rows: the lines of its table and of its memory table, and its line of the table of
+    the time to simplify. `title` stands before the name of the family in each heading.
     """
 
-    versions = {**REFERENCE_SOLVERS, **versions}
-    family_of = {entry.name: family for family, entries in compare_solvers.MAIN_SET.items() for entry in entries}
-    kept = [row for row in median_rows(rows) if row["run"]["formula"] in family_of and row["run"]["solver"] in TABLE_SOLVERS]
-    if not kept:
-        raise compare_solvers.ComparisonError("The file holds no run of the main set, so there is no table.")
+    family_of = {entry.name: family for family, entries in families.items() for entry in entries}
     lines = sorted({_solver_row(row) for row in kept}, key=_line_order)
-
     main: list[str] = []
     memory: list[str] = []
     simplifying: list[str] = []
-    for family, entries in compare_solvers.MAIN_SET.items():
+    for family, entries in families.items():
         found: dict[tuple[str, str, tuple[tuple[str, Any], ...], str], list[dict[str, Any]]] = {}
         seconds: dict[str, float] = {}  # formula -> the time to simplify it, the same in all its rows
         for row in kept:
@@ -567,8 +562,8 @@ def tables_report(rows: list[dict[str, Any]], limit: float, versions: dict[str, 
                     seconds[row["run"]["formula"]] = row["simplify_seconds"]
         if not found:
             continue
-        main += ["", f"### {family}", "", "| Solver | Version | Solved | Solved by simplifying | Median time, s | PAR-2, s | Median conflicts or flips |", "|" + "---|" * 7]
-        memory += ["", f"### Memory: {family}", "", "| Solver | Version | Runs with a number | Median peak, MiB | Median added by the solver, MiB |", "|" + "---|" * 5]
+        main += ["", f"### {title}{family}", "", "| Solver | Version | Solved | Solved by simplifying | Median time, s | PAR-2, s | Median conflicts or flips |", "|" + "---|" * 7]
+        memory += ["", f"### Memory: {title}{family}", "", "| Solver | Version | Runs with a number | Median peak, MiB | Median added by the solver, MiB |", "|" + "---|" * 5]
         has_solution = any(entry.status == STATUS_SAT for entry in entries)
         for line in lines:
             version, solver, options, interpreter = line
@@ -595,11 +590,51 @@ def tables_report(rows: list[dict[str, Any]], limit: float, versions: dict[str, 
             memory.append(f"{start} {len(known)}/{len(ran)} | {_number(_median([stats['peak_memory_mb'] for stats in known]), 1)} | {_number(_median(added), 1)} |")
         if seconds:
             simplifying.append(f"| {family} | {len(seconds)} | {_time(statistics.median(seconds.values()))} |")
+    return main, memory, simplifying
 
-    if simplifying:
+
+def tables_report(rows: list[dict[str, Any]], limit: float, versions: dict[str, str]) -> str:
+    """
+    For each family: the main table and the memory table, and the table of the time to simplify. DPLL stands
+    apart, with CDCL (the defaults), on the small set.
+
+    Each run counts once, with the pass of the median time (median_rows).
+    `versions` are the reference solvers that made the rows, as the header of the file names them.
+    """
+
+    versions = {**REFERENCE_SOLVERS, **versions}
+    main_names = {entry.name for entries in compare_solvers.MAIN_SET.values() for entry in entries}
+    small_names = {entry.name for entries in compare_solvers.SMALL_SET.values() for entry in entries}
+    medians = median_rows(rows)
+    kept = [row for row in medians if row["run"]["formula"] in main_names and row["run"]["solver"] != "dpll"]
+    # The two sets share Clique formulas, so its CDCL runs count here only with its new options on, and only beside a run of DPLL.
+    by_dpll = {row["run"]["formula"] for row in medians if row["run"]["solver"] == "dpll" and row["run"]["formula"] in small_names}
+    apart = [
+        row
+        for row in medians
+        if row["run"]["formula"] in by_dpll and (row["run"]["solver"] == "dpll" or (row["run"]["solver"] == "cdcl" and not row["run"]["options"]))
+    ]
+    if not kept and not apart:
+        raise compare_solvers.ComparisonError("The file holds no run of the main set or of DPLL, so there is no table.")
+
+    main, memory, simplifying = _family_tables(compare_solvers.MAIN_SET, kept, limit, versions)
+    small, small_memory, small_simplifying = _family_tables(compare_solvers.SMALL_SET, apart, limit, versions, "Small set: ")
+
+    def time_table(title: str, lines: list[str]) -> list[str]:
+        if not lines:
+            return []
         head = f"| Family | Formulas | Median time to simplify with CaDiCaL {versions['cadical195']} ({CPP_WORDS}), s |"
-        simplifying = ["", "## Time to simplify", "", "This time is not a part of any time above.", "", head, "|---|---|---|", *simplifying]
-    errors = sum(row["status"] == STATUS_ERROR for row in kept)
+        return ["", f"## {title}", "", "This time is not a part of any time above.", "", head, "|---|---|---|", *lines]
+
+    if memory:
+        memory = ["", "## Memory", "", "The peak of the solver process, and how much of it the solver added to the formula and the interpreter.", *memory]
+    if small:
+        why = (
+            "DPLL learns no clauses, so it would reach the limit on most formulas above. It runs on a small set, with CDCL (the defaults) "
+            "on the same formulas. They are smaller ones, but Clique takes the first ten formulas from above."
+        )
+        small = ["", "## DPLL on the small set", "", why, *small, *small_memory, *time_table("Time to simplify the small set", small_simplifying)]
+    errors = len({id(row) for row in (*kept, *apart) if row["status"] == STATUS_ERROR})  # a CDCL run of Clique is in both
     notes = _not_final(rows, limit)
     if errors:
         notes.append(f"{errors} run{'s' if errors > 1 else ''} ended as ERROR. Such a run counts as unsolved.")
@@ -614,11 +649,8 @@ def tables_report(rows: list[dict[str, Any]], limit: float, versions: dict[str, 
             "Where simplifying solved formulas, the two versions of a family cover other runs, so compare solvers within one version.",
             'An empty cell: the value is not known. "-": there is no such run.',
             *main,
-            "",
-            "## Memory",
-            "",
-            "The peak of the solver process, and how much of it the solver added to the formula and the interpreter.",
             *memory,
-            *simplifying,
+            *time_table("Time to simplify", simplifying),
+            *small,
         ]
     )

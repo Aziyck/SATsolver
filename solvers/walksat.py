@@ -70,12 +70,11 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-# Ours, from k = 7 on (#980), when nearly all clauses have two literals, as in the encodings
-# of problems/: formula_cb() below. They have about 2.1 literals in a clause on average, or fewer.
-# Planning and circuit formulas have 2.2 or more, and random 7-SAT has 7: there the published
-# value solved more.
+# Ours, from k = 7 on (#980), when nearly all clauses have two literals: formula_cb() below.
+# The encodings of problems/ have 95% or more of them. Most planning and circuit formulas and
+# random 7-SAT have far fewer, and there the published value solved more.
 CB_LONGEST = 7
-CB_MEAN_LENGTH = 2.15
+CB_TWO_LITERAL_SHARE = 0.9
 CB_FACTOR = 2
 CB_LOWEST, CB_HIGHEST = 3.0, 20.0  # 20 is also the largest cb that the option accepts
 
@@ -91,17 +90,16 @@ RANDOMNESS_DOWN = RANDOMNESS_UP / 2
 CB_STAGNATION_CLAUSES = 24
 
 
-def formula_cb(max_clause_length, variables, implications):
+def formula_cb(max_clause_length, variables, mixed):
     """
     ProbSAT's default cb for an encoded problem with long clauses (docs/algorithms/walksat.md, "ProbSAT").
 
     A long clause offers many flips, so the choice has to be greedier. Helper
     variables pull the other way: a flip first has to break the clauses that tie
-    them to the others, such as (-x or y). `implications` is the number of
-    positive literals in clauses of at most 3 literals, which counts those ties:
-    a pairwise encoding has none.
+    them to the others, such as (-x or y). `mixed` counts those: the clauses of 2
+    or 3 literals with both signs. A pairwise encoding has none.
     """
-    cb = CB_FACTOR * max_clause_length / ((1 + implications / variables) * variables ** (1 / 6))
+    cb = CB_FACTOR * max_clause_length / ((1 + mixed / variables) * variables ** (1 / 6))
     return round(min(CB_HIGHEST, max(CB_LOWEST, cb)), 1)
 
 
@@ -430,6 +428,12 @@ def walksat(
         variables = list(range(1, len(original) + 1))
         values = [False] * (len(original) + 1)
         state = LocalSearchState(formula, variables, values, cancel_token)
+        start_cb = cb_option
+        if probsat and cb_option is None and max_clause_length >= CB_LONGEST:
+            short = [clause for clause in until_stopped(formula, cancel_token) if len(clause) <= 3]
+            if sum(len(clause) == 2 for clause in short) >= CB_TWO_LITERAL_SHARE * len(formula):
+                mixed = sum(min(clause) < 0 < max(clause) for clause in until_stopped(short, cancel_token))
+                start_cb = formula_cb(max_clause_length, len(variables), mixed)
     except CancellationError:
         return finish(None, cancellation_status(cancel_token))
     search_starts()
@@ -439,10 +443,6 @@ def walksat(
 
     if probsat:
         max_break = max(len(occ) for occ in state.occurs)
-        start_cb = cb_option
-        if cb_option is None and max_clause_length >= CB_LONGEST and stats["peak_stored_literals"] < CB_MEAN_LENGTH * len(formula):
-            implications = sum(lit > 0 for clause in formula if len(clause) <= 3 for lit in clause)
-            start_cb = formula_cb(max_clause_length, len(variables), implications)
         weights, family, current_cb = probsat_weights(max_clause_length, max_break, start_cb)
         stats["cb"] = current_cb
         stats["weight_function"] = "(0.9 + break)^-cb" if family == "poly" else "cb^-break"

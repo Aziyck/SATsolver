@@ -84,10 +84,10 @@ class LocalSearchStateTests(unittest.TestCase):
                 self.assertEqual(probsat_weights(length, 4, cb)[2], expected)
 
     def test_the_cb_of_a_formula_follows_its_numbers(self):
-        # #980: 2 * longest clause / ((1 + implications of a variable) * sixth root of the variables), from 3 to 20.
+        # #980: 2 * longest clause / ((1 + mixed short clauses of a variable) * sixth root of the variables), from 3 to 20.
         cases = (
             ((16, 64, 0), 16.0),  # 2 * 16 / 2
-            ((16, 64, 64), 8.0),  # one implication for each variable
+            ((16, 64, 64), 8.0),  # one mixed clause for each variable
             ((16, 4096, 0), 8.0),  # 64 times the variables: half
             ((8, 64, 0), 8.0),  # half the length: half
             ((16, 64, 32), 10.7),  # 10.67, to one decimal, so that a user can type it
@@ -102,15 +102,39 @@ class LocalSearchStateTests(unittest.TestCase):
         options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1, "cb": cb}
         return walksat(clauses, return_stats=True, options=options)[1]["cb"]
 
-    def test_only_positive_literals_of_short_clauses_are_implications(self):
-        # 64 variables and a clause of 16: cb is 16 without implications.
-        long = list(range(1, 17))
-        pairs = [[-a, -b] for a, b in zip(range(1, 64, 2), range(2, 65, 2))] * 20  # so that a clause has about 2 literals
-        self.assertEqual(self.chosen_cb([long, *pairs]), 16.0)
-        self.assertEqual(self.chosen_cb([long, *pairs, long[:4]]), 16.0)  # 4 literals is long
-        self.assertEqual(self.chosen_cb([long, *pairs, *([-64, v] for v in range(1, 33))]), 10.7)  # 32 of 2 literals
-        self.assertEqual(self.chosen_cb([long, *pairs, *([-1, -2, v] for v in range(33, 65))]), 10.7)  # of 3
-        self.assertEqual(self.chosen_cb([long, *pairs, *([-v] for v in range(33, 65))]), 16.0)
+    def test_only_short_clauses_with_both_signs_lower_the_cb(self):
+        # 64 variables and a clause of 16: cb is 16 without mixed clauses, and 10.7 with 32 of them.
+        formula = [list(range(1, 17)), *([-a, -a - 1] for a in range(1, 64, 2)) ] + [[-1, -2]] * 800
+        half = range(33, 65)
+        cases = (
+            ([], 16.0),
+            ([[-1, v] for v in half], 10.7),
+            ([[v, -1] for v in half], 10.7),
+            ([[-1, -2, v] for v in half], 10.7),
+            ([[-1, 2, v] for v in half], 10.7),  # two positive literals are still one clause
+            ([[-1, 2, 3, v] for v in half], 16.0),  # 4 literals is long
+            ([[v] for v in half], 16.0),
+            ([[-v] for v in half], 16.0),
+            ([[1, v] for v in half], 16.0),
+        )
+        for extra, expected in cases:
+            with self.subTest(extra=extra[:1]):
+                self.assertEqual(self.chosen_cb(formula + extra), expected)
+
+    def test_the_cb_does_not_depend_on_the_names_of_true_and_false(self):
+        for encoding in ("pairwise", "product"):
+            with self.subTest(encoding=encoding):
+                clauses = build_problem("n_queens", {"size": 12, "amo_encoding": encoding}).clauses
+                self.assertEqual(self.chosen_cb([[-lit for lit in clause] for clause in clauses]), self.chosen_cb(clauses))
+
+    def test_implied_clauses_keep_the_cb(self):
+        # Else a comparison of the option would measure another cb.
+        for problem, params in (("n_queens", {"size": 20}), ("sudoku", {"source": "generated", "size": 9, "givens": 30, "seed": 1})):
+            for encoding in ("pairwise", "sequential", "commander", "product", "binary"):
+                with self.subTest(problem=problem, encoding=encoding):
+                    off, on = (self.chosen_cb(build_problem(problem, {**params, "amo_encoding": encoding, "implied_clauses": value}).clauses) for value in ("off", "on"))
+                    self.assertEqual(off, on)
+                    self.assertNotEqual(on, 5.4)
 
     def test_variable_numbers_with_gaps_do_not_change_the_cb(self):
         clauses = build_problem("n_queens", {"size": 8, "amo_encoding": "product"}).clauses
@@ -118,9 +142,19 @@ class LocalSearchStateTests(unittest.TestCase):
         self.assertEqual(self.chosen_cb(sparse), self.chosen_cb(clauses))
 
     def test_only_a_formula_of_mostly_two_literal_clauses_gets_its_own_cb(self):
-        pairs = [[-1, -2]] * 33
-        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs]), 10.1)  # 2.147 literals in a clause; 2 * 7 / 7 ** (1 / 6)
-        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs[1:]]), 5.4)  # 2.152
+        pairs = [[-1, -2]] * 9
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs]), 10.1)  # 9 of 10; 2 * 7 / 7 ** (1 / 6)
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs[1:]]), 5.4)  # 8 of 9
+
+    def test_a_stop_while_the_cb_is_computed_is_noticed(self):
+        # The pass over the clauses for the cb comes after the occurrence lists and before the search.
+        clauses = build_problem("n_queens", {"size": 30}).clauses
+        token = RunToken()
+        with mock.patch("solvers.walksat.LocalSearchState", side_effect=lambda *args: (token.cancel(), LocalSearchState(*args[:3]))[1]):
+            with mock.patch("solvers.walksat.formula_cb") as rule:
+                _solution, stats = walksat(clauses, return_stats=True, cancel_token=token, options={"selection_mode": "probsat"})
+        self.assertEqual(stats["status"], "CANCELLED")
+        rule.assert_not_called()
 
     def test_short_clauses_and_a_cb_of_the_user_keep_theirs(self):
         for length, expected in ((4, 3.0), (5, 3.7), (6, 5.1)):
@@ -138,7 +172,7 @@ class LocalSearchStateTests(unittest.TestCase):
         found = {encoding: self.chosen_cb(build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses) for encoding in expected}
         self.assertEqual(found, expected)
         sudoku = build_problem("sudoku", {"source": "generated", "size": 16, "givens": 40, "seed": 1}).clauses
-        self.assertEqual(self.chosen_cb(sudoku), 7.8)
+        self.assertEqual(self.chosen_cb(sudoku), 8.0)
 
 
 class WalkSATTests(unittest.TestCase):

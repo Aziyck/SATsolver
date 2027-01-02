@@ -139,33 +139,32 @@ value for the problems of this app goes from about 3 to 20, so ProbSAT computes 
 of our own):
 
 ```text
-                      2 * k
-cb = ----------------------------------------      at least 3, at most 20
-     (1 + implications) * (variables) ^ (1/6)
+                         2 * k
+cb = -----------------------------------------------      at least 3, at most 20
+     (1 + mixed short clauses) * (variables) ^ (1/6)
 ```
 
-`implications` is the number of positive literals in the clauses of at most 3 literals, for
-each variable. An example is `(-x or y)`, which says that `x` implies `y`. The reasons below
-are our explanation of what the measurements showed.
+A mixed short clause has 2 or 3 literals and both signs, such as `(-x or y)`. The rule uses their number
+for each variable. The reasons below are our explanation of what the measurements showed.
 
 - **A longer clause raises `cb`.** ProbSAT picks one of `k` variables. With many bad
   ones to choose from, their weights add up, so each one must be smaller.
-- **Implications lower `cb`.** The compact encodings tie each variable to helper variables. To
-  move a queen, the search must first break some of these ties, and a greedy search does
-  not. A `pairwise` encoding has no implications.
+- **Mixed short clauses lower `cb`.** The compact encodings use them to tie each variable to helper
+  variables. To move a queen, the search must first break some of these ties, and a greedy search does
+  not. A `pairwise` encoding has none.
 - **More variables lower `cb`**, but only a little: 64 times as many variables halve it.
   This part comes only from the measurements.
-- **The exception:** when a clause has 2.15 literals or more on average, `cb` stays 5.4. The
-  encodings of this app have about 2.1 or fewer, because nearly all their clauses have two
-  literals. Only a very small one has more (Hamiltonian path with 10 nodes). Planning and circuit formulas have more, and random 7-SAT, which the published
-  value was tuned for, has 7.
+- **The exception:** when fewer than 90% of the clauses have exactly two literals, `cb` stays 5.4. The
+  encodings of this app have 95% or more, also with *Implied clauses* on. Most planning and circuit
+  formulas have fewer, and random 7-SAT, which the published value was tuned for, has none.
+  **Elimination** makes some clauses longer, so a Sudoku gets 5.4 after that step.
 
-| Formula | `k` | Variables | Implications | `cb` |
+| Formula | `k` | Variables | Mixed short clauses, for each variable | `cb` |
 |---|---:|---:|---:|---:|
 | Hamiltonian path, 25 nodes, `pairwise` | 25 | 625 | 0.0 | 17.1 |
-| Sudoku 25x25, `pairwise` | 25 | 15,625 | 0.0 | 9.8 |
+| Sudoku 25x25, `pairwise` | 25 | 15,625 | 0.0 | 10 |
 | The same after Basic simplifying | 13 | 2,783 | 0.0 | 6.9 |
-| Sudoku 16x16, `pairwise` | 16 | 4,096 | 0.0 | 7.8 |
+| Sudoku 16x16, `pairwise` | 16 | 4,096 | 0.0 | 8.0 |
 | 20-Queens, `pairwise` | 20 | 400 | 0.0 | 14.7 |
 | 20-Queens, `sequential` | 20 | 1,878 | 1.5 | 4.5 |
 | 20-Queens, `commander` | 20 | 1,042 | 1.8 | 4.5 |

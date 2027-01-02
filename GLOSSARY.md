@@ -156,6 +156,7 @@ Details: [WalkSAT and ProbSAT](docs/algorithms/walksat.md).
 | noise | WalkSAT's probability of flipping a random variable of the clause when there is no free move. |
 | adaptive noise | WalkSAT's option, on by default, that tunes the noise during the run. Too many flips without progress raise it. After that, progress (fewer false clauses than at the last progress or rise) lowers it. |
 | cb | The constant in ProbSAT's weight function; a higher value avoids breaks more strongly. |
+| mixed short clause | A clause of 2 or 3 literals with a positive and a negative literal, such as (-x or y). ProbSAT's default cb is lower when a formula has many of them. Not the same as the implication graph of CDCL. |
 | adaptive cb | ProbSAT's option, off by default, that tunes cb during the run when a clause has more than 3 literals. Too many flips without progress lower it. Progress (as for adaptive noise) raises it. |
 
 ## Workflow

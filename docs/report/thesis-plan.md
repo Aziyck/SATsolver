@@ -10,6 +10,62 @@ This file says what the thesis claims, which chapters carry the claims, and in
 which order the work gets done. It is a plan for people, not an item list:
 the items stay GitHub issues.
 
+## What to do next
+
+The list to tick off, in order, as of 2 January 2027. The reasons and the details of each
+step are in [Order of work](#order-of-work); "step 6" below is step 6 there.
+
+### 1. Finish the current plans (until about 17 January)
+
+- [ ] **PRE-8 (#907):** wait for the measurements of WalkSAT and ProbSAT, then read and merge the pull request.
+- [ ] **PRE-9 and PRE-10 (#908, #909):** the page about preprocessing, then close the preprocessor plan.
+- [ ] **SOLT-17 (#895):** the guides for the new CDCL options. This one can start now.
+- [ ] **SOLT-15 (#893), the code only:** add the formulas that WizSAT simplified. The long run comes in February.
+- [ ] **Write one plan for the pilot and Rounds A, B and C:** `/write-plan` with #867. It must settle these points
+      before any result is seen:
+  - the rule that picks "the best 2 or 3 encodings";
+  - the number of seeds for each problem;
+  - the missing presets: symmetry breaking on N-Queens, Hamiltonian path, Clique and Independent Set, and implied
+    clauses with `commander`, `product` and `binary`;
+  - the seeds and sizes that are kept apart for the automatic choice.
+- [ ] **Settle [the work with the colleague](#work-with-the-colleague):** the division of work, and the date of the
+      hybrid. Ask the supervisor if it is one thesis or two.
+- [ ] **Start the bibliography.**
+- [ ] **Freeze (step 4):** write the commit and the PyPy version here: `________`.
+
+### 2. Find what matters (second half of January)
+
+- [ ] **Add the missing presets.** They do not change a solver or an encoding, so they can come after the freeze.
+- [ ] **Pilot (step 5):** a few runs of each preset. They give the real time of Round A, and show if WalkSAT and ProbSAT
+      need other settings on some problem. Without a pilot, the worst case of Round A is about 66 hours.
+- [ ] **Round A (step 6):** every encoding, with all four solvers. Result: the best 2 or 3 encodings for each problem and solver.
+- [ ] **Round B (step 7):** one solver option at a time, on those encodings. Result: the options that matter.
+
+### 3. Collect the final data and start to write (February and March)
+
+- [ ] **Round C (step 8):** the final data, overnight. Chapter 4 and the automatic choice use it.
+- [ ] **Comparisons (step 9):** CaDiCaL on the formulas of Round C, and CPython against PyPy on a small set.
+- [ ] **The full run of SOLT-15 (#893):** three or four nights, after Round C. Then the comparison page (#894), and close
+      the plan (#896).
+- [ ] **Hybrid (step 10):** the colleague's solver, on the formulas of Round C, by the end of March.
+- [ ] **Writing (step 11):** chapters 2 and 3, the screenshots, and a draft of chapter 4 for the supervisor.
+
+### 4. Finish (April to June)
+
+- [ ] **Automatic choice (step 12):** simple rules or a small decision tree, compared with the single best solver on
+      formulas that it has not seen.
+- [ ] **Chapters 5 and 6,** then the introduction, the conclusions and the abstract (step 14).
+- [ ] **Prepare the defence.** No new features in June.
+- [ ] Only when the writing is on time: the optional extras (step 13).
+
+### After each round
+
+- [ ] Make the extended export, and keep a copy off the computer.
+- [ ] Write half a page: what won, and what was a surprise.
+
+When time runs short, cut in [this order](#when-time-runs-short). Until the end of March, fix only the bugs that block a
+run or make a result wrong.
+
 ## Goals
 
 | # | Goal | What the thesis shows |
@@ -126,7 +182,8 @@ automatically. The dates are estimates, without exams and coursework.
   why). With 20 pairs of Sudoku runs, luck alone can look like a factor of about
   1.7; with 60 pairs, of about 1.35.
 - **The computer is the narrow point.** The full run of the solver comparison
-  needs about three nights, by the estimate of its pilot. Round C goes first.
+  needs three or four nights: its pilot says about 24 hours, without the time to
+  simplify and the runs of MiniSat and CaDiCaL. Round C goes first.
 
 ### April to June: finish
 

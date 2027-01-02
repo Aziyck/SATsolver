@@ -21,8 +21,6 @@ with its issue, when it has one. An issue marked "idea" has no tasks yet: start 
 
 - [ ] **[#907] (PRE-8):** wait for the measurements of WalkSAT and ProbSAT, then read and merge the
       pull request.
-- [ ] **[#924] (idea), self-subsumption:** decide if it gets a plan before the freeze, or becomes
-      future work. Its numbers are in the notes of [#907].
 - [ ] **[#908], [#909] (PRE-9, PRE-10):** the page about preprocessing, then close the preprocessor
       plan.
 - [ ] **[#895] (SOLT-17):** the guides for the new CDCL options. This one can start now.
@@ -87,7 +85,7 @@ with its issue, when it has one. An issue marked "idea" has no tasks yet: start 
 |---|---|
 | [#867], the large benchmark group | It **is** the plan for Rounds A, B and C, and its data feeds the automatic choice. Its other part, new default benchmarks, starts with the missing presets. Close it when the plan exists |
 | [#957], local search settings | Mostly built: the budget and adaptive noise ([#969]), and a `cb` that follows the formula ([#980]). The pilot (step 5) checks what is left: whether some problem needs other settings, or longer tries |
-| [#924], self-subsumption | The only idea that changes a solver's result before the freeze. The owner decides about it after PRE-8 |
+| [#924], self-subsumption | Future work (owner, 2 January). With it, CDCL is 66% faster on Clique and 35% faster on 3-colouring than with *Simplify first* off, but much slower on N-Queens and Independent Set. An example for the automatic choice |
 | [#934], refresh `docs/report/` | The start of the writing (step 11), when both plans are closed |
 | [#408], more CNF features | Step 13, only when the cheap features choose badly |
 | [#414], clause weighting | An option for the hybrid (step 10) |
@@ -288,7 +286,8 @@ graph colouring, a part of Round B. Protect Round C, the analysis of the
 automatic choice, and the writing.
 
 Future work, not for this thesis: the pattern library (#388, part C), checked
-UNSAT proofs (#591), more problems (#427) and new charts (#411).
+UNSAT proofs (#591), more problems (#427), new charts (#411), and self-subsumption
+after Elimination (#924).
 
 ## What the solver measurements already show
 

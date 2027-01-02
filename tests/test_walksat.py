@@ -382,6 +382,18 @@ class WalkSATTests(unittest.TestCase):
         values = [re.search(r"to ([\d.]+) after", change)[1] for change in changes]
         self.assertTrue(all(a != b for a, b in zip(values, values[1:])))
 
+    def test_the_first_log_line_shows_the_stagnation_limit_only_when_cb_adapts(self):
+        for mode, adaptive, expected in (
+            ("probsat", True, "cb=5.4, adaptive_cb=on, stagnation_limit=5"),
+            ("probsat", False, "cb=5.4, adaptive_cb=off"),
+            ("walksat", False, "adaptive_noise=on, stagnation_limit=5"),
+        ):
+            with self.subTest(mode=mode, adaptive=adaptive):
+                events = []
+                options = {"selection_mode": mode, "random_seed": 6, "max_tries": 1, "max_flips": 100, "adaptive_cb": adaptive, "mode": "periodic"}
+                walksat(long_clause_formula(), event_callback=events.append, options=options)
+                self.assertTrue(events[0].message.endswith(expected), events[0].message)
+
     def test_each_try_starts_again_from_the_configured_cb(self):
         # Nothing is progress there: one step down every 2 flips, 20 in each try of 41 flips.
         options = {"selection_mode": "probsat", "random_seed": 4, "max_flips": 41, "cb": 8, "adaptive_cb": True}
@@ -500,6 +512,10 @@ class RegistryTests(unittest.TestCase):
         walksat_defaults, probsat_defaults = (get_solver(name).default_options() for name in ("walksat", "probsat"))
         self.assertLessEqual({**budget, "noise": 0.567, "adaptive_noise": True}.items(), walksat_defaults.items())
         self.assertLessEqual({**budget, "cb": None}.items(), probsat_defaults.items())
+        # #970: off, because Sudoku 25x25 loses more than 5% of its solved runs. The function called alone agrees.
+        self.assertIs(probsat_defaults["adaptive_cb"], False)
+        _solution, stats = walksat(long_clause_formula(), return_stats=True, options={"selection_mode": "probsat", "max_tries": 1, "max_flips": 1})
+        self.assertIs(stats["adaptive_cb"], False)
 
     def test_walksat_called_without_options_runs_with_the_defaults_of_the_form(self):
         # A third of a million unit clauses on one variable: the stagnation limit is then a twentieth of max_flips.

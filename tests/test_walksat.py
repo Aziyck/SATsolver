@@ -70,6 +70,7 @@ class LocalSearchStateTests(unittest.TestCase):
         for length, dense, cb, expected in cases:
             with self.subTest(length=length, dense=dense, cb=cb):
                 self.assertEqual(probsat_weights(length, 4, cb, dense)[2], expected)
+        self.assertEqual(probsat_weights(7, 4)[2], 5.4)
 
     def chosen_cb(self, clauses):
         options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
@@ -80,6 +81,11 @@ class LocalSearchStateTests(unittest.TestCase):
         pairs = [[-a, -b] for a in range(1, 21) for b in range(1, a)] * 3
         self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:489]]), 5.4)  # 998 literals
         self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:490]]), 10.0)  # 1,000 literals
+
+    def test_clauses_of_3_literals_on_average_are_not_short(self):
+        mean_of_3 = [[1, 2, 3, 4, 5, 6, 7], [-1, -2], [-3, -4], [-5, -6], [-1, -7]]  # 15 literals in 5 clauses
+        self.assertEqual(self.chosen_cb(mean_of_3 * 100), 5.4)
+        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.0)
 
     def test_random_7_sat_keeps_the_published_cb(self):
         # Each variable is in many clauses there too, but the clauses are long: 10 solved 31 of 40 runs and 5.4 all.

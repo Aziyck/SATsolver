@@ -399,7 +399,7 @@ The defaults are now:
 |---|---|---|
 | tries x flips, both solvers | 10 x 100,000 | 5 x 1,000,000 |
 | adaptive noise, WalkSAT | off | on |
-| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses on average, else 5.4 |
+| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses and a clause has fewer than 3 literals, both on average; else 5.4 |
 
 The values were chosen on one set of formulas and measured on another one.
 
@@ -424,13 +424,15 @@ of 1,000,000 flips, so it shows the gain without the larger budget.
 | N-Queens, 20, 40 and 60 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
 | 3-SAT, 2,000 variables, ratio 4.0, not planted | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | 3-SAT, 10,000 variables, ratio 3.8, not planted | 40 | 34 | 40 | 40 | 27 | 40 | 40 |
-| Random 7-SAT, 120 variables, ratio 75 | 40 | 0 | 40 | 40 | 40 | 38 | 40 |
+| Random 7-SAT, 120 variables, ratio 75 | 40 | 0 | 40 | 40 | 40 | 40 | 40 |
+| Random 7-SAT, 200 variables, ratio 76 | 40 | 0 | 12 | 30 | 27 | 26 | 40 |
+| Sudoku 16x16, 40% givens | 50 | 29 | 45 | 50 | 47 | 40 | 49 |
 
 - The mark was at least 10% more solved runs over all families, and no family that
   loses more than 5% of its solved runs. WalkSAT solves 45% more and ProbSAT 52%
   more, and no family loses a run. With the old total of flips they still solve 27%
-  and 26% more. There the largest losses are 4% (WalkSAT on flat colouring) and 5%
-  (ProbSAT on random 7-SAT).
+  and 26% more. There the largest losses are 4% (WalkSAT on flat colouring) and 15%
+  (ProbSAT on Sudoku 16x16).
 - Long tries remove the weak spot of adaptive noise: with 100,000 flips, it was the
   worse choice on 3-SAT with 10,000 variables
   ([#921](#adaptive-noise-in-walksat-921)).
@@ -440,8 +442,8 @@ of 1,000,000 flips, so it shows the gain without the larger budget.
 ### The other encodings
 
 The first choice was `cb` 10 for every formula with a clause of 7 literals or more. The
-review of #969 found that this loses runs on the encodings that are not `pairwise`. So
-the five `amo_encoding` choices were measured apart, with new formulas: N-Queens with 12,
+reviews of #969 found that this loses runs on the encodings that are not `pairwise`, and
+on random 7-SAT. So the five `amo_encoding` choices were measured apart, with new formulas: N-Queens with 12,
 16, 20 and 24 queens, and 17 Hamiltonian paths with 16 to 25 nodes, five solver seeds
 each.
 
@@ -461,12 +463,17 @@ each.
 
 - On the comparison set, 5.4 with the new budget solves 764 of 970 runs, 10 solves
   880, and the rule 888.
-- In each family, the rule is as good as the better of the two values.
-- **Limits.** The cutoff of 50 comes from the formulas for choosing: there, a variable is
-  in at most 42 clauses where 5.4 was better, and in at least 58 where 10 was clearly
-  better. But it was set after part of the table above was known. After Basic
-  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses. So it gets 5.4,
-  although 10 is better there: 27 of 40 runs with one try, against 0 of 15.
+- **Why clauses must be short too.** In random 7-SAT a variable is in more than 500
+  clauses, but they have 7 literals. On the formulas with 200 variables, 5.4 solved 40
+  of 40 runs and 10 solved 30.
+- **Limits.** The rule is not always right. In the formulas for choosing, it separates
+  the encodings of Hamiltonian path: 10 was better only with `pairwise`, where a variable is
+  in 58 clauses or more, against at most 42 with the others. Two kinds of Sudoku do
+  not fit. A variable of a Sudoku 16x16 is in 61 clauses, so it gets 10, but 5.4 needs
+  about a quarter of the flips (and solves 50 of 50 runs instead of 49). After Basic
+  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses, so it gets 5.4,
+  but 10 is better: 7 of 15 runs with one try, against 0. The cutoff was also set after
+  part of the table above was known.
 
 ### What a run without a solution costs
 

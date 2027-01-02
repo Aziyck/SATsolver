@@ -252,16 +252,18 @@ Each solver shows its own options:
 **Advanced options** holds the rest:
 
 - random seeds;
-- for CDCL, target phases (on by default), the restart schedule (Luby or
-  fixed) and interval, the learned-clause clean-up, the minimising of
-  learned clauses (on by default), and reason bumping (off by default, only
-  with VSIDS; it makes Clique faster and N-Queens much slower);
+- for CDCL, target phases (on by default; hidden with DLIS or Random phase),
+  the restart schedule (Luby or fixed) and interval, the learned-clause
+  clean-up, the minimising of learned clauses (on by default), and reason
+  bumping (off by default, only with VSIDS; it makes Clique faster and
+  N-Queens much slower);
 - for ProbSAT, the break exponent `cb`.
 
-Most defaults are what the published solvers use. Some were measured on the
-problems of this app, such as the tries and flips, and the rule that
-gives ProbSAT a `cb` for a problem with long clauses. [CDCL](../algorithms/cdcl.md)
-and [WalkSAT and ProbSAT](../algorithms/walksat.md) explain each option.
+Most defaults are what the published solvers use. Others were measured on this
+app's problems: CDCL's target phases, learned-clause minimisation and reason
+bumping, the local-search tries and flips, and ProbSAT's `cb`.
+[CDCL](../algorithms/cdcl.md) and [WalkSAT and ProbSAT](../algorithms/walksat.md)
+explain each option.
 
 Once you change an option, a small **back-arrow** appears next to it. Its
 tooltip shows the default, and clicking it puts the default back. **Reset N

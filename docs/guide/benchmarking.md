@@ -962,11 +962,15 @@ then reads and builds only the row's own case (`_rebuild_case` in
    Compare times only between rows with the same machine columns. A
    `wizsat_commit` ending in `-dirty` means the code had uncommitted changes,
    so the commit alone does not reproduce the run; commit first, then run.
-9. Keep CPython as the interpreter of the results you report. With
-   `"interpreter": "pypy"` in the request, every solver of the benchmark runs
-   on PyPy (one interpreter per benchmark), so never put a PyPy run of one solver next to a CPython
-   run of another: that compares runtimes, not algorithms. If you report PyPy
-   results, say so, name the version (the `python` column carries it), and
-   note the warm-up: PyPy is slower on runs under about half a second, which
-   can change the ranking on small instances
+9. Measure on both CPython and PyPy, and name the interpreter and its version
+   for each number you report. The `python` column of the CSV carries both.
+   A solver or option can behave differently on the two runtimes. For example,
+   learned-clause minimisation saved 17% of the total time on CPython and
+   gained nothing on PyPy
+   ([numbers](performance.md#learned-clause-minimisation-solt-8-886)).
+   Keep one interpreter per comparison (`"interpreter": "python"` or `"pypy"`
+   runs every solver of a benchmark on that interpreter). Never put a PyPy run
+   of one solver next to a CPython run of another: that compares runtimes, not
+   algorithms. Note the warm-up for PyPy: it is slower on runs under about half
+   a second, which can change the ranking on small instances
    ([numbers](performance.md#running-the-solvers-under-pypy)).

@@ -2,7 +2,7 @@
 
 A pull request that changes what a user sees needs before and after
 screenshots, its title must carry the issue's ID, and a closing word
-before an issue number is allowed only at the start of a `Fixes #N` line,
+before an issue reference is allowed only at the start of a `Fixes #N` line,
 in the body and in the commit messages.
 """
 
@@ -173,9 +173,9 @@ class TitleRuleTests(unittest.TestCase):
 
 
 class ClosingWordTests(unittest.TestCase):
-    """GitHub closes an issue when a closing word precedes `#N`, also inside a
-    sentence and with a colon (#966). Only a line that starts with `Fixes #N`
-    is allowed."""
+    """GitHub closes an issue when a closing word precedes `#N`, an
+    `owner/repo#N` reference or an issue URL, also inside a sentence and with
+    a colon (#966, #975). Only a line that starts with `Fixes #N` is allowed."""
 
     def test_a_to_fix_line_fails_and_names_the_line(self):
         body = "Fixes #6\n\n## Known gaps\n\n- To fix: #891 builds the table\n"
@@ -200,6 +200,22 @@ class ClosingWordTests(unittest.TestCase):
     def test_a_second_closing_word_on_a_fixes_line_fails(self):
         self.assertTrue(run("#6: x", "Fixes #6 and fixes #5\n"))
 
+    def test_a_closing_word_before_an_owner_repo_reference_fails(self):
+        body = "Fixes #6\n\n## Known gaps\n\n- To fix: Aziyck/SATsolver#891 builds the table\n"
+        problems = run("#6: x", body)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("To fix: Aziyck/SATsolver#891 builds the table", problems[0])
+
+    def test_a_closing_word_before_an_issue_url_fails(self):
+        body = "Fixes #6\n\ncloses https://github.com/Aziyck/SATsolver/issues/891\n"
+        problems = run("#6: x", body)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("closes https://github.com/Aziyck/SATsolver/issues/891", problems[0])
+
+    def test_a_reference_without_a_closing_word_passes(self):
+        body = "Fixes #6\n\nSee Aziyck/SATsolver#891 or https://github.com/Aziyck/SATsolver/issues/891 for context.\n"
+        self.assertEqual(run("#6: x", body), [])
+
 
 class CommitMessageTests(unittest.TestCase):
     """GitHub also closes an issue from a closing word in a commit message
@@ -219,6 +235,18 @@ class CommitMessageTests(unittest.TestCase):
 
     def test_a_body_without_commit_messages_is_unchanged(self):
         self.assertEqual(run("#6: x", "Fixes #6\nFixes #5\n"), [])
+
+    def test_a_commit_message_with_an_owner_repo_reference_fails(self):
+        problems = run("#6: x", "Fixes #6\n", commits="To fix: Aziyck/SATsolver#891 builds the table\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("To fix: Aziyck/SATsolver#891 builds the table", problems[0])
+        self.assertIn("commit message", problems[0])
+
+    def test_a_commit_message_with_an_issue_url_fails(self):
+        problems = run("#6: x", "Fixes #6\n", commits="closes https://github.com/Aziyck/SATsolver/issues/891\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("closes https://github.com/Aziyck/SATsolver/issues/891", problems[0])
+        self.assertIn("commit message", problems[0])
 
 
 if __name__ == "__main__":

@@ -480,7 +480,9 @@ variable.
 Options: `max_tries` (random restarts, default 5), `max_flips` (per try,
 default 1,000,000), `noise` (default 0.567), `adaptive_noise` (on by default:
 raise the noise when the search stagnates, lower it on progress) and a seed.
-With adaptive noise, `noise` is only the value at the start of each try.
+With adaptive noise, `noise` is only the value at the start of each try. The rule is the
+one of Hoos (2002) with two changes of our own, which
+[walksat.md](../algorithms/walksat.md#adaptive-noise) explains.
 
 Statistics: tries, flips, best number of unsatisfied clauses, the number of
 free, random and greedy flips, final noise and the reason for stopping.

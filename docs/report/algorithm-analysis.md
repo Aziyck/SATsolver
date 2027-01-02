@@ -426,9 +426,10 @@ givens.
 | Reason bumping (off by default) | `cdcl`, `raise_reasons` | also raise the scores of the variables just behind the learned clause | heuristic |
 | Restarts | `cdcl`, `luby` | return to level 0 after a Luby-sequence number of conflicts, keeping learned clauses | heuristic |
 | Noise | `walksat` | with probability `noise` flip at random, otherwise greedily | exploration vs exploitation |
-| Adaptive noise | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
+| Adaptive noise (Hoos 2002, with two changes of our own) | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
 | Break counts | `walksat`, `LocalSearchState.flip` | keep the break of every variable up to date | local optimisation |
 | ProbSAT weights | `walksat` with `probsat`, `probsat_weights` | probabilistic choice by `f(break)` | stochastic heuristic |
+| `cb` chosen from the formula (5.4 published, 10 our own) | `walksat` with `probsat`, `probsat_weights` | a greedier search when each variable is in many short clauses | heuristic |
 | Adaptive cb (off by default, our own rule) | `walksat` with `probsat`, `adaptive_cb_table` | lower `cb` when the search stagnates, raise it on progress | adaptive heuristic |
 | Planted assignment | `random_3sat` | keep only clauses satisfied by a hidden assignment | constructive generation |
 | Forced UNSAT core | `random_3sat`, `unsat_core` | all 8 sign patterns over 3 variables | exact logical construction |

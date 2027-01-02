@@ -905,6 +905,10 @@ class RecordedOptionsTests(unittest.TestCase):
         self.assertEqual(with_recorded_options("solve", new), new)
         self.assertEqual(with_recorded_options("benchmark", {"seed": 1, "solvers": [dpll, old, new]}), {"seed": 1, "solvers": [dpll, filled, new]})
         self.assertEqual(old["options"], {"branching": "moms"})
+        self.assertEqual(
+            with_recorded_options("solve", {"solver": "probsat", "options": {"cb": 3.0}}),
+            {"solver": "probsat", "options": {"adaptive_cb": False, "cb": 3.0}},
+        )
 
     def test_a_request_that_no_version_saves_stays_as_it_is(self):
         # The server reads every saved request at its start, so an odd one must not stop it. Rerun refuses it.

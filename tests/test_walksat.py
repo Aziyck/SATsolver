@@ -1,6 +1,7 @@
 import random
 import re
 import unittest
+from itertools import product
 
 from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
@@ -32,6 +33,17 @@ def adaptive_formula():
     """182 clauses that no assignment satisfies: [1], [-1] and 180 random 3-clauses."""
     rng = random.Random(8)
     return [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 3)] for _ in range(180)]
+
+
+def long_clause_formula():
+    """3,602 clauses that no assignment satisfies: [1], [-1] and 3,600 random 7-clauses."""
+    rng = random.Random(8)
+    return [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
+
+
+def constant_formula():
+    """48 clauses of 4 literals, every sign pattern on three groups of variables: each assignment leaves three false."""
+    return [[a * v, b * (v + 1), c * (v + 2), d * (v + 3)] for v in (1, 5, 9) for a, b, c, d in product((1, -1), repeat=4)]
 
 
 class LocalSearchStateTests(unittest.TestCase):
@@ -308,14 +320,90 @@ class WalkSATTests(unittest.TestCase):
         )
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
 
-    def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
-        # The numbers of the code before #969, where 5.4 was the default for every long clause.
-        rng = random.Random(8)
-        formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
-        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
-        _solution, stats = walksat(formula, return_stats=True, options={**options, "cb": 5.4})
+    def test_without_adaptive_cb_the_old_cb_keeps_the_flips_of_a_seed(self):
+        # The numbers of the code before #969, where 5.4 was the default for every long clause, and before #970.
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500, "cb": 5.4, "adaptive_cb": False}
+        _solution, stats = walksat(long_clause_formula(), return_stats=True, options=options)
+        self.assertEqual((stats["adaptive_cb"], stats["final_cb"]), (False, 5.4))
         self.assertEqual([stats["flips"], stats["flip_break_total"], stats["best_unsatisfied"]], [3000, 5408, 3])
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [916, 122])
+
+    def test_adaptive_cb_falls_after_stagnation_and_rises_after_progress(self):
+        # Replays the rule from the log of each flip, as the test of the noise above does.
+        for max_flips, limit, start in ((6000, 150, None), (400, 20, 6.0)):  # 3,602 clauses // 24, then max_flips // 20
+            with self.subTest(max_flips=max_flips):
+                events = []
+                _solution, stats = walksat(
+                    long_clause_formula(),
+                    return_stats=True,
+                    event_callback=events.append,
+                    options={
+                        "selection_mode": "probsat", "random_seed": 6, "max_tries": 3, "max_flips": max_flips, "cb": start, "adaptive_cb": True,
+                        "mode": "debug", "verbose_limit": 10**6, "progress_interval": 1,
+                    },
+                )
+                start = start or 5.4
+                self.assertEqual((stats["cb"], stats["stagnation_limit"], stats["adaptive_cb"]), (start, limit, True))
+                # 0 is 4 times the start value, 1 is a quarter of it, in 20 equal steps of the exponent.
+                randomness, reference, waited, descending, flips, seen = 0.5, None, 0, True, 0, []
+                for message in (event.message for event in events):
+                    first = re.search(r"try \d+: random assignment with (\d+) unsatisfied", message)
+                    if first:
+                        randomness, reference, waited, descending = 0.5, int(first[1]), 0, True
+                    flip = re.search(r"progress: .* unsatisfied=(\d+), .* cb=([\d.e-]+),", message)
+                    if flip is None or flips == stats["flips"]:  # the last line repeats the last flip
+                        continue
+                    flips += 1
+                    waited += 1
+                    unsatisfied = int(flip[1])
+                    if unsatisfied < reference:
+                        reference, waited = unsatisfied, 0
+                        if not descending:
+                            randomness -= randomness * 0.02
+                    elif waited == limit:
+                        randomness += (1 - randomness) * 0.04
+                        reference, waited, descending = unsatisfied, 0, False
+                    cb = start * 4 ** (1 - round(randomness * 20) / 10)
+                    self.assertEqual(flip[2], f"{cb:.3g}", f"flip {flips}")
+                    seen.append(cb)
+                self.assertEqual(flips, 3 * max_flips)
+                self.assertAlmostEqual(stats["final_cb"], cb)
+                self.assertLess(min(seen), start)
+                self.assertTrue(any(after > before for before, after in zip(seen, seen[1:])))
+
+    def test_adaptive_cb_logs_its_changes(self):
+        events = []
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 1, "max_flips": 3000, "adaptive_cb": True, "mode": "debug", "verbose_limit": 10**6}
+        walksat(long_clause_formula(), event_callback=events.append, options=options)
+        changes = [event.message.split("adaptive cb ")[1] for event in events if "adaptive cb " in event.message]
+        self.assertEqual(changes[0], "increased to 6.2 after progress")  # 5.4 * 4 ** 0.1
+        self.assertIn("reduced to 5.4 after stagnation", changes)
+        # Most steps of the rule stay on the same weight table: they change nothing, so the log leaves them out.
+        values = [re.search(r"to ([\d.]+) after", change)[1] for change in changes]
+        self.assertTrue(all(a != b for a, b in zip(values, values[1:])))
+
+    def test_each_try_starts_again_from_the_configured_cb(self):
+        # Nothing is progress there: one step down every 2 flips, 20 in each try of 41 flips.
+        options = {"selection_mode": "probsat", "random_seed": 4, "max_flips": 41, "cb": 8, "adaptive_cb": True}
+        finals = [walksat(constant_formula(), return_stats=True, options={**options, "max_tries": tries})[1]["final_cb"] for tries in (1, 2)]
+        randomness = 1 - 0.5 * 0.96**20
+        self.assertAlmostEqual(finals[0], 8 * 4 ** (1 - round(randomness * 20) / 10))
+        self.assertEqual(finals[0], finals[1])
+
+    def test_adaptive_cb_never_prefers_the_flips_that_break_most(self):
+        # Below 1, cb ** -break would grow with break. The published 3.0 of 4-literal clauses, divided by 4, is 0.75.
+        options = {"selection_mode": "probsat", "random_seed": 4, "max_tries": 1, "max_flips": 1000, "adaptive_cb": True}
+        self.assertEqual(walksat(constant_formula(), return_stats=True, options=options)[1]["final_cb"], 1.0)
+        _solution, stats = walksat(constant_formula(), return_stats=True, options={**options, "cb": 0.5})  # a cb that the user set there stays
+        self.assertEqual((stats["cb"], stats["final_cb"]), (0.5, 0.5))
+
+    def test_adaptive_cb_does_nothing_for_clauses_of_at_most_3_literals(self):
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        runs = [walksat(adaptive_formula(), return_stats=True, options={**options, "adaptive_cb": on})[1] for on in (True, False)]
+        for stats in runs:
+            stats.pop("elapsed")
+            self.assertEqual((stats["adaptive_cb"], stats["final_cb"]), (False, 2.06))
+        self.assertEqual(*runs)
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()

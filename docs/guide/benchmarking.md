@@ -942,7 +942,7 @@ then reads and builds only the row's own case (`_rebuild_case` in
 3. Record solver options: for CDCL the branching heuristic, phase, target
    phases, restart schedule, learned-clause clean-up, minimising of learned
    clauses and reason bumping; for WalkSAT the tries, flips, noise, adaptive
-   noise and seed; for ProbSAT the tries, flips, cb and seed (for a blank cb, the value
+   noise and seed; for ProbSAT the tries, flips, cb, adaptive cb and seed (for a blank cb, the value
    in the statistics of each run: it depends on the formula). Solver labels (named after the options
    unless you set one) carry them into the CSV, and the results page's **Setup**
    tab lists every option of every solver.

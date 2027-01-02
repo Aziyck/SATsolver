@@ -1060,6 +1060,7 @@ export const manifestImport = {
               "max_tries": 5,
               "max_flips": 1000000,
               "cb": null,
+              "adaptive_cb": false,
               "random_seed": null
             }
           }

@@ -2,8 +2,9 @@ import random
 import re
 import unittest
 
+from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
-from sat_core.solver_registry import run_solver
+from sat_core.solver_registry import get_solver, run_solver
 from solvers.walksat import LocalSearchState, probsat_weights, walksat
 
 
@@ -62,6 +63,41 @@ class LocalSearchStateTests(unittest.TestCase):
         self.assertTrue(all(a > b for a, b in zip(poly, poly[1:])))
         _exp, family, cb = probsat_weights(5, 4)
         self.assertEqual((family, cb), ("exp", 3.7))
+
+    def test_probsat_is_greedier_when_each_variable_is_in_many_clauses(self):
+        # #969: only for a longest clause of 7 literals or more, and never against a cb that the user set.
+        cases = ((7, False, None, 5.4), (7, True, None, 10.0), (25, True, None, 10.0), (6, True, None, 5.1), (3, True, None, 2.06), (25, True, 3.0, 3.0))
+        for length, dense, cb, expected in cases:
+            with self.subTest(length=length, dense=dense, cb=cb):
+                self.assertEqual(probsat_weights(length, 4, cb, dense)[2], expected)
+        self.assertEqual(probsat_weights(7, 4)[2], 5.4)
+
+    def chosen_cb(self, clauses):
+        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
+        return walksat(clauses, return_stats=True, options=options)[1]["cb"]
+
+    def test_the_cutoff_is_50_clauses_for_each_variable(self):
+        # One clause of 20 literals, and two-literal clauses that bring the mean to just below 50 and to 50.
+        pairs = [[-a, -b] for a in range(1, 21) for b in range(1, a)] * 3
+        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:489]]), 5.4)  # 998 literals
+        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:490]]), 10.0)  # 1,000 literals
+
+    def test_clauses_of_3_literals_on_average_are_not_short(self):
+        mean_of_3 = [[1, 2, 3, 4, 5, 6, 7], [-1, -2], [-3, -4], [-5, -6], [-1, -7]]  # 15 literals in 5 clauses
+        self.assertEqual(self.chosen_cb(mean_of_3 * 100), 5.4)
+        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.0)
+
+    def test_random_7_sat_keeps_the_published_cb(self):
+        # Each variable is in many clauses there too, but the clauses are long: 10 solved 31 of 40 runs and 5.4 all.
+        rng = random.Random(3)
+        self.assertEqual(self.chosen_cb([[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 21), 7)] for _ in range(600)]), 5.4)
+
+    def test_the_encoding_of_a_board_decides_the_cb(self):
+        # 20-Queens: 64 clauses for each variable with pairwise, 5 with sequential.
+        for encoding, expected in (("pairwise", 10.0), ("sequential", 5.4)):
+            with self.subTest(encoding=encoding):
+                clauses = build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses
+                self.assertEqual(self.chosen_cb(clauses), expected)
 
 
 class WalkSATTests(unittest.TestCase):
@@ -264,13 +300,22 @@ class WalkSATTests(unittest.TestCase):
 
     def test_without_adaptive_noise_a_seed_keeps_its_flips(self):
         # The numbers of the code before #921.
-        options = {"random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        options = {"random_seed": 6, "max_tries": 2, "max_flips": 1500, "adaptive_noise": False}
         _solution, stats = walksat(adaptive_formula(), return_stats=True, options=options)
         self.assertEqual(
             [stats[key] for key in ("flips", "free_flips", "noise_flips", "greedy_flips", "flip_break_total", "final_noise")],
             [3000, 42, 1628, 1330, 3054, 0.567],
         )
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
+
+    def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
+        # The numbers of the code before #969, where 5.4 was the default for every long clause.
+        rng = random.Random(8)
+        formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        _solution, stats = walksat(formula, return_stats=True, options={**options, "cb": 5.4})
+        self.assertEqual([stats["flips"], stats["flip_break_total"], stats["best_unsatisfied"]], [3000, 5408, 3])
+        self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [916, 122])
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()
@@ -361,10 +406,21 @@ class RegistryTests(unittest.TestCase):
                 _, stats = walksat([[1, 2]], return_stats=True, logging_options={"selection_mode": value})
                 self.assertEqual(stats["selection_mode"], expected)
 
-    def test_defaults_follow_the_literature(self):
-        result = run_solver([[1]], "walksat", {"random_seed": 3})
-        self.assertEqual(result.status, "SAT")
-        self.assertEqual(result.stats["final_noise"], 0.567)
+    def test_defaults_follow_the_measurements(self):
+        # #969: docs/guide/performance.md, "The defaults of local search".
+        budget = {"max_tries": 5, "max_flips": 1_000_000}
+        walksat_defaults, probsat_defaults = (get_solver(name).default_options() for name in ("walksat", "probsat"))
+        self.assertLessEqual({**budget, "noise": 0.567, "adaptive_noise": True}.items(), walksat_defaults.items())
+        self.assertLessEqual({**budget, "cb": None}.items(), probsat_defaults.items())
+
+    def test_walksat_called_without_options_runs_with_the_defaults_of_the_form(self):
+        # A third of a million unit clauses on one variable: the stagnation limit is then a twentieth of max_flips.
+        _solution, stats = walksat([[1], [-1]] * 170_000 + [[]], return_stats=True)
+        self.assertEqual(stats["stagnation_limit"], 50_000)
+        self.assertTrue(stats["adaptive_noise"])
+        tries = []
+        walksat([[1], [-1]], event_callback=lambda event: tries.append(event.message), options={"max_flips": 1, "mode": "debug"})
+        self.assertEqual(sum(": random assignment" in message for message in tries), 5)
 
     def test_run_solver_rejects_invalid_options(self):
         with self.assertRaises(ValueError):

@@ -36,6 +36,9 @@ from sat_core.environment import interpreter_facts  # noqa: E402
 from sat_core.solver_registry import SOLVER_PYTHON_ENV, run_solver  # noqa: E402
 
 PLANTED = {"mode": "planted", "ratio": 4.2, "seed": 1}
+# The defaults before #969, so that the flips stay those of the table in docs/guide/performance.md.
+OLD_WALKSAT = {"max_tries": 10, "max_flips": 100_000, "adaptive_noise": False}
+
 # (label, problem, params, solver, options), the table of the PyPy plan.
 CASES = [
     ("CDCL, 3-SAT n=250 r=4.26 seed 2 (UNSAT)", "random_3sat", {"variables": 250, "ratio": 4.26, "mode": "random", "seed": 2}, "cdcl", {}),
@@ -47,9 +50,9 @@ CASES = [
         "random_3sat",
         {"variables": 60, "ratio": 6, "mode": "random", "seed": 2},
         "walksat",
-        {"random_seed": 1, "max_tries": 10, "max_flips": 100000},
+        {"random_seed": 1, **OLD_WALKSAT},
     ),
-    ("WalkSAT, planted n=5000 r=4.2", "random_3sat", {"variables": 5000, **PLANTED}, "walksat", {"random_seed": 1}),
+    ("WalkSAT, planted n=5000 r=4.2", "random_3sat", {"variables": 5000, **PLANTED}, "walksat", {"random_seed": 1, **OLD_WALKSAT}),
     ("ProbSAT, planted n=5000 r=4.2", "random_3sat", {"variables": 5000, **PLANTED}, "probsat", {"random_seed": 1}),
     ("CDCL, 3-SAT n=150 r=4.26 seed 3", "random_3sat", {"variables": 150, "ratio": 4.26, "mode": "random", "seed": 3}, "cdcl", {}),
     ("CDCL, Sudoku 16x16 40% seed 1", "sudoku", {"source": "generated", "size": 16, "givens": 40, "seed": 1}, "cdcl", {}),

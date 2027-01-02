@@ -323,7 +323,7 @@ first version of the app it did not, for four reasons:
 The rewrite (see [WalkSAT and ProbSAT](../algorithms/walksat.md)) uses the
 textbook WalkSAT/SKC and ProbSAT. It keeps break counts incrementally with the
 critical-variable trick, renumbers the variables compactly, and raises the
-budget to 10 x 100,000 flips. Throughput is now 120,000 to 300,000 flips per
+budget to 10 x 100,000 flips (#969 raised it again, [below](#the-defaults-of-local-search-969)). Throughput is now 120,000 to 300,000 flips per
 second.
 
 Median over seeds, 20 s limit, before and after the rewrite (WalkSAT /
@@ -352,13 +352,14 @@ What this shows:
 
 The option `adaptive_noise` made WalkSAT worse: its noise climbed to 0.9 and
 stayed there. It now follows the rule of Hoos (2002) with two changes
-([how it works](../algorithms/walksat.md#adaptive-noise-optional)).
+([how it works](../algorithms/walksat.md#adaptive-noise)).
 
-Measured on 2027-01-01 with PyPy on satisfiable formulas, with the default
-10 tries of 100,000 flips. Each cell is solved runs of all runs: five solver
+Measured on 2027-01-01 with PyPy on satisfiable formulas, with the default of
+that day, 10 tries of 100,000 flips. With the longer tries of today, the option is
+on by default ([#969](#the-defaults-of-local-search-969)). Each cell is solved runs of all runs: five solver
 seeds for each formula, two for Sudoku and the large formulas.
 
-| Family | Formulas | Noise 0.567 (default) | Adaptive, old rule | Adaptive, new rule |
+| Family | Formulas | Noise 0.567 (default then) | Adaptive, old rule | Adaptive, new rule |
 |---|---:|---:|---:|---:|
 | Random 3-SAT, 200 variables (`uf200`) | 20 | 98 of 100 | 88 of 100 | 97 of 100 |
 | Logistics planning | 4 | 10 of 20 | 0 of 20 | 16 of 20 |
@@ -388,6 +389,145 @@ seeds for each formula, two for Sudoku and the large formulas.
 - With the option off, this change keeps the flips of each seeded run. #956, in the
   same pull request, ends a run earlier when the last flip of a try finds
   the model.
+
+## The defaults of local search (#969)
+
+With their old defaults, WalkSAT and ProbSAT gave up early on structured formulas.
+The defaults are now:
+
+| Setting | Old | New |
+|---|---|---|
+| tries x flips, both solvers | 10 x 100,000 | 5 x 1,000,000 |
+| adaptive noise, WalkSAT | off | on |
+| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses and a clause has fewer than 3 literals, both on average; else 5.4 |
+
+The values were chosen on one set of formulas and measured on another one.
+
+### The result
+
+Measured on 2027-01-01 with PyPy. Each cell is solved runs of all runs. The first
+seven families are the satisfiable formulas of the comparison set, each with one
+shuffle and five solver seeds (20 for logistics and Clique). They use the default
+encoding, `pairwise`. The column "1 try" shows the new settings with the old total
+of 1,000,000 flips, so it shows the gain without the larger budget.
+
+| Family | Runs | WalkSAT, old | 1 try | **New** | ProbSAT, old | 1 try | **New** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Random 3-SAT, 200 variables | 250 | 244 | 243 | 247 | 242 | 242 | 246 |
+| Flat graph colouring | 250 | 193 | 186 | 239 | 182 | 181 | 230 |
+| Logistics planning | 80 | 45 | 76 | 80 | 50 | 70 | 80 |
+| Sudoku 25x25, 40% givens | 50 | 0 | 2 | 5 | 0 | 12 | 30 |
+| 3-colouring, 250 nodes, degree 4.6 | 95 | 43 | 49 | 83 | 45 | 56 | 83 |
+| Clique of 6, 40 nodes | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| Hamiltonian path, 25 nodes, degree 4.5 | 205 | 53 | 191 | 201 | 26 | 136 | 179 |
+| **Comparison set** | 970 | **618** | 787 | **895** | **585** | 737 | **888** |
+| N-Queens, 20, 40 and 60 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| 3-SAT, 2,000 variables, ratio 4.0, not planted | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| 3-SAT, 10,000 variables, ratio 3.8, not planted | 40 | 34 | 40 | 40 | 27 | 40 | 40 |
+| Random 7-SAT, 120 variables, ratio 75 | 40 | 0 | 40 | 40 | 40 | 40 | 40 |
+| Random 7-SAT, 200 variables, ratio 76 | 40 | 0 | 12 | 30 | 27 | 26 | 40 |
+| Sudoku 16x16, 40% givens | 50 | 29 | 45 | 50 | 47 | 40 | 49 |
+
+- The mark was at least 10% more solved runs over all families, and no family that
+  loses more than 5% of its solved runs. WalkSAT solves 45% more and ProbSAT 52%
+  more, and no family loses a run. With the old total of flips they still solve 27%
+  and 26% more. There the largest losses are 4% (WalkSAT on flat colouring) and 15%
+  (ProbSAT on Sudoku 16x16).
+- Long tries remove the weak spot of adaptive noise: with 100,000 flips, it was the
+  worse choice on 3-SAT with 10,000 variables
+  ([#921](#adaptive-noise-in-walksat-921)).
+- Sudoku 25x25 stays hard for WalkSAT. Simplify first is off here. On the
+  formulas for choosing, Basic simplifying made it easier for WalkSAT.
+
+### The other encodings
+
+The first choice was `cb` 10 for every formula with a clause of 7 literals or more. The
+reviews of #969 found that this loses runs on the encodings that are not `pairwise`, and
+on random 7-SAT. So the five `amo_encoding` choices were measured apart, with new formulas: N-Queens with 12,
+16, 20 and 24 queens, and 17 Hamiltonian paths with 16 to 25 nodes, five solver seeds
+each.
+
+| Encoding | Runs | WalkSAT, old | **New** | ProbSAT, old | New budget, `cb` 5.4 | New budget, `cb` 10 | **New** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Hamiltonian path, `pairwise` | 85 | 67 | 85 | 62 | 70 | 77 | 77 |
+| Hamiltonian path, `sequential` | 85 | 63 | 72 | 65 | 75 | 73 | 75 |
+| Hamiltonian path, `commander` | 85 | 69 | 79 | 74 | 80 | 80 | 80 |
+| Hamiltonian path, `product` | 85 | 56 | 71 | 64 | 74 | 65 | 74 |
+| Hamiltonian path, `binary` | 85 | 19 | 59 | 56 | 70 | 56 | 70 |
+| N-Queens, `pairwise` | 20 | 20 | 20 | 20 | 20 | 20 | 20 |
+| N-Queens, `sequential` | 20 | 3 | 12 | 12 | 20 | 14 | 20 |
+| N-Queens, `commander` | 20 | 9 | 19 | 18 | 20 | 20 | 20 |
+| N-Queens, `product` | 20 | 9 | 19 | 3 | 15 | 3 | 15 |
+| N-Queens, `binary` | 20 | 18 | 20 | 0 | 5 | 1 | 5 |
+| **All** | 525 | **333** | **456** | **374** | 449 | 409 | **456** |
+
+- On the comparison set, 5.4 with the new budget solves 764 of 970 runs, 10 solves
+  880, and the rule 888.
+- **Why clauses must be short too.** In random 7-SAT a variable is in more than 500
+  clauses, but they have 7 literals. On the formulas with 200 variables, 5.4 solved 40
+  of 40 runs and 10 solved 30.
+- **Limits.** The rule is not always right. In the formulas for choosing, it separates
+  the encodings of Hamiltonian path: 10 was better only with `pairwise`, where a variable is
+  in 58 clauses or more, against at most 42 with the others. Two kinds of Sudoku do
+  not fit. A variable of a Sudoku 16x16 is in 61 clauses, so it gets 10, but 5.4 needs
+  about a quarter of the flips (and solves 50 of 50 runs instead of 49). After Basic
+  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses, so it gets 5.4,
+  but 10 is better: 7 of 15 runs with one try, against 0. The cutoff was also set after
+  part of the table above was known.
+
+### What a run without a solution costs
+
+The budget is five times as large. So a run that finds nothing takes longer before it
+says `UNKNOWN`. Seconds for one run, one run at a time, on a 4-core cloud machine:
+
+| Formula | Solver | PyPy, old | PyPy, new | CPython, old | CPython, new |
+|---|---|---:|---:|---:|---:|
+| Random 3-SAT, 150 variables (UNSAT) | WalkSAT | 1.2 | 4.3 | 3.3 | 16.6 |
+| Random 3-SAT, 150 variables (UNSAT) | ProbSAT | 1.0 | 4.4 | 3.1 | 16.2 |
+| 3-colouring, 250 nodes (UNSAT) | WalkSAT | 0.7 | 3.4 | 3.2 | 17.1 |
+| 3-colouring, 250 nodes (UNSAT) | ProbSAT | 0.8 | 3.9 | 3.2 | 16.2 |
+| Hamiltonian path, 25 nodes (UNSAT) | WalkSAT | 2.5 | 11.4 | 20.4 | 98.6 |
+| Hamiltonian path, 25 nodes (UNSAT) | ProbSAT | 2.4 | 11.4 | 20.4 | 98.6 |
+| Clique of 6, 40 nodes (UNSAT) | WalkSAT | 3.0 | 15.6 | 26.7 | 129.6 |
+| Clique of 6, 40 nodes (UNSAT) | ProbSAT | 3.1 | 15.3 | 25.4 | 129.4 |
+| Sudoku 25x25, 40% givens (a seed that found nothing) | WalkSAT | 8.5 | 19.4 | 51.3 | 144.3 |
+| Sudoku 25x25, 40% givens (a seed that found nothing) | ProbSAT | 8.0 | 21.0 | 51.4 | 148.7 |
+
+A Sudoku or a Clique on CPython can need minutes. Set a time limit, or a smaller
+budget, for formulas that may have no solution.
+
+### How the values were chosen
+
+The choice used 70 other formulas with their own seeds: Hamiltonian path (25 and 35
+nodes), Sudoku 16x16 and 25x25 (also after Basic simplifying), blocks world planning
+from SATLIB, 3-colouring (200 and 250 nodes) and random 3-SAT (200 to 10,000
+variables). The numbers are the average share of solved runs over the families, for
+1,000,000 flips in total. The share for several tries is calculated from single long
+tries.
+
+| Setting | 10 x 100,000 | 4 x 250,000 | 2 x 500,000 | 1 x 1,000,000 |
+|---|---:|---:|---:|---:|
+| Long clauses: WalkSAT, noise 0.567 | 15% | 19% | 20% | 22% |
+| Long clauses: WalkSAT, adaptive noise | 42% | 56% | 62% | **69%** |
+| Long clauses: ProbSAT, `cb` 5.4 | 19% | 29% | 29% | 28% |
+| Long clauses: ProbSAT, `cb` 10 | 20% | 26% | 39% | **43%** |
+| 3 literals: WalkSAT, noise 0.567 | 70% | 86% | 90% | 90% |
+| 3 literals: WalkSAT, adaptive noise | 60% | 87% | 88% | **90%** |
+| 3 literals: ProbSAT, `cb` 2.06 | 79% | 88% | 91% | **91%** |
+
+- **Long tries win.** A new try starts from a random assignment and throws the progress
+  away.
+- **`cb`.** These formulas use the `pairwise` encoding. With one try, the values 8, 10,
+  12, 15 and 20 scored 41% to 47%. New seeds for three of them gave 51% for 10, 46%
+  for 12 and 43% for 15. On 50 more formulas with all five encodings, 5.4, 6, 7, 8 and
+  10 scored 65%, 64%, 62%, 58% and 52%. There 10 was clearly better only on
+  Hamiltonian path with `pairwise`.
+- **More settings for ProbSAT.** ProbSAT had more settings to choose from than WalkSAT:
+  eight values of `cb`, against adaptive noise on or off. So these tables do not
+  show which solver is better with equal tuning.
+- **No `cb` is best everywhere.** With the new seeds, `cb` 10 solved 2 of 40 runs on
+  Hamiltonian path with 35 nodes, and `cb` 15 solved 25. On Sudoku 25x25, `cb` 10 solved
+  9 of 25, and `cb` 15 solved 2. A `cb` that adapts during the run is #970.
 
 ## Benchmarks: running cases in parallel
 

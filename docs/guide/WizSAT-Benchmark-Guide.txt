@@ -557,22 +557,24 @@ DPLL [dpll] | complete search
 WalkSAT [walksat] | local search
 Max tries [max_tries]
   Random restarts: each try starts again from a fresh random assignment.
-  Default 10 | min 1 | max 1000000
+  Default 5 | min 1 | max 1000000
 
 Max flips per try [max_flips]
   Flips before giving up on a try. Tries x flips is the whole budget; then the
   answer is UNKNOWN.
-  Default 100000 | min 1 | max 1000000000
+  Default 1000000 | min 1 | max 1000000000
 
 Noise [noise]
   When no free move exists, the probability of choosing a random variable in the
-  false clause. Otherwise WalkSAT uses a minimum-break choice.
+  false clause. Otherwise WalkSAT uses a minimum-break choice. With adaptive noise
+  on, this is only the value at the start of each try.
   Default 0.567 | min 0.0 | max 1.0
 
 Adaptive noise [adaptive_noise]
   Tune the noise during the run, starting from the noise above. It rises when the
-  number of false clauses stops falling, and goes down when it falls again.
-  Default false | advanced
+  number of false clauses stops falling, and goes down when it falls again. Turn it
+  off to keep the noise fixed.
+  Default true
 
 Random seed [random_seed]
   Makes the local search reproducible.
@@ -582,17 +584,19 @@ Random seed [random_seed]
 ProbSAT [probsat] | local search
 Max tries [max_tries]
   Random restarts: each try starts again from a fresh random assignment.
-  Default 10 | min 1 | max 1000000
+  Default 5 | min 1 | max 1000000
 
 Max flips per try [max_flips]
   Flips before giving up on a try. Tries x flips is the whole budget; then the
   answer is UNKNOWN.
-  Default 100000 | min 1 | max 1000000000
+  Default 1000000 | min 1 | max 1000000000
 
 Break exponent cb [cb]
-  How strongly low-break variables are preferred. Blank uses the published values:
-  (0.9 + break)^-2.06 for 3-SAT, cb^-break with cb = 3.0 to 5.4 for longer
-  clauses.
+  How strongly low-break variables are preferred. Blank chooses from the formula:
+  (0.9 + break)^-2.06 when the longest clause has up to 3 literals, else
+  cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, cb is 10 when
+  a variable is in 50 or more short clauses on average, as with a large pairwise
+  encoding.
   Default blank | min 0.1 | max 20.0 | advanced
 
 Random seed [random_seed]

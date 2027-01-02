@@ -70,7 +70,7 @@ class OptionsKeywordTests(unittest.TestCase):
         self.assertGreater(stats["restarts"], 0)
         _model, default = cdcl(PIGEONS, return_stats=True)
         self.assertNotEqual((stats["restarts"], stats["decisions"]), (default["restarts"], default["decisions"]))
-        # On an UNSAT formula the default WalkSAT budget is 10 x 100,000 flips: one try of one flip shows the options.
+        # On an UNSAT formula the default WalkSAT budget takes seconds: one try of one flip shows the options.
         _model, stats = walksat([[1], [-1]], return_stats=True, options={"random_seed": 5, "max_tries": 1, "max_flips": 1})
         self.assertEqual(stats["flips"], 1)
 

@@ -243,8 +243,9 @@ Each solver shows its own options:
 
 - CDCL: branching heuristic (VSIDS, most frequent, MOMS, DLIS, random),
   initial phase and restarts.
-- WalkSAT and ProbSAT: tries and flips per try (10 x 100,000).
-- WalkSAT also has noise (0.567).
+- WalkSAT and ProbSAT: tries and flips per try (5 x 1,000,000).
+- WalkSAT also has noise (0.567) and adaptive noise (on by default). With adaptive
+  noise on, the noise is only the value at the start of each try.
 
 **Advanced options** holds the rest:
 
@@ -253,10 +254,11 @@ Each solver shows its own options:
   fixed) and interval, the learned-clause clean-up, the minimising of
   learned clauses (on by default), and reason bumping (off by default, only
   with VSIDS; it makes Clique faster and N-Queens much slower);
-- for WalkSAT, adaptive noise;
 - for ProbSAT, the break exponent `cb`.
 
-The defaults are what the published solvers use. [CDCL](../algorithms/cdcl.md)
+Most defaults are what the published solvers use. Some were measured on the
+problems of this app, such as the tries and flips, and the choice of
+ProbSAT's `cb` for large `pairwise` formulas. [CDCL](../algorithms/cdcl.md)
 and [WalkSAT and ProbSAT](../algorithms/walksat.md) explain each option.
 
 Once you change an option, a small **back-arrow** appears next to it. Its
@@ -393,7 +395,11 @@ version drops solver options that no longer exist), the bin deletes it.
 A CDCL job from before *Target phases* or *Minimise learned clauses* existed
 shows that option as off, and Edit and Rerun keep it off, because the job ran
 without it. The import of an older manifest does not know this: there a missing
-option gets its default.
+option gets its default. A ProbSAT job or benchmark from before #969 with a blank `cb`
+can also make another search on Rerun and Edit: a blank `cb` is now 10 on large
+`pairwise` formulas, such as a Sudoku 16x16 without **Simplify first**, where it was 5.4.
+To repeat the old search there, set `cb` to 5.4. In a benchmark this also changes the
+cases whose longest clause has fewer than 7 literals, so run those apart.
 **Download the model** saves the assignment as DIMACS `v` lines. A pasted or
 dropped formula is kept in the job's folder (`output/jobs/<id>/inputs/`), so
 Edit and Rerun give it back exactly; if that folder is deleted by hand, they

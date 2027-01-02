@@ -254,8 +254,8 @@ def _encoding_presets(
     A deterministic solver gains nothing from a second run, so CDCL and DPLL
     run once. Local search is random, so WalkSAT and ProbSAT run 5 repeats,
     each with a new solver seed, on the instances of the complete solvers.
-    Local search gets its own N-Queens sizes: it ends in seconds, with SAT
-    or UNKNOWN, on boards that cost the complete solvers far more.
+    Local search gets its own N-Queens sizes. On a case without a solution it
+    spends its whole budget: UNKNOWN, or TIMEOUT when the time limit comes first.
     """
 
     def preset(

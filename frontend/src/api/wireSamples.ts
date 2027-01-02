@@ -1057,8 +1057,8 @@ export const manifestImport = {
               "simplify": false,
               "simplify_probing": true,
               "simplify_elimination": true,
-              "max_tries": 10,
-              "max_flips": 100000,
+              "max_tries": 5,
+              "max_flips": 1000000,
               "cb": null,
               "random_seed": null
             }

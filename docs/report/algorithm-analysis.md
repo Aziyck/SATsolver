@@ -290,8 +290,9 @@ containing that variable are updated.
 - **Theory** (Balint and Schoening, 2012): every variable of the selected
   clause is drawn with probability proportional to `f(break)`, with
   `f(b) = (0.9 + b) ^ -2.06` for 3-SAT and `f(b) = cb ^ -b` for longer
-  clauses (`cb` from 3.0 to 5.4 by clause length, or 10 for a large formula with very many
-  short clauses, as the `pairwise` encoding writes them). There is no noise
+  clauses. The published `cb` is 3.0 to 5.4 by clause length. For encoded problems with long
+  clauses, a rule of our own computes it from the longest clause, the mixed short clauses
+  and the number of variables, from 3 to 20 (`formula_cb`). There is no noise
   parameter; an advanced option overrides `cb`. The option `adaptive_cb` (off by
   default) tunes `cb` during the run.
 - **Type**: incomplete stochastic local search.
@@ -429,7 +430,8 @@ givens.
 | Adaptive noise (Hoos 2002, with two changes of our own) | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
 | Break counts | `walksat`, `LocalSearchState.flip` | keep the break of every variable up to date | local optimisation |
 | ProbSAT weights | `walksat` with `probsat`, `probsat_weights` | probabilistic choice by `f(break)` | stochastic heuristic |
-| `cb` chosen from the formula (5.4 published, 10 our own) | `walksat` with `probsat`, `probsat_weights` | a greedier search when each variable is in many short clauses | heuristic |
+| `cb` computed from the formula (our own rule) | `walksat` with `probsat`, `formula_cb` | a greedier search for long clauses, a less greedy one when helper variables are tied to the others | heuristic |
+| `cb` by clause length (published) | `walksat` with `probsat`, `probsat_weights` | the value that the authors tuned for random k-SAT | heuristic |
 | Adaptive cb (off by default, our own rule) | `walksat` with `probsat`, `adaptive_cb_table` | lower `cb` when the search stagnates, raise it on progress | adaptive heuristic |
 | Planted assignment | `random_3sat` | keep only clauses satisfied by a hidden assignment | constructive generation |
 | Forced UNSAT core | `random_3sat`, `unsat_core` | all 8 sign patterns over 3 variables | exact logical construction |

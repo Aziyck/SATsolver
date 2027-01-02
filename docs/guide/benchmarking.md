@@ -501,8 +501,8 @@ Both presets use a 30 s time limit, benchmark seed 1 and the DPLL cap.
 
 Each case runs 10 solver entries (2 solvers x 5 simplify values).
 
-On the 16x16 puzzles, ProbSAT with a blank `cb` uses 10 with *Off* and 5.4 with the
-other values, because it chooses `cb` from the formula that it gets
+On the 16x16 puzzles, ProbSAT with a blank `cb` uses another value with *Off* (7.8) than with the
+other values (5 to 7), because it computes `cb` from the formula that it gets
 ([ProbSAT](../algorithms/walksat.md#probsat)). To measure simplifying alone, set `cb`.
 
 ## Reading results

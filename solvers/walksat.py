@@ -70,12 +70,13 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-# Ours, from k = 7 on (#969): a large pairwise encoding puts each variable into very
-# many short clauses. A flip then breaks more of them, and a greedier search solves
-# more. On the compact encodings and on random 7-SAT, 5.4 stays better.
-PROBSAT_EXP_CB_DENSE = 10.0
-PROBSAT_DENSE_OCCURRENCES = 50  # at least so many clauses for each variable, on average
-PROBSAT_DENSE_LENGTH = 3  # and fewer literals in a clause, on average
+# Ours, from k = 7 on (#980), for a formula whose clauses have fewer than 3 literals on
+# average: formula_cb() below. Longer clauses on average are random k-SAT or near it, where
+# the published value stays better.
+CB_LONGEST = 7
+CB_MEAN_LENGTH = 3
+CB_FACTOR = 2
+CB_LOWEST, CB_HIGHEST = 3.0, 20.0  # 20 is also the largest cb that the option accepts
 
 # Adaptive cb (#970): the rule of the adaptive noise, with steps and a limit of our
 # own (docs/guide/performance.md, "Adaptive cb in ProbSAT"). It moves a randomness between 0 and 1,
@@ -89,19 +90,32 @@ RANDOMNESS_DOWN = RANDOMNESS_UP / 2
 CB_STAGNATION_CLAUSES = 24
 
 
-def probsat_weights(max_clause_length, max_break, cb=None, dense=False):
+def formula_cb(max_clause_length, variables, implications):
+    """
+    ProbSAT's default cb for an encoded problem with long clauses (docs/algorithms/walksat.md, "ProbSAT").
+
+    A long clause offers many flips, so the choice has to be greedier. Helper
+    variables pull the other way: a flip first has to break the clauses that tie
+    them to the others, such as (-x or y). `implications` is the number of
+    positive literals in clauses of at most 3 literals, which counts those ties:
+    a pairwise encoding has none.
+    """
+    cb = CB_FACTOR * max_clause_length / ((1 + implications / variables) * variables ** (1 / 6))
+    return round(min(CB_HIGHEST, max(CB_LOWEST, cb)), 1)
+
+
+def probsat_weights(max_clause_length, max_break, cb=None):
     """
     ProbSAT's f(break) for break = 0 .. max_break, as a lookup table.
 
     3-SAT (and shorter clauses) uses the polynomial (0.9 + b) ** -cb; longer
-    clauses use the exponential cb ** -b. cb=None picks the default for the
-    clause length; `dense` says that each variable is in many short clauses.
+    clauses use the exponential cb ** -b. cb=None picks the published default for
+    the clause length.
     """
     if max_clause_length <= 3:
         exponent = PROBSAT_POLY_CB if cb is None else cb
         return [(PROBSAT_EPS + b) ** -exponent for b in range(max_break + 1)], "poly", exponent
-    long_cb = PROBSAT_EXP_CB_DENSE if dense else PROBSAT_EXP_CB_LONG
-    base = cb if cb is not None else PROBSAT_EXP_CB.get(max_clause_length, long_cb)
+    base = cb if cb is not None else PROBSAT_EXP_CB.get(max_clause_length, PROBSAT_EXP_CB_LONG)
     return [base ** -b for b in range(max_break + 1)], "exp", base
 
 
@@ -424,9 +438,11 @@ def walksat(
 
     if probsat:
         max_break = max(len(occ) for occ in state.occurs)
-        literals = stats["peak_stored_literals"]
-        dense = literals >= PROBSAT_DENSE_OCCURRENCES * len(variables) and literals < PROBSAT_DENSE_LENGTH * len(formula)
-        weights, family, current_cb = probsat_weights(max_clause_length, max_break, cb_option, dense)
+        start_cb = cb_option
+        if cb_option is None and max_clause_length >= CB_LONGEST and stats["peak_stored_literals"] < CB_MEAN_LENGTH * len(formula):
+            implications = sum(lit > 0 for clause in formula if len(clause) <= 3 for lit in clause)
+            start_cb = formula_cb(max_clause_length, len(variables), implications)
+        weights, family, current_cb = probsat_weights(max_clause_length, max_break, start_cb)
         stats["cb"] = current_cb
         stats["weight_function"] = "(0.9 + break)^-cb" if family == "poly" else "cb^-break"
 

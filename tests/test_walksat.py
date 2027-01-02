@@ -7,7 +7,7 @@ from unittest import mock
 from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
 from sat_core.solver_registry import get_solver, run_solver
-from solvers.walksat import LocalSearchState, adaptive_cb_table, probsat_weights, walksat
+from solvers.walksat import LocalSearchState, adaptive_cb_table, formula_cb, probsat_weights, walksat
 
 
 def satisfies(clauses, model):
@@ -77,40 +77,68 @@ class LocalSearchStateTests(unittest.TestCase):
         _exp, family, cb = probsat_weights(5, 4)
         self.assertEqual((family, cb), ("exp", 3.7))
 
-    def test_probsat_is_greedier_when_each_variable_is_in_many_clauses(self):
-        # #969: only for a longest clause of 7 literals or more, and never against a cb that the user set.
-        cases = ((7, False, None, 5.4), (7, True, None, 10.0), (25, True, None, 10.0), (6, True, None, 5.1), (3, True, None, 2.06), (25, True, 3.0, 3.0))
-        for length, dense, cb, expected in cases:
-            with self.subTest(length=length, dense=dense, cb=cb):
-                self.assertEqual(probsat_weights(length, 4, cb, dense)[2], expected)
-        self.assertEqual(probsat_weights(7, 4)[2], 5.4)
+    def test_the_published_cb_grows_with_the_clause_length(self):
+        cases = ((7, None, 5.4), (25, None, 5.4), (6, None, 5.1), (3, None, 2.06), (25, 3.0, 3.0))
+        for length, cb, expected in cases:
+            with self.subTest(length=length, cb=cb):
+                self.assertEqual(probsat_weights(length, 4, cb)[2], expected)
 
-    def chosen_cb(self, clauses):
-        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
+    def test_the_cb_of_a_formula_follows_its_numbers(self):
+        # #980: 2 * longest clause / ((1 + implications of a variable) * sixth root of the variables), from 3 to 20.
+        cases = (
+            ((16, 64, 0), 16.0),  # 2 * 16 / 2
+            ((16, 64, 64), 8.0),  # one implication for each variable
+            ((16, 4096, 0), 8.0),  # 64 times the variables: half
+            ((8, 64, 0), 8.0),  # half the length: half
+            ((16, 64, 32), 10.7),  # 10.67, to one decimal, so that a user can type it
+            ((16, 64, 6400), 3.0),  # the lowest
+            ((100, 64, 0), 20.0),  # the highest
+        )
+        for numbers, expected in cases:
+            with self.subTest(numbers=numbers):
+                self.assertEqual(formula_cb(*numbers), expected)
+
+    def chosen_cb(self, clauses, cb=None):
+        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1, "cb": cb}
         return walksat(clauses, return_stats=True, options=options)[1]["cb"]
 
-    def test_the_cutoff_is_50_clauses_for_each_variable(self):
-        # One clause of 20 literals, and two-literal clauses that bring the mean to just below 50 and to 50.
-        pairs = [[-a, -b] for a in range(1, 21) for b in range(1, a)] * 3
-        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:489]]), 5.4)  # 998 literals
-        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:490]]), 10.0)  # 1,000 literals
+    def test_only_positive_literals_of_short_clauses_are_implications(self):
+        # 64 variables and a clause of 16: cb is 16 without implications.
+        long = list(range(1, 17))
+        pairs = [[-a, -b] for a, b in zip(range(1, 64, 2), range(2, 65, 2))]
+        self.assertEqual(self.chosen_cb([long, *pairs]), 16.0)
+        self.assertEqual(self.chosen_cb([long, *pairs, long[:4]]), 16.0)  # 4 literals is long
+        self.assertEqual(self.chosen_cb([long, *pairs, *([-1, v] for v in range(33, 65))]), 10.7)  # 32 of 2 literals
+        self.assertEqual(self.chosen_cb([long, *pairs, *([-1, -2, v] for v in range(33, 65))]), 10.7)  # of 3
+        self.assertEqual(self.chosen_cb([long, *pairs, *([-v] for v in range(33, 65))]), 16.0)
 
-    def test_clauses_of_3_literals_on_average_are_not_short(self):
+    def test_variable_numbers_with_gaps_do_not_change_the_cb(self):
+        clauses = build_problem("n_queens", {"size": 8, "amo_encoding": "product"}).clauses
+        sparse = [[lit * 1000 for lit in clause] for clause in clauses]
+        self.assertEqual(self.chosen_cb(sparse), self.chosen_cb(clauses))
+
+    def test_clauses_of_3_literals_on_average_keep_the_published_cb(self):
         mean_of_3 = [[1, 2, 3, 4, 5, 6, 7], [-1, -2], [-3, -4], [-5, -6], [-1, -7]]  # 15 literals in 5 clauses
         self.assertEqual(self.chosen_cb(mean_of_3 * 100), 5.4)
-        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.0)
+        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.1)  # 2 * 7 / 7 ** (1 / 6)
+
+    def test_short_clauses_and_a_cb_of_the_user_keep_theirs(self):
+        for length, expected in ((4, 3.0), (5, 3.7), (6, 5.1)):
+            with self.subTest(length=length):
+                self.assertEqual(self.chosen_cb([list(range(1, length + 1)), [-1, -2], [-2, -3], [-3, -4]]), expected)
+        queens = build_problem("n_queens", {"size": 8}).clauses
+        self.assertEqual(self.chosen_cb(queens, cb=5.43), 5.43)
 
     def test_random_7_sat_keeps_the_published_cb(self):
-        # Each variable is in many clauses there too, but the clauses are long: 10 solved 31 of 40 runs and 5.4 all.
         rng = random.Random(3)
         self.assertEqual(self.chosen_cb([[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 21), 7)] for _ in range(600)]), 5.4)
 
-    def test_the_encoding_of_a_board_decides_the_cb(self):
-        # 20-Queens: 64 clauses for each variable with pairwise, 5 with sequential.
-        for encoding, expected in (("pairwise", 10.0), ("sequential", 5.4)):
-            with self.subTest(encoding=encoding):
-                clauses = build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses
-                self.assertEqual(self.chosen_cb(clauses), expected)
+    def test_the_cb_of_each_encoding_and_of_a_sudoku(self):
+        expected = {"pairwise": 14.7, "sequential": 4.5, "commander": 4.5, "product": 3.4, "binary": 3.0}  # 20-Queens
+        found = {encoding: self.chosen_cb(build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses) for encoding in expected}
+        self.assertEqual(found, expected)
+        sudoku = build_problem("sudoku", {"source": "generated", "size": 16, "givens": 40, "seed": 1}).clauses
+        self.assertEqual(self.chosen_cb(sudoku), 7.8)
 
 
 class WalkSATTests(unittest.TestCase):

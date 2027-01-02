@@ -128,24 +128,51 @@ P(x) = f(break(x)) / sum of f(break(y)) over the variables y of C
 
 f(b) = (0.9 + b) ^ -cb     for clauses of length <= 3, cb = 2.06
 f(b) = cb ^ -b             for longer clauses, cb = 3.0 (k=4), 3.7 (k=5),
-                           5.1 (k=6), 5.4 or 10 (k>=7)
+                           5.1 (k=6), 5.4 or by the formula (k>=7)
 ```
 
 `k` is the length of the longest clause in the formula. The constants are the
-published defaults that the authors tuned on random k-SAT, except the 10.
+published defaults that the authors tuned on random k-SAT, except "by the formula".
 
-For k >= 7, `cb` is 10 when the formula meets two conditions, else the published 5.4:
+**The `cb` of an encoded problem.** For k >= 7 the published value is 5.4. But the best
+value for the problems of this app goes from about 3 to 20, so ProbSAT computes one (#980, a rule
+of our own):
 
-- a variable is in 50 or more clauses, on average;
-- a clause has fewer than 3 literals, on average.
+```text
+                      2 * k
+cb = ----------------------------------------      at least 3, at most 20
+     (1 + implications) * (variables) ^ (1/6)
+```
 
-A large formula of the `pairwise` encoding meets both, because it has very many
-two-literal clauses: a variable of a Sudoku 25x25 is in 97 clauses, and one of 20-Queens
-in 64. A flip then breaks more clauses, and a greedier search solves more. Small
-`pairwise` formulas (Sudoku 9x9: 33 clauses) and the compact encodings, such as
-`sequential` and `product` (5 to 42 clauses), get 5.4. So does random 7-SAT, whose
-clauses are long ([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
-**Simplify first** removes many short clauses, so the same Sudoku can get 5.4 with it.
+`implications` is the number of positive literals in the clauses of at most 3 literals, for
+each variable. An example is `(-x or y)`, which says that `x` implies `y`. The reasons below
+are our explanation of what the measurements showed.
+
+- **A longer clause raises `cb`.** ProbSAT picks one of `k` variables. With many bad
+  ones to choose from, their weights add up, so each one must be smaller.
+- **Implications lower `cb`.** The compact encodings tie each variable to helper variables. To
+  move a queen, the search must first break some of these ties, and a greedy search does
+  not. A `pairwise` encoding has no implications.
+- **More variables lower `cb`**, but only a little: 64 times as many variables halve it.
+  This part comes only from the measurements.
+- **The exception:** when the clauses have 3 literals or more on average, `cb` stays 5.4. That is
+  random 7-SAT, which the published value was tuned for.
+
+| Formula | `k` | Variables | Implications | `cb` |
+|---|---:|---:|---:|---:|
+| Hamiltonian path, 25 nodes, `pairwise` | 25 | 625 | 0.0 | 17.1 |
+| Sudoku 25x25, `pairwise` | 25 | 15,625 | 0.0 | 9.8 |
+| The same after Basic simplifying | 13 | 2,783 | 0.0 | 6.9 |
+| Sudoku 16x16, `pairwise` | 16 | 4,096 | 0.0 | 7.8 |
+| 20-Queens, `pairwise` | 20 | 400 | 0.0 | 14.7 |
+| 20-Queens, `sequential` | 20 | 1,878 | 1.5 | 4.5 |
+| 20-Queens, `commander` | 20 | 1,042 | 1.8 | 4.5 |
+| 20-Queens, `product` | 20 | 1,170 | 2.6 | 3.4 |
+| 20-Queens, `binary` | 20 | 862 | 3.4 | 3.0 |
+
+**Simplify first** changes these numbers, so the same problem can get another `cb` with
+it. The rule gives one value for the whole formula, and it was chosen from a few
+families: see the [measurements](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980).
 
 | break | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|

@@ -78,12 +78,28 @@ automatically. The dates are estimates, without exams and coursework.
 | 2 | Extended clauses (#388, part B) | implied clauses and symmetry breaking | done: an option of each problem, off by default, with presets |
 | 3 | Check against other solvers | MiniSat and CaDiCaL in a separate script (SOLT-10, #888) | no answer differs on the comparison set |
 | 4 | **Freeze, about 17 January** | stop changing solvers, encodings and their defaults. Note the commit and the PyPy version | all later data comes from one version |
-| 5 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings | the best 2 or 3 encodings for each problem and solver are known |
-| 6 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
+| 5 | Pilot: local search settings (#957) | a few values of `cb` and of the noise, and fewer but longer tries, on each problem | it is known with which settings WalkSAT and ProbSAT run in Round A |
+| 6 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings, and local search also with the settings of the pilot where these are better | the best 2 or 3 encodings for each problem and solver are known |
+| 7 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
-- **Before the freeze** comes only PRE-8 (#907), which sets the defaults of
-  *Simplify first*. After SOLT-9, CDCL gets no new technique. After the freeze, a
-  solver changes only when it gives a wrong result.
+- **Before the freeze** come only three items, in this order:
+  1. #969: better default settings for WalkSAT and ProbSAT.
+  2. #970: a `cb` of ProbSAT that adapts during the run. **Cut-off: 12 January.** When
+     it is not merged by then, it becomes future work.
+  3. PRE-8 (#907): the defaults of *Simplify first*. It measures CDCL and DPLL first,
+     WalkSAT after #969, and ProbSAT after #970 or after the cut-off. Then it closes.
+- After SOLT-9, CDCL gets no new technique. After the freeze, a solver changes only
+  when it gives a wrong result.
+- **Why a pilot before Round A.** With its defaults, ProbSAT solved none of three
+  Sudokus 25x25, and all three with a higher `cb`. A solver that fails with every
+  encoding cannot show which encoding is best for it. The pilot changes options
+  only, not the code or the defaults, so it can run after the freeze. #969 and #970 can make it
+  smaller: it then only checks their defaults on each problem. Three rules:
+  - `cb` is another function when no clause has more than 3 literals, so choose its
+    value apart for those formulas.
+  - Give both solvers the same number of settings to try.
+  - Use other seeds than Rounds A, B and C, so that no setting is chosen on the
+    formulas that measure it.
 - **Round B starts with the options that already showed an effect:** target
   phases, clause minimising, reason bumping and *Simplify first*. For local search
   these are `cb`, the noise and the flips of each try (#957).
@@ -94,10 +110,10 @@ automatically. The dates are estimates, without exams and coursework.
 
 | # | Step | What to do | Done when |
 |---|---|---|---|
-| 7 | Round C: final data | the best combinations, more sizes, and enough seeds (below). Run it overnight | the dataset for chapter 4 and for the automatic choice exists |
-| 8 | Comparisons | CaDiCaL on the formulas of Round C; CPython against PyPy on a small set; the full run of the solver comparison (SOLT-15, #893) | one table or chart for each |
-| 9 | Hybrid (the colleague) | add it as a normal solver, and run it on the instances of Round C | its results are in the dataset by the end of March |
-| 10 | Writing | chapters 2 and 3, the screenshots, a draft of chapter 4 | the drafts are ready for the supervisor |
+| 8 | Round C: final data | the best combinations, more sizes, and enough seeds (below). Run it overnight | the dataset for chapter 4 and for the automatic choice exists |
+| 9 | Comparisons | CaDiCaL on the formulas of Round C; CPython against PyPy on a small set; the full run of the solver comparison (SOLT-15, #893) | one table or chart for each |
+| 10 | Hybrid (the colleague) | add it as a normal solver, and run it on the instances of Round C | its results are in the dataset by the end of March |
+| 11 | Writing | chapters 2 and 3, the screenshots, a draft of chapter 4 | the drafts are ready for the supervisor |
 
 - **Seeds in Round C:** about 60 for a family whose formulas mostly have a
   solution, and 20 where they have none ("Luck on formulas with a solution" says
@@ -110,9 +126,9 @@ automatically. The dates are estimates, without exams and coursework.
 
 | # | Step | What to do | Done when |
 |---|---|---|---|
-| 11 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
-| 12 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
-| 13 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
+| 12 | Automatic choice (April and May) | find the patterns, then build simple rules or a small decision tree | it is compared with the single best solver on unseen instances |
+| 13 | Optional extras | a Rust or C port of basic CDCL, an "Auto" button in the app, the probing features of #408 | only when the writing is on time |
+| 14 | Final writing (May and June) | chapters 5 and 6, introduction, conclusions, abstract, preparation of the defence | no new features in June |
 
 ### Notes for the hybrid (chapter 5)
 
@@ -248,6 +264,40 @@ limit of 120 s and count with the conflicts they had then, so the real factor of
 Sudoku is a little higher. The numbers come from `python scripts/compare_solvers.py
 --option bump_reasons` on 2027-01-01.
 
+## Threats to validity: the defaults of the solvers
+
+The defaults of the CDCL options (SOLT-6 to SOLT-9) and of **Simplify first**
+(PRE-8, #907) come from measurements on a fixed set of formulas. They are the
+best settings on the measured families, not in general. Chapter 7 must say so.
+
+| Limit | What it means |
+|---|---|
+| Few families | CDCL is measured on eight: two of random 3-SAT, two of graph colouring, and logistics planning, Sudoku, Clique and Hamiltonian path. Independent Set is not covered. N-Queens is no part of the marks; PRE-8 measures it apart, as a safety check. |
+| Mostly one size for each family | A setting can help at one size and hurt at another. |
+| One encoding for each problem | Another encoding gives another formula, so the same setting can behave differently. |
+| Each family counts the same | PRE-8 chooses the setting with the lowest mean PAR-2 over the families. The equal weight is a choice: a user who solves only Sudoku can have another best setting. |
+| Another set for some solvers | DPLL runs on a small set. WalkSAT and ProbSAT run only on formulas with a solution, and Clique has two of those. So the numbers of PRE-8 do not compare the solvers with each other. |
+| CPython decides | PyPy is measured too, but does not decide. The timings of the thesis use PyPy (rule 2), where another setting can be the best. |
+
+**What limits the risk.** The formulas and the marks were fixed before the
+results. The thesis must name two exceptions. Target phases and reason bumping
+missed a mark, and the owner kept both: target phases on by default, reason bumping
+off (above). And the owner changed a mark of PRE-8
+after the first CDCL runs: a slowdown below 0.1 seconds per run does not count.
+Each family is measured twice, with other shuffles, and a gain counts
+only when both checks show it. A setting that is clearly slower on one family in
+both checks misses its mark, also when its average is better.
+
+**An example of the risk.** `bump_reasons` (SOLT-9) took 22% less time in total on
+the eight families, and no family was clearly worse. Then 40-Queens, which is not
+one of them, took 22.1 s in place of 0.24 s (one run each). So the option is off
+by default.
+
+**Future work.** More families, sizes and encodings, and a choice for each problem
+in place of one default for each solver (#867, and the selector of chapter 6). The
+selector holds out whole families and sizes, which tests if its choice also works
+on a family that it has not seen.
+
 ## Work with the colleague
 
 TODO, to agree with the colleague and the supervisor:
@@ -277,7 +327,8 @@ TODO, to agree with the colleague and the supervisor:
 - [ ] Bibliography (BibTeX or the university's format), started now.
 - [ ] Chapter 2: background and related work, from the literature review.
 - [ ] Chapters 4 to 6, from the runs.
-- [ ] Threats to validity, in chapter 7.
+- [ ] Threats to validity, in chapter 7. The points about the defaults are
+      [above](#threats-to-validity-the-defaults-of-the-solvers).
 - [ ] Appendix: how to repeat each experiment from its manifest.
 - [ ] A statement on how the software was developed, AI agents included, in
       the form the university asks for (chapter 3, section 3.10).

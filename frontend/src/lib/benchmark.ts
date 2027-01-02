@@ -1,6 +1,6 @@
 import type { BenchmarkRequest, BenchmarkRow, Catalog, Field, ImportedFrom, Interpreter, JobSummary, Rule, SolverEntry } from "../api/types";
 import { formatSeconds } from "./format";
-import { cloneValue, defaultValues, isNumericKind, type Values } from "./params";
+import { changedOptions, cloneValue, isNumericKind, withDefaults, type Values } from "./params";
 import { simplifyValueOf, splitFields } from "./simplify";
 
 export interface SolverDraft {
@@ -109,7 +109,7 @@ export function emptyDraft(catalog: Catalog, problem = "random_3sat"): Benchmark
     title: "",
     problems: [problem],
     segments: [sweepDefaults(fields)],
-    solvers: [{ id: newId(), solver: "cdcl", options: defaultValues(catalog.solvers.find((s) => s.key === "cdcl")?.fields ?? []), label: "" }],
+    solvers: [{ id: newId(), solver: "cdcl", options: {}, label: "" }],
     simplify: ["off"],
     repeats: 1,
     timeout: catalog.defaults.benchmark_timeout,
@@ -138,19 +138,16 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
     }
     return values;
   });
-  return withTicks(catalog, {
+  const drafted = withTicks(catalog, {
     title: request.title ?? "",
     problems,
     segments,
-    solvers: (request.solvers ?? []).map((entry) => {
-      const spec = catalog.solvers.find((solver) => solver.key === entry.solver);
-      return {
-        id: newId(),
-        solver: entry.solver,
-        options: { ...defaultValues(spec?.fields ?? []), ...(entry.options ?? {}) },
-        label: entry.label ?? "",
-      };
-    }),
+    solvers: (request.solvers ?? []).map((entry) => ({
+      id: newId(),
+      solver: entry.solver,
+      options: entry.options ?? {},
+      label: entry.label ?? "",
+    })),
     simplify: request.simplify,
     repeats: request.repeats ?? 1,
     // null is "none" (blank field).
@@ -162,6 +159,13 @@ export function draftFromRequest(catalog: Catalog, request: Partial<BenchmarkReq
     measureMemory: request.measure_memory === true,
     importedFrom: request.imported_from,
   });
+  return {
+    ...drafted,
+    solvers: drafted.solvers.map((entry) => {
+      const spec = catalog.solvers.find((solver) => solver.key === entry.solver);
+      return spec ? { ...entry, options: changedOptions(splitFields(spec.fields).own, entry.options) } : entry;
+    }),
+  };
 }
 
 /** The title of a benchmark opened from a manifest: its request's title, or its label when the title is blank (#480). */
@@ -174,10 +178,8 @@ export function importedTitle(imported: { label: string; request: BenchmarkReque
  * Solver ids are new on every emptyDraft, and a draft saved before measureMemory or a solver option existed has none.
  */
 export function isEmptyDraft(catalog: Catalog, draft: BenchmarkDraft): boolean {
-  const options = (entry: BenchmarkDraft["solvers"][number]) => ({
-    ...defaultValues(catalog.solvers.find((solver) => solver.key === entry.solver)?.fields ?? []),
-    ...entry.options,
-  });
+  const options = (entry: BenchmarkDraft["solvers"][number]) =>
+    withDefaults(catalog.solvers.find((solver) => solver.key === entry.solver)?.fields ?? [], entry.options);
   // The settings that an older draft can lack stand apart: the order of its keys must not count.
   const comparable = (item: BenchmarkDraft) => {
     const { simplify, solvers } = withTicks(catalog, item);
@@ -252,7 +254,9 @@ export function requestFromDraft(catalog: Catalog, draft: BenchmarkDraft, interp
     ),
     solvers: solvers.map((entry) => {
       const spec = catalog.solvers.find((solver) => solver.key === entry.solver);
-      const options = Object.fromEntries(splitFields(spec?.fields ?? []).own.map((field) => [field.name, entry.options[field.name]]));
+      const own = splitFields(spec?.fields ?? []).own;
+      const merged = withDefaults(own, entry.options);
+      const options = Object.fromEntries(own.map((field) => [field.name, merged[field.name]]));
       return { solver: entry.solver, options, label: entry.label.trim() || undefined };
     }),
     // Off alone is what a request without the field means; its rows then stay smaller.

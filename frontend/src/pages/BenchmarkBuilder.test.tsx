@@ -194,3 +194,97 @@ it("selects the default of a field that a saved draft lacks, and sweeps it with 
   expect(off()).toHaveProperty("checked", true);
   expect(screen.getByRole("checkbox", { name: "On" })).toHaveProperty("checked", true);
 });
+
+it("uses new solver defaults in a saved benchmark draft when the user did not change those options (#973)", async () => {
+  const bodies: Array<{ request: { solvers: Array<{ solver: string; options?: Record<string, unknown> }> } }> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api/jobs") return new Promise<Response>(() => {});
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ message: "stop" }), { status: 422 });
+  });
+  const makeCatalog = (defaults: { restarts: boolean; tries: number; adaptive: boolean }) =>
+    catalog({
+      solvers: [
+        { ...testCatalog.solvers[0], key: "cdcl", title: "CDCL", fields: [field({ name: "restarts", label: "Restarts", kind: "bool", default: defaults.restarts })] },
+        {
+          ...testCatalog.solvers[0],
+          key: "walksat",
+          title: "WalkSAT",
+          complete: false,
+          fields: [
+            field({ name: "max_tries", label: "Max tries", kind: "int", default: defaults.tries }),
+            field({ name: "adaptive_noise", label: "Adaptive noise", kind: "bool", default: defaults.adaptive }),
+          ],
+        },
+      ],
+    });
+
+  const first = renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], makeCatalog({ restarts: false, tries: 10, adaptive: false })]] });
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "My sweep" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add solver" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /WalkSAT/ }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "10"));
+  first.unmount();
+
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], makeCatalog({ restarts: true, tries: 5, adaptive: true })]] });
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "My sweep");
+  expect((screen.getByRole("switch", { name: /Restarts/ }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "5");
+  expect((screen.getByRole("switch", { name: /Adaptive noise/ }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByRole("button", { name: /Reset .* changed option/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Start benchmark" }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].request.solvers).toEqual([
+    { solver: "cdcl", options: { restarts: true } },
+    { solver: "walksat", options: { max_tries: 5, adaptive_noise: true } },
+  ]);
+});
+
+it("keeps a changed solver option in a benchmark draft across reload, and lets a reset option follow new defaults (#973)", async () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const makeCatalog = (defaults: { tries: number; adaptive: boolean }) =>
+    catalog({
+      solvers: [
+        {
+          ...testCatalog.solvers[0],
+          key: "cdcl",
+          title: "CDCL",
+          fields: [
+            field({ name: "max_tries", label: "Max tries", kind: "int", default: defaults.tries }),
+            field({ name: "adaptive_noise", label: "Adaptive noise", kind: "bool", default: defaults.adaptive }),
+          ],
+        },
+      ],
+    });
+
+  const first = renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], makeCatalog({ tries: 10, adaptive: false })]] });
+  fireEvent.change(screen.getByRole("textbox", { name: /Max tries/ }), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("switch", { name: /Adaptive noise/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset Adaptive noise to its default" }));
+  first.unmount();
+
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], makeCatalog({ tries: 5, adaptive: true })]] });
+  expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "12");
+  expect((screen.getByRole("switch", { name: /Adaptive noise/ }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("button", { name: "Reset 1 changed option" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Reset 1 changed option" }));
+  expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "5");
+});
+
+it("ignores a draft saved under the old wizsat.benchmark.draft key (#973)", () => {
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const cat = catalog({
+    solvers: [{ ...testCatalog.solvers[0], key: "cdcl", title: "CDCL", fields: [field({ name: "restarts", label: "Restarts", kind: "bool", default: true })] }],
+  });
+  const stale = emptyDraft(cat);
+  window.localStorage.setItem(
+    "wizsat.benchmark.draft",
+    JSON.stringify({ ...stale, title: "Old draft", solvers: [{ ...stale.solvers[0], options: { restarts: false } }] }),
+  );
+  renderWithApp(<BenchmarkBuilder />, { queryData: [[["catalog"], cat]] });
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "");
+  expect((screen.getByRole("switch", { name: /Restarts/ }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByRole("button", { name: /Reset .* changed option/ })).toBeNull();
+});

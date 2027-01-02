@@ -12,10 +12,11 @@ Three rules. This is their one description; the skills and GLOSSARY.md point her
 2. When the issue in the first `Fixes #N` line has a title that starts with
    an ID (`A4.`, `PLP-3.`), the pull request title starts with `<ID> (#N):`.
 3. GitHub closes an issue when a closing word (`close`, `fix`, `resolve` and
-   their forms, with or without a colon) precedes its number, also inside a
-   sentence. This holds for the pull request body and for the commit messages
-   that reach the default branch. The check rejects such a line unless it
-   starts with `Fixes #N`, and its message names the line.
+   their forms, with or without a colon) precedes its number (`#N`), an
+   `owner/repo#N` reference or a full issue URL, also inside a sentence. This
+   holds for the pull request body and for the commit messages that reach the
+   default branch. The check rejects such a line unless it starts with
+   `Fixes #N`, and its message names the line.
 
     PR_TITLE=... PR_BODY=... python scripts/check_pull_request.py <changed-files.txt> [commit-messages.txt]
 
@@ -36,8 +37,13 @@ from typing import Callable
 
 FIXES = re.compile(r"^\s*fixes\s+#(\d+)", re.IGNORECASE | re.MULTILINE)
 # GitHub treats these words as closing keywords, also inside a sentence and
-# with a colon between the word and the number (#966).
-CLOSING_WORD = re.compile(r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[ \t]*:?[ \t]*#\d+", re.IGNORECASE)
+# with a colon between the word and the reference (#966). The reference is
+# `#N`, `owner/repo#N` or the full issue URL (#975).
+CLOSING_WORD = re.compile(
+    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b[ \t]*:?[ \t]*"
+    r"(?:#\d+|[\w.-]+/[\w.-]+#\d+|https?://github\.com/[\w.-]+/[\w.-]+/issues/\d+)",
+    re.IGNORECASE,
+)
 # The one allowed form: a line that starts with `Fixes #N`.
 LINE_FIXES = re.compile(r"[ \t]*fixes[ \t]+#\d+", re.IGNORECASE)
 ISSUE_ID = re.compile(r"([A-Z]+-?\d+)\. ")
@@ -79,7 +85,7 @@ def no_visible_change_reason(section: str) -> str | None:
 
 
 def closing_word_lines(body: str) -> list[str]:
-    """The lines where a closing word precedes `#N` outside a leading `Fixes #N`."""
+    """The lines where a closing word precedes an issue reference outside a leading `Fixes #N`."""
     lines = []
     for line in body.splitlines():
         allowed = LINE_FIXES.match(line)
@@ -120,9 +126,10 @@ def check(title: str, body: str | None, files: list[str], issue_title: Callable[
 
 def closing_word_problem(line: str, where: str, when: str) -> str:
     return (
-        f"A closing word (close, fix, resolve and their forms) before `#N` in {where} closes that issue {when}, "
-        "also inside a sentence and with a colon. Put `Fixes #N` alone at the start of a line, or another word "
-        f"between the closing word and the number. Line: `{line.strip()}`"
+        f"A closing word (close, fix, resolve and their forms) before an issue reference (`#N`, `owner/repo#N` "
+        f"or an issue URL) in {where} closes that issue {when}, also inside a sentence and with a colon. "
+        "Put `Fixes #N` alone at the start of a line, or another word between the closing word and the reference. "
+        f"Line: `{line.strip()}`"
     )
 
 

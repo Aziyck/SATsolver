@@ -563,6 +563,12 @@ class RunnerTests(unittest.TestCase):
                     rows += [(solver, {"random_seed": number}, name) for solver in ("walksat", "probsat") for name in ("python", "pypy")]
                 rows += [("minisat22", {}, "c++"), ("cadical195", {}, "c++"), ("cadical195", compare_solvers.cadical_like_cdcl(), "c++")]
                 expected += [(entry.name, seed, *row, version, number) for version in ("original", "cadical") for row in rows]
+            # The table of DPLL, with CDCL on the same formulas. Both sets hold Clique, so its CDCL runs are there already.
+            for family, entries in SMALL_SET.items():
+                for entry in entries:
+                    solvers = ("dpll",) if entry in MAIN_SET.get(family, ()) else ("dpll", "cdcl")
+                    rows = [(solver, {}, name) for solver in solvers for name in ("python", "pypy")]
+                    expected += [(entry.name, 1, *row, version, number) for version in ("original", "cadical") for row in rows]
         self.assertEqual([(run.entry.name, run.shuffle_seed, run.solver, run.options, run.interpreter, run.version, run.repeat) for run in runs], expected)
         self.assertEqual((limit, path), (LIMIT_SECONDS, compare_solvers.ROOT / "output" / "comparison" / "full.jsonl"))
         self.assertEqual(self.full_run("--limit", "30")[1], 30)
@@ -577,7 +583,10 @@ class RunnerTests(unittest.TestCase):
         runs, limit, path = self.full_run("--one-each")
         self.assertEqual(path.name, "one-each.jsonl")
         names = {run.entry.name for run in runs}
-        self.assertEqual(len(names), len(MAIN_SET))
+        small = [entry for family, entries in SMALL_SET.items() for entry in entries if entry.name in names]
+        self.assertEqual([entry.name for entry in small], list(dict.fromkeys(run.entry.name for run in runs if run.solver == "dpll")))
+        self.assertEqual(len(small), len(SMALL_SET))
+        self.assertEqual(len(names), len(MAIN_SET) + len(SMALL_SET) - 1)  # Clique, in both sets
         for family, entries in MAIN_SET.items():
             entry = next(entry for entry in entries if entry.name in names)
             # A family with a satisfiable formula gives one, so that WalkSAT and ProbSAT have their cells too.
@@ -1921,6 +1930,175 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(rows, 24)
         self.assertIn("Verdict: FAIL", report)
         self.assertIn("--option target_phases --run-all", report)
+
+
+class TablesTests(unittest.TestCase):
+    """--tables: the Markdown tables of a result file (SOLT-13, #891)."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "full.jsonl"
+
+    def row(self, formula, solver, elapsed, status=STATUS_SAT, interpreter="python", count=None, baseline=None, peak=None, simplify=None, options=None, wrong=None, **run):
+        identity = {"formula": formula, "shuffle_seed": 1, "solver": solver, "options": options or {}, "interpreter": interpreter, **run}
+        stats = {"baseline_memory_mb": baseline, "peak_memory_mb": peak}
+        if count is not None:
+            stats["flips" if solver in ("walksat", "probsat") else "conflicts"] = count
+        return {"run": identity, "status": status, "elapsed": elapsed, "stats": stats, "error": None, "wrong": wrong,
+                "simplify_seconds": simplify, "solved_by_simplifying": elapsed is None}
+
+    def tables(self, rows, *argv, **header):
+        lines = [{"limit_seconds": 20, **header}, *rows]
+        self.path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="ascii")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            compare_solvers.main(["--tables", str(self.path), *argv])
+        return output.getvalue()
+
+    def section(self, text, title):
+        """The lines of the table under the heading `title`, without its head."""
+        after = text.split(f"## {title}\n", 1)[1].split("##", 1)[0]
+        return [line for line in after.splitlines() if line.startswith("|")][2:]
+
+    def rows(self):
+        walksat = [self.row("uf200-01", "walksat", seconds, count=flips, options={"random_seed": number}, **({"pass": number} if number > 1 else {}))
+                   for number, seconds, flips in ((1, 5.0, 500), (2, 1.0, 100), (3, 3.0, 300))]
+        return [
+            self.row("uf200-01", "cdcl", 1.0, count=10, baseline=30.0, peak=40.0),
+            self.row("uf200-02", "cdcl", 3.0, count=30, baseline=30.0, peak=60.0),
+            self.row("uf200-03", "cdcl", 20.0, STATUS_TIMEOUT, count=999),
+            *walksat,
+            self.row("uf200-01", "minisat22", 20.0, STATUS_TIMEOUT, "c++"),
+            self.row("uf200-01", "dpll", 1.0),
+            self.row("uf200-01", "cdcl", None, simplify=0.5, version="cadical"),
+            self.row("uf200-02", "cdcl", 2.0, count=0, peak=70.0, simplify=1.5, version="cadical"),
+            self.row("uf200-02", "minisat22", 0.004, interpreter="c++", count=7, simplify=1.5, version="cadical"),
+            self.row("uuf150-01", "cdcl", 4.0, STATUS_UNSAT, count=5),
+        ]
+
+    def test_the_main_table_counts_each_cell_and_leaves_out_dpll(self):
+        text = self.tables(self.rows())
+        self.assertEqual(self.section(text, "Random 3-SAT, 200 variables"), [
+            "| CDCL, the defaults, CPython | original | 2/3 | - | 2.000 | 14.667 | 20 |",
+            "| WalkSAT, CPython | original | 1/1 | - | 3.000 | 3.000 | 300 |",
+            "| MiniSat 2.2 (written in C or C++) | original | 0/1 | - |  | 40.000 |  |",
+            "| CDCL, the defaults, CPython | simplified by CaDiCaL | 1/1 | 1 | 2.000 | 2.000 | 0 |",
+            "| MiniSat 2.2 (written in C or C++) | simplified by CaDiCaL | 1/1 | 0 | 0.004 | 0.004 | 7 |",
+        ])
+        # Local search has no answer to give on a formula without a solution.
+        self.assertIn("| WalkSAT, CPython | original | - | - | - | - | - |", self.section(text, "Random 3-SAT, 150 variables"))
+        self.assertNotIn("DPLL", text)
+        self.assertNotIn("Flat graph colouring", text)  # no row of it in the file
+
+    def test_memory_and_the_time_to_simplify_have_their_own_tables(self):
+        text = self.tables(self.rows())
+        self.assertEqual(self.section(text, "Memory: Random 3-SAT, 200 variables"), [
+            "| CDCL, the defaults, CPython | original | 2/3 | 50.0 | 20.0 |",
+            "| WalkSAT, CPython | original | 0/1 |  |  |",
+            "| MiniSat 2.2 (written in C or C++) | original | 0/1 |  |  |",
+            "| CDCL, the defaults, CPython | simplified by CaDiCaL | 1/1 | 70.0 |  |",
+            "| MiniSat 2.2 (written in C or C++) | simplified by CaDiCaL | 0/1 |  |  |",
+        ])
+        # Once for each formula, whatever the number of its runs.
+        self.assertEqual(self.section(text, "Time to simplify"), ["| Random 3-SAT, 200 variables | 2 | 1.000 |"])
+        self.assertIn("written in C or C++", text.split("## Time to simplify", 1)[1])
+
+    def test_the_rows_of_cdcl_and_cadical_name_their_settings(self):
+        text = self.tables([
+            self.row("uf200-01", "cdcl", 1.0),
+            self.row("uf200-01", "cdcl", 1.0, interpreter="pypy", options={"target_phases": False, "minimise_learned": False}),
+            self.row("uf200-01", "cadical195", 1.0, interpreter="c++", options={"rephase": 0}),
+            self.row("uf200-01", "cadical195", 1.0, interpreter="c++"),
+        ])
+        self.assertEqual([line.split(" | ")[0].removeprefix("| ") for line in self.section(text, "Random 3-SAT, 200 variables")], [
+            "CDCL, minimise_learned off, target_phases off, PyPy",
+            "CDCL, the defaults, CPython",
+            "CaDiCaL 1.9.5, as shipped (written in C or C++)",
+            "CaDiCaL 1.9.5, set up like CDCL (written in C or C++)",
+        ])
+
+    def test_dpll_has_a_table_apart_with_cdcl_and_its_defaults(self):
+        text = self.tables([
+            self.row("uf100-01", "cdcl", 1.0, count=10),
+            self.row("uf100-01", "dpll", 4.0, count=80, baseline=30.0, peak=32.0),
+            self.row("uf100-02", "dpll", 20.0, STATUS_TIMEOUT),
+            self.row("uf100-01", "dpll", 2.0, count=40, simplify=0.25, version="cadical"),
+            self.row("clique-1", "cdcl", 3.0, STATUS_UNSAT, count=7),
+            self.row("clique-1", "cdcl", 9.0, STATUS_UNSAT, options={"target_phases": False}),
+            self.row("clique-1", "dpll", 5.0, STATUS_UNSAT, count=9),
+        ])
+        main, apart = text.split("## DPLL on the small set\n")
+        self.assertNotIn("DPLL", main)
+        self.assertEqual(self.section(apart, "Small set: Random 3-SAT, 100 variables, SAT"), [
+            "| DPLL, CPython | original | 1/2 | - | 4.000 | 22.000 | 80 |",
+            "| CDCL, the defaults, CPython | original | 1/1 | - | 1.000 | 1.000 | 10 |",
+            "| DPLL, CPython | simplified by CaDiCaL | 1/1 | 0 | 2.000 | 2.000 | 40 |",
+        ])
+        # Clique is in both sets: the main table keeps every CDCL row, the table of DPLL only the defaults.
+        self.assertEqual(self.section(main, "Clique of 6, 40 nodes, degree 12"), [
+            "| CDCL, target_phases off, CPython | original | 1/1 | - | 9.000 | 9.000 |  |",
+            "| CDCL, the defaults, CPython | original | 1/1 | - | 3.000 | 3.000 | 7 |",
+        ])
+        self.assertEqual(self.section(apart, "Small set: Clique of 6, 40 nodes, degree 12"), [
+            "| DPLL, CPython | original | 1/1 | - | 5.000 | 5.000 | 9 |",
+            "| CDCL, the defaults, CPython | original | 1/1 | - | 3.000 | 3.000 | 7 |",
+        ])
+        self.assertEqual(self.section(apart, "Memory: Small set: Random 3-SAT, 100 variables, SAT")[0], "| DPLL, CPython | original | 1/2 | 32.0 | 2.0 |")
+        self.assertEqual(self.section(apart, "Time to simplify the small set"), ["| Random 3-SAT, 100 variables, SAT | 1 | 0.250 |"])
+
+    def test_the_table_of_dpll_takes_cdcl_only_where_dpll_ran_and_counts_each_error_once(self):
+        # A run that stopped in its first pass: CDCL ran on Clique for the main table, DPLL only on the family before.
+        text = self.tables([self.row("uf100-01", "dpll", 1.0), self.row("clique-1", "cdcl", 1.0)])
+        self.assertIn("Small set: Random 3-SAT, 100 variables, SAT", text)
+        self.assertNotIn("Small set: Clique", text)
+        # The CDCL run of Clique stands in both tables, and is one ERROR.
+        text = self.tables([self.row("clique-1", "cdcl", 0.0, STATUS_ERROR), self.row("clique-1", "dpll", 0.0, STATUS_ERROR)])
+        self.assertIn("2 runs ended as ERROR.", text)
+
+    def test_a_file_without_all_runs_of_the_full_run_says_that_it_is_not_final(self):
+        entries = {name: (Entry(name, Encoded("n_queens", {"size": 4}), STATUS_SAT, "0" * 64),) for name in ("one", "two")}
+        small = {"three": (Entry("three", Encoded("n_queens", {"size": 4}), STATUS_SAT, "0" * 64),)}
+        with mock.patch.multiple(compare_solvers, MAIN_SET=entries, SMALL_SET=small, SHUFFLES={"one": 2}):
+            runs = compare_solvers.full_runs(one_each=False)
+            # As compare() leaves a whole file: no later pass after a timeout.
+            rows = [
+                self.row(run.entry.name, run.solver, 20.0 if run.solver == "minisat22" else 1.0, STATUS_TIMEOUT if run.solver == "minisat22" else STATUS_SAT,
+                         **{name: value for name, value in run.identity.items() if name not in ("formula", "solver")})
+                for run in runs
+                if not (run.solver == "minisat22" and run.repeat > 1)
+            ]
+            self.assertNotIn("Not final", self.tables(rows))
+            self.assertIn("Not final: 1 run of the full run is missing.", self.tables(rows[:-1]))
+            # A file of --one-each has one shuffle of one formula of each family.
+            one_each = [row for row in rows if row["run"]["shuffle_seed"] == 1]
+            self.assertNotIn("Not final", self.tables(one_each))
+            self.assertRegex(self.tables(one_each[:-2]), "Not final: 2 runs of the one-each run are missing.")
+
+    def test_crashes_tiny_times_and_half_counts_are_not_hidden(self):
+        text = self.tables(
+            [
+                self.row("uf200-01", "cdcl", 0.0, STATUS_ERROR),
+                self.row("uf200-01", "minisat22", 0.0003, interpreter="c++", count=10),
+                self.row("uf200-02", "minisat22", 0.0003, interpreter="c++", count=11),
+            ],
+            reference_solvers={"minisat22": "2.3"},
+        )
+        self.assertIn("1 run ended as ERROR. Such a run counts as unsolved.", text)
+        # The version is the one that made the numbers, and a measured time is never zero.
+        self.assertIn("| MiniSat 2.3 (written in C or C++) | original | 2/2 | - | <0.001 | <0.001 | 10.5 |", text)
+        self.assertIn("compare solvers within one version", text)
+
+    def test_a_file_that_cannot_give_tables_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "Wrong answer"):
+            self.tables([self.row("uf200-01", "cdcl", 1.0, wrong="no model")])
+        with self.assertRaisesRegex(SystemExit, "there is no table"):
+            self.tables([self.row("uf200-01", "dpll", 1.0)])
+        with self.assertRaisesRegex(SystemExit, "does not exist"):
+            compare_solvers.main(["--tables", str(self.path.with_name("none.jsonl"))])
+        with contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit):
+            self.tables(self.rows(), "--limit", "5")
+        self.assertIn("--tables runs alone", errors.getvalue())
 
 
 if __name__ == "__main__":

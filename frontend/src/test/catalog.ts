@@ -3,7 +3,7 @@ import { field } from "./fields";
 
 /** A statistic as the API sends it, with every property not given left at its empty value. */
 export function statSpec(partial: Partial<StatSpec> & Pick<StatSpec, "key">): StatSpec {
-  return { label: partial.key, short: "", help: "", unit: "", csv: false, chart: false, ...partial };
+  return { label: partial.key, short: "", help: "", unit: "", csv: false, chart: false, decimals: 0, ...partial };
 }
 
 /** Three of the values that a benchmark offers under Simplify the formula, with their switches. */

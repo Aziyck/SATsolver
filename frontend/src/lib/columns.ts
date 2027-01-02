@@ -28,3 +28,8 @@ export function parseWidths(value: unknown): Widths {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])));
 }
+
+/** The pixels that the default tracks need at least, without the gaps: the first number of each track. */
+export function leastWidth(columns: readonly ColumnDef[]): number {
+  return columns.reduce((total, column) => total + Number(/\d+/.exec(column.track)?.[0] ?? 0), 0);
+}

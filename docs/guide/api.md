@@ -101,7 +101,8 @@ the three solver options of each value: `{"basic": {"simplify": true,
 "simplify_probing": false, "simplify_elimination": false}, ...}`. A `StatSpec` declares one
 statistic of a run: `key`, `label`, `short` (the name in the log line; empty when
 the log leaves it out), `help` (one line), `unit`, `csv` (a column of the
-benchmark CSV) and `chart` (a chart measure). The list is in the order of the
+benchmark CSV), `chart` (a chart measure and a column of the Runs table) and `decimals` (the
+most decimals that the page shows when there is no unit; 0 for a count). The list is in the order of the
 log summary and the CSV columns. A `CnfFeatureSpec` declares one CNF
 feature: `key` (starts with `cnf_`), `label`, `unit`, `type` (`text`, `integer`,
 `number` or `boolean`), `group` and `meaning` (one line), in the order the

@@ -30,7 +30,8 @@ Solvers know nothing about problems, files or the web. They take
   claim one for an UNSAT formula (give them a small budget there).
 - Every new stat key is declared once as a `StatSpec` in `STAT_SPECS`
   (`sat_core/solver_registry.py`): label, log name, one-line explanation, CSV
-  and chart flags. The frontend reads them from `GET /api/catalog`; it keeps
+  and chart flags, and `decimals` for a number without a unit that is not a count.
+  The frontend reads them from `GET /api/catalog`; it keeps
   no list of statistic keys, so nothing else needs an entry.
 - `solvers/preprocess.py` gives the same formula on CPython and PyPy: each order
   goes by variable number or by position, and no code iterates a set. Make a

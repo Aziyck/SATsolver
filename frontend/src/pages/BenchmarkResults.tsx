@@ -59,7 +59,7 @@ import { ImportOrigin } from "../components/ImportOrigin";
 import { RowDrawer } from "../components/BenchmarkRowDrawer";
 import { TagBadge, TagInput } from "../components/Tag";
 import { doneOfTag, draftForCopy, isGraphSuite, mergeBenchmarks } from "../lib/benchmark";
-import { gridTemplate, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
+import { gridTemplate, leastWidth, parseWidths, resized, type ColumnDef, type Widths } from "../lib/columns";
 import { duration, formatCount, formatSeconds } from "../lib/format";
 import { incompleteRuns, missingInformation } from "../lib/incomplete";
 import { interpreterOf } from "../lib/interpreter";
@@ -527,9 +527,11 @@ function RunsTable({
   const widths = parseWidths(storedWidths);
   const columns = gridTemplate(columnDefs, widths);
   // Once a column has a width in pixels, the rows are as wide as the columns, and the table scrolls sideways.
-  const rowWidth = columnDefs.some((column) => widths[column.id] !== undefined)
-    ? columnDefs.reduce((total, column) => total + (widths[column.id] ?? column.width), 0) + COLUMN_GAP * (columnDefs.length - 1) + 24
-    : undefined;
+  const spacing = COLUMN_GAP * (columnDefs.length - 1) + 24;
+  const isResized = columnDefs.some((column) => widths[column.id] !== undefined);
+  const rowWidth = isResized ? columnDefs.reduce((total, column) => total + (widths[column.id] ?? column.width), 0) + spacing : undefined;
+  // Before that, on a narrow page: without it the cells run past the end of the row, and its line stops early.
+  const rowMinWidth = isResized ? "100%" : `max(100%, ${leastWidth(columnDefs) + spacing}px)`;
   const headerRow = useRef<HTMLDivElement | null>(null);
 
   // Measure every header first, so the columns that were "fr" keep the width the user sees.
@@ -619,7 +621,7 @@ function RunsTable({
       {/* A virtualised list styled as a table; the ARIA roles give it table semantics. */}
       <Paper withBorder radius="md" style={{ overflow: "hidden" }} role="table" aria-label="Solver runs" aria-rowcount={filtered.length + 1}>
         <div ref={parent} style={{ height: 520, overflow: "auto" }}>
-          <div ref={headerRow} role="row" aria-rowindex={1} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--mantine-color-body)", display: "grid", gridTemplateColumns: columns, gap: COLUMN_GAP, padding: "8px 12px", borderBottom: "1px solid var(--wz-hairline)", width: rowWidth, minWidth: "100%" }} className="wz-num">
+          <div ref={headerRow} role="row" aria-rowindex={1} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--mantine-color-body)", display: "grid", gridTemplateColumns: columns, gap: COLUMN_GAP, padding: "8px 12px", borderBottom: "1px solid var(--wz-hairline)", width: rowWidth, minWidth: rowMinWidth }} className="wz-num">
             {header("index", "#")}
             {showBenchmark ? plainHeader("benchmark", "Benchmark") : null}
             {showProblem ? plainHeader("problem", "Problem") : null}
@@ -629,7 +631,7 @@ function RunsTable({
             {header("elapsed", "Time", "right")}
             {statColumns.map((spec) => header(spec.key, spec.label, "right"))}
           </div>
-          <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), position: "relative", width: rowWidth, minWidth: "100%" }}>
+          <div role="rowgroup" style={{ height: virtualizer.getTotalSize(), position: "relative", width: rowWidth, minWidth: rowMinWidth }}>
             {virtualizer.getVirtualItems().map((item) => {
               const row = filtered[item.index];
               const flag = suspicious.has(row);

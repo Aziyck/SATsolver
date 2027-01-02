@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_COLUMN_WIDTH, gridTemplate, parseWidths, resized } from "./columns";
+import { MIN_COLUMN_WIDTH, gridTemplate, leastWidth, parseWidths, resized } from "./columns";
 
 const COLUMNS = [
   { id: "index", track: "60px", width: 60 },
@@ -13,6 +13,12 @@ describe("gridTemplate", () => {
 
   it("uses pixels for every column once one was resized", () => {
     expect(gridTemplate(COLUMNS, { case: 250 })).toBe("60px 250px");
+  });
+});
+
+describe("leastWidth", () => {
+  it("adds the fixed tracks and the smallest size of the flexible ones", () => {
+    expect(leastWidth(COLUMNS)).toBe(240);
   });
 });
 

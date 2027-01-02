@@ -59,6 +59,15 @@ class CatalogTests(unittest.TestCase):
                 self.assertTrue(specs[key].csv)
                 self.assertEqual(specs[key].chart, key != "baseline_memory_mb")
 
+    def test_the_settings_of_local_search_are_shown_with_decimals(self):
+        # #983: 0.567 and 14.7, not 1 and 15. Every other statistic without a unit is a count.
+        specs = {spec.key: spec for spec in STAT_SPECS}
+        self.assertEqual({key: spec.decimals for key, spec in specs.items() if spec.decimals}, {"final_noise": 3, "cb": 2, "final_cb": 2})
+        self.assertEqual([key for key in ("final_noise", "cb", "final_cb") if specs[key].chart], ["final_noise", "cb"])
+        self.assertEqual(specs["cb"].to_dict()["decimals"], 2)
+        types = {column.name: column.type for column in export._statistic_columns()}
+        self.assertEqual((types["cb"], types["final_noise"], types["flips"]), ("number", "number", "integer"))
+
     def test_csv_columns_are_the_csv_entries_in_catalog_order(self):
         self.assertEqual(
             export.STAT_COLUMNS,
@@ -71,6 +80,9 @@ class CatalogTests(unittest.TestCase):
                 "tries",
                 "flips",
                 "best_unsatisfied",
+                "final_noise",
+                "cb",
+                "final_cb",
                 "peak_stored_literals",
                 "simplified_variables",
                 "simplified_clauses",

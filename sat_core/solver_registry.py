@@ -38,7 +38,7 @@ from sat_core.runtime import (
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
 from solvers.preprocess import Simplified, simplify
-from solvers.walksat import DEFAULT_MAX_FLIPS, DEFAULT_MAX_TRIES, DEFAULT_NOISE, walksat
+from solvers.walksat import DEFAULT_ADAPTIVE_CB, DEFAULT_MAX_FLIPS, DEFAULT_MAX_TRIES, DEFAULT_NOISE, walksat
 
 
 LOG_LEVELS = ("normal", "periodic", "debug")
@@ -386,9 +386,20 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         help=(
             "How strongly low-break variables are preferred. Blank chooses from the formula: (0.9 + break)^-2.06 "
             "when the longest clause has up to 3 literals, else cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, "
-            "cb is 10 when a variable is in 50 or more short clauses on average, as with a large pairwise encoding."
+            "most encoded problems get their own cb from 3 to 20: higher for a longer clause, lower for more helper variables. "
+            "With Adaptive cb on, this is only the value at the start of each try."
         ),
         advanced=True,
+    ),
+    ParamField(
+        "adaptive_cb",
+        "Adaptive cb",
+        "bool",
+        default=DEFAULT_ADAPTIVE_CB,
+        help=(
+            "Tune cb during the run, between a quarter and 4 times its start value, but not below 1. It goes down (more random) when the number of "
+            "false clauses stops falling, and up (greedier) when it falls again. Does nothing when no clause has more than 3 literals."
+        ),
     ),
     _LOCAL_SEARCH_SEED,
 )
@@ -571,6 +582,7 @@ class StatSpec:
     unit: str = ""
     csv: bool = False  # a column in the benchmark CSV
     chart: bool = False  # a measure in the charts and a sortable column
+    decimals: int = 0  # the most decimals to show when there is no unit; 0 is a count
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -581,6 +593,7 @@ class StatSpec:
             "unit": self.unit,
             "csv": self.csv,
             "chart": self.chart,
+            "decimals": self.decimals,
         }
 
 
@@ -668,12 +681,15 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "Final noise",
         "final noise",
         "Noise at the end of the run (differs from the setting only with adaptive noise).",
+        csv=True,
+        chart=True,
+        decimals=3,
     ),
     StatSpec(
         "stagnation_limit",
         "Stagnation limit",
         "",
-        "Flips without progress before adaptive noise raises the noise.",
+        "Flips without progress before adaptive noise raises the noise, or adaptive cb lowers cb.",
     ),
     StatSpec(
         "free_flips",
@@ -697,7 +713,26 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "cb",
         "cb",
         "",
-        "Base of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly.",
+        "Constant of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly. "
+        "The function is (0.9 + break)^-cb when no clause has more than 3 literals, else cb^-break, so do not compare cb between the two. "
+        "With adaptive cb, the value at the start of each try.",
+        csv=True,
+        chart=True,
+        decimals=2,
+    ),
+    StatSpec(
+        "adaptive_cb",
+        "Adaptive cb",
+        "",
+        "Whether ProbSAT tuned cb during the run instead of keeping it fixed. It never does when no clause has more than 3 literals.",
+    ),
+    StatSpec(
+        "final_cb",
+        "Final cb",
+        "final cb",
+        "cb at the end of the run (differs from cb only with adaptive cb). Empty for a run stored before that option existed.",
+        csv=True,
+        decimals=2,
     ),
     StatSpec(
         "weight_function",

@@ -128,24 +128,52 @@ P(x) = f(break(x)) / sum of f(break(y)) over the variables y of C
 
 f(b) = (0.9 + b) ^ -cb     for clauses of length <= 3, cb = 2.06
 f(b) = cb ^ -b             for longer clauses, cb = 3.0 (k=4), 3.7 (k=5),
-                           5.1 (k=6), 5.4 or 10 (k>=7)
+                           5.1 (k=6), 5.4 or by the formula (k>=7)
 ```
 
 `k` is the length of the longest clause in the formula. The constants are the
-published defaults that the authors tuned on random k-SAT, except the 10.
+published defaults that the authors tuned on random k-SAT, except "by the formula".
 
-For k >= 7, `cb` is 10 when the formula meets two conditions, else the published 5.4:
+**The `cb` of an encoded problem.** For k >= 7 the published value is 5.4. But the best
+value for the problems of this app goes from about 3 to 20, so ProbSAT computes one (#980, a rule
+of our own):
 
-- a variable is in 50 or more clauses, on average;
-- a clause has fewer than 3 literals, on average.
+```text
+                         2 * k
+cb = -----------------------------------------------      at least 3, at most 20
+     (1 + mixed short clauses) * (variables) ^ (1/6)
+```
 
-A large formula of the `pairwise` encoding meets both, because it has very many
-two-literal clauses: a variable of a Sudoku 25x25 is in 97 clauses, and one of 20-Queens
-in 64. A flip then breaks more clauses, and a greedier search solves more. Small
-`pairwise` formulas (Sudoku 9x9: 33 clauses) and the compact encodings, such as
-`sequential` and `product` (5 to 42 clauses), get 5.4. So does random 7-SAT, whose
-clauses are long ([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
-**Simplify first** removes many short clauses, so the same Sudoku can get 5.4 with it.
+A mixed short clause has 2 or 3 literals and both signs, such as `(-x or y)`. The rule uses their number
+for each variable. The reasons below are our explanation of what the measurements showed.
+
+- **A longer clause raises `cb`.** ProbSAT picks one of `k` variables. With many bad
+  ones to choose from, their weights add up, so each one must be smaller.
+- **Mixed short clauses lower `cb`.** The compact encodings use them to tie each variable to helper
+  variables. To move a queen, the search must first break some of these ties, and a greedy search does
+  not. A `pairwise` encoding has none.
+- **More variables lower `cb`**, but only a little: 64 times as many variables halve it.
+  This part comes only from the measurements.
+- **The exception:** when fewer than 90% of the clauses have exactly two literals, `cb` stays 5.4. The
+  encodings of this app have 95% or more, also with *Implied clauses* on. Most planning and circuit
+  formulas have fewer, and random 7-SAT, which the published value was tuned for, has none.
+  **Elimination** makes some clauses longer, so a Sudoku gets 5.4 after that step.
+
+| Formula | `k` | Variables | Mixed short clauses, for each variable | `cb` |
+|---|---:|---:|---:|---:|
+| Hamiltonian path, 25 nodes, `pairwise` | 25 | 625 | 0.0 | 17.1 |
+| Sudoku 25x25, `pairwise` | 25 | 15,625 | 0.0 | 10 |
+| The same after Basic simplifying | 13 | 2,783 | 0.0 | 6.9 |
+| Sudoku 16x16, `pairwise` | 16 | 4,096 | 0.0 | 8.0 |
+| 20-Queens, `pairwise` | 20 | 400 | 0.0 | 14.7 |
+| 20-Queens, `sequential` | 20 | 1,878 | 1.5 | 4.5 |
+| 20-Queens, `commander` | 20 | 1,042 | 1.8 | 4.5 |
+| 20-Queens, `product` | 20 | 1,170 | 2.6 | 3.4 |
+| 20-Queens, `binary` | 20 | 862 | 3.4 | 3.0 |
+
+**Simplify first** changes these numbers, so the same problem can get another `cb` with
+it. The rule gives one value for the whole formula, and it was chosen from a few
+families: see the [measurements](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980).
 
 | break | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
@@ -158,8 +186,8 @@ is how ProbSAT escapes local minima without a separate noise parameter.
 
 The advanced option **`cb`** overrides the constant. A higher cb is greedier,
 because it punishes breaks harder. A lower cb is more random. Leave it blank
-to use the defaults above. The stats report the `cb` actually used and the
-`weight_function`.
+to use the defaults above. The stats report the `cb` and the `weight_function` at the
+start of each try; only [adaptive cb](#adaptive-cb) changes the `cb` after that.
 
 ProbSAT looks at the formula that it gets. With **Simplify first** and
 **Elimination** on, that formula can have clauses that are longer than those of the
@@ -167,13 +195,48 @@ original. Then a 3-SAT formula gets the second function, `cb ^ -b`, and a `cb` t
 you set becomes its base. Below 1 it would prefer the flips that break most
 clauses. So check the `weight_function` in the stats when you set `cb` there.
 
+### Adaptive cb
+
+No fixed `cb` is best for every formula. With `adaptive_cb` on (the default is off),
+ProbSAT tunes `cb` during the run. We found no published rule for this, so it uses
+the rule of the [adaptive noise](#adaptive-noise), with the same meaning of progress
+and the same quiet first descent:
+
+- **Stagnation:** after `stagnation_limit` flips without progress, `cb` goes down, so
+  the search is more random.
+- **Progress:** as soon as fewer clauses are false, `cb` goes up, so the search is
+  greedier.
+
+The rule moves a randomness `r` between 0 and 1. Each try starts again at 0.5, which is the
+configured `cb`:
+
+```text
+stagnation:  r = r + 0.04 * (1 - r)
+progress:    r = r - 0.02 * r
+cb           = start value * 4 ^ (1 - 2r)      from 4 times to a quarter of it
+```
+
+- **21 tables.** The weights of ProbSAT are a table for one `cb`. So `r` is rounded to
+  one of 21 steps. The table of a step is made when the search first needs it, and
+  kept: a table has one weight for each clause of the busiest variable.
+- **The limit** is a 24th of the number of clauses, at most `max_flips / 20`, and at least 1.
+- **Never below 1.** There `cb ^ -b` would prefer the flips that break most clauses. Only a
+  `cb` that you set below 1 goes lower, to its own value.
+- **Clauses of at most 3 literals keep the fixed `cb`.** No variant of the rule solved more
+  there. The stats then show `adaptive_cb` as off.
+
+`final_cb` reports where `cb` ended. See the
+[measurements](../guide/performance.md#adaptive-cb-in-probsat-970).
+
 ### WalkSAT or ProbSAT?
 
 On random 3-SAT the two are close; ProbSAT tends to win on very large random
 instances near the threshold. On the structured encodings of this app,
-the better one depends on the problem and the encoding. WalkSAT solved more runs on
-Hamiltonian path with `pairwise` and on N-Queens with `product` and `binary`. ProbSAT
-solved more with most other encodings, and on Sudoku 25x25. See the numbers in `docs/guide/performance.md`.
+the better one depends on the problem and the encoding. With the default settings, WalkSAT
+solved a few more runs on Hamiltonian path with `pairwise`. ProbSAT solved as many or more with the other
+encodings of Hamiltonian path, and more on N-Queens with `sequential`, and on Sudoku 25x25. See the numbers in
+`docs/guide/performance.md` ([WalkSAT](../guide/performance.md#the-defaults-of-local-search-969),
+[ProbSAT](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980)).
 
 ## How a flip stays cheap
 
@@ -282,6 +345,7 @@ avoids that wait.
 | Noise | WalkSAT | 0.567 | probability of a random move when there is no free move |
 | Adaptive noise | WalkSAT | on | tune the noise during the run |
 | Break exponent cb (advanced) | ProbSAT | automatic | override the cb chosen from the formula |
+| Adaptive cb | ProbSAT | off | tune cb during the run, for clauses of more than 3 literals |
 | Random seed (advanced) | both | random | makes the run reproducible |
 
 Every option has a reset button in the form once you change it. A job's
@@ -296,8 +360,10 @@ means.
 | `best_unsatisfied` | fewest false clauses seen (0 when SAT) |
 | `termination_reason` | `sat`, `budget_exhausted`, `timeout`, `cancelled`, `empty_clause` |
 | `free_flips`, `noise_flips`, `greedy_flips` | WalkSAT's three kinds of move |
-| `adaptive_noise`, `final_noise`, `stagnation_limit` | WalkSAT's noise control |
-| `cb`, `weight_function` | ProbSAT's weight function as used |
+| `adaptive_noise`, `final_noise` | WalkSAT's noise control |
+| `cb`, `weight_function` | ProbSAT's weight function at the start of each try |
+| `adaptive_cb`, `final_cb` | whether ProbSAT tuned `cb`, and its last value |
+| `stagnation_limit` | flips without progress before the adaptive noise or the adaptive `cb` makes the search more random |
 | `flip_break_total`, `last_break` | sum of the break of every flip, and the last one |
 | `peak_stored_literals` | literals of the formula after repeated literals and tautologies are dropped; local search learns nothing, so this is also its peak (compare CDCL's in [cdcl.md](cdcl.md#statistics)) |
 
@@ -311,10 +377,10 @@ its first try has `best_assignment` None and no hits.
 ## Logs
 
 - **Progress**: every `progress_interval` flips, a line with the try, the
-  flips, the false clauses now and at best, the noise and the last break.
+  flips, the false clauses now and at best, the noise or `cb`, and the last break.
 - **Debug**: every flip with its kind (`free`, `noise`, `greedy`, or the
   ProbSAT weight and its share of the clause total), and every change of the
-  adaptive noise, capped at a few hundred lines in all. Debug output slows the
+  adaptive noise or the adaptive `cb`, capped at a few hundred lines in all. Debug output slows the
   solver down a lot.
 
 ## Python usage
@@ -332,7 +398,7 @@ print(stats["status"], stats["flips"], model)
 ```
 
 `options` takes `selection_mode` (`walksat` or `probsat`),
-`max_tries`, `max_flips`, `noise`, `adaptive_noise`, `cb`, `random_seed`,
+`max_tries`, `max_flips`, `noise`, `adaptive_noise`, `cb`, `adaptive_cb`, `random_seed`,
 `mode` (`normal`, `periodic`, `debug`) and `progress_interval`. Through the app,
 `sat_core.solver_registry.run_solver(clauses, "walksat", {...})` validates the
 options first. It rejects options a solver does not have, such as `noise` for

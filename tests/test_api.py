@@ -316,6 +316,7 @@ class CatalogTests(ApiTestCase):
                 "unit": "",
                 "csv": True,
                 "chart": True,
+                "decimals": 0,
             },
         )
         self.assertFalse(stats["flip_break_total"]["csv"])

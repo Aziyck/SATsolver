@@ -179,6 +179,30 @@ test("a column of the runs table can be resized, and keeps its width after a rel
   await expect.poll(width).toBeCloseTo(before, 0);
 });
 
+test("the runs table shows the noise and the cb of local search, and each row reaches its last column", async ({ page }) => {
+  const created = await page.request.post("/api/jobs", {
+    data: { kind: "benchmark", request: { problems: ["n_queens"], segments: [{ size: "20" }], solvers: ["walksat", "probsat"] } },
+  });
+  const { id } = await created.json();
+  await page.goto(`/benchmarks/${id}`);
+  await expect(page.getByText("Done", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("tab", { name: /Runs/ }).click();
+
+  const runs = page.getByRole("table", { name: "Solver runs" });
+  await expect(runs.getByRole("row")).toHaveCount(3); // the rows come after the badge
+  const headers = await runs.getByRole("columnheader").allTextContents();
+  const cell = (solver: string, column: string) => runs.getByRole("row", { name: new RegExp(`, ${solver},`) }).getByRole("cell").nth(headers.indexOf(column));
+  // The blank cb of 20-Queens is 14.7 (#980). It is a setting, not a count, so it keeps its decimals.
+  await expect(cell("ProbSAT", "cb")).toHaveText("14.7");
+  await expect(cell("ProbSAT", "Final noise")).toHaveText("-");
+  await expect(cell("WalkSAT", "Final noise")).toHaveText(/^0\.\d{1,3}$/);
+  await expect(cell("WalkSAT", "cb")).toHaveText("-");
+
+  const row = (await runs.getByRole("row").nth(1).boundingBox())!;
+  const last = (await runs.getByRole("row").nth(1).getByRole("cell").last().boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(row.x + row.width);
+});
+
 test("an imported benchmark opens in the builder, starts, and its request records where it came from", async ({ page }) => {
   const manifest = {
     format_version: 1,

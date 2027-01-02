@@ -377,7 +377,8 @@ def my_solver(clauses, *, return_stats=False, event_callback=None, cancel_token=
   appear in the UI and the CSV; use the existing names where they fit. For a
   new name, declare it once as a `StatSpec` in `STAT_SPECS`
   (`sat_core/solver_registry.py`): label, short name for the log line, one-line
-  explanation, and whether it is a CSV column or a chart measure.
+  explanation, and whether it is a CSV column or a chart measure. A number
+  without a unit that is not a count also sets `decimals`, or the page rounds it.
   `tests/test_stat_catalog.py` fails for a key a solver reports that the
   catalog lacks. The frontend reads labels, explanations, chart measures and
   sortable columns from the catalog, so the `StatSpec` is the only place to

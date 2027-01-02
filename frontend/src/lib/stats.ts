@@ -24,14 +24,15 @@ export function chartMetrics(stats: readonly StatSpec[]): MetricOption[] {
 /** What a cell, a tooltip or an axis shows for a measurement taken outside the solver (it has a unit) that a run lacks: never taken, which is not 0. */
 export const NOT_MEASURED = "not measured";
 
-/** A measure's value as text: seconds for time, the catalog's unit for a statistic that has one, else a count. */
+/** A measure's value as text: seconds for time, the catalog's unit for a statistic that has one, else a number with the catalog's decimals (a count has none). */
 export function formatMetric(stats: readonly StatSpec[], metric: Metric, value: number | null | undefined): string {
-  const unit = stats.find((spec) => spec.key === metric)?.unit;
+  const spec = stats.find((item) => item.key === metric);
+  const unit = spec?.unit;
   // A statistic with no unit is one the solver counts; a solver that does not have it shows "-", not "not measured".
   // Nor is a missing time: the run did not simplify.
   if (value === null || value === undefined) return unit && unit !== "s" ? NOT_MEASURED : "-";
   if (metric === TIME_METRIC || unit === "s") return formatSeconds(value);
-  return unit ? `${value.toFixed(1)} ${unit}` : formatCount(Math.round(value));
+  return unit ? `${value.toFixed(1)} ${unit}` : formatCount(Number(value.toFixed(spec?.decimals ?? 0)));
 }
 
 /** The option for one measure, also for a key the catalog no longer charts. */

@@ -1,11 +1,13 @@
 import random
 import re
 import unittest
+from itertools import product
+from unittest import mock
 
 from problems import build_problem
 from sat_core.runtime import EVENT_LOG, RunToken
 from sat_core.solver_registry import get_solver, run_solver
-from solvers.walksat import LocalSearchState, probsat_weights, walksat
+from solvers.walksat import LocalSearchState, adaptive_cb_table, formula_cb, probsat_weights, walksat
 
 
 def satisfies(clauses, model):
@@ -32,6 +34,17 @@ def adaptive_formula():
     """182 clauses that no assignment satisfies: [1], [-1] and 180 random 3-clauses."""
     rng = random.Random(8)
     return [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 3)] for _ in range(180)]
+
+
+def long_clause_formula():
+    """3,602 clauses that no assignment satisfies: [1], [-1] and 3,600 random 7-clauses."""
+    rng = random.Random(8)
+    return [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
+
+
+def constant_formula():
+    """48 clauses of 4 literals, every sign pattern on three groups of variables: each assignment leaves three false."""
+    return [[a * v, b * (v + 1), c * (v + 2), d * (v + 3)] for v in (1, 5, 9) for a, b, c, d in product((1, -1), repeat=4)]
 
 
 class LocalSearchStateTests(unittest.TestCase):
@@ -64,40 +77,103 @@ class LocalSearchStateTests(unittest.TestCase):
         _exp, family, cb = probsat_weights(5, 4)
         self.assertEqual((family, cb), ("exp", 3.7))
 
-    def test_probsat_is_greedier_when_each_variable_is_in_many_clauses(self):
-        # #969: only for a longest clause of 7 literals or more, and never against a cb that the user set.
-        cases = ((7, False, None, 5.4), (7, True, None, 10.0), (25, True, None, 10.0), (6, True, None, 5.1), (3, True, None, 2.06), (25, True, 3.0, 3.0))
-        for length, dense, cb, expected in cases:
-            with self.subTest(length=length, dense=dense, cb=cb):
-                self.assertEqual(probsat_weights(length, 4, cb, dense)[2], expected)
-        self.assertEqual(probsat_weights(7, 4)[2], 5.4)
+    def test_the_published_cb_grows_with_the_clause_length(self):
+        cases = ((7, None, 5.4), (25, None, 5.4), (6, None, 5.1), (3, None, 2.06), (25, 3.0, 3.0))
+        for length, cb, expected in cases:
+            with self.subTest(length=length, cb=cb):
+                self.assertEqual(probsat_weights(length, 4, cb)[2], expected)
 
-    def chosen_cb(self, clauses):
-        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1}
+    def test_the_cb_of_a_formula_follows_its_numbers(self):
+        # #980: 2 * longest clause / ((1 + mixed short clauses of a variable) * sixth root of the variables), from 3 to 20.
+        cases = (
+            ((16, 64, 0), 16.0),  # 2 * 16 / 2
+            ((16, 64, 64), 8.0),  # one mixed clause for each variable
+            ((16, 4096, 0), 8.0),  # 64 times the variables: half
+            ((8, 64, 0), 8.0),  # half the length: half
+            ((16, 64, 32), 10.7),  # 10.67, to one decimal, so that a user can type it
+            ((16, 64, 6400), 3.0),  # the lowest
+            ((100, 64, 0), 20.0),  # the highest
+        )
+        for numbers, expected in cases:
+            with self.subTest(numbers=numbers):
+                self.assertEqual(formula_cb(*numbers), expected)
+
+    def chosen_cb(self, clauses, cb=None):
+        options = {"selection_mode": "probsat", "random_seed": 1, "max_tries": 1, "max_flips": 1, "cb": cb}
         return walksat(clauses, return_stats=True, options=options)[1]["cb"]
 
-    def test_the_cutoff_is_50_clauses_for_each_variable(self):
-        # One clause of 20 literals, and two-literal clauses that bring the mean to just below 50 and to 50.
-        pairs = [[-a, -b] for a in range(1, 21) for b in range(1, a)] * 3
-        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:489]]), 5.4)  # 998 literals
-        self.assertEqual(self.chosen_cb([list(range(1, 21)), *pairs[:490]]), 10.0)  # 1,000 literals
+    def test_only_short_clauses_with_both_signs_lower_the_cb(self):
+        # 64 variables and a clause of 16: cb is 16 without mixed clauses, and 10.7 with 32 of them.
+        formula = [list(range(1, 17)), *([-a, -a - 1] for a in range(1, 64, 2))] + [[-1, -2]] * 800
+        half = range(33, 65)
+        cases = (
+            ([], 16.0),
+            ([[-1, v] for v in half], 10.7),
+            ([[v, -1] for v in half], 10.7),
+            ([[-v, 1] for v in half], 10.7),  # variable 1 is the smallest number
+            ([[-1, -2, v] for v in half], 10.7),
+            ([[-1, 2, v] for v in half], 10.7),  # two positive literals are still one clause
+            ([[-1, 2, 3, v] for v in half], 16.0),  # 4 literals is long
+            ([[v] for v in half], 16.0),
+            ([[-v] for v in half], 16.0),
+            ([[1, v] for v in half], 16.0),
+        )
+        for extra, expected in cases:
+            with self.subTest(extra=extra[:1]):
+                self.assertEqual(self.chosen_cb(formula + extra), expected)
 
-    def test_clauses_of_3_literals_on_average_are_not_short(self):
-        mean_of_3 = [[1, 2, 3, 4, 5, 6, 7], [-1, -2], [-3, -4], [-5, -6], [-1, -7]]  # 15 literals in 5 clauses
-        self.assertEqual(self.chosen_cb(mean_of_3 * 100), 5.4)
-        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.0)
+    def test_the_cb_does_not_depend_on_the_names_of_true_and_false(self):
+        for encoding in ("pairwise", "product"):
+            with self.subTest(encoding=encoding):
+                clauses = build_problem("n_queens", {"size": 12, "amo_encoding": encoding}).clauses
+                self.assertEqual(self.chosen_cb([[-lit for lit in clause] for clause in clauses]), self.chosen_cb(clauses))
+
+    def test_implied_clauses_keep_the_cb(self):
+        # Else a comparison of the option would measure another cb.
+        for problem, params in (("n_queens", {"size": 20}), ("sudoku", {"source": "generated", "size": 9, "givens": 30, "seed": 1})):
+            for encoding in ("pairwise", "sequential", "commander", "product", "binary"):
+                with self.subTest(problem=problem, encoding=encoding):
+                    off, on = (self.chosen_cb(build_problem(problem, {**params, "amo_encoding": encoding, "implied_clauses": value}).clauses) for value in ("off", "on"))
+                    self.assertEqual(off, on)
+                    self.assertNotEqual(on, 5.4)
+
+    def test_variable_numbers_with_gaps_do_not_change_the_cb(self):
+        clauses = build_problem("n_queens", {"size": 8, "amo_encoding": "product"}).clauses
+        sparse = [[lit * 1000 for lit in clause] for clause in clauses]
+        self.assertEqual(self.chosen_cb(sparse), self.chosen_cb(clauses))
+
+    def test_only_a_formula_of_mostly_two_literal_clauses_gets_its_own_cb(self):
+        pairs = [[-1, -2]] * 9
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs]), 10.1)  # 9 of 10; 2 * 7 / 7 ** (1 / 6)
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs[1:]]), 5.4)  # 8 of 9
+
+    def test_a_stop_while_the_cb_is_computed_is_noticed(self):
+        # The pass over the clauses for the cb comes after the occurrence lists and before the search.
+        clauses = build_problem("n_queens", {"size": 30}).clauses
+        token = RunToken()
+        with mock.patch("solvers.walksat.LocalSearchState", side_effect=lambda *args: (token.cancel(), LocalSearchState(*args[:3]))[1]):
+            with mock.patch("solvers.walksat.formula_cb") as rule:
+                _solution, stats = walksat(clauses, return_stats=True, cancel_token=token, options={"selection_mode": "probsat"})
+        self.assertEqual(stats["status"], "CANCELLED")
+        rule.assert_not_called()
+
+    def test_short_clauses_and_a_cb_of_the_user_keep_theirs(self):
+        for length, expected in ((4, 3.0), (5, 3.7), (6, 5.1)):
+            with self.subTest(length=length):
+                self.assertEqual(self.chosen_cb([list(range(1, length + 1)), *[[-1, -2]] * 50]), expected)
+        queens = build_problem("n_queens", {"size": 8}).clauses
+        self.assertEqual(self.chosen_cb(queens, cb=5.43), 5.43)
 
     def test_random_7_sat_keeps_the_published_cb(self):
-        # Each variable is in many clauses there too, but the clauses are long: 10 solved 31 of 40 runs and 5.4 all.
         rng = random.Random(3)
         self.assertEqual(self.chosen_cb([[v * rng.choice((-1, 1)) for v in rng.sample(range(1, 21), 7)] for _ in range(600)]), 5.4)
 
-    def test_the_encoding_of_a_board_decides_the_cb(self):
-        # 20-Queens: 64 clauses for each variable with pairwise, 5 with sequential.
-        for encoding, expected in (("pairwise", 10.0), ("sequential", 5.4)):
-            with self.subTest(encoding=encoding):
-                clauses = build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses
-                self.assertEqual(self.chosen_cb(clauses), expected)
+    def test_the_cb_of_each_encoding_and_of_a_sudoku(self):
+        expected = {"pairwise": 14.7, "sequential": 4.5, "commander": 4.5, "product": 3.4, "binary": 3.0}  # 20-Queens
+        found = {encoding: self.chosen_cb(build_problem("n_queens", {"size": 20, "amo_encoding": encoding}).clauses) for encoding in expected}
+        self.assertEqual(found, expected)
+        sudoku = build_problem("sudoku", {"source": "generated", "size": 16, "givens": 40, "seed": 1}).clauses
+        self.assertEqual(self.chosen_cb(sudoku), 8.0)
 
 
 class WalkSATTests(unittest.TestCase):
@@ -308,14 +384,122 @@ class WalkSATTests(unittest.TestCase):
         )
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [53, 180])
 
-    def test_the_old_cb_set_by_hand_keeps_the_flips_of_a_seed(self):
-        # The numbers of the code before #969, where 5.4 was the default for every long clause.
-        rng = random.Random(8)
-        formula = [[1], [-1]] + [[v * rng.choice((-1, 1)) for v in rng.sample(range(2, 42), 7)] for _ in range(3600)]
-        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
-        _solution, stats = walksat(formula, return_stats=True, options={**options, "cb": 5.4})
+    def test_without_adaptive_cb_the_old_cb_keeps_the_flips_of_a_seed(self):
+        # The numbers of the code before #969, where 5.4 was the default for every long clause, and before #970.
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500, "cb": 5.4, "adaptive_cb": False}
+        _solution, stats = walksat(long_clause_formula(), return_stats=True, options=options)
+        self.assertEqual((stats["adaptive_cb"], stats["final_cb"]), (False, 5.4))
         self.assertEqual([stats["flips"], stats["flip_break_total"], stats["best_unsatisfied"]], [3000, 5408, 3])
         self.assertEqual([row["flips_until_best"] for row in stats["restart_stats"]], [916, 122])
+
+    def test_adaptive_cb_falls_after_stagnation_and_rises_after_progress(self):
+        # Replays the rule from the log of each flip, as the test of the noise above does.
+        for max_flips, limit, start in ((6000, 150, None), (400, 20, 6.0)):  # 3,602 clauses // 24, then max_flips // 20
+            with self.subTest(max_flips=max_flips):
+                events = []
+                _solution, stats = walksat(
+                    long_clause_formula(),
+                    return_stats=True,
+                    event_callback=events.append,
+                    options={
+                        "selection_mode": "probsat", "random_seed": 6, "max_tries": 3, "max_flips": max_flips, "cb": start, "adaptive_cb": True,
+                        "mode": "debug", "verbose_limit": 10**6, "progress_interval": 1,
+                    },
+                )
+                start = start or 5.4
+                self.assertEqual((stats["cb"], stats["stagnation_limit"], stats["adaptive_cb"]), (start, limit, True))
+                # 0 is 4 times the start value, 1 is a quarter of it, in 20 equal steps of the exponent.
+                randomness, reference, waited, descending, flips, seen = 0.5, None, 0, True, 0, []
+                cb = start
+                for message in (event.message for event in events):
+                    first = re.search(r"try \d+: random assignment with (\d+) unsatisfied", message)
+                    if first:
+                        randomness, reference, waited, descending = 0.5, int(first[1]), 0, True
+                        cb = start
+                    choice = re.search(r"probsat flip .* break=(\d+) weight=(\S+) of", message)
+                    if choice:  # the search uses the weights of this cb, not only reports it
+                        self.assertEqual(choice[2], f"{cb ** -int(choice[1]):.4g}", f"flip {flips + 1}")
+                    flip = re.search(r"progress: .* unsatisfied=(\d+), .* cb=([\d.e-]+),", message)
+                    if flip is None or flips == stats["flips"]:  # the last line repeats the last flip
+                        continue
+                    flips += 1
+                    waited += 1
+                    unsatisfied = int(flip[1])
+                    if unsatisfied < reference:
+                        reference, waited = unsatisfied, 0
+                        if not descending:
+                            randomness -= randomness * 0.02
+                    elif waited == limit:
+                        randomness += (1 - randomness) * 0.04
+                        reference, waited, descending = unsatisfied, 0, False
+                    cb = start * 4 ** (1 - round(randomness * 20) / 10)
+                    self.assertEqual(flip[2], f"{cb:.3g}", f"flip {flips}")
+                    seen.append(cb)
+                self.assertEqual(flips, 3 * max_flips)
+                self.assertAlmostEqual(stats["final_cb"], cb)
+                self.assertLess(min(seen), start)
+                self.assertTrue(any(after > before for before, after in zip(seen, seen[1:])))
+
+    def test_adaptive_cb_logs_its_changes(self):
+        events = []
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 1, "max_flips": 3000, "adaptive_cb": True, "mode": "debug", "verbose_limit": 10**6}
+        walksat(long_clause_formula(), event_callback=events.append, options=options)
+        changes = [event.message.split("adaptive cb ")[1] for event in events if "adaptive cb " in event.message]
+        self.assertEqual(changes[0], "increased to 6.2 after progress")  # 5.4 * 4 ** 0.1
+        self.assertIn("reduced to 5.4 after stagnation", changes)
+        # Most steps of the rule stay on the same weight table: they change nothing, so the log leaves them out.
+        values = [re.search(r"to ([\d.]+) after", change)[1] for change in changes]
+        self.assertTrue(all(a != b for a, b in zip(values, values[1:])))
+
+    def test_the_first_log_line_shows_the_stagnation_limit_only_when_cb_adapts(self):
+        for mode, adaptive, expected in (
+            ("probsat", True, "cb=5.4, adaptive_cb=on, stagnation_limit=5"),
+            ("probsat", False, "cb=5.4321, adaptive_cb=off"),  # not rounded
+            ("walksat", False, "adaptive_noise=on, stagnation_limit=5"),
+        ):
+            with self.subTest(mode=mode, adaptive=adaptive):
+                events = []
+                options = {"selection_mode": mode, "random_seed": 6, "max_tries": 1, "max_flips": 100, "cb": None if adaptive else 5.4321, "adaptive_cb": adaptive, "mode": "periodic"}
+                walksat(long_clause_formula(), event_callback=events.append, options=options)
+                self.assertTrue(events[0].message.endswith(expected), events[0].message)
+
+    def test_each_try_starts_again_from_the_configured_cb(self):
+        # Nothing is progress there: one step down every 2 flips, 20 in each try of 41 flips.
+        options = {"selection_mode": "probsat", "random_seed": 4, "max_flips": 41, "cb": 8, "adaptive_cb": True}
+        finals = [walksat(constant_formula(), return_stats=True, options={**options, "max_tries": tries})[1]["final_cb"] for tries in (1, 2)]
+        randomness = 1 - 0.5 * 0.96**20
+        self.assertAlmostEqual(finals[0], 8 * 4 ** (1 - round(randomness * 20) / 10))
+        self.assertEqual(finals[0], finals[1])
+
+    def test_adaptive_cb_never_prefers_the_flips_that_break_most(self):
+        # Below 1, cb ** -break would grow with break. The published 3.0 of 4-literal clauses, divided by 4, is 0.75.
+        options = {"selection_mode": "probsat", "random_seed": 4, "max_tries": 1, "max_flips": 1000, "adaptive_cb": True}
+        self.assertEqual(walksat(constant_formula(), return_stats=True, options=options)[1]["final_cb"], 1.0)
+        _solution, stats = walksat(constant_formula(), return_stats=True, options={**options, "cb": 0.5})  # a cb that the user set there stays
+        self.assertEqual((stats["cb"], stats["final_cb"]), (0.5, 0.5))
+
+    def test_the_greediest_adaptive_weights_stay_above_0(self):
+        # With only zeros, ProbSAT would always flip the first literal. 40 ** -b is 0.0 from b = 202 on.
+        cb, weights = adaptive_cb_table(0.0, 7, 1000, 10.0)
+        self.assertEqual(cb, 40.0)
+        self.assertGreater(min(weights), 0)
+        self.assertEqual(weights[:3], [1.0, 40.0**-1, 40.0**-2])
+
+    def test_adaptive_cb_makes_a_table_only_when_it_is_needed(self):
+        # A table has one weight for each clause of the busiest variable, so 21 of them can take hundreds of MB.
+        with mock.patch("solvers.walksat.adaptive_cb_table", wraps=adaptive_cb_table) as make:
+            options = {"selection_mode": "probsat", "random_seed": 4, "max_tries": 3, "max_flips": 41, "adaptive_cb": True}
+            walksat(constant_formula(), options=options)
+        steps = [round(call.args[0] * 20) for call in make.call_args_list]
+        self.assertEqual(steps, [10, 11, 12, 13, 14, 15, 16])
+
+    def test_adaptive_cb_does_nothing_for_clauses_of_at_most_3_literals(self):
+        options = {"selection_mode": "probsat", "random_seed": 6, "max_tries": 2, "max_flips": 1500}
+        runs = [walksat(adaptive_formula(), return_stats=True, options={**options, "adaptive_cb": on})[1] for on in (True, False)]
+        for stats in runs:
+            stats.pop("elapsed")
+            self.assertEqual((stats["adaptive_cb"], stats["final_cb"]), (False, 2.06))
+        self.assertEqual(*runs)
 
     def test_cancellation_and_timeout_statuses(self):
         cancelled = RunToken()
@@ -412,6 +596,10 @@ class RegistryTests(unittest.TestCase):
         walksat_defaults, probsat_defaults = (get_solver(name).default_options() for name in ("walksat", "probsat"))
         self.assertLessEqual({**budget, "noise": 0.567, "adaptive_noise": True}.items(), walksat_defaults.items())
         self.assertLessEqual({**budget, "cb": None}.items(), probsat_defaults.items())
+        # #970: off, because Sudoku 25x25 loses more than 5% of its solved runs. The function called alone agrees.
+        self.assertIs(probsat_defaults["adaptive_cb"], False)
+        _solution, stats = walksat(long_clause_formula(), return_stats=True, options={"selection_mode": "probsat", "max_tries": 1, "max_flips": 1})
+        self.assertIs(stats["adaptive_cb"], False)
 
     def test_walksat_called_without_options_runs_with_the_defaults_of_the_form(self):
         # A third of a million unit clauses on one variable: the stagnation limit is then a twentieth of max_flips.

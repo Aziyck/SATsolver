@@ -594,10 +594,17 @@ Max flips per try [max_flips]
 Break exponent cb [cb]
   How strongly low-break variables are preferred. Blank chooses from the formula:
   (0.9 + break)^-2.06 when the longest clause has up to 3 literals, else
-  cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, cb is 10 when
-  a variable is in 50 or more short clauses on average, as with a large pairwise
-  encoding.
+  cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, most encoded
+  problems get their own cb from 3 to 20: higher for a longer clause, lower for
+  more helper variables. With adaptive cb on, this is only the value at the start of each try.
   Default blank | min 0.1 | max 20.0 | advanced
+
+Adaptive cb [adaptive_cb]
+  Tune cb during the run, between a quarter and 4 times its start value, but not
+  below 1. It goes down (more random) when the number of false clauses stops
+  falling, and up (greedier) when it falls again. Does nothing when no clause has
+  more than 3 literals.
+  Default false
 
 Random seed [random_seed]
   Makes the local search reproducible.
@@ -1008,11 +1015,12 @@ Strategy [selection_mode] | row detail when reported
 Adaptive noise [adaptive_noise] | row detail when reported
   Whether WalkSAT tuned its noise during the run instead of keeping it fixed.
 
-Final noise [final_noise] | row detail when reported
+Final noise [final_noise] | CSV, chart
   Noise at the end of the run (differs from the setting only with adaptive noise).
 
 Stagnation limit [stagnation_limit] | row detail when reported
-  Flips without progress before adaptive noise raises the noise.
+  Flips without progress before adaptive noise raises the noise, or adaptive cb
+  lowers cb.
 
 Free flips [free_flips] | row detail when reported
   Flips that broke no clause; WalkSAT always takes such a move when it has one.
@@ -1023,9 +1031,19 @@ Random flips [noise_flips] | row detail when reported
 Greedy flips [greedy_flips] | row detail when reported
   Flips of the variable that breaks the fewest clauses.
 
-cb [cb] | row detail when reported
+cb [cb] | CSV, chart
   Actual ProbSAT parameter used in the formula named by weight_function. Larger
-  values penalize moves that break clauses more heavily.
+  values penalize moves that break clauses more heavily. Compare values only
+  between formulas with the same weight function: it is another one when no clause
+  has more than 3 literals. With adaptive cb, the value at the start of each try.
+
+Adaptive cb [adaptive_cb] | row detail when reported
+  Whether ProbSAT tuned cb during the run instead of keeping it fixed. It never
+  does when no clause has more than 3 literals.
+
+Final cb [final_cb] | CSV
+  cb at the end of the run (differs from cb only with adaptive cb). Empty for a
+  run stored before the option Adaptive cb existed.
 
 Weight function [weight_function] | row detail when reported
   ProbSAT's formula for turning a break count into a probability weight.

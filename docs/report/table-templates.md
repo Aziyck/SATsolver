@@ -34,7 +34,7 @@
 | DPLL | `solvers/dpll.py` | yes | SAT, UNSAT, TIMEOUT, CANCELLED, ERROR | none (small-clause heuristic) |
 | CDCL | `solvers/cdcl.py` | yes | SAT, UNSAT, TIMEOUT, CANCELLED | branching, phase, target phases, restarts (Luby/fixed), learned-clause clean-up, clause minimising, reason bumping, seed |
 | WalkSAT | `solvers/walksat.py` | no | SAT, UNKNOWN, TIMEOUT, CANCELLED | tries, flips, noise, adaptive noise, seed |
-| ProbSAT | `solvers/walksat.py` (`selection_mode="probsat"`) | no | SAT, UNKNOWN, TIMEOUT, CANCELLED | tries, flips, cb, seed |
+| ProbSAT | `solvers/walksat.py` (`selection_mode="probsat"`) | no | SAT, UNKNOWN, TIMEOUT, CANCELLED | tries, flips, cb, adaptive cb, seed |
 
 Any run in a benchmark can also be `SKIPPED` by a limit rule or by the user.
 

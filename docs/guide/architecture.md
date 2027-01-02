@@ -417,7 +417,7 @@ flowchart LR
     classDef deep fill:#d8f0e0,stroke:#1b6e3c,stroke-width:2px,color:#10331f
 ```
 
-Each statistic of a run is one `StatSpec`: label, log name, explanation, CSV and chart flags. The frontend keeps no list of statistic keys.
+Each statistic of a run is one `StatSpec`: label, log name, explanation, CSV and chart flags, and decimals. The frontend keeps no list of statistic keys.
 
 ### Job status
 

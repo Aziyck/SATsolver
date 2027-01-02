@@ -82,20 +82,23 @@ automatically. The dates are estimates, without exams and coursework.
 | 6 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings, and local search also with the settings of the pilot where these are better | the best 2 or 3 encodings for each problem and solver are known |
 | 7 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
-- **Before the freeze** come only three items, in this order:
+- **Before the freeze** come only four items, in this order:
   1. #969: better default settings for WalkSAT and ProbSAT. Built in pull request #977.
-  2. #970: a `cb` of ProbSAT that adapts during the run. **Cut-off: 12 January.** When
-     it is not merged by then, it becomes future work.
-  3. PRE-8 (#907): the defaults of *Simplify first*. It measures CDCL and DPLL first,
-     WalkSAT after #969, and ProbSAT after #970 or after the cut-off. Then it closes.
+  2. #970: a `cb` of ProbSAT that adapts during the run. Built in pull request #981, as
+     an option that is off by default.
+  3. #980: a default `cb` that follows the formula, in place of the two values 5.4 and 10.
+     Done on 2 January (pull request #982).
+  4. PRE-8 (#907): the defaults of *Simplify first*. It measures CDCL and DPLL first, then
+     WalkSAT with the defaults of #969 and ProbSAT with those of #980. Then it closes.
 - After SOLT-9, CDCL gets no new technique. After the freeze, a solver changes only
   when it gives a wrong result.
 - **Why a pilot before Round A.** A solver that fails with every encoding cannot show
   which encoding is best for it. With the old defaults, ProbSAT solved no Sudoku 25x25.
   #969 repaired that, so the pilot is smaller now: it checks the new defaults on
   each problem. It changes options only, not the code or the defaults, so it can run
-  after the freeze. One known case to check: after *Simplify first*, a Sudoku 25x25 gets
-  `cb` 5.4, and 10 is better there. Three rules:
+  after the freeze. Two known cases to check: N-Queens with `commander` gets a `cb` of 3.5
+  to 5, and about 7 is better there. After Elimination a Sudoku 25x25 gets 5.4, and 14 was better
+  in a small check. Three rules:
   - `cb` is another function when no clause has more than 3 literals, so choose its
     value apart for those formulas.
   - Give both solvers the same number of settings to try.
@@ -104,7 +107,8 @@ automatically. The dates are estimates, without exams and coursework.
 - **Round B starts with the options that already showed an effect:** target
   phases, clause minimising, reason bumping and *Simplify first*. For local search
   these are `cb`, the noise and the flips of each try (#969). Adaptive noise is on by
-  default: switch it off in a run that compares noise values.
+  default: switch it off in a run that compares noise values. Adaptive `cb` (#970) is off
+  by default, and is one more option to compare.
 - **When January gets short,** make Round B smaller before the freeze moves.
 - Also in January: start the bibliography, and settle "Work with the colleague".
 
@@ -173,7 +177,7 @@ UNSAT proofs (#591), more problems (#427) and new charts (#411).
 
 ## What the solver measurements already show
 
-From SOLT-6 to SOLT-9 and #969 (December 2026 and January 2027). The numbers are in the
+From SOLT-6 to SOLT-9, #969 and #970 (December 2026 and January 2027). The numbers are in the
 [performance guide](../guide/performance.md), and the lessons for the selector in
 #867.
 
@@ -183,9 +187,29 @@ From SOLT-6 to SOLT-9 and #969 (December 2026 and January 2027). The numbers are
 | One option helps some problems and hurts others | target phases: 65% less time on Sudoku 25x25, 14% more on Clique. Reason bumping: 41% less on Clique, and 22 s instead of 0.24 s on 40-Queens | RQ4: the selector can choose options too |
 | The interpreter changes the answer | clause minimising: 17% less time in total on CPython, no change on PyPy | rule 2 |
 | Default settings can be unfair to local search | with new defaults (#969), WalkSAT solves 895 instead of 618 of 970 runs on the comparison set, and ProbSAT 888 instead of 585 | RQ2, Round B |
-| The best setting depends on the encoding | ProbSAT with the new budget, N-Queens with `product`: `cb` 5.4 solves 15 of 20 runs, and 10 solves 3. Hamiltonian path with `pairwise`: 70 and 77 of 85 | RQ2, RQ4: "Variable degree, mean" is a feature for the selector |
-| The better local search depends on the problem | Sudoku 25x25: ProbSAT 30 and WalkSAT 5 of 50 runs. Hamiltonian path, 25 nodes: 179 and 201 of 205 | RQ4 |
+| The best setting depends on the encoding | ProbSAT with the new budget, N-Queens with `product`: `cb` 5.4 solves 15 of 20 runs, and 10 solves 3. Hamiltonian path with `pairwise`: 70 and 77 of 85 | RQ2, RQ4: the encoding must be visible in the features of the selector |
+| No single value of a setting is best, and a value that adapts during the run does not solve this | ProbSAT with an adaptive `cb`, one try: Hamiltonian path with 25 nodes goes from 136 to 181 of 205 runs, and Sudoku 25x25 from 12 to 3 of 50. In total 5.7% more, below the mark of 10%. The best fixed `cb` goes from 3 (N-Queens with `binary`) to 20 (Hamiltonian path) | RQ4: why chapter 6 chooses for each formula |
+| Cheap features of the formula predict a good setting | the `cb` of ProbSAT computed from the longest clause, the mixed short clauses and the number of variables (#980): 917 instead of 833 of 1,090 runs with one try, and 375 instead of 315 of 590 runs on families that no earlier measurement had | RQ4: a small first case of the selector (below) |
+| Predicting a setting is not the same as solving more | variable degree and the share of positive literals explained the last `cb` of adaptive runs best (R2 = 0.70 on families left out). Scored by solved runs, they reach 65% of the best possible, and the old rule 74% | RQ4: score the selector by what it solves |
+| A rule can depend on something that does not matter | the first version of the rule for `cb` changed with the signs of the literals, and with the option *Implied clauses*. The review found it, not the measurements | chapter 6: test the selector for both |
+| The better local search depends on the problem | Sudoku 25x25: ProbSAT 30 and WalkSAT 5 of 50 runs. Hamiltonian path, 25 nodes: 195 (after #980) and 201 of 205 | RQ4 |
 | A test set can hide a loss | reason bumping was clearly worse on none of eight families, and N-Queens was not one of them. `cb` 10 looked good until the other encodings were measured | rule 11 |
+| The formulas that choose a setting make it look better | adaptive `cb`, formulas with long clauses: 32% more solved runs on the formulas that chose its constants (Sudoku 25x25 left out), and 9.5% on the others | rule 14 |
+
+**The first case of the selector.** `cb` has the same steps as the plan of chapter 6, at a small
+size: read cheap features, predict a setting, and test the prediction on a whole family
+that the fit did not see. So it can be the introductory example of that chapter. The steps of #980:
+
+| Step | What was done |
+|---|---|
+| Measure | 8 fixed values of `cb` on 187 formulas of 35 families, 5,206 runs |
+| Compare rules | the share of the best possible on families left out: the old rule 74%, two features 82%, three features 86% |
+| Choose | round constants: the longest clause to the power 1, the mixed clauses to -1, the variables to -1/6 |
+| Test | other formulas, with marks set before the runs: 10.1% more solved runs with one try, 4.6% with the default budget |
+
+Two limits belong in the text. Only 26 of the families could score the rule, so it can fit
+them partly by chance. And two encodings with nearly the same features can need another setting: N-Queens
+with `commander` needs about 7 and with `product` about 3.
 
 **For the threats to validity (chapter 7):** each technique had a mark that was
 set before it was measured. Target phases and reason bumping missed the limit of
@@ -193,7 +217,15 @@ set before it was measured. Target phases and reason bumping missed the limit of
 by default. The thesis must say so. For #969 it must also say three things: the limits
 of the rule for `cb` were set after a part of the results was known, ProbSAT had more
 settings to choose from than WalkSAT, and the larger budget makes a run without a
-solution longer.
+solution longer. Adaptive `cb` (#970) missed two marks: at least 10% more solved runs, and no family
+that loses more than 5%. The owner kept it as an option, off by default. Its marks were judged with one
+try, because with the full budget even a perfect solver would gain only 9% on the comparison set.
+That was decided before the runs.
+For #980 the thesis must say four things. The rule missed one mark: N-Queens with `commander` solves
+127 of 160 runs instead of 151 with one try, and the owner accepted that. It reads three
+numbers and a limit, one more than the issue had allowed. The limit that keeps the published value for planning
+formulas was set after a first look at the measuring runs. And the rule was corrected after the review, and the formulas that
+changed were measured again.
 
 ## Rules for every experiment
 

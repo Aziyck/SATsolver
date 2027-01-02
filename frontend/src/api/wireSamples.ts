@@ -788,7 +788,7 @@ export const exportJobDetail = {
   "instance": null,
   "result": {
     "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
-    "format_version": 3,
+    "format_version": 4,
     "files": [
       "runs.csv",
       "manifest.json",
@@ -1065,6 +1065,7 @@ export const manifestImport = {
               "max_tries": 5,
               "max_flips": 1000000,
               "cb": null,
+              "adaptive_cb": false,
               "random_seed": null
             }
           }

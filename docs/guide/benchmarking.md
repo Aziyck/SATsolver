@@ -506,8 +506,8 @@ Both presets use a 30 s time limit, benchmark seed 1 and the DPLL cap.
 
 Each case runs 10 solver entries (2 solvers x 5 simplify values).
 
-On the 16x16 puzzles, ProbSAT with a blank `cb` uses 10 with *Off* and 5.4 with the
-other values, because it chooses `cb` from the formula that it gets
+On the 16x16 puzzles, ProbSAT with a blank `cb` uses 8 with *Off* and 5.4 to about 6 with the
+other values, because it computes `cb` from the formula that it gets
 ([ProbSAT](../algorithms/walksat.md#probsat)). To measure simplifying alone, set `cb`.
 
 ## Reading results
@@ -541,6 +541,8 @@ Measures available in the charts: time, and every `StatSpec` with
 | Propagations | CDCL, DPLL | literals forced by unit propagation |
 | Learned clauses | CDCL | clauses learned from conflicts |
 | Flips | WalkSAT, ProbSAT | variable flips over all tries |
+| Final noise | WalkSAT | the noise at the end of the run; with adaptive noise off, the noise of the settings |
+| cb | ProbSAT | the `cb` that the run used, also when the field was blank and ProbSAT [computed it from the formula](../algorithms/walksat.md#probsat); with adaptive cb, the value at the start of each try. Do not compare it between formulas with and without a clause of more than 3 literals: the weight function is another one |
 | Stored literals | all | the most literals the solver kept in clauses at once |
 | Simplifying time | all | the share of the run's time that went into simplifying; no value for a run that did not simplify |
 | Peak memory | all | MiB, with **Measure memory** on ([Measuring memory](#measuring-memory)) |
@@ -569,6 +571,8 @@ Every benchmark exports the same format, whatever the problem:
 | `rule` | the limit rule that applied, if any |
 | `decisions`, `conflicts`, `propagations`, `learned_clauses`, `restarts` | CDCL/DPLL statistics (`learned_clauses` and `restarts` are CDCL only) |
 | `tries`, `flips`, `best_unsatisfied` | WalkSAT/ProbSAT statistics |
+| `final_noise` | WalkSAT's noise at the end of the run; with adaptive noise off, the noise of the settings |
+| `cb`, `final_cb` | ProbSAT's `cb` at the start of each try and at the end of the run; they differ only with adaptive cb. `final_cb` is empty for a run stored before that option existed |
 | `peak_stored_literals` | the most literals the solver kept in clauses at once; every solver reports it, and only CDCL's grows beyond the formula's |
 | `simplified_variables`, `simplified_clauses` | size of the formula that the solver got; empty for a run that did not simplify, or that ended before it had. When simplifying decided the formula, the solver did not start: 0 variables, and 0 clauses for SAT or 1 (the empty clause) for UNSAT |
 | `simplify_seconds` | the part of `elapsed` that simplifying took; empty for a run that did not simplify |
@@ -806,7 +810,7 @@ what each key means:
 | Key | Meaning |
 |---|---|
 | `_comment` | free text for the reader; the import ignores it |
-| `format_version` | `1`, `2` or `3`; the import reads them in the same way. An export and **Save as manifest** write `3`, since `runs.csv` has the three columns about simplifying. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
+| `format_version` | `1` to `4`; the import reads them in the same way. An export and **Save as manifest** write `4`, since `runs.csv` has the columns `final_noise`, `cb` and `final_cb`. A file without it is refused as not a WizSAT manifest. A higher number is refused with "This file was made by a newer WizSAT (format N). Update WizSAT to load it." |
 | `benchmarks` | the list of benchmarks; each one is a line of the import list |
 | `label` | the name in the list, and the title of the builder when `request.title` is blank |
 | `request` | the same object that `POST /api/jobs` takes as `request` ([API](api.md#post-apijobs---201)) |
@@ -947,7 +951,7 @@ then reads and builds only the row's own case (`_rebuild_case` in
 3. Record solver options: for CDCL the branching heuristic, phase, target
    phases, restart schedule, learned-clause clean-up, minimising of learned
    clauses and reason bumping; for WalkSAT the tries, flips, noise, adaptive
-   noise and seed; for ProbSAT the tries, flips, cb and seed (for a blank cb, the value
+   noise and seed; for ProbSAT the tries, flips, cb, adaptive cb and seed (for a blank cb, the value
    in the statistics of each run: it depends on the formula). Solver labels (named after the options
    unless you set one) carry them into the CSV, and the results page's **Setup**
    tab lists every option of every solver.

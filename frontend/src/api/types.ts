@@ -151,6 +151,8 @@ export interface StatSpec {
   unit: string;
   csv: boolean;
   chart: boolean;
+  /** The most decimals to show when there is no unit; 0 is a count. */
+  decimals: number;
 }
 
 /** One CNF feature, from CNF_FEATURE_SPECS in sat_core/cnf_features.py. */

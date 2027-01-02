@@ -25,6 +25,7 @@ docs/algorithms/walksat.md walks through an example.
 
 from __future__ import annotations
 
+import sys
 import time
 
 from sat_core.runtime import EVENT_LOG, CancellationError, cancellation_status, emit, search_starts, stop_requested
@@ -69,28 +70,61 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-# Ours, from k = 7 on (#969): a large pairwise encoding puts each variable into very
-# many short clauses. A flip then breaks more of them, and a greedier search solves
-# more. On the compact encodings and on random 7-SAT, 5.4 stays better.
-PROBSAT_EXP_CB_DENSE = 10.0
-PROBSAT_DENSE_OCCURRENCES = 50  # at least so many clauses for each variable, on average
-PROBSAT_DENSE_LENGTH = 3  # and fewer literals in a clause, on average
+# Ours, from k = 7 on (#980), when nearly all clauses have two literals: formula_cb() below.
+# The encodings of problems/ have 95% or more of them. Most planning and circuit formulas and
+# random 7-SAT have far fewer, and there the published value solved more.
+CB_LONGEST = 7
+CB_TWO_LITERAL_SHARE = 0.9
+CB_FACTOR = 2
+CB_LOWEST, CB_HIGHEST = 3.0, 20.0  # 20 is also the largest cb that the option accepts
+
+# Adaptive cb (#970): the rule of the adaptive noise, with steps and a limit of our
+# own (docs/guide/performance.md, "Adaptive cb in ProbSAT"). It moves a randomness between 0 and 1,
+# which chooses one of CB_TABLES weight tables: a new table for each change would be slow.
+DEFAULT_ADAPTIVE_CB = False
+CB_RANGE = 4  # randomness 0 is cb * 4, and 1 is cb / 4
+CB_TABLES = 21
+RANDOMNESS_START = 0.5  # the table of the configured cb
+RANDOMNESS_UP = 0.04
+RANDOMNESS_DOWN = RANDOMNESS_UP / 2
+CB_STAGNATION_CLAUSES = 24
 
 
-def probsat_weights(max_clause_length, max_break, cb=None, dense=False):
+def formula_cb(max_clause_length, variables, mixed):
+    """
+    ProbSAT's default cb for an encoded problem with long clauses (docs/algorithms/walksat.md, "ProbSAT").
+
+    A long clause offers many flips, so the choice has to be greedier. Helper
+    variables pull the other way: a flip first has to break the clauses that tie
+    them to the others, such as (-x or y). `mixed` counts those: the clauses of 2
+    or 3 literals with both signs. A pairwise encoding has none.
+    """
+    cb = CB_FACTOR * max_clause_length / ((1 + mixed / variables) * variables ** (1 / 6))
+    return round(min(CB_HIGHEST, max(CB_LOWEST, cb)), 1)
+
+
+def probsat_weights(max_clause_length, max_break, cb=None):
     """
     ProbSAT's f(break) for break = 0 .. max_break, as a lookup table.
 
     3-SAT (and shorter clauses) uses the polynomial (0.9 + b) ** -cb; longer
-    clauses use the exponential cb ** -b. cb=None picks the default for the
-    clause length; `dense` says that each variable is in many short clauses.
+    clauses use the exponential cb ** -b. cb=None picks the published default for
+    the clause length.
     """
     if max_clause_length <= 3:
         exponent = PROBSAT_POLY_CB if cb is None else cb
         return [(PROBSAT_EPS + b) ** -exponent for b in range(max_break + 1)], "poly", exponent
-    long_cb = PROBSAT_EXP_CB_DENSE if dense else PROBSAT_EXP_CB_LONG
-    base = cb if cb is not None else PROBSAT_EXP_CB.get(max_clause_length, long_cb)
+    base = cb if cb is not None else PROBSAT_EXP_CB.get(max_clause_length, PROBSAT_EXP_CB_LONG)
     return [base ** -b for b in range(max_break + 1)], "exp", base
+
+
+def adaptive_cb_table(randomness, max_clause_length, max_break, cb):
+    """(value, weights) of the adaptive cb: from CB_RANGE * cb at randomness 0 down to cb / CB_RANGE at 1."""
+    # Below 1, cb ** -b would prefer the flips that break most clauses.
+    value = max(cb * CB_RANGE ** (1 - 2 * randomness), min(cb, 1.0))
+    weights = probsat_weights(max_clause_length, max_break, value)[0]
+    # A large value reaches 0.0 at a few hundred breaks. With only zeros, the first literal would always win.
+    return value, [max(weight, sys.float_info.min) for weight in weights]
 
 
 class LocalSearchState:
@@ -226,6 +260,7 @@ def walksat(
     - noise: WalkSAT's random-move probability (default 0.567)
     - adaptive_noise: WalkSAT only; tune the noise during the run, starting from `noise` (default on)
     - cb: ProbSAT's break exponent/base (default: chosen from the formula)
+    - adaptive_cb: ProbSAT only, for clauses of 4 literals or more; tune cb during the run, starting from `cb` (default off)
     - random_seed, mode (normal/periodic/debug), progress_interval
 
     Return:
@@ -258,11 +293,15 @@ def walksat(
     probsat = selection_mode == "probsat"
     adaptive_noise = flag(settings.get("adaptive_noise"), True) and not probsat
     cb_option = positive_float_or_none(settings.get("cb"))
+    adaptive_cb = flag(settings.get("adaptive_cb"), DEFAULT_ADAPTIVE_CB) and probsat
     random_seed = settings.get("random_seed")
     rng = make_rng(random_seed)
     log_mode, progress_interval, verbose_limit = log_settings(settings, 10_000)
     log_debug = DebugLog("WalkSAT", log_mode, verbose_limit, event_callback)
-    current_noise = noise
+    # One rule tunes both solvers during the run: `level` is WalkSAT's noise, or the randomness that chooses ProbSAT's cb.
+    start_level, level_up, level_down = (RANDOMNESS_START, RANDOMNESS_UP, RANDOMNESS_DOWN) if probsat else (noise, NOISE_UP, NOISE_DOWN)
+    level = start_level
+    current_cb = cb_option
 
     stats = {
         "status": "UNKNOWN",
@@ -279,7 +318,7 @@ def walksat(
         "elapsed": 0.0,
     }
     if probsat:
-        stats["cb"] = cb_option
+        stats.update({"cb": cb_option, "adaptive_cb": adaptive_cb, "final_cb": cb_option})
     else:
         stats.update(
             {
@@ -294,8 +333,9 @@ def walksat(
 
     def strategy_text():
         if probsat:
-            return f"strategy=probsat, f={stats.get('weight_function', '?')}, cb={stats.get('cb')}"
-        return f"strategy=walksat, noise={current_noise:.3g}, adaptive_noise={'on' if adaptive_noise else 'off'}"
+            shown_cb = f"{current_cb:.3g}" if adaptive_cb else current_cb
+            return f"strategy=probsat, f={stats.get('weight_function', '?')}, cb={shown_cb}, adaptive_cb={'on' if adaptive_cb else 'off'}"
+        return f"strategy=walksat, noise={level:.3g}, adaptive_noise={'on' if adaptive_noise else 'off'}"
 
     # Per-flip counters live in local variables (updating the stats dict on
     # every flip was a visible cost); sync_counters() copies them into stats.
@@ -323,8 +363,10 @@ def walksat(
             stats["termination_reason"] = status.lower()
         elif stats["termination_reason"] is None:
             stats["termination_reason"] = "budget_exhausted"
-        if not probsat:
-            stats["final_noise"] = current_noise
+        if probsat:
+            stats["final_cb"] = current_cb
+        else:
+            stats["final_noise"] = level
         stats["elapsed"] = time.perf_counter() - started
         return solver_result(solution, stats, return_stats)
 
@@ -358,11 +400,17 @@ def walksat(
     # Local search learns nothing, so its stored literals are the formula's,
     # the same count CDCL starts from (MEM-5).
     stats["peak_stored_literals"] = sum(len(clause) for clause in formula)
-    if not probsat:
-        # The second bound is ours: a sixth of the clauses of a huge formula is
-        # more flips than a try has, so its noise could never rise. It decides
-        # from 0.3 * max_flips clauses (300,000 at the default).
-        stagnation_limit = max(1, min(len(formula) // STAGNATION_CLAUSES, max_flips // 20))
+    max_clause_length = max(map(len, formula), default=0)
+    # The published cb was the best choice for short clauses: no range and no step beat it.
+    adaptive_cb = adaptive_cb and max_clause_length > 3
+    if probsat:
+        stats["adaptive_cb"] = adaptive_cb
+    if adaptive_cb or not probsat:
+        # The second bound is ours: the share of the clauses of a huge formula is
+        # more flips than a try has, so the level could never rise. At the default
+        # flips it decides from 300,000 clauses for the noise, and 1,200,000 for cb.
+        share = CB_STAGNATION_CLAUSES if probsat else STAGNATION_CLAUSES
+        stagnation_limit = max(1, min(len(formula) // share, max_flips // 20))
         stats["stagnation_limit"] = stagnation_limit
     if has_empty_clause:
         stats["best_unsatisfied"] = 1
@@ -380,6 +428,12 @@ def walksat(
         variables = list(range(1, len(original) + 1))
         values = [False] * (len(original) + 1)
         state = LocalSearchState(formula, variables, values, cancel_token)
+        start_cb = cb_option
+        if probsat and cb_option is None and max_clause_length >= CB_LONGEST:
+            short = [clause for clause in until_stopped(formula, cancel_token) if len(clause) <= 3]
+            if sum(len(clause) == 2 for clause in short) >= CB_TWO_LITERAL_SHARE * len(formula):
+                mixed = sum(min(clause) < 0 < max(clause) for clause in until_stopped(short, cancel_token))
+                start_cb = formula_cb(max_clause_length, len(variables), mixed)
     except CancellationError:
         return finish(None, cancellation_status(cancel_token))
     search_starts()
@@ -389,16 +443,24 @@ def walksat(
 
     if probsat:
         max_break = max(len(occ) for occ in state.occurs)
-        literals = stats["peak_stored_literals"]
-        dense = literals >= PROBSAT_DENSE_OCCURRENCES * len(variables) and literals < PROBSAT_DENSE_LENGTH * len(formula)
-        weights, family, parameter = probsat_weights(max(len(c) for c in formula), max_break, cb_option, dense)
-        stats["cb"] = parameter
+        weights, family, current_cb = probsat_weights(max_clause_length, max_break, start_cb)
+        stats["cb"] = current_cb
         stats["weight_function"] = "(0.9 + break)^-cb" if family == "poly" else "cb^-break"
 
+    cb_tables = {}
+
+    def cb_table(randomness):
+        """The (cb, weights) of the step nearest to `randomness`, made when the search first needs it: a table can be large."""
+        step = round(randomness * (CB_TABLES - 1))
+        if step not in cb_tables:
+            cb_tables[step] = adaptive_cb_table(step / (CB_TABLES - 1), max_clause_length, max_break, stats["cb"])
+        return cb_tables[step]
+
     if log_mode in ("periodic", "debug"):
-        extra = "" if probsat else f", stagnation_limit={stagnation_limit}"
+        extra = f", stagnation_limit={stagnation_limit}" if adaptive_cb or not probsat else ""
         emit(event_callback, EVENT_LOG, f"      WalkSAT options: {strategy_text()}{extra}")
 
+    adaptive = adaptive_noise or adaptive_cb
     best_unsatisfied = len(formula) + 1
     best_values = None
     countdown = CHECK_EVERY
@@ -434,10 +496,12 @@ def walksat(
             return finish(None, cancellation_status(cancel_token))
         stats["tries"] = try_index
         try_best = len(unsat)
-        # Adaptive noise starts again too: a try that ends with almost no noise
+        # The level starts again too: a try that ends with almost no noise
         # would else keep the whole first descent of the next one greedy.
-        current_noise = noise
-        noise_reference = len(unsat)
+        level = start_level
+        if adaptive_cb:
+            current_cb, weights = cb_table(level)
+        reference = len(unsat)
         flips_without_progress = 0
         has_stalled = False
         try_flips_until_best = 0
@@ -508,7 +572,7 @@ def walksat(
                     variable = abs(candidates[rng.randrange(len(candidates))])
                     free_flips += 1
                     kind = "free"
-                elif rng.random() < current_noise:
+                elif rng.random() < level:
                     variable = abs(clause[rng.randrange(len(clause))])
                     noise_flips += 1
                     kind = "noise"
@@ -524,22 +588,29 @@ def walksat(
             state.flip(variable)
             flips += 1
 
-            if adaptive_noise:
+            if adaptive:
                 # Progress is fewer unsatisfied clauses than at the last progress
                 # or rise, not a new best of the run: those soon stop.
                 flips_without_progress += 1
-                progress = len(unsat) < noise_reference
+                progress = len(unsat) < reference
                 if progress or flips_without_progress >= stagnation_limit:
-                    noise_reference = len(unsat)
+                    reference = len(unsat)
                     flips_without_progress = 0
-                    # Unlike Hoos, keep the noise in the first descent of a try:
+                    # Unlike Hoos, keep the level in the first descent of a try:
                     # on a large random formula, its thousands of steps would
-                    # take the noise to 0 for the rest of the try.
+                    # take it to 0 for the rest of the try.
                     if has_stalled or not progress:
                         has_stalled = True
-                        current_noise += -current_noise * NOISE_DOWN if progress else (1 - current_noise) * NOISE_UP
+                        level += -level * level_down if progress else (1 - level) * level_up
+                        before = current_cb
+                        if probsat:
+                            current_cb, weights = cb_table(level)
                         if log_mode == "debug" and log_debug.emitted < log_debug.limit:
-                            log_debug(f"adaptive noise {'reduced' if progress else 'increased'} to {current_noise:.3g} after {'progress' if progress else 'stagnation'}")
+                            reason = "progress" if progress else "stagnation"
+                            if not probsat:
+                                log_debug(f"adaptive noise {'reduced' if progress else 'increased'} to {level:.3g} after {reason}")
+                            elif current_cb != before:  # most steps stay on the same table
+                                log_debug(f"adaptive cb {'increased' if progress else 'reduced'} to {current_cb:.3g} after {reason}")
             if log_mode != "normal":
                 log_progress()
 

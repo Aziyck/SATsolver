@@ -141,7 +141,7 @@ test("Edit as new on a DIMACS benchmark copies each file's text into the builder
   await page.getByRole("button", { name: "Edit as new" }).click();
   await expect(page).toHaveURL(/\/benchmarks\/new$/);
   await expect
-    .poll(async () => page.evaluate(() => window.localStorage.getItem("wizsat.benchmark.draft") ?? ""))
+    .poll(async () => page.evaluate(() => window.localStorage.getItem("wizsat.benchmark.draft.v2") ?? ""))
     .toContain(JSON.stringify(text).slice(1, -1));
 });
 

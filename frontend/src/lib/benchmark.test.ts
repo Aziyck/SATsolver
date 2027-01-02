@@ -309,7 +309,8 @@ describe("simplify in a draft", () => {
   it("makes one entry of older entries that differ in the switches only, so no run is added", () => {
     const off = { simplify: false, simplify_probing: true };
     const on = { simplify: true, simplify_probing: true };
-    const convert = (solvers: BenchmarkRequest["solvers"]) => draftFromRequest(cat, { ...base, solvers }).solvers.map(({ options, label }) => [options.restarts, label]);
+    const convert = (solvers: BenchmarkRequest["solvers"]) =>
+      requestFromDraft(cat, draftFromRequest(cat, { ...base, solvers })).solvers.map(({ options, label }) => [options?.restarts, label ?? ""]);
     expect(convert([{ solver: "cdcl", options: off, label: "CDCL (defaults)" }, { solver: "cdcl", options: on, label: "CDCL (simplify=on)" }])).toEqual([[true, ""]]);
     // Another option keeps its entry and its label, but not a label that names a switch.
     expect(convert([{ solver: "cdcl", options: off, label: "Mine" }, { solver: "cdcl", options: { ...on, restarts: false }, label: "CDCL (simplify=on; restarts=off)" }])).toEqual([[true, "Mine"], [false, ""]]);
@@ -317,6 +318,13 @@ describe("simplify in a draft", () => {
     const twice = [{ solver: "cdcl", options: on, label: "A" }, { solver: "cdcl", options: on, label: "B" }];
     expect(convert(twice)).toEqual([[true, "A"], [true, "B"]]);
     expect(draftFromRequest(cat, { ...base, solvers: twice, simplify: ["off"] }).solvers).toHaveLength(2);
+  });
+
+  it("stores only non-default solver options in a draft and fills catalog defaults when building a request (#973)", () => {
+    expect(emptyDraft(cat).solvers[0].options).toEqual({});
+    expect(draftFromRequest(cat, { ...base, solvers: [{ solver: "cdcl", options: { restarts: true } }] }).solvers[0].options).toEqual({});
+    expect(draftFromRequest(cat, { ...base, solvers: [{ solver: "cdcl", options: { restarts: false } }] }).solvers[0].options).toEqual({ restarts: false });
+    expect(requestFromDraft(cat, emptyDraft(cat)).solvers[0].options).toEqual({ restarts: true });
   });
 });
 

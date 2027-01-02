@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import numberListCases from "../../../tests/fixtures/number_list_cases.json";
 import { field } from "../test/fields";
 import { EDGES, MODE, P } from "../test/graphFields";
-import { benchmarkFields, changedFields, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues, withStoredValues } from "./params";
+import { benchmarkFields, changedFields, changedOptions, compactGroups, defaultValues, displayValue, isDefaultValue, isShortField, isVisible, parseNumberList, visibleValues, withDefaults, withStoredValues } from "./params";
 
 // The same cases run on the server in tests/test_number_list_agreement.py: both sides must agree.
 type NumberListCase = { text: string; integer: boolean; values?: number[]; texts?: string[]; count?: number; error?: string };
@@ -71,6 +71,17 @@ describe("defaults and display", () => {
   it("lists only the changed fields", () => {
     const changed = changedFields([noise, cb, restarts], { noise: 0.4, cb: null, restarts: true });
     expect(changed.map((item) => item.name)).toEqual(["noise"]);
+  });
+
+  it("keeps only non-default known options for browser storage, and fills defaults back", () => {
+    const fields = [noise, cb, restarts, timeout];
+    expect(changedOptions(fields, { noise: 0.567, cb: "", restarts: false, unknown: 9, timeout: undefined })).toEqual({ restarts: false });
+    // Clearing a field with a non-blank default keeps "" so the input does not snap back; a canonical string matching the default drops.
+    expect(changedOptions(fields, { timeout: "" })).toEqual({ timeout: "" });
+    expect(changedOptions(fields, { timeout: "30" })).toEqual({});
+    // Keep non-canonical numeric text such as "30." while the user is still typing.
+    expect(changedOptions(fields, { timeout: "30." })).toEqual({ timeout: "30." });
+    expect(withDefaults(fields, { restarts: false, timeout: undefined })).toEqual({ noise: 0.567, cb: null, restarts: false, timeout: 30 });
   });
 
   it("says values the way a person would", () => {

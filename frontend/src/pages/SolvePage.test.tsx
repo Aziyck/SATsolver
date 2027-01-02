@@ -5,7 +5,7 @@ import { jobDetail } from "../api/wireSamples";
 import { catalog } from "../test/catalog";
 import { field } from "../test/fields";
 import { renderWithApp } from "../test/render";
-import SolvePage from "./SolvePage";
+import SolvePage, { SOLVER_SETTINGS_KEY } from "./SolvePage";
 
 const testCatalog = catalog({
   problems: [
@@ -80,7 +80,7 @@ describe("Values from a job made before a field existed (#829)", () => {
 
   function open(state: unknown) {
     window.localStorage.setItem("wizsat.solve.values", JSON.stringify({ sudoku: { size: 16, implied_clauses: "on" } }));
-    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver: "cdcl", options: { cdcl: { noise: 7 } }, timeout: 60, logLevel: "normal" }));
+    window.localStorage.setItem(SOLVER_SETTINGS_KEY, JSON.stringify({ solver: "cdcl", options: { cdcl: { noise: 7 } }, timeout: 60, logLevel: "normal" }));
     const job = { ...jobDetail, id: 7, problems: ["sudoku"], request: old };
     vi.stubGlobal("fetch", async (url: string) => {
       if (url === "/api/jobs/7/request") return new Response(JSON.stringify(old));
@@ -173,7 +173,7 @@ describe("Simplify the formula", () => {
     // It did not simplify, also when the selected solver does so by default.
     ["made before the switches, for DPLL", "dpll", {}, false],
   ])("Edit of an encode job %s brings back its switch", async (_name, solver, stored, on) => {
-    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver, options: {}, simplify: { simplify: !on }, timeout: 60, logLevel: "normal" }));
+    window.localStorage.setItem(SOLVER_SETTINGS_KEY, JSON.stringify({ solver, options: {}, simplify: { simplify: !on }, timeout: 60, logLevel: "normal" }));
     open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, ...stored });
     await waitFor(() => expect(screen.getByLabelText("CNF")).toHaveProperty("value", "x"));
     expect(theSwitch().checked).toBe(on);
@@ -234,11 +234,103 @@ describe("Simplify the formula", () => {
   });
 
   it("Edit of a job at the default leaves the switch untouched", async () => {
-    window.localStorage.setItem("wizsat.solve.solver", JSON.stringify({ solver: "cdcl", options: {}, simplify: { simplify: true }, timeout: 60, logLevel: "normal" }));
+    window.localStorage.setItem(SOLVER_SETTINGS_KEY, JSON.stringify({ solver: "cdcl", options: {}, simplify: { simplify: true }, timeout: 60, logLevel: "normal" }));
     open({ editJob: 7 }, { problem: "dimacs", params: { cnf_text: "x" }, solver: "cdcl", options: { noise: 8 } });
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Noise" })).toHaveProperty("value", "8"));
     expect(theSwitch().checked).toBe(false);
     pick("DPLL");
     expect(theSwitch().checked).toBe(true);
+  });
+});
+
+describe("Returning user sees new server defaults (#973)", () => {
+  const makeCatalog = (defaults: { tries: number; adaptive: boolean; givens?: number }) => {
+    const maxTries = field({ name: "max_tries", label: "Max tries", kind: "int", default: defaults.tries });
+    const adaptive = field({ name: "adaptive_noise", label: "Adaptive noise", kind: "bool", default: defaults.adaptive });
+    const restarts = field({ name: "restarts", label: "Restarts", kind: "bool", default: true });
+    const size = field({ name: "size", label: "Size", kind: "int", default: 9 });
+    const givens = field({ name: "givens", label: "Givens", kind: "int", default: defaults.givens ?? 40 });
+    return {
+      ...testCatalog,
+      problems: [{ ...testCatalog.problems[0], key: "sudoku", title: "Sudoku", fields: [size, givens] }],
+      solvers: [
+        { ...testCatalog.solvers[0], key: "cdcl", title: "CDCL", fields: [restarts] },
+        { ...testCatalog.solvers[0], key: "walksat", title: "WalkSAT", complete: false, fields: [maxTries, adaptive] },
+      ],
+    };
+  };
+
+  function open(cat: ReturnType<typeof makeCatalog>, sent: Record<string, unknown>[] = []) {
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/jobs" && init?.method === "POST") {
+        sent.push(JSON.parse(String(init.body)).request);
+        return new Response(JSON.stringify({ message: "stop" }), { status: 422 });
+      }
+      return new Response(JSON.stringify({ estimate: null, too_large: false }));
+    });
+    return renderWithApp(
+      <Routes>
+        <Route path="/solve/:problem" element={<SolvePage />} />
+      </Routes>,
+      { queryData: [[["catalog"], cat]], initialEntries: ["/solve/sudoku"] },
+    );
+  }
+
+  it("uses a solver's new default when the user only changed the time limit before the update", async () => {
+    const first = open(makeCatalog({ tries: 10, adaptive: false }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Time limit/ }), { target: { value: "30" } });
+    first.unmount();
+
+    const sent: Record<string, unknown>[] = [];
+    open(makeCatalog({ tries: 5, adaptive: true }), sent);
+    expect(screen.getByRole("textbox", { name: /Time limit/ })).toHaveProperty("value", "30");
+    fireEvent.click(screen.getByRole("radio", { name: "WalkSAT" }));
+    expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "5");
+    expect((screen.getByRole("switch", { name: /Adaptive noise/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("button", { name: /Reset .* changed option/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reset Max tries to its default/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Solve" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].options).toEqual({ max_tries: 5, adaptive_noise: true });
+  });
+
+  it("keeps an option the user changed after a reload, and lets a reset option pick up a new default", () => {
+    const first = open(makeCatalog({ tries: 10, adaptive: false }));
+    fireEvent.click(screen.getByRole("radio", { name: "WalkSAT" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Max tries/ }), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Adaptive noise/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset Adaptive noise to its default" }));
+    first.unmount();
+
+    open(makeCatalog({ tries: 5, adaptive: true }));
+    expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "12");
+    expect((screen.getByRole("switch", { name: /Adaptive noise/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("button", { name: "Reset 1 changed option" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset 1 changed option" }));
+    expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "5");
+  });
+
+  it("ignores settings saved under the old wizsat.solve.solver key", () => {
+    window.localStorage.setItem(
+      "wizsat.solve.solver",
+      JSON.stringify({ solver: "walksat", options: { walksat: { max_tries: 10, adaptive_noise: false } }, timeout: 60, logLevel: "normal" }),
+    );
+    open(makeCatalog({ tries: 5, adaptive: true }));
+    fireEvent.click(screen.getByRole("radio", { name: "WalkSAT" }));
+    expect(screen.getByRole("textbox", { name: /Max tries/ })).toHaveProperty("value", "5");
+    expect((screen.getByRole("switch", { name: /Adaptive noise/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("button", { name: /Reset .* changed option/ })).toBeNull();
+  });
+
+  it("uses a problem field's new default when the user only changed another problem field", () => {
+    const first = open(makeCatalog({ tries: 5, adaptive: true, givens: 40 }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Size/ }), { target: { value: "16" } });
+    first.unmount();
+
+    open(makeCatalog({ tries: 5, adaptive: true, givens: 50 }));
+    expect(screen.getByRole("textbox", { name: /Size/ })).toHaveProperty("value", "16");
+    expect(screen.getByRole("textbox", { name: /Givens/ })).toHaveProperty("value", "50");
   });
 });

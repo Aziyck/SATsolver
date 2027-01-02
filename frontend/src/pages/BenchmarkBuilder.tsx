@@ -47,14 +47,15 @@ import {
 import { downloadJson } from "../lib/download";
 import { formatCount } from "../lib/format";
 import { effectiveInterpreter, interpreterOf, isLoweredWorkers, isUnknownSetting, LOWERED_WORKERS_NOTE, PYPY_NOT_FOUND, PYPY_NOT_FOUND_NOTE } from "../lib/interpreter";
-import { benchmarkFields, defaultValues, errorsUnder } from "../lib/params";
+import { benchmarkFields, changedOptions, errorsUnder, withDefaults } from "../lib/params";
 import { splitFields } from "../lib/simplify";
 import { usePersistentState } from "../lib/storage";
 import { ParamForm, ParamInput, ResetToDefaults } from "../components/fields/ParamForm";
 import { InterpreterSwitch } from "../components/InterpreterSwitch";
 import { TagInput } from "../components/Tag";
 
-export const DRAFT_KEY = "wizsat.benchmark.draft";
+// New key (#973): the old "wizsat.benchmark.draft" stored every solver's defaults and cannot tell them from user choices.
+export const DRAFT_KEY = "wizsat.benchmark.draft.v2";
 
 type ImportedBenchmark = { label: string; request: BenchmarkRequest };
 
@@ -521,8 +522,7 @@ function SolversCard({
   errors: Record<string, string>;
 }) {
   const add = (solver: string) => {
-    const spec = catalog.solvers.find((item) => item.key === solver)!;
-    onChange({ solvers: [...draft.solvers, { id: newId(), solver, options: defaultValues(spec.fields), label: "" }] });
+    onChange({ solvers: [...draft.solvers, { id: newId(), solver, options: {}, label: "" }] });
   };
   return (
     <Card>
@@ -562,6 +562,7 @@ function SolversCard({
         {draft.solvers.map((entry, index) => {
           const spec = catalog.solvers.find((solver) => solver.key === entry.solver)!;
           const fields = splitFields(spec.fields).own; // the ticks above set the other ones
+          const values = withDefaults(fields, entry.options);
           const setEntry = (patch: Partial<typeof entry>) =>
             onChange({ solvers: draft.solvers.map((item) => (item.id === entry.id ? { ...item, ...patch } : item)) });
           return (
@@ -579,12 +580,7 @@ function SolversCard({
                   />
                 </Group>
                 <Group gap={4} wrap="nowrap">
-                  <ResetToDefaults
-                    fields={fields}
-                    values={{ ...defaultValues(fields), ...entry.options }}
-                    onReset={() => setEntry({ options: defaultValues(fields) })}
-                    size="compact-xs"
-                  />
+                  <ResetToDefaults fields={fields} values={values} onReset={() => setEntry({ options: {} })} size="compact-xs" />
                   <ActionIcon
                     variant="subtle"
                     color="red"
@@ -599,10 +595,11 @@ function SolversCard({
               {fields.length ? (
                 <ParamForm
                   fields={benchmarkFields(fields)}
-                  values={{ ...defaultValues(fields), ...entry.options }}
+                  values={values}
                   resettable
                   errors={errorsUnder(errors, `solvers.${index}.options`)}
-                  onChange={(name, value) => setEntry({ options: { ...entry.options, [name]: value } })}
+                  onChange={(name, value) => setEntry({ options: changedOptions(fields, { ...entry.options, [name]: value }) })}
+                  onReset={(name) => setEntry({ options: changedOptions(fields, Object.fromEntries(Object.entries(entry.options).filter(([key]) => key !== name))) })}
                 />
               ) : (
                 <Text size="xs" c="dimmed" mt={4}>

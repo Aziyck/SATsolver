@@ -1,5 +1,5 @@
 import { Group, NumberInput, SegmentedControl, Select, Stack, Text } from "@mantine/core";
-import { defaultValues, type Values } from "../lib/params";
+import { changedOptions, withDefaults, type Values } from "../lib/params";
 import { splitFields } from "../lib/simplify";
 import type { Catalog, Interpreter, SolverSpec } from "../api/types";
 import { FieldLabel, ParamForm, ResetToDefaults, useHelpLine } from "./fields/ParamForm";
@@ -7,7 +7,7 @@ import { InterpreterSwitch } from "./InterpreterSwitch";
 
 export interface SolverSettings {
   solver: string;
-  /** The own options of each solver, by solver key. */
+  /** The changed own options of each solver, by solver key. Untouched options take the catalog default. */
   options: Record<string, Values>;
   /** The switches of SimplifyPanel that the user touched. They hold for every solver. */
   simplify?: Values;
@@ -43,6 +43,14 @@ export function SolverPanel({
   const helpLine = useHelpLine();
   const fields = splitFields(spec.fields).own;
   const options = settings.options[spec.key] ?? {};
+  const values = withDefaults(fields, options);
+  const setOptions = (next: Values) => {
+    const kept = changedOptions(fields, next);
+    const all = { ...settings.options };
+    if (Object.keys(kept).length) all[spec.key] = kept;
+    else delete all[spec.key];
+    onChange({ ...settings, options: all });
+  };
   const optionErrors = Object.fromEntries(
     Object.entries(errors)
       .filter(([key]) => key.startsWith("options."))
@@ -87,19 +95,16 @@ export function SolverPanel({
         <Text size="sm" c="dimmed">
           {spec.summary}
         </Text>
-        <ResetToDefaults
-          fields={fields}
-          values={{ ...defaultValues(fields), ...options }}
-          onReset={() => onChange({ ...settings, options: { ...settings.options, [spec.key]: defaultValues(fields) } })}
-        />
+        <ResetToDefaults fields={fields} values={values} onReset={() => setOptions({})} />
       </Group>
       {fields.length ? (
         <ParamForm
           fields={fields}
-          values={{ ...defaultValues(fields), ...options }}
+          values={values}
           errors={optionErrors}
           resettable
-          onChange={(name, value) => onChange({ ...settings, options: { ...settings.options, [spec.key]: { ...options, [name]: value } } })}
+          onChange={(name, value) => setOptions({ ...options, [name]: value })}
+          onReset={(name) => setOptions(Object.fromEntries(Object.entries(options).filter(([key]) => key !== name)))}
         />
       ) : null}
     </Stack>

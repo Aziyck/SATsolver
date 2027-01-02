@@ -22,7 +22,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { api, ApiError } from "../api/client";
 import { sortedJobs, useLive } from "../api/live";
 import { useCatalog, useCreateJob, useJob } from "../api/queries";
-import type { Interpreter, JobDetail, ProblemSpec, SolveRequest, SolverSpec } from "../api/types";
+import type { Interpreter, JobDetail, ProblemSpec, SolveRequest } from "../api/types";
 import { EstimateBadge } from "../components/Display";
 import { CompactHelp, ParamForm } from "../components/fields/ParamForm";
 import { JobCard } from "../components/JobsDrawer";
@@ -34,19 +34,28 @@ import { AnswerView } from "../components/views/ProblemViews";
 import { GraphView } from "../components/views/GraphView";
 import { edgesAsText, formatEdges, parseEdges, toggleEdge } from "../lib/edges";
 import { effectiveInterpreter, interpreterOf } from "../lib/interpreter";
-import { defaultValues, visibleValues, withStoredValues, type Values } from "../lib/params";
+import { changedOptions, visibleValues, withDefaults, withStoredValues, type Values } from "../lib/params";
 import { allOff, chosenIn, sentSwitches, simplifyValues, splitFields } from "../lib/simplify";
 import { usePersistentState } from "../lib/storage";
 
 const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Enter" : "Ctrl+Enter";
+// New key (#973): the old "wizsat.solve.solver" stored every solver's defaults and cannot tell them from user choices.
+export const SOLVER_SETTINGS_KEY = "wizsat.solve.solver.v2";
 
-function initialSolverSettings(solvers: SolverSpec[], timeout: number): SolverSettings {
+function initialSolverSettings(timeout: number): SolverSettings {
   return {
     solver: "cdcl",
-    options: Object.fromEntries(solvers.map((solver) => [solver.key, defaultValues(splitFields(solver.fields).own)])),
+    options: {},
     timeout,
     logLevel: "normal",
   };
+}
+
+function withKey(record: Record<string, Values>, key: string, values: Values): Record<string, Values> {
+  const next = { ...record };
+  if (Object.keys(values).length) next[key] = values;
+  else delete next[key];
+  return next;
 }
 
 export default function SolvePage() {
@@ -60,14 +69,14 @@ export default function SolvePage() {
   // Not stored with the other settings: a new visit starts on Python, the interpreter of reported results (INTERP-3).
   const [interpreter, setInterpreter] = useState<Interpreter>("python");
   const [allValues, setAllValues, valuesNotKept] = usePersistentState<Record<string, Values>>("wizsat.solve.values", () => ({}));
-  const [settings, setSettings] = usePersistentState<SolverSettings>("wizsat.solve.solver", () =>
-    initialSolverSettings(catalog.solvers, catalog.defaults.solve_timeout),
+  const [settings, setSettings] = usePersistentState<SolverSettings>(SOLVER_SETTINGS_KEY, () =>
+    initialSolverSettings(catalog.defaults.solve_timeout),
   );
   const solverSpec = catalog.solvers.find((solver) => solver.key === settings.solver) ?? catalog.solvers[0];
-  const values = useMemo(() => (problem ? { ...defaultValues(problem.fields), ...(allValues[problem.key] ?? {}) } : {}), [problem, allValues]);
+  const values = useMemo(() => (problem ? withDefaults(problem.fields, allValues[problem.key]) : {}), [problem, allValues]);
   const setValue = (name: string, value: unknown) => {
     if (!problem) return;
-    setAllValues((current) => ({ ...current, [problem.key]: { ...values, [name]: value } }));
+    setAllValues((current) => withKey(current, problem.key, changedOptions(problem.fields, { ...current[problem.key], [name]: value })));
     setSubmitErrors({});
   };
 
@@ -79,7 +88,9 @@ export default function SolvePage() {
   useEffect(() => {
     const state = location.state as { params?: Record<string, unknown> } | null;
     if (!problem || !state?.params) return;
-    setAllValues((current) => ({ ...current, [problem.key]: withStoredValues(problem.fields, current[problem.key], state.params ?? {}) }));
+    setAllValues((current) =>
+      withKey(current, problem.key, changedOptions(problem.fields, withStoredValues(problem.fields, current[problem.key], state.params ?? {}))),
+    );
     // eslint-disable-next-line react-hooks/set-state-in-effect -- router state from "Open in Solve" is applied once, then cleared
     setView("preview");
     navigate(location.pathname, { replace: true, state: null });
@@ -111,7 +122,10 @@ export default function SolvePage() {
             problem: problem.key,
             params: payload,
             solver: solverSpec.key,
-            options: visibleValues(solverSpec.fields, { ...settings.options[solverSpec.key], ...simplifyValues(solverSpec.fields, settings.simplify) }),
+            options: visibleValues(solverSpec.fields, {
+              ...withDefaults(splitFields(solverSpec.fields).own, settings.options[solverSpec.key]),
+              ...simplifyValues(solverSpec.fields, settings.simplify),
+            }),
             timeout: settings.timeout === "" ? null : settings.timeout,
             log_level: settings.logLevel,
             interpreter: effectiveInterpreter(interpreter, catalog.interpreters.pypy.available),
@@ -136,7 +150,7 @@ export default function SolvePage() {
 
   const loadValues = (key: string, params: Values) => {
     const fields = catalog.problems.find((item) => item.key === key)?.fields ?? [];
-    setAllValues((current) => ({ ...current, [key]: withStoredValues(fields, current[key], params) }));
+    setAllValues((current) => withKey(current, key, changedOptions(fields, withStoredValues(fields, current[key], params))));
   };
 
   const editFromJob = async (job: JobDetail) => {
@@ -155,10 +169,11 @@ export default function SolvePage() {
     if (request.solver) {
       const solver = request.solver;
       const fields = catalog.solvers.find((item) => item.key === solver)?.fields ?? [];
+      const own = splitFields(fields).own;
       setSettings((current) => ({
         ...current,
         solver,
-        options: { ...current.options, [solver]: withStoredValues(splitFields(fields).own, current.options[solver], request.options ?? {}) },
+        options: withKey(current.options, solver, changedOptions(own, withStoredValues(own, current.options[solver], request.options ?? {}))),
         simplify: chosenIn(fields, request.options ?? {}),
         timeout: request.timeout ?? "",
         logLevel: request.log_level ?? current.logLevel,

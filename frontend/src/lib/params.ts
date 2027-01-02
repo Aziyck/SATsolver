@@ -150,6 +150,30 @@ export function changedFields(fields: Field[], values: Values): Field[] {
   return visibleFields(fields, values).filter((field) => !isDefaultValue(field, values[field.name]));
 }
 
+/** Field values with catalog defaults filled in for every missing or undefined option. */
+export function withDefaults(fields: Field[], overrides: Values | undefined): Values {
+  const values = defaultValues(fields);
+  for (const [name, value] of Object.entries(overrides ?? {})) {
+    if (value !== undefined) values[name] = value;
+  }
+  return values;
+}
+
+/** Only the entries in `values` that belong to `fields` and differ from the current default (for browser storage). */
+export function changedOptions(fields: Field[], values: Values): Values {
+  const byName = new Map(fields.map((field) => [field.name, field]));
+  const changed: Values = {};
+  for (const [name, value] of Object.entries(values)) {
+    const field = byName.get(name);
+    if (!field || value === undefined) continue;
+    // Keep non-canonical numeric text (such as "30." or "30.0") while typing; drop values matching the default
+    // (including blanks for fields whose default is blank, while keeping "" for fields with a non-blank default).
+    const typingNumber = typeof value === "string" && value !== "" && isNumericKind(field) && String(Number(value)) !== value.trim();
+    if (typingNumber || !isDefaultValue(field, value)) changed[name] = value;
+  }
+  return changed;
+}
+
 /** The fields as a benchmark shows them: a blank says what it means there. */
 export function benchmarkFields(fields: Field[]): Field[] {
   return fields.map((field) => ({ ...field, placeholder: field.benchmark_placeholder || field.placeholder }));

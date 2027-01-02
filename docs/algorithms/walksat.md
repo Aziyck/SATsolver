@@ -234,10 +234,10 @@ cb           = start value * 4 ^ (1 - 2r)      from 4 times to a quarter of it
 On random 3-SAT the two are close; ProbSAT tends to win on very large random
 instances near the threshold. On the structured encodings of this app,
 the better one depends on the problem and the encoding. With the default settings, WalkSAT
-solved more runs on Hamiltonian path with `pairwise` and on N-Queens with `product` and `binary`.
-ProbSAT solved more with most other encodings, and on Sudoku 25x25. With
-[adaptive cb](#adaptive-cb) on, ProbSAT solved about as many runs as WalkSAT on those first three, and
-fewer on Sudoku 25x25 than without it. See the numbers in `docs/guide/performance.md`.
+solved a few more runs on Hamiltonian path with `pairwise`. ProbSAT solved as many or more with the other
+encodings of Hamiltonian path, and more on N-Queens with `sequential`, and on Sudoku 25x25. See the numbers in
+`docs/guide/performance.md` ([WalkSAT](../guide/performance.md#the-defaults-of-local-search-969),
+[ProbSAT](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980)).
 
 ## How a flip stays cheap
 

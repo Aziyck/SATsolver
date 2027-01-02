@@ -278,6 +278,7 @@ python scripts/compare_solvers.py --option target_phases --screen    # filter: c
 python scripts/compare_solvers.py --option target_phases --run-all   # no early stop of a pass mark
 python scripts/compare_solvers.py --simplify dpll          # a pass mark of the preprocessor plan: each simplify setting against Off
 python scripts/compare_solvers.py                          # the full run
+python scripts/compare_solvers.py --one-each               # the full run on one formula of each family
 python scripts/compare_solvers.py --tables <result file>   # Markdown tables
 ```
 
@@ -393,7 +394,8 @@ technique. The gain is the geometric mean of the pairs, with its 95% interval.
 3. Each technique is built behind its option and runs its check. It becomes the
    default, or it goes.
 4. The reference solvers and the simplified version are added to the script. A
-   small run of one formula per family shows that the whole table can be made.
+   small run of one formula per family (`--one-each`) shows that the whole table
+   can be made.
 5. The preprocessor plan is built.
 6. The owner starts the full run on their own computer, overnight, with nothing
    else running. It can take several nights.

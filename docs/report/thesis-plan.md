@@ -78,23 +78,24 @@ automatically. The dates are estimates, without exams and coursework.
 | 2 | Extended clauses (#388, part B) | implied clauses and symmetry breaking | done: an option of each problem, off by default, with presets |
 | 3 | Check against other solvers | MiniSat and CaDiCaL in a separate script (SOLT-10, #888) | no answer differs on the comparison set |
 | 4 | **Freeze, about 17 January** | stop changing solvers, encodings and their defaults. Note the commit and the PyPy version | all later data comes from one version |
-| 5 | Pilot: local search settings (#957) | a few values of `cb` and of the noise, and fewer but longer tries, on each problem | it is known with which settings WalkSAT and ProbSAT run in Round A |
+| 5 | Pilot: local search settings (#957) | check the defaults of #969 on each problem, against a few other values of `cb` and of the noise | it is known with which settings WalkSAT and ProbSAT run in Round A |
 | 6 | Round A: encodings | every encoding, the extended clauses on and off, all four solvers at their default settings, and local search also with the settings of the pilot where these are better | the best 2 or 3 encodings for each problem and solver are known |
 | 7 | Round B: options | on those encodings, change one solver option at a time | it is known which options matter |
 
 - **Before the freeze** come only three items, in this order:
-  1. #969: better default settings for WalkSAT and ProbSAT.
+  1. #969: better default settings for WalkSAT and ProbSAT. Built in pull request #977.
   2. #970: a `cb` of ProbSAT that adapts during the run. **Cut-off: 12 January.** When
      it is not merged by then, it becomes future work.
   3. PRE-8 (#907): the defaults of *Simplify first*. It measures CDCL and DPLL first,
      WalkSAT after #969, and ProbSAT after #970 or after the cut-off. Then it closes.
 - After SOLT-9, CDCL gets no new technique. After the freeze, a solver changes only
   when it gives a wrong result.
-- **Why a pilot before Round A.** With its defaults, ProbSAT solved none of three
-  Sudokus 25x25, and all three with a higher `cb`. A solver that fails with every
-  encoding cannot show which encoding is best for it. The pilot changes options
-  only, not the code or the defaults, so it can run after the freeze. #969 and #970 can make it
-  smaller: it then only checks their defaults on each problem. Three rules:
+- **Why a pilot before Round A.** A solver that fails with every encoding cannot show
+  which encoding is best for it. With the old defaults, ProbSAT solved no Sudoku 25x25.
+  #969 repaired that, so the pilot is smaller now: it checks the new defaults on
+  each problem. It changes options only, not the code or the defaults, so it can run
+  after the freeze. One known case to check: after *Simplify first*, a Sudoku 25x25 gets
+  `cb` 5.4, and 10 is better there. Three rules:
   - `cb` is another function when no clause has more than 3 literals, so choose its
     value apart for those formulas.
   - Give both solvers the same number of settings to try.
@@ -102,7 +103,8 @@ automatically. The dates are estimates, without exams and coursework.
     formulas that measure it.
 - **Round B starts with the options that already showed an effect:** target
   phases, clause minimising, reason bumping and *Simplify first*. For local search
-  these are `cb`, the noise and the flips of each try (#957).
+  these are `cb`, the noise and the flips of each try (#969). Adaptive noise is on by
+  default: switch it off in a run that compares noise values.
 - **When January gets short,** make Round B smaller before the freeze moves.
 - Also in January: start the bibliography, and settle "Work with the colleague".
 
@@ -171,7 +173,7 @@ UNSAT proofs (#591), more problems (#427) and new charts (#411).
 
 ## What the solver measurements already show
 
-From SOLT-6 to SOLT-9 (December 2026 and January 2027). The numbers are in the
+From SOLT-6 to SOLT-9 and #969 (December 2026 and January 2027). The numbers are in the
 [performance guide](../guide/performance.md), and the lessons for the selector in
 #867.
 
@@ -180,13 +182,18 @@ From SOLT-6 to SOLT-9 (December 2026 and January 2027). The numbers are in the
 | A technique that helps CaDiCaL can hurt here | rephasing: 36% fewer conflicts on Sudoku 25x25 inside CaDiCaL, 111% more in our CDCL (first check). It was removed | chapters 5 and 7 |
 | One option helps some problems and hurts others | target phases: 65% less time on Sudoku 25x25, 14% more on Clique. Reason bumping: 41% less on Clique, and 22 s instead of 0.24 s on 40-Queens | RQ4: the selector can choose options too |
 | The interpreter changes the answer | clause minimising: 17% less time in total on CPython, no change on PyPy | rule 2 |
-| Default settings can be unfair to local search | three Sudokus 25x25, one try of 5 million flips: ProbSAT solved none with its default `cb` of 5.4, and all three with 15 and with 20 | RQ2, Round B |
-| A test set can hide a loss | reason bumping was clearly worse on none of eight families, and N-Queens was not one of them | rule 11 |
+| Default settings can be unfair to local search | with new defaults (#969), WalkSAT solves 895 instead of 618 of 970 runs on the comparison set, and ProbSAT 888 instead of 585 | RQ2, Round B |
+| The best setting depends on the encoding | ProbSAT with the new budget, N-Queens with `product`: `cb` 5.4 solves 15 of 20 runs, and 10 solves 3. Hamiltonian path with `pairwise`: 70 and 77 of 85 | RQ2, RQ4: "Variable degree, mean" is a feature for the selector |
+| The better local search depends on the problem | Sudoku 25x25: ProbSAT 30 and WalkSAT 5 of 50 runs. Hamiltonian path, 25 nodes: 179 and 201 of 205 | RQ4 |
+| A test set can hide a loss | reason bumping was clearly worse on none of eight families, and N-Queens was not one of them. `cb` 10 looked good until the other encodings were measured | rule 11 |
 
 **For the threats to validity (chapter 7):** each technique had a mark that was
 set before it was measured. Target phases and reason bumping missed the limit of
 5% more time per conflict, and the owner kept both as options, target phases on
-by default. The thesis must say so.
+by default. The thesis must say so. For #969 it must also say three things: the limits
+of the rule for `cb` were set after a part of the results was known, ProbSAT had more
+settings to choose from than WalkSAT, and the larger budget makes a run without a
+solution longer.
 
 ## Rules for every experiment
 
@@ -212,7 +219,8 @@ by default. The thesis must say so.
     clause order), also with CDCL. One run says little there, as the next
     section shows.
 11. Measure a setting on every problem of the app before it becomes a default or
-    a rule of the selector, also on a problem outside the test set.
+    a rule of the selector, also on a problem outside the test set and with every
+    encoding.
 12. Run a small pilot first, to estimate the time.
 13. Keep the runs that fail or reach the time limit.
 14. Keep some seeds and sizes apart, to test the automatic choice.

@@ -477,9 +477,10 @@ and when only one literal is true that sum names the variable that keeps the
 clause true. A flip only touches the clauses that contain the flipped
 variable.
 
-Options: `max_tries` (random restarts, default 10), `max_flips` (per try,
-default 100,000), `noise` (default 0.567), `adaptive_noise` (raise the noise
-when the search stagnates) and a seed.
+Options: `max_tries` (random restarts, default 5), `max_flips` (per try,
+default 1,000,000), `noise` (default 0.567), `adaptive_noise` (on by default:
+raise the noise when the search stagnates, lower it on progress) and a seed.
+With adaptive noise, `noise` is only the value at the start of each try.
 
 Statistics: tries, flips, best number of unsatisfied clauses, the number of
 free, random and greedy flips, final noise and the reason for stopping.
@@ -494,11 +495,15 @@ falls steeply with its break:
 
 ```text
 f(break) = (0.9 + break) ^ -2.06      3-SAT
-f(break) = cb ^ -break                longer clauses, cb = 3.0 .. 5.4
+f(break) = cb ^ -break                longer clauses, cb = 3.0 .. 5.4 or 10
 ```
 
 The search stays stochastic: bad moves remain possible, which is how ProbSAT
-escapes local minima. An advanced option overrides `cb`.
+escapes local minima. The values up to 5.4 are the published ones, chosen by the
+length of the longest clause. The value 10 is our own. It applies from 7 literals
+on, when a variable is in 50 or more clauses and a clause has fewer than 3
+literals, both on average, as in a large formula with the `pairwise` encoding. An
+advanced option overrides `cb`.
 
 ### 3.6.5 Where a solver runs: CPython or PyPy
 

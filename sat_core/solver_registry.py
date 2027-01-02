@@ -38,7 +38,7 @@ from sat_core.runtime import (
 from solvers.cdcl import cdcl
 from solvers.dpll import dpll
 from solvers.preprocess import Simplified, simplify
-from solvers.walksat import walksat
+from solvers.walksat import DEFAULT_MAX_FLIPS, DEFAULT_MAX_TRIES, DEFAULT_NOISE, walksat
 
 
 LOG_LEVELS = ("normal", "periodic", "debug")
@@ -317,7 +317,7 @@ _BUDGET_FIELDS = (
         "max_tries",
         "Max tries",
         "int",
-        default=10,
+        default=DEFAULT_MAX_TRIES,
         minimum=1,
         maximum=1_000_000,
         help="Random restarts: each try starts again from a fresh random assignment.",
@@ -326,7 +326,7 @@ _BUDGET_FIELDS = (
         "max_flips",
         "Max flips per try",
         "int",
-        default=100_000,
+        default=DEFAULT_MAX_FLIPS,
         minimum=1,
         maximum=1_000_000_000,
         help="Flips before giving up on a try. Tries x flips is the whole budget; then the answer is UNKNOWN.",
@@ -349,25 +349,25 @@ WALKSAT_FIELDS = _BUDGET_FIELDS + (
         "noise",
         "Noise",
         "float",
-        default=0.567,
+        default=DEFAULT_NOISE,
         minimum=0.0,
         maximum=1.0,
         step=0.05,
         help=(
             "When no free move exists, the probability of flipping a random variable of the clause "
-            "instead of the one that breaks the fewest clauses. 0.567 works best on random 3-SAT."
+            "instead of the one that breaks the fewest clauses. 0.567 works best on random 3-SAT. "
+            "With Adaptive noise on, this is only the value at the start of each try."
         ),
     ),
     ParamField(
         "adaptive_noise",
         "Adaptive noise",
         "bool",
-        default=False,
+        default=True,
         help=(
             "Tune the noise during the run, starting from the noise above. It rises when the number of "
-            "false clauses stops falling, and goes down when it falls again."
+            "false clauses stops falling, and goes down when it falls again. Turn it off to keep the noise fixed."
         ),
-        advanced=True,
     ),
     _LOCAL_SEARCH_SEED,
 )
@@ -384,8 +384,9 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         step=0.1,
         placeholder="automatic",
         help=(
-            "How strongly low-break variables are preferred. Blank uses the published values: "
-            "(0.9 + break)^-2.06 for 3-SAT, cb^-break with cb = 3.0 to 5.4 for longer clauses."
+            "How strongly low-break variables are preferred. Blank chooses from the formula: (0.9 + break)^-2.06 "
+            "when the longest clause has up to 3 literals, else cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, "
+            "cb is 10 when a variable is in 50 or more short clauses on average, as with a large pairwise encoding."
         ),
         advanced=True,
     ),
@@ -534,7 +535,7 @@ register_solver(
         ),
         fields=WALKSAT_FIELDS,
         runner=_local_search_runner("walksat"),
-        progress_interval=5000,
+        progress_interval=25_000,
     )
 )
 register_solver(
@@ -550,7 +551,7 @@ register_solver(
         ),
         fields=PROBSAT_FIELDS,
         runner=_local_search_runner("probsat"),
-        progress_interval=5000,
+        progress_interval=25_000,
     )
 )
 

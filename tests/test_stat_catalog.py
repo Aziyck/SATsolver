@@ -29,7 +29,9 @@ class CatalogTests(unittest.TestCase):
             for options in option_variants(solver):
                 for name, clauses in (("sat", SAT), ("unsat", UNSAT), ("pigeons", PIGEONS)):
                     with self.subTest(solver=solver.key, options=options, formula=name):
-                        result = run_solver(clauses, solver.key, options, timeout=5)
+                        # A small budget: local search uses all of it on the formulas without a solution.
+                        budget = {"max_tries": 2, "max_flips": 200} if solver.key in ("walksat", "probsat") else {}
+                        result = run_solver(clauses, solver.key, {**budget, **options}, timeout=5)
                         self.assertEqual(set(result.stats) - declared, set())
 
     def test_keys_are_unique_and_every_entry_is_described(self):

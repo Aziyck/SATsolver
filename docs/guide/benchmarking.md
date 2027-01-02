@@ -441,6 +441,11 @@ seeds 1 to 3 (Hamiltonian Path) or 1 to 2 (Sudoku, graphs). The rule: the
 slowest solver reaches the limit on some cases but not on all, and not every
 run ends in milliseconds, because then overhead decides the times. Two pilots
 ran at the same time on a 4-core machine, so the times are only a rough guide.
+Both pilots of this section ran WalkSAT and ProbSAT with their old budget of
+10 x 100,000 flips. Since #969 the default is 5 x 1,000,000 flips. So local search
+solves more cases than these pilots say, and a run that ends with UNKNOWN takes
+longer ([times](performance.md#the-defaults-of-local-search-969)). A big formula on
+CPython can reach the 30 s limit first and ends with TIMEOUT.
 
 - **N-Queens, complete.** CDCL needs 0.1 to 0.9 s up to n = 32 and 0.3 to
   3.3 s at n = 48. DPLL needs 2 to 3 s at n = 24 and reaches its 10 s cap
@@ -474,17 +479,17 @@ seeds 1 to 2 (Sudoku, 3 colors) or 1 to 3 (5 colors). DPLL was capped at 10 s.
 - **N-Queens, implied clauses.** The complete preset has the sizes of the
   preset above and n = 64. CDCL needs under 0.9 s up to n = 48. At n = 64 it
   needs 5.3 s with `sequential` and *Off*, and under 0.3 s otherwise. DPLL
-  reaches its cap from n = 32. Local search ends in about 1 s.
+  reaches its cap from n = 32. Local search ended in about 1 s.
 - **Sudoku, implied clauses.** At 16x16 with *Off*, DPLL reaches its cap on
   seed 2 at 30% and 40% givens. With *On*, every complete run takes under
-  0.5 s. Local search ends in under 3 s, often with UNKNOWN.
+  0.5 s. Local search ended in under 3 s, often with UNKNOWN.
 - **Graph Coloring, 3 colors.** At n = 50 and 100 every run takes under 0.2 s.
   At n = 200 and 300, DPLL reaches its cap on some pilot cases at d = 4.6 and
   4.9, and CDCL needs under 1.6 s. On other seeds, DPLL also reaches its cap at
   d = 4.3 (n = 300, seed 3). Degrees 4.3 to 4.9 give SAT and UNSAT cases.
 - **Graph Coloring, 5 colors.** At n = 60 and d = 12, CDCL needs up to 15 s and
   DPLL reaches its cap on some cases. Degrees 11 to 13 give SAT and UNSAT
-  cases. Local search ends in about 1 s.
+  cases. Local search ended in about 1 s.
 
 ### Simplify the formula presets (two presets, preset label `simplify`)
 
@@ -500,6 +505,10 @@ Both presets use a 30 s time limit, benchmark seed 1 and the DPLL cap.
 | `simplify_sudoku_local` | WalkSAT, ProbSAT | 5 | 50 | 500 |
 
 Each case runs 10 solver entries (2 solvers x 5 simplify values).
+
+On the 16x16 puzzles, ProbSAT with a blank `cb` uses 10 with *Off* and 5.4 with the
+other values, because it chooses `cb` from the formula that it gets
+([ProbSAT](../algorithms/walksat.md#probsat)). To measure simplifying alone, set `cb`.
 
 ## Reading results
 
@@ -937,8 +946,9 @@ then reads and builds only the row's own case (`_rebuild_case` in
    can be regenerated.
 3. Record solver options: for CDCL the branching heuristic, phase, target
    phases, restart schedule, learned-clause clean-up, minimising of learned
-   clauses and reason bumping; for WalkSAT the tries, flips, noise and seed; for
-   ProbSAT the tries, flips, cb and seed. Solver labels (named after the options
+   clauses and reason bumping; for WalkSAT the tries, flips, noise, adaptive
+   noise and seed; for ProbSAT the tries, flips, cb and seed (for a blank cb, the value
+   in the statistics of each run: it depends on the formula). Solver labels (named after the options
    unless you set one) carry them into the CSV, and the results page's **Setup**
    tab lists every option of every solver.
 4. Keep **Parallel cases** at 1 for the runs whose timings you report.

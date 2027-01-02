@@ -284,7 +284,7 @@ class RunnerTests(unittest.TestCase):
         # The options of a row hold only what it changes, so the header names the setting of each other option.
         self.assertEqual(sorted(header["solver_defaults"]), ["cdcl", "dpll", "probsat", "walksat"])
         # Not the whole dict: a new option must not break this test.
-        self.assertLessEqual({"max_tries": 10, "max_flips": 100_000, "noise": 0.567, "adaptive_noise": False}.items(), header["solver_defaults"]["walksat"].items())
+        self.assertLessEqual({"max_tries": 5, "max_flips": 1_000_000, "noise": 0.567, "adaptive_noise": True}.items(), header["solver_defaults"]["walksat"].items())
         self.assertEqual(header["solver_defaults"]["cdcl"]["restart_interval"], 100)
         for fact in ("git_commit", "os", "cpu_model", "ram_total_gb", "python_implementation", "python_version"):
             self.assertIn(fact, header)

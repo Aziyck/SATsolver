@@ -63,6 +63,20 @@ step are in [Order of work](#order-of-work); "step 6" below is step 6 there.
 - [ ] Make the extended export, and keep a copy off the computer.
 - [ ] Write half a page: what won, and what was a surprise.
 
+### Where the open ideas fit
+
+| Idea | Where it belongs |
+|---|---|
+| #867, the large benchmark group | It **is** the plan for Rounds A, B and C, and its data feeds the automatic choice. Its other part, new default benchmarks, starts with the missing presets. Close it when the plan exists |
+| #957, local search settings | Mostly built: the budget and adaptive noise (#969), and a `cb` that follows the formula (#980). The pilot (step 5) checks what is left: whether some problem needs other settings, or longer tries |
+| #924, self-subsumption | The only idea that changes a solver's result before the freeze. The owner decides about it after PRE-8 |
+| #934, refresh `docs/report/` | The start of the writing (step 11), when both plans are closed |
+| #408, more CNF features | Step 13, only when the cheap features choose badly |
+| #414, clause weighting | An option for the hybrid (step 10) |
+| #865, graphs that are sure to have a coloring | Optional. It gives local search fairer graph colouring formulas, so it is useful only before Round A |
+| #413, other counters for `set_encoding` | Future work, unless Round A shows that the counter is the limit |
+| The look of the app (#411, #943 to #946), explanations (#587, #590), more problems (#427), all solutions (#592), proofs (#591) | After the thesis data, or future work. None of them changes a result |
+
 When time runs short, cut in [this order](#when-time-runs-short). Until the end of March, fix only the bugs that block a
 run or make a result wrong.
 

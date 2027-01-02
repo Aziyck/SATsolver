@@ -10,6 +10,120 @@ This file says what the thesis claims, which chapters carry the claims, and in
 which order the work gets done. It is a plan for people, not an item list:
 the items stay GitHub issues.
 
+## What to do next
+
+The list to tick off, in order, as of 2 January 2027. The reasons and the details of each
+step are in [Order of work](#order-of-work); "step 6" below is step 6 there. A line starts
+with its issue, when it has one. An issue marked "idea" has no tasks yet: start it with
+`/write-plan`. When its plan exists, the tasks of the plan take its place here.
+
+### 1. Finish the current plans (until about 17 January)
+
+- [ ] **[#907] (PRE-8):** wait for the measurements of WalkSAT and ProbSAT, then read and merge the
+      pull request.
+- [ ] **[#924] (idea), self-subsumption:** decide if it gets a plan before the freeze, or becomes
+      future work. Its numbers are in the notes of [#907].
+- [ ] **[#908], [#909] (PRE-9, PRE-10):** the page about preprocessing, then close the preprocessor
+      plan.
+- [ ] **[#895] (SOLT-17):** the guides for the new CDCL options. This one can start now.
+- [ ] **[#893] (SOLT-15), the code only:** add the formulas that WizSAT simplified. The long run
+      comes after Round C.
+- [ ] **[#867] and [#957] (ideas), one plan for the pilot and Rounds A, B and C:** `/write-plan`
+      with [#867], and [#957] for the pilot. It must settle these points before any result is seen:
+  - the rule that picks "the best 2 or 3 encodings";
+  - the number of seeds for each problem;
+  - the missing presets: symmetry breaking on N-Queens, Hamiltonian path, Clique and Independent
+    Set, and implied clauses with `commander`, `product` and `binary`;
+  - the seeds and sizes that are kept apart for the automatic choice;
+  - optional, [#865] (idea): graphs that are sure to have a coloring. It changes a generator, so it
+    must come before the freeze.
+- [ ] **Settle [the work with the colleague](#work-with-the-colleague):** the division of work, and
+      the date of the hybrid. Ask the supervisor if it is one thesis or two.
+- [ ] **Start the bibliography.**
+- [ ] **Freeze (step 4):** write the commit and the PyPy version here: `________`.
+
+### 2. Find what matters (second half of January)
+
+- [ ] **[#867], the missing presets:** add them. They do not change a solver or an encoding, so they
+      can come after the freeze.
+- [ ] **[#957], the pilot (step 5):** a few runs of each preset. They give the real time of Round A,
+      and show if WalkSAT and ProbSAT need other settings on some problem. Without a pilot, the
+      worst case of Round A is about 66 hours.
+- [ ] **[#867], Round A (step 6):** every encoding, with all four solvers. Result: the best 2 or 3
+      encodings for each problem and solver.
+- [ ] **[#867], Round B (step 7):** one solver option at a time, on those encodings. Result: the
+      options that matter.
+
+### 3. Collect the final data and start to write (February and March)
+
+- [ ] **[#867], Round C (step 8):** the final data, overnight. Chapter 4 and the automatic choice
+      use it.
+- [ ] **Comparisons (step 9):** CaDiCaL on the formulas of Round C, and CPython against PyPy on a
+      small set.
+- [ ] **[#893] (SOLT-15), the full run:** three or four nights, after Round C. Then the comparison
+      page ([#894]), and close the plan ([#896]).
+- [ ] **[#414] (idea), the hybrid (step 10):** the colleague's solver, with clause weighting as an
+      option, on the formulas of Round C, by the end of March.
+- [ ] **[#934] (idea), the writing (step 11):** refresh `docs/report/` first. Then chapters 2 and 3,
+      the screenshots, and a draft of chapter 4 for the supervisor.
+
+### 4. Finish (April to June)
+
+- [ ] **[#867], the automatic choice (step 12):** simple rules or a small decision tree, compared
+      with the single best solver on formulas that it has not seen. **[#408] (idea)**, more CNF
+      features, only when the cheap features choose badly.
+- [ ] **Chapters 5 and 6,** then the introduction, the conclusions and the abstract (step 14).
+- [ ] **Prepare the defence.** No new features in June.
+- [ ] Only when the writing is on time: the optional extras (step 13).
+
+### After each round
+
+- [ ] Make the extended export, and keep a copy off the computer.
+- [ ] Write half a page: what won, and what was a surprise.
+
+### Where the open ideas fit
+
+| Idea | Where it belongs |
+|---|---|
+| [#867], the large benchmark group | It **is** the plan for Rounds A, B and C, and its data feeds the automatic choice. Its other part, new default benchmarks, starts with the missing presets. Close it when the plan exists |
+| [#957], local search settings | Mostly built: the budget and adaptive noise ([#969]), and a `cb` that follows the formula ([#980]). The pilot (step 5) checks what is left: whether some problem needs other settings, or longer tries |
+| [#924], self-subsumption | The only idea that changes a solver's result before the freeze. The owner decides about it after PRE-8 |
+| [#934], refresh `docs/report/` | The start of the writing (step 11), when both plans are closed |
+| [#408], more CNF features | Step 13, only when the cheap features choose badly |
+| [#414], clause weighting | An option for the hybrid (step 10) |
+| [#865], graphs that are sure to have a coloring | Optional. It gives local search fairer graph colouring formulas, so it is useful only before Round A |
+| [#413], other counters for `set_encoding` | Future work, unless Round A shows that the counter is the limit |
+| The look of the app ([#411], [#943] to [#946]), explanations ([#587], [#590]), more problems ([#427]), all solutions ([#592]), proofs ([#591]) | After the thesis data, or future work. None of them changes a result |
+
+When time runs short, cut in [this order](#when-time-runs-short). Until the end of March, fix only the bugs that block a
+run or make a result wrong.
+
+[#408]: https://github.com/Aziyck/SATsolver/issues/408
+[#411]: https://github.com/Aziyck/SATsolver/issues/411
+[#413]: https://github.com/Aziyck/SATsolver/issues/413
+[#414]: https://github.com/Aziyck/SATsolver/issues/414
+[#427]: https://github.com/Aziyck/SATsolver/issues/427
+[#587]: https://github.com/Aziyck/SATsolver/issues/587
+[#590]: https://github.com/Aziyck/SATsolver/issues/590
+[#591]: https://github.com/Aziyck/SATsolver/issues/591
+[#592]: https://github.com/Aziyck/SATsolver/issues/592
+[#865]: https://github.com/Aziyck/SATsolver/issues/865
+[#867]: https://github.com/Aziyck/SATsolver/issues/867
+[#893]: https://github.com/Aziyck/SATsolver/issues/893
+[#894]: https://github.com/Aziyck/SATsolver/issues/894
+[#895]: https://github.com/Aziyck/SATsolver/issues/895
+[#896]: https://github.com/Aziyck/SATsolver/issues/896
+[#907]: https://github.com/Aziyck/SATsolver/issues/907
+[#908]: https://github.com/Aziyck/SATsolver/issues/908
+[#909]: https://github.com/Aziyck/SATsolver/issues/909
+[#924]: https://github.com/Aziyck/SATsolver/issues/924
+[#934]: https://github.com/Aziyck/SATsolver/issues/934
+[#943]: https://github.com/Aziyck/SATsolver/issues/943
+[#946]: https://github.com/Aziyck/SATsolver/issues/946
+[#957]: https://github.com/Aziyck/SATsolver/issues/957
+[#969]: https://github.com/Aziyck/SATsolver/issues/969
+[#980]: https://github.com/Aziyck/SATsolver/issues/980
+
 ## Goals
 
 | # | Goal | What the thesis shows |
@@ -126,7 +240,8 @@ automatically. The dates are estimates, without exams and coursework.
   why). With 20 pairs of Sudoku runs, luck alone can look like a factor of about
   1.7; with 60 pairs, of about 1.35.
 - **The computer is the narrow point.** The full run of the solver comparison
-  needs about three nights, by the estimate of its pilot. Round C goes first.
+  needs three or four nights: its pilot says about 24 hours, without the time to
+  simplify and the runs of MiniSat and CaDiCaL. Round C goes first.
 
 ### April to June: finish
 

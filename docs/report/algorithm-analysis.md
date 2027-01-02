@@ -262,7 +262,7 @@ data structure.
      move);
   5. otherwise, with probability `noise` (default 0.567), flips a random
      variable of that clause, else the one with the smallest break;
-  6. repeats; after `max_flips` flips (default 100,000) it restarts (a new
+  6. repeats; after `max_flips` flips (default 1,000,000) it restarts (a new
      *try*).
 - **Complexity**: no completeness guarantee; the work is bounded by
   `max_tries * max_flips`. One flip costs time proportional to the number of
@@ -290,7 +290,8 @@ containing that variable are updated.
 - **Theory** (Balint and Schoening, 2012): every variable of the selected
   clause is drawn with probability proportional to `f(break)`, with
   `f(b) = (0.9 + b) ^ -2.06` for 3-SAT and `f(b) = cb ^ -b` for longer
-  clauses (`cb` from 3.0 to 5.4 by clause length). There is no noise
+  clauses (`cb` from 3.0 to 5.4 by clause length, or 10 for a large formula with very many
+  short clauses, as the `pairwise` encoding writes them). There is no noise
   parameter; an advanced option overrides `cb`.
 - **Type**: incomplete stochastic local search.
 

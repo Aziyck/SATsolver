@@ -104,12 +104,13 @@ class LocalSearchStateTests(unittest.TestCase):
 
     def test_only_short_clauses_with_both_signs_lower_the_cb(self):
         # 64 variables and a clause of 16: cb is 16 without mixed clauses, and 10.7 with 32 of them.
-        formula = [list(range(1, 17)), *([-a, -a - 1] for a in range(1, 64, 2)) ] + [[-1, -2]] * 800
+        formula = [list(range(1, 17)), *([-a, -a - 1] for a in range(1, 64, 2))] + [[-1, -2]] * 800
         half = range(33, 65)
         cases = (
             ([], 16.0),
             ([[-1, v] for v in half], 10.7),
             ([[v, -1] for v in half], 10.7),
+            ([[-v, 1] for v in half], 10.7),  # variable 1 is the smallest number
             ([[-1, -2, v] for v in half], 10.7),
             ([[-1, 2, v] for v in half], 10.7),  # two positive literals are still one clause
             ([[-1, 2, 3, v] for v in half], 16.0),  # 4 literals is long

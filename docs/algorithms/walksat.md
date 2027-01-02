@@ -158,8 +158,8 @@ is how ProbSAT escapes local minima without a separate noise parameter.
 
 The advanced option **`cb`** overrides the constant. A higher cb is greedier,
 because it punishes breaks harder. A lower cb is more random. Leave it blank
-to use the defaults above. The stats report the `cb` actually used and the
-`weight_function`.
+to use the defaults above. The stats report the `cb` and the `weight_function` at the
+start of each try; only [adaptive cb](#adaptive-cb) changes the `cb` after that.
 
 ProbSAT looks at the formula that it gets. With **Simplify first** and
 **Elimination** on, that formula can have clauses that are longer than those of the
@@ -167,13 +167,48 @@ original. Then a 3-SAT formula gets the second function, `cb ^ -b`, and a `cb` t
 you set becomes its base. Below 1 it would prefer the flips that break most
 clauses. So check the `weight_function` in the stats when you set `cb` there.
 
+### Adaptive cb
+
+No fixed `cb` is best for every formula. With `adaptive_cb` on (the default is off),
+ProbSAT tunes `cb` during the run. We found no published rule for this, so it uses
+the rule of the [adaptive noise](#adaptive-noise), with the same meaning of progress
+and the same quiet first descent:
+
+- **Stagnation:** after `stagnation_limit` flips without progress, `cb` goes down, so
+  the search is more random.
+- **Progress:** as soon as fewer clauses are false, `cb` goes up, so the search is
+  greedier.
+
+The rule moves a randomness `r` between 0 and 1. Each try starts again at 0.5, which is the
+configured `cb`:
+
+```text
+stagnation:  r = r + 0.04 * (1 - r)
+progress:    r = r - 0.02 * r
+cb           = start value * 4 ^ (1 - 2r)      from 4 times to a quarter of it
+```
+
+- **21 tables.** The weights of ProbSAT are a table for one `cb`. So `r` is rounded to
+  one of 21 steps. The table of a step is made when the search first needs it, and
+  kept: a table has one weight for each clause of the busiest variable.
+- **The limit** is a 24th of the number of clauses, at most `max_flips / 20`, and at least 1.
+- **Never below 1.** There `cb ^ -b` would prefer the flips that break most clauses. Only a
+  `cb` that you set below 1 goes lower, to its own value.
+- **Clauses of at most 3 literals keep the fixed `cb`.** No variant of the rule solved more
+  there. The stats then show `adaptive_cb` as off.
+
+`final_cb` reports where `cb` ended. See the
+[measurements](../guide/performance.md#adaptive-cb-in-probsat-970).
+
 ### WalkSAT or ProbSAT?
 
 On random 3-SAT the two are close; ProbSAT tends to win on very large random
 instances near the threshold. On the structured encodings of this app,
-the better one depends on the problem and the encoding. WalkSAT solved more runs on
-Hamiltonian path with `pairwise` and on N-Queens with `product` and `binary`. ProbSAT
-solved more with most other encodings, and on Sudoku 25x25. See the numbers in `docs/guide/performance.md`.
+the better one depends on the problem and the encoding. With the default settings, WalkSAT
+solved more runs on Hamiltonian path with `pairwise` and on N-Queens with `product` and `binary`.
+ProbSAT solved more with most other encodings, and on Sudoku 25x25. With
+[adaptive cb](#adaptive-cb) on, ProbSAT solved about as many runs as WalkSAT on those first three, and
+fewer on Sudoku 25x25 than without it. See the numbers in `docs/guide/performance.md`.
 
 ## How a flip stays cheap
 
@@ -282,6 +317,7 @@ avoids that wait.
 | Noise | WalkSAT | 0.567 | probability of a random move when there is no free move |
 | Adaptive noise | WalkSAT | on | tune the noise during the run |
 | Break exponent cb (advanced) | ProbSAT | automatic | override the cb chosen from the formula |
+| Adaptive cb | ProbSAT | off | tune cb during the run, for clauses of more than 3 literals |
 | Random seed (advanced) | both | random | makes the run reproducible |
 
 Every option has a reset button in the form once you change it. A job's
@@ -296,8 +332,10 @@ means.
 | `best_unsatisfied` | fewest false clauses seen (0 when SAT) |
 | `termination_reason` | `sat`, `budget_exhausted`, `timeout`, `cancelled`, `empty_clause` |
 | `free_flips`, `noise_flips`, `greedy_flips` | WalkSAT's three kinds of move |
-| `adaptive_noise`, `final_noise`, `stagnation_limit` | WalkSAT's noise control |
-| `cb`, `weight_function` | ProbSAT's weight function as used |
+| `adaptive_noise`, `final_noise` | WalkSAT's noise control |
+| `cb`, `weight_function` | ProbSAT's weight function at the start of each try |
+| `adaptive_cb`, `final_cb` | whether ProbSAT tuned `cb`, and its last value |
+| `stagnation_limit` | flips without progress before the adaptive noise or the adaptive `cb` makes the search more random |
 | `flip_break_total`, `last_break` | sum of the break of every flip, and the last one |
 | `peak_stored_literals` | literals of the formula after repeated literals and tautologies are dropped; local search learns nothing, so this is also its peak (compare CDCL's in [cdcl.md](cdcl.md#statistics)) |
 
@@ -311,10 +349,10 @@ its first try has `best_assignment` None and no hits.
 ## Logs
 
 - **Progress**: every `progress_interval` flips, a line with the try, the
-  flips, the false clauses now and at best, the noise and the last break.
+  flips, the false clauses now and at best, the noise or `cb`, and the last break.
 - **Debug**: every flip with its kind (`free`, `noise`, `greedy`, or the
   ProbSAT weight and its share of the clause total), and every change of the
-  adaptive noise, capped at a few hundred lines in all. Debug output slows the
+  adaptive noise or the adaptive `cb`, capped at a few hundred lines in all. Debug output slows the
   solver down a lot.
 
 ## Python usage
@@ -332,7 +370,7 @@ print(stats["status"], stats["flips"], model)
 ```
 
 `options` takes `selection_mode` (`walksat` or `probsat`),
-`max_tries`, `max_flips`, `noise`, `adaptive_noise`, `cb`, `random_seed`,
+`max_tries`, `max_flips`, `noise`, `adaptive_noise`, `cb`, `adaptive_cb`, `random_seed`,
 `mode` (`normal`, `periodic`, `debug`) and `progress_interval`. Through the app,
 `sat_core.solver_registry.run_solver(clauses, "walksat", {...})` validates the
 options first. It rejects options a solver does not have, such as `noise` for

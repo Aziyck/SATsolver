@@ -527,7 +527,110 @@ tries.
   show which solver is better with equal tuning.
 - **No `cb` is best everywhere.** With the new seeds, `cb` 10 solved 2 of 40 runs on
   Hamiltonian path with 35 nodes, and `cb` 15 solved 25. On Sudoku 25x25, `cb` 10 solved
-  9 of 25, and `cb` 15 solved 2. A `cb` that adapts during the run is #970.
+  9 of 25, and `cb` 15 solved 2. So #970 made
+  [a `cb` that adapts during the run](#adaptive-cb-in-probsat-970).
+
+## Adaptive cb in ProbSAT (#970)
+
+The option `adaptive_cb` tunes the `cb` of ProbSAT during the run
+([how it works](../algorithms/walksat.md#adaptive-cb)). It solves more runs in total,
+but fewer on Sudoku 25x25, so it is **off by default**. Turn it on when ProbSAT finds
+nothing on a formula with long clauses, above all on Hamiltonian path with `pairwise`, the
+default encoding, or on N-Queens with `binary` or `product`.
+
+### The result
+
+Measured on 2027-01-02 with PyPy, on the formulas and solver seeds of the tables of
+[#969](#the-defaults-of-local-search-969). Each cell is solved runs. Both sides have the same
+flips: one try of 1,000,000, or the full default budget of 5 tries. "Fixed" is the
+default `cb`, which depends on the formula.
+
+| Family | Runs | 1 try, fixed | 1 try, **adaptive** | 5 tries, fixed | 5 tries, **adaptive** |
+|---|---:|---:|---:|---:|---:|
+| Logistics planning | 80 | 70 | 73 | 80 | 80 |
+| Sudoku 25x25, 40% givens | 50 | **12** | 3 | **30** | 18 |
+| Clique of 6, 40 nodes | 40 | 40 | 40 | 40 | 40 |
+| Hamiltonian path, 25 nodes, degree 4.5 | 205 | 136 | **181** | 179 | **195** |
+| Three families with 3 literals | 595 | 479 | 479 | 559 | 559 |
+| **Comparison set** | 970 | 737 | **776** | 888 | **892** |
+| N-Queens, 20, 40 and 60 | 60 | 60 | 60 | 60 | 60 |
+| Two families of large 3-SAT | 80 | 80 | 80 | 80 | 80 |
+| Random 7-SAT, 120 variables, ratio 75 | 40 | 40 | 40 | 40 | 40 |
+| Random 7-SAT, 200 variables, ratio 76 | 40 | 26 | 28 | 40 | 40 |
+| Sudoku 16x16, 40% givens | 50 | 40 | **44** | 49 | 50 |
+| Hamiltonian path, `pairwise` | 85 | 73 | **79** | 77 | **84** |
+| Hamiltonian path, `sequential` | 85 | 69 | 68 | 75 | 76 |
+| Hamiltonian path, `commander` | 85 | 76 | 75 | 80 | **84** |
+| Hamiltonian path, `product` | 85 | 65 | **69** | 74 | 76 |
+| Hamiltonian path, `binary` | 85 | 64 | 63 | 70 | 70 |
+| N-Queens, `pairwise` | 20 | 20 | 20 | 20 | 20 |
+| N-Queens, `sequential` | 20 | 16 | 15 | 20 | 20 |
+| N-Queens, `commander` | 20 | 19 | 19 | 20 | 20 |
+| N-Queens, `product` | 20 | 6 | **17** | 15 | **20** |
+| N-Queens, `binary` | 20 | 1 | **18** | 5 | **20** |
+| **All** | 1,765 | 1,392 | **1,471** | 1,613 | **1,652** |
+
+The marks were set before the runs, for one try: with the full budget, no solver
+could gain 10%.
+
+- **At least 10% more solved runs: missed.** The gain is 5.7%, and 2.4% with the full
+  budget. In 675 of the runs no clause has more than 3 literals, and the option does nothing
+  there. On the other 1,090 runs the gain is 9.5%, and 4.0% with the full budget.
+- **No family loses more than 5%: missed.** Sudoku 25x25 loses 75%, and 40% with the full
+  budget. N-Queens with `sequential` loses one run of 16 with one try.
+- **A flip takes at most 10% more time on CPython: met.** On four formulas (Hamiltonian
+  path, Sudoku 16x16, random 7-SAT and N-Queens with `binary`), a flip took 3% to 10% less.
+
+The option stays, although it missed the first mark: on N-Queens with `binary` and `product`, the
+fixed `cb` solves 7 of 40 runs with one try and the adaptive one 35. A lower fixed `cb`
+gets a large part of that gain, but each value loses on another family. On the formulas for
+choosing, with one try:
+
+| Family | Runs | Fixed 5.4 (default) | Fixed 4 | Fixed 3 | Adaptive |
+|---|---:|---:|---:|---:|---:|
+| N-Queens, `binary` | 9 | 1 | 1 | 6 | 9 |
+| N-Queens, `product` | 9 | 1 | 5 | 9 | 9 |
+| N-Queens, `sequential` | 9 | 6 | 7 | 3 | 7 |
+| Hamiltonian path, `product` | 21 | 15 | 18 | 12 | 18 |
+| Hamiltonian path, `binary` | 21 | 14 | 13 | 14 | 12 |
+
+A default that follows the formula better than 5.4 and 10 is #980.
+
+### Why Sudoku 25x25 loses
+
+On this Sudoku the best `cb` is in a narrow range: of the fixed values, 10 solved
+9 of 25 runs, 12 solved 3 and 15 solved 2. The rule sees much progress there and raises `cb`, and most runs
+ended between 10 and 15. With a ceiling of 2 times the start value, this Sudoku solved
+10 of 40 runs instead of 7 (the fixed `cb`: 13). But Hamiltonian path with 35 nodes then solved 8 of 15 runs
+instead of 12.
+
+After Basic simplifying, the same Sudokus are the opposite case. They start from 5.4, and the
+fixed `cb` solved 0 of 15 runs and the adaptive one 13 (formulas for choosing).
+
+### How the rule was chosen
+
+We found no published rule for a `cb` that changes during the run. So the start was the
+rule of the [adaptive noise](#adaptive-noise-in-walksat-921). The choice used the formulas for choosing of
+#969 and six new ones of random 7-SAT, with one try of 1,000,000 flips and three solver
+seeds. The next table has the 15 families whose longest clause has 4 literals or more and that are not
+solved by every setting. They include the simplified Sudoku 25x25. The Sudoku 25x25 that is not simplified was
+measured apart, with eight seeds.
+
+| Setting | `cb` range | Step after stagnation, after progress | Limit | Solved of 249 | Sudoku 25x25, of 40 |
+|---|---|---|---|---:|---:|
+| Fixed `cb` | | | | 151 | 13 |
+| The rule of the noise | 2.5 | 0.2, 0.1 | clauses / 6 | 185 | |
+| Wide range | 4 | 0.2, 0.1 | clauses / 24 | 199 | |
+| **Chosen: small steps** | 4 | 0.04, 0.02 | clauses / 24 | **199** | 7 |
+| Lower ceiling | 2 up, 4 down | 0.04, 0.02 | clauses / 24 | 184 | 10 |
+| Lower ceiling, smaller steps | 2 up, 4 down | 0.02, 0.01 | clauses / 24 | 192 | |
+
+- **The constants matter little.** All 16 settings solved more than the fixed `cb`: 177 to 199 runs.
+  The small steps were taken because `cb` then moves evenly.
+- **The default `cb` stays the start value.** Starting from 5.4 on each formula solved
+  fewer runs on Hamiltonian path.
+- **Clauses of at most 3 literals:** on 216 runs of 3-colouring and random 3-SAT, the fixed
+  2.06 solved 194, and four settings of the rule solved 142 to 192. So the option does nothing there.
 
 ## Benchmarks: running cases in parallel
 

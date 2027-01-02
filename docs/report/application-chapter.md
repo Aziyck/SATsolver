@@ -480,7 +480,9 @@ variable.
 Options: `max_tries` (random restarts, default 5), `max_flips` (per try,
 default 1,000,000), `noise` (default 0.567), `adaptive_noise` (on by default:
 raise the noise when the search stagnates, lower it on progress) and a seed.
-With adaptive noise, `noise` is only the value at the start of each try.
+With adaptive noise, `noise` is only the value at the start of each try. The rule is the
+one of Hoos (2002) with two changes of our own, which
+[walksat.md](../algorithms/walksat.md#adaptive-noise) explains.
 
 Statistics: tries, flips, best number of unsatisfied clauses, the number of
 free, random and greedy flips, final noise and the reason for stopping.
@@ -504,6 +506,12 @@ length of the longest clause. The value 10 is our own. It applies from 7 literal
 on, when a variable is in 50 or more clauses and a clause has fewer than 3
 literals, both on average, as in a large formula with the `pairwise` encoding. An
 advanced option overrides `cb`.
+
+The option `adaptive_cb` (off by default) tunes `cb` during the run. We found no published
+rule for this, so it is our own, made from the rule of the adaptive noise: flips without progress
+lower `cb`, which makes the search more random, and progress raises it. Each try starts again from
+the configured `cb`. The option does nothing when no clause has more than 3 literals.
+It solves many more runs on Hamiltonian path, but fewer on Sudoku 25x25, so it is not the default.
 
 ### 3.6.5 Where a solver runs: CPython or PyPy
 

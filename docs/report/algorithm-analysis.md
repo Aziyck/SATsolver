@@ -292,7 +292,8 @@ containing that variable are updated.
   `f(b) = (0.9 + b) ^ -2.06` for 3-SAT and `f(b) = cb ^ -b` for longer
   clauses (`cb` from 3.0 to 5.4 by clause length, or 10 for a large formula with very many
   short clauses, as the `pairwise` encoding writes them). There is no noise
-  parameter; an advanced option overrides `cb`.
+  parameter; an advanced option overrides `cb`. The option `adaptive_cb` (off by
+  default) tunes `cb` during the run.
 - **Type**: incomplete stochastic local search.
 
 ---
@@ -425,9 +426,11 @@ givens.
 | Reason bumping (off by default) | `cdcl`, `raise_reasons` | also raise the scores of the variables just behind the learned clause | heuristic |
 | Restarts | `cdcl`, `luby` | return to level 0 after a Luby-sequence number of conflicts, keeping learned clauses | heuristic |
 | Noise | `walksat` | with probability `noise` flip at random, otherwise greedily | exploration vs exploitation |
-| Adaptive noise | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
+| Adaptive noise (Hoos 2002, with two changes of our own) | `walksat` | raise the noise when the search stagnates, lower it on progress | adaptive heuristic |
 | Break counts | `walksat`, `LocalSearchState.flip` | keep the break of every variable up to date | local optimisation |
 | ProbSAT weights | `walksat` with `probsat`, `probsat_weights` | probabilistic choice by `f(break)` | stochastic heuristic |
+| `cb` chosen from the formula (5.4 published, 10 our own) | `walksat` with `probsat`, `probsat_weights` | a greedier search when each variable is in many short clauses | heuristic |
+| Adaptive cb (off by default, our own rule) | `walksat` with `probsat`, `adaptive_cb_table` | lower `cb` when the search stagnates, raise it on progress | adaptive heuristic |
 | Planted assignment | `random_3sat` | keep only clauses satisfied by a hidden assignment | constructive generation |
 | Forced UNSAT core | `random_3sat`, `unsat_core` | all 8 sign patterns over 3 variables | exact logical construction |
 
@@ -649,6 +652,6 @@ heuristics on theoretically hard problems.
 | Main algorithms | DPLL, CDCL, WalkSAT, ProbSAT |
 | Auxiliary algorithms | unit propagation, `G(n,p)` / `G(n,m)` / `G(n,d)` graph generation, Sudoku generation, deterministic seeding |
 | Reductions to SAT | Sudoku, graph coloring, N-Queens, Hamiltonian path, independent set, clique |
-| Heuristics | small-clause, most frequent, VSIDS-like, MOMS, DLIS, random, saved phase, polarity based, random phase, restarts, free and greedy flips, noise, adaptive noise, ProbSAT weights |
+| Heuristics | small-clause, most frequent, VSIDS-like, MOMS, DLIS, random, saved phase, polarity based, random phase, restarts, free and greedy flips, noise, adaptive noise, ProbSAT weights, adaptive cb |
 | Optimisations | watched literals, clause learning, non-chronological backjumping, learned-clause deletion, incremental unsatisfied-clause tracking |
 | Checks | parameter validation, tautology elimination, empty-clause detection, exactly-one constraints, model verification, answer checks, expected-status checks, size guard |

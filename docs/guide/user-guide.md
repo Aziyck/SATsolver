@@ -246,6 +246,8 @@ Each solver shows its own options:
 - WalkSAT and ProbSAT: tries and flips per try (5 x 1,000,000).
 - WalkSAT also has noise (0.567) and adaptive noise (on by default). With adaptive
   noise on, the noise is only the value at the start of each try.
+- ProbSAT also has adaptive cb (off by default). It tunes `cb` during the run
+  ([when it helps](performance.md#adaptive-cb-in-probsat-970)).
 
 **Advanced options** holds the rest:
 
@@ -395,7 +397,8 @@ version drops solver options that no longer exist), the bin deletes it.
 A CDCL job from before *Target phases* or *Minimise learned clauses* existed
 shows that option as off, and Edit and Rerun keep it off, because the job ran
 without it. The import of an older manifest does not know this: there a missing
-option gets its default. A ProbSAT job or benchmark from before #969 with a blank `cb`
+option gets its default. In the same way, a ProbSAT job from before *Adaptive cb* existed
+shows it as off and keeps it off. A ProbSAT job or benchmark from before #969 with a blank `cb`
 can also make another search on Rerun and Edit: a blank `cb` is now 10 on large
 `pairwise` formulas, such as a Sudoku 16x16 without **Simplify first**, where it was 5.4.
 To repeat the old search there, set `cb` to 5.4. In a benchmark this also changes the

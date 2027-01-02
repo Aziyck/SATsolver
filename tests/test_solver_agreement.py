@@ -118,12 +118,12 @@ class SolverAgreementTests(unittest.TestCase):
         for case in range(200):
             clauses, variables = random_formula(rng)
             expected = brute_force_sat(clauses, variables)
-            for mode in ("walksat", "probsat"):
-                with self.subTest(case=case, mode=mode):
+            for mode, adaptive_cb in (("walksat", False), ("probsat", False), ("probsat", True)):
+                with self.subTest(case=case, mode=mode, adaptive_cb=adaptive_cb):
                     model, stats = walksat(
                         clauses,
                         return_stats=True,
-                        logging_options={"selection_mode": mode, "random_seed": case, "max_tries": 5, "max_flips": 1000},
+                        logging_options={"selection_mode": mode, "adaptive_cb": adaptive_cb, "random_seed": case, "max_tries": 5, "max_flips": 1000},
                     )
                     if expected:
                         self.assertEqual(stats["status"], "SAT", clauses)

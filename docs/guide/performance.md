@@ -399,9 +399,11 @@ The defaults are now:
 |---|---|---|
 | tries x flips, both solvers | 10 x 100,000 | 5 x 1,000,000 |
 | adaptive noise, WalkSAT | off | on |
-| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses and a clause has fewer than 3 literals, both on average; else 5.4 |
+| `cb` of ProbSAT, longest clause of 7 literals or more | 5.4 | 10 when a variable is in 50 or more clauses and a clause has fewer than 3 literals, both on average; else 5.4. #980 replaced this rule |
 
-The values were chosen on one set of formulas and measured on another one.
+The values were chosen on one set of formulas and measured on another one. The tables of this
+section use the `cb` of that time. [#980](#the-cb-of-probsat-follows-the-formula-980) has newer numbers
+for ProbSAT.
 
 ### The result
 
@@ -466,13 +468,13 @@ each.
 - **Why clauses must be short too.** In random 7-SAT a variable is in more than 500
   clauses, but they have 7 literals. On the formulas with 200 variables, 5.4 solved 40
   of 40 runs and 10 solved 30.
-- **Limits.** The rule is not always right. In the formulas for choosing, it separates
+- **Limits of that rule,** which #980 replaced. In the formulas for choosing, it separated
   the encodings of Hamiltonian path: 10 was better only with `pairwise`, where a variable is
-  in 58 clauses or more, against at most 42 with the others. Two kinds of Sudoku do
-  not fit. A variable of a Sudoku 16x16 is in 61 clauses, so it gets 10, but 5.4 needs
-  about a quarter of the flips (and solves 50 of 50 runs instead of 49). After Basic
-  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses, so it gets 5.4,
-  but 10 is better: 7 of 15 runs with one try, against 0. The cutoff was also set after
+  in 58 clauses or more, against at most 42 with the others. Two kinds of Sudoku did
+  not fit. A variable of a Sudoku 16x16 is in 61 clauses, so it got 10, but 5.4 needed
+  about a quarter of the flips (and solved 50 of 50 runs instead of 49). After Basic
+  simplifying, a variable of a Sudoku 25x25 is in about 30 clauses, so it got 5.4,
+  but 10 was better: 7 of 15 runs with one try, against 0. The cutoff was also set after
   part of the table above was known.
 
 ### What a run without a solution costs
@@ -533,10 +535,26 @@ tries.
 ## Adaptive cb in ProbSAT (#970)
 
 The option `adaptive_cb` tunes the `cb` of ProbSAT during the run
-([how it works](../algorithms/walksat.md#adaptive-cb)). It solves more runs in total,
-but fewer on Sudoku 25x25, so it is **off by default**. Turn it on when ProbSAT finds
-nothing on a formula with long clauses, above all on Hamiltonian path with `pairwise`, the
-default encoding, or on N-Queens with `binary` or `product`.
+([how it works](../algorithms/walksat.md#adaptive-cb)). It is **off by default**: since the
+default `cb` follows the formula (#980), it solves about as many runs in total, and fewer on Sudoku 25x25.
+Try it when ProbSAT finds nothing on a formula with long clauses.
+
+### Measured again with the cb of #980
+
+The option starts from the default `cb`, so its gain changed with that rule. The same runs as in the
+[tables of #980](#the-cb-of-probsat-follows-the-formula-980):
+
+| Formulas | Runs | 1 try, fixed | 1 try, **adaptive** | 5 tries, fixed | 5 tries, **adaptive** |
+|---|---:|---:|---:|---:|---:|
+| First table, all | 1,090 | 917 | 927 | 1,019 | 1,013 |
+| of these: Hamiltonian path, 25 nodes | 205 | 184 | **192** | 195 | **203** |
+| of these: Sudoku 25x25 | 50 | **12** | 3 | **30** | 18 |
+| of these: N-Queens, `sequential` | 20 | **14** | 10 | 20 | 18 |
+| New families, all | 590 | 375 | 389 | 436 | 435 |
+| of these: inductive inference | 100 | 71 | **81** | 86 | 88 |
+
+The marks are those below. The gain with one try is 1.1%, not 10%, and Sudoku 25x25 loses 75%. Both are
+missed, so the option stays off. The rest of this section was measured with the rule of #969.
 
 ### The result
 
@@ -594,7 +612,7 @@ choosing, with one try:
 | Hamiltonian path, `product` | 21 | 15 | 18 | 12 | 18 |
 | Hamiltonian path, `binary` | 21 | 14 | 13 | 14 | 12 |
 
-A default that follows the formula better than 5.4 and 10 is #980.
+#980 made [a default that follows the formula](#the-cb-of-probsat-follows-the-formula-980).
 
 ### Why Sudoku 25x25 loses
 
@@ -631,6 +649,138 @@ measured apart, with eight seeds.
   fewer runs on Hamiltonian path.
 - **Clauses of at most 3 literals:** on 216 runs of 3-colouring and random 3-SAT, the fixed
   2.06 solved 194, and four settings of the rule solved 142 to 192. So the option does nothing there.
+
+## The cb of ProbSAT follows the formula (#980)
+
+A blank `cb` was 10 or 5.4 when the longest clause has 7 literals or more
+([#969](#the-defaults-of-local-search-969)). Now ProbSAT computes it, from 3 to 20
+([the rule](../algorithms/walksat.md#probsat)):
+
+```text
+cb = 2 * longest clause / ((1 + mixed short clauses of a variable) * (variables) ^ (1/6))
+```
+
+A mixed short clause has 2 or 3 literals and both signs. The rule applies when 90% of the clauses or more
+have exactly two literals, as in the encodings of this app. The others get the published 5.4.
+
+### The result
+
+Measured on 2027-01-02 with PyPy. The first table has the formulas and solver seeds of #969 and
+#970 whose longest clause has 7 literals or more. Each cell is solved runs. "Old" is the rule of #969. Both
+sides have the same flips: one try of 1,000,000, or the full default budget of 5 tries.
+
+| Family | Runs | New `cb` | 1 try, old | 1 try, **new** | 5 tries, old | 5 tries, **new** |
+|---|---:|---:|---:|---:|---:|---:|
+| Logistics planning | 80 | 5.4 | 70 | 70 | 80 | 80 |
+| Sudoku 25x25, 40% givens | 50 | 10 | 12 | 12 | 30 | 30 |
+| Clique of 6, 40 nodes | 40 | 20 | 40 | 40 | 40 | 40 |
+| Hamiltonian path, 25 nodes, degree 4.5 | 205 | 17.1 | 136 | **184** | 179 | **195** |
+| N-Queens, 20, 40 and 60 | 60 | 14.7 to 20 | 60 | 60 | 60 | 60 |
+| Random 7-SAT, 120 variables, ratio 75 | 40 | 5.4 | 40 | 40 | 40 | 40 |
+| Random 7-SAT, 200 variables, ratio 76 | 40 | 5.4 | 26 | 26 | 40 | 40 |
+| Sudoku 16x16, 40% givens | 50 | 8.0 | 40 | **42** | 49 | 49 |
+| Hamiltonian path, `pairwise` | 85 | 12.7 to 17.1 | 73 | **80** | 77 | **83** |
+| Hamiltonian path, `sequential` | 85 | 4.7 to 6.3 | **69** | 67 | 75 | 74 |
+| Hamiltonian path, `commander` | 85 | 4.8 to 6.4 | 76 | 77 | 80 | 80 |
+| Hamiltonian path, `product` | 85 | 3.8 to 4.8 | 65 | **67** | 74 | 75 |
+| Hamiltonian path, `binary` | 85 | 3.2 to 4.0 | 64 | **66** | 70 | **73** |
+| N-Queens, `pairwise` | 20 | 10.5 to 16.6 | 20 | 20 | 20 | 20 |
+| N-Queens, `sequential` | 20 | 3.3 to 5.1 | **16** | 14 | 20 | 20 |
+| N-Queens, `commander` | 20 | 3.5 to 5.0 | **19** | 14 | 20 | 20 |
+| N-Queens, `product` | 20 | 3.0 to 3.7 | 6 | **18** | 15 | **20** |
+| N-Queens, `binary` | 20 | 3.0 | 1 | **20** | 5 | **20** |
+| **All** | 1,090 | | 833 | **917** | 974 | **1,019** |
+
+The comparison set, with its three families of 3 literals that did not change, goes from 737 to 785 of 970
+runs with one try, and from 888 to 904 with the full budget.
+
+The marks were set in the issue before the runs:
+
+- **At least 5% more solved runs with one try: met.** The gain is 10.1%, and 4.6% with
+  the full budget.
+- **No family loses more than 5% with one try, where one or two runs do not count: missed once.** N-Queens
+  with `commander` loses 5 of 19 runs. It is not luck: with 40 more solver seeds
+  for each formula, it solved 127 of 160 runs instead of 151. With `sequential`, the same check gave
+  133 instead of 127.
+- **No family loses more with the full budget: met.** In the check with more seeds, N-Queens with
+  `commander` solved 156 of 160 runs instead of 160.
+
+The rule is the default although it missed one mark: with the full budget, which is the
+default, the loss is small, and N-Queens with `binary` and `product` solve all their runs instead of half.
+
+### Families that no earlier measurement had
+
+These formulas are from problems and sizes that #969 and #970 did not use, and from SATLIB. They were not
+used for choosing, but the choosing set had other formulas of the same kinds.
+
+| Family | Runs | New `cb` | 1 try, old | 1 try, **new** | 5 tries, old | 5 tries, **new** |
+|---|---:|---:|---:|---:|---:|---:|
+| Sudoku 25x25 after Basic simplifying | 30 | 6.4 to 8.0 | 1 | **22** | 1 | **30** |
+| Sudoku 16x16 after Basic simplifying | 30 | 5.9 to 7.2 | 30 | 28 | 30 | 30 |
+| Hamiltonian path, 25 nodes, after Basic simplifying | 30 | 17.1 | 18 | **25** | 22 | **28** |
+| Sudoku 9x9, 30% givens, `sequential` | 30 | 3.0 | 0 | **13** | 2 | **25** |
+| Sudoku 9x9, 30% givens, `commander` | 30 | 3.0 | 16 | **29** | 28 | **30** |
+| Sudoku 9x9, 30% givens, `product` | 30 | 3.0 | 0 | 1 | 0 | **5** |
+| Sudoku 9x9, 30% givens, `binary` | 30 | 3.0 | 0 | 0 | 0 | 0 |
+| Graph colouring, 8 and 12 colours | 60 | 4.9 and 7.1 | 60 | 60 | 60 | 60 |
+| Graph colouring, `g125.17` (SATLIB) | 20 | 9.5 | 3 | 5 | 10 | **13** |
+| Clique of 8, and independent set of 22 | 60 | 20 | 60 | 60 | 60 | 60 |
+| Circuits and blocks world (SATLIB, Bejing) | 30 | 5.4 | 11 | **16** | 18 | 18 |
+| Inductive inference (SATLIB, `ii`) | 100 | 3.0 to 5.4 | 70 | 71 | 87 | 86 |
+| Random, mixed clause lengths (SATLIB, `jnh`) | 40 | 5.4 | 40 | 40 | 40 | 40 |
+| Quasigroups (SATLIB, `qg`) | 40 | 5.4 | 6 | 5 | 11 | 11 |
+| Model checking (SATLIB, `bmc`) | 30 | 5.4 | 0 | 0 | 0 | 0 |
+| **All** | 590 | | 315 | **375** | 369 | **436** |
+
+With *Implied clauses* on, the new `cb` is the same as with the option off. On 30 formulas (N-Queens 16, 20
+and 24 and Sudoku 9x9, all five encodings, 150 runs) it solved 103 runs instead of 63 with one try, and 114
+instead of 82 with the full budget.
+
+### How the rule was chosen
+
+The choosing set had 187 formulas of 35 families, with their own seeds. They ran with 8 fixed values of `cb`
+from 2.5 to 20, one try of 1,000,000 flips: 5,206 runs. Each family has at least 16 runs for each value, and
+some have more runs for the values that mattered. So a rule can be scored without new runs.
+
+The score of a rule compares the solved runs with those of the best fixed `cb`, as an average over the 26 families
+that the rule changes. Families that no `cb` solves are left out. Each form of the rule was fitted without one group of related
+families, and then scored on that group.
+
+| The rule reads | Score, family left out |
+|---|---:|
+| The rule of #969 (not fitted) | 74% |
+| Variable degree and the share of positive literals | 65% |
+| Variables and the share of positive literals | 77% |
+| Longest clause and mixed short clauses | 82% |
+| Literals in long clauses, for each variable | 82% |
+| **Longest clause, mixed short clauses and variables** | **86%** |
+
+- **Why not the single number.** Literals in long clauses score 82% alone, but that rule gives N-Queens with
+  `commander` and `sequential` a `cb` of 3. They fall from 95% and 89% of the runs to 33% and 28%.
+- **It reads more than planned.** The issue allowed two characteristics and three constants, so that the
+  rule does not fit by chance. It reads three numbers, and the share of two-literal clauses as its limit. Its four
+  constants are 2, 1/6, 90% and "at most 3 literals", next to the lowest and highest value.
+- **The constants are round on purpose.** The fitted powers were 1.1, -1.1 and -0.2. The shipped rule,
+  with 1, -1 and -1/6, scores 92% on all families together (the fitted one also 92%).
+- **The pair that #980 proposed was wrong.** Variable degree and positive literals explained where the
+  adaptive `cb` ends. They do not say which `cb` solves most runs.
+- **The lowest value is 3.** On N-Queens with `binary`, 2.5 solved 18 of 18 runs, 3 solved 14 and 4 solved
+  6. But Sudoku 9x9 with `commander` solved 61% of its runs with 2.5 and 94% with 3.
+- **The limit was added late.** The first version of the rule also covered logistics planning, and the
+  measuring runs showed that it lost runs there. The limit comes from the choosing formulas, where planning,
+  circuits and all-interval series solved more with 5.4. So the row of logistics is not an independent test,
+  but the SATLIB rows of the second table are.
+- **Two corrections came from the review.** The first version counted positive literals, so a formula
+  with the opposite signs got another `cb`. It also used the mean clause length as its limit, and *Implied clauses*
+  moved that. The tables have the corrected rule.
+- **What it cannot do.** N-Queens with `commander` and with `product` have nearly the same numbers, but need
+  about 7 and 3. The rule gives both about 3 to 5. Hamiltonian path with `sequential` and `binary` also
+  lost a little on the choosing formulas: 71% to 65%, and 68% to 61%.
+- **After Elimination** the rule often does not apply, because that step makes clauses longer. On the choosing
+  formulas, Sudoku 16x16 then solves all its runs with 5.4, but Sudoku 25x25 solved 5 of 16 with 14 and none
+  with 5.4.
+- **The cost** is one more pass over the clauses: about 0.2 s on CPython for a Sudoku 25x25 with 750,875 clauses,
+  whose setup takes 2 s.
 
 ## Benchmarks: running cases in parallel
 

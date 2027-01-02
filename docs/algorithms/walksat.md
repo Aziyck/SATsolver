@@ -128,24 +128,52 @@ P(x) = f(break(x)) / sum of f(break(y)) over the variables y of C
 
 f(b) = (0.9 + b) ^ -cb     for clauses of length <= 3, cb = 2.06
 f(b) = cb ^ -b             for longer clauses, cb = 3.0 (k=4), 3.7 (k=5),
-                           5.1 (k=6), 5.4 or 10 (k>=7)
+                           5.1 (k=6), 5.4 or by the formula (k>=7)
 ```
 
 `k` is the length of the longest clause in the formula. The constants are the
-published defaults that the authors tuned on random k-SAT, except the 10.
+published defaults that the authors tuned on random k-SAT, except "by the formula".
 
-For k >= 7, `cb` is 10 when the formula meets two conditions, else the published 5.4:
+**The `cb` of an encoded problem.** For k >= 7 the published value is 5.4. But the best
+value for the problems of this app goes from about 3 to 20, so ProbSAT computes one (#980, a rule
+of our own):
 
-- a variable is in 50 or more clauses, on average;
-- a clause has fewer than 3 literals, on average.
+```text
+                         2 * k
+cb = -----------------------------------------------      at least 3, at most 20
+     (1 + mixed short clauses) * (variables) ^ (1/6)
+```
 
-A large formula of the `pairwise` encoding meets both, because it has very many
-two-literal clauses: a variable of a Sudoku 25x25 is in 97 clauses, and one of 20-Queens
-in 64. A flip then breaks more clauses, and a greedier search solves more. Small
-`pairwise` formulas (Sudoku 9x9: 33 clauses) and the compact encodings, such as
-`sequential` and `product` (5 to 42 clauses), get 5.4. So does random 7-SAT, whose
-clauses are long ([measurements](../guide/performance.md#the-defaults-of-local-search-969)).
-**Simplify first** removes many short clauses, so the same Sudoku can get 5.4 with it.
+A mixed short clause has 2 or 3 literals and both signs, such as `(-x or y)`. The rule uses their number
+for each variable. The reasons below are our explanation of what the measurements showed.
+
+- **A longer clause raises `cb`.** ProbSAT picks one of `k` variables. With many bad
+  ones to choose from, their weights add up, so each one must be smaller.
+- **Mixed short clauses lower `cb`.** The compact encodings use them to tie each variable to helper
+  variables. To move a queen, the search must first break some of these ties, and a greedy search does
+  not. A `pairwise` encoding has none.
+- **More variables lower `cb`**, but only a little: 64 times as many variables halve it.
+  This part comes only from the measurements.
+- **The exception:** when fewer than 90% of the clauses have exactly two literals, `cb` stays 5.4. The
+  encodings of this app have 95% or more, also with *Implied clauses* on. Most planning and circuit
+  formulas have fewer, and random 7-SAT, which the published value was tuned for, has none.
+  **Elimination** makes some clauses longer, so a Sudoku gets 5.4 after that step.
+
+| Formula | `k` | Variables | Mixed short clauses, for each variable | `cb` |
+|---|---:|---:|---:|---:|
+| Hamiltonian path, 25 nodes, `pairwise` | 25 | 625 | 0.0 | 17.1 |
+| Sudoku 25x25, `pairwise` | 25 | 15,625 | 0.0 | 10 |
+| The same after Basic simplifying | 13 | 2,783 | 0.0 | 6.9 |
+| Sudoku 16x16, `pairwise` | 16 | 4,096 | 0.0 | 8.0 |
+| 20-Queens, `pairwise` | 20 | 400 | 0.0 | 14.7 |
+| 20-Queens, `sequential` | 20 | 1,878 | 1.5 | 4.5 |
+| 20-Queens, `commander` | 20 | 1,042 | 1.8 | 4.5 |
+| 20-Queens, `product` | 20 | 1,170 | 2.6 | 3.4 |
+| 20-Queens, `binary` | 20 | 862 | 3.4 | 3.0 |
+
+**Simplify first** changes these numbers, so the same problem can get another `cb` with
+it. The rule gives one value for the whole formula, and it was chosen from a few
+families: see the [measurements](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980).
 
 | break | 0 | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
@@ -205,10 +233,10 @@ cb           = start value * 4 ^ (1 - 2r)      from 4 times to a quarter of it
 On random 3-SAT the two are close; ProbSAT tends to win on very large random
 instances near the threshold. On the structured encodings of this app,
 the better one depends on the problem and the encoding. With the default settings, WalkSAT
-solved more runs on Hamiltonian path with `pairwise` and on N-Queens with `product` and `binary`.
-ProbSAT solved more with most other encodings, and on Sudoku 25x25. With
-[adaptive cb](#adaptive-cb) on, ProbSAT solved about as many runs as WalkSAT on those first three, and
-fewer on Sudoku 25x25 than without it. See the numbers in `docs/guide/performance.md`.
+solved a few more runs on Hamiltonian path with `pairwise`. ProbSAT solved as many or more with the other
+encodings of Hamiltonian path, and more on N-Queens with `sequential`, and on Sudoku 25x25. See the numbers in
+`docs/guide/performance.md` ([WalkSAT](../guide/performance.md#the-defaults-of-local-search-969),
+[ProbSAT](../guide/performance.md#the-cb-of-probsat-follows-the-formula-980)).
 
 ## How a flip stays cheap
 

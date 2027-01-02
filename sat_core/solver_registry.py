@@ -373,7 +373,7 @@ PROBSAT_FIELDS = _BUDGET_FIELDS + (
         help=(
             "How strongly low-break variables are preferred. Blank chooses from the formula: (0.9 + break)^-2.06 "
             "when the longest clause has up to 3 literals, else cb^-break with cb = 3.0 to 5.4 by its length. From 7 literals on, "
-            "cb is 10 when a variable is in 50 or more short clauses on average, as with a large pairwise encoding. "
+            "most encoded problems get their own cb from 3 to 20: higher for a longer clause, lower for more helper variables. "
             "With Adaptive cb on, this is only the value at the start of each try."
         ),
         advanced=True,

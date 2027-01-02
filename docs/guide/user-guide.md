@@ -259,8 +259,8 @@ Each solver shows its own options:
 - for ProbSAT, the break exponent `cb`.
 
 Most defaults are what the published solvers use. Some were measured on the
-problems of this app, such as the tries and flips, and the choice of
-ProbSAT's `cb` for large `pairwise` formulas. [CDCL](../algorithms/cdcl.md)
+problems of this app, such as the tries and flips, and the rule that
+gives ProbSAT a `cb` for a problem with long clauses. [CDCL](../algorithms/cdcl.md)
 and [WalkSAT and ProbSAT](../algorithms/walksat.md) explain each option.
 
 Once you change an option, a small **back-arrow** appears next to it. Its
@@ -398,11 +398,11 @@ A CDCL job from before *Target phases* or *Minimise learned clauses* existed
 shows that option as off, and Edit and Rerun keep it off, because the job ran
 without it. The import of an older manifest does not know this: there a missing
 option gets its default. In the same way, a ProbSAT job from before *Adaptive cb* existed
-shows it as off and keeps it off. A ProbSAT job or benchmark from before #969 with a blank `cb`
-can also make another search on Rerun and Edit: a blank `cb` is now 10 on large
-`pairwise` formulas, such as a Sudoku 16x16 without **Simplify first**, where it was 5.4.
-To repeat the old search there, set `cb` to 5.4. In a benchmark this also changes the
-cases whose longest clause has fewer than 7 literals, so run those apart.
+shows it as off and keeps it off. An older ProbSAT job or benchmark with a blank `cb`
+can also make another search on Rerun and Edit. When the longest clause has 7 literals or
+more, a blank `cb` now follows the formula (#980), and before it was 5.4 or 10. To repeat the old search,
+set `cb` to the value that the statistics of the old run show. In a benchmark one `cb`
+counts for every case, so run cases with different values apart.
 **Download the model** saves the assignment as DIMACS `v` lines. A pasted or
 dropped formula is kept in the job's folder (`output/jobs/<id>/inputs/`), so
 Edit and Rerun give it back exactly; if that folder is deleted by hand, they

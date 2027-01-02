@@ -155,8 +155,10 @@ are our explanation of what the measurements showed.
   not. A `pairwise` encoding has no implications.
 - **More variables lower `cb`**, but only a little: 64 times as many variables halve it.
   This part comes only from the measurements.
-- **The exception:** when the clauses have 3 literals or more on average, `cb` stays 5.4. That is
-  random 7-SAT, which the published value was tuned for.
+- **The exception:** when a clause has 2.15 literals or more on average, `cb` stays 5.4. The
+  encodings of this app have about 2.1 or fewer, because nearly all their clauses have two
+  literals. Only a very small one has more (Hamiltonian path with 10 nodes). Planning and circuit formulas have more, and random 7-SAT, which the published
+  value was tuned for, has 7.
 
 | Formula | `k` | Variables | Implications | `cb` |
 |---|---:|---:|---:|---:|

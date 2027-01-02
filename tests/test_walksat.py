@@ -105,7 +105,7 @@ class LocalSearchStateTests(unittest.TestCase):
     def test_only_positive_literals_of_short_clauses_are_implications(self):
         # 64 variables and a clause of 16: cb is 16 without implications.
         long = list(range(1, 17))
-        pairs = [[-a, -b] for a, b in zip(range(1, 64, 2), range(2, 65, 2))]
+        pairs = [[-a, -b] for a, b in zip(range(1, 64, 2), range(2, 65, 2))] * 20  # so that a clause has about 2 literals
         self.assertEqual(self.chosen_cb([long, *pairs]), 16.0)
         self.assertEqual(self.chosen_cb([long, *pairs, long[:4]]), 16.0)  # 4 literals is long
         self.assertEqual(self.chosen_cb([long, *pairs, *([-1, v] for v in range(33, 65))]), 10.7)  # 32 of 2 literals
@@ -117,15 +117,15 @@ class LocalSearchStateTests(unittest.TestCase):
         sparse = [[lit * 1000 for lit in clause] for clause in clauses]
         self.assertEqual(self.chosen_cb(sparse), self.chosen_cb(clauses))
 
-    def test_clauses_of_3_literals_on_average_keep_the_published_cb(self):
-        mean_of_3 = [[1, 2, 3, 4, 5, 6, 7], [-1, -2], [-3, -4], [-5, -6], [-1, -7]]  # 15 literals in 5 clauses
-        self.assertEqual(self.chosen_cb(mean_of_3 * 100), 5.4)
-        self.assertEqual(self.chosen_cb(mean_of_3 * 100 + [[-2, -3]]), 10.1)  # 2 * 7 / 7 ** (1 / 6)
+    def test_only_a_formula_of_mostly_two_literal_clauses_gets_its_own_cb(self):
+        pairs = [[-1, -2]] * 33
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs]), 10.1)  # 2.147 literals in a clause; 2 * 7 / 7 ** (1 / 6)
+        self.assertEqual(self.chosen_cb([list(range(1, 8)), *pairs[1:]]), 5.4)  # 2.152
 
     def test_short_clauses_and_a_cb_of_the_user_keep_theirs(self):
         for length, expected in ((4, 3.0), (5, 3.7), (6, 5.1)):
             with self.subTest(length=length):
-                self.assertEqual(self.chosen_cb([list(range(1, length + 1)), [-1, -2], [-2, -3], [-3, -4]]), expected)
+                self.assertEqual(self.chosen_cb([list(range(1, length + 1)), *[[-1, -2]] * 50]), expected)
         queens = build_problem("n_queens", {"size": 8}).clauses
         self.assertEqual(self.chosen_cb(queens, cb=5.43), 5.43)
 

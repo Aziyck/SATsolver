@@ -70,11 +70,12 @@ PROBSAT_EPS = 0.9
 PROBSAT_POLY_CB = 2.06
 PROBSAT_EXP_CB = {4: 3.0, 5: 3.7, 6: 5.1}
 PROBSAT_EXP_CB_LONG = 5.4
-# Ours, from k = 7 on (#980), for a formula whose clauses have fewer than 3 literals on
-# average: formula_cb() below. Longer clauses on average are random k-SAT or near it, where
-# the published value stays better.
+# Ours, from k = 7 on (#980), when nearly all clauses have two literals, as in the encodings
+# of problems/: formula_cb() below. They have about 2.1 literals in a clause on average, or fewer.
+# Planning and circuit formulas have 2.2 or more, and random 7-SAT has 7: there the published
+# value solved more.
 CB_LONGEST = 7
-CB_MEAN_LENGTH = 3
+CB_MEAN_LENGTH = 2.15
 CB_FACTOR = 2
 CB_LOWEST, CB_HIGHEST = 3.0, 20.0  # 20 is also the largest cb that the option accepts
 

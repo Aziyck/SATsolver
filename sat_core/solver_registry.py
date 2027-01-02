@@ -699,7 +699,9 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "cb",
         "cb",
         "",
-        "Base of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly. With adaptive cb, the value at the start of each try.",
+        "Constant of ProbSAT's weight function: a higher value avoids flips that break clauses more strongly. "
+        "The function is (0.9 + break)^-cb when no clause has more than 3 literals, else cb^-break, so do not compare cb between the two. "
+        "With adaptive cb, the value at the start of each try.",
         csv=True,
         chart=True,
         decimals=2,
@@ -714,7 +716,7 @@ STAT_SPECS: tuple[StatSpec, ...] = (
         "final_cb",
         "Final cb",
         "final cb",
-        "cb at the end of the run (differs from cb only with adaptive cb).",
+        "cb at the end of the run (differs from cb only with adaptive cb). Empty for a run stored before that option existed.",
         csv=True,
         decimals=2,
     ),

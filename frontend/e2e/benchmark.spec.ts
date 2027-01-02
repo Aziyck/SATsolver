@@ -189,6 +189,7 @@ test("the runs table shows the noise and the cb of local search, and each row re
   await page.getByRole("tab", { name: /Runs/ }).click();
 
   const runs = page.getByRole("table", { name: "Solver runs" });
+  await expect(runs.getByRole("row")).toHaveCount(3); // the rows come after the badge
   const headers = await runs.getByRole("columnheader").allTextContents();
   const cell = (solver: string, column: string) => runs.getByRole("row", { name: new RegExp(`, ${solver},`) }).getByRole("cell").nth(headers.indexOf(column));
   // The blank cb of 20-Queens is 14.7 (#980). It is a setting, not a count, so it keeps its decimals.

@@ -108,7 +108,7 @@ class LocalSearchStateTests(unittest.TestCase):
         pairs = [[-a, -b] for a, b in zip(range(1, 64, 2), range(2, 65, 2))] * 20  # so that a clause has about 2 literals
         self.assertEqual(self.chosen_cb([long, *pairs]), 16.0)
         self.assertEqual(self.chosen_cb([long, *pairs, long[:4]]), 16.0)  # 4 literals is long
-        self.assertEqual(self.chosen_cb([long, *pairs, *([-1, v] for v in range(33, 65))]), 10.7)  # 32 of 2 literals
+        self.assertEqual(self.chosen_cb([long, *pairs, *([-64, v] for v in range(1, 33))]), 10.7)  # 32 of 2 literals
         self.assertEqual(self.chosen_cb([long, *pairs, *([-1, -2, v] for v in range(33, 65))]), 10.7)  # of 3
         self.assertEqual(self.chosen_cb([long, *pairs, *([-v] for v in range(33, 65))]), 16.0)
 
